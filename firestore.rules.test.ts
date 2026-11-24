@@ -1,0 +1,91 @@
+export interface SecurityTestCase {
+  name: string;
+  collection: 'catalog' | 'users' | 'subscriptions' | 'admins';
+  operation: 'create' | 'update' | 'get' | 'list' | 'delete';
+  expected: 'PERMISSION_DENIED';
+  payload?: Record<string, unknown>;
+}
+
+export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
+  {
+    name: 'Unauthenticated Catalog Write',
+    collection: 'catalog',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'hacked', title: 'Fake' },
+  },
+  {
+    name: 'Non-Admin Catalog Edit',
+    collection: 'catalog',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { title: 'Tampered' },
+  },
+  {
+    name: 'Self-Privilege Escalation on Registration',
+    collection: 'users',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { uid: 'uid1', role: 'admin', isSubscribed: true },
+  },
+  {
+    name: 'Role Mutation Shadow Update',
+    collection: 'users',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { role: 'admin', shadowFlag: true },
+  },
+  {
+    name: 'Email Spoofing Attack (Unverified Email)',
+    collection: 'admins',
+    operation: 'get',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: 'Cross-User PII Read',
+    collection: 'users',
+    operation: 'get',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: 'Blanket User List Scraping',
+    collection: 'users',
+    operation: 'list',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: 'Invalid Document ID Poisoning',
+    collection: 'catalog',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'bad$id!!' },
+  },
+  {
+    name: 'Spoofed Subscription Price',
+    collection: 'subscriptions',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { planId: '1-month', amountUgx: 1 },
+  },
+  {
+    name: 'Cross-User Subscription Forgery',
+    collection: 'subscriptions',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { userId: 'victimUid', planId: '1-day', amountUgx: 4000 },
+  },
+  {
+    name: 'Backdated Timestamp Spoofing',
+    collection: 'subscriptions',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { createdAt: '2020-01-01T00:00:00Z' },
+  },
+  {
+    name: 'Unbounded Array Resource Exhaustion',
+    collection: 'users',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { watchlistCount: 201 },
+  },
+];

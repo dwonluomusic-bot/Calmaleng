@@ -1,0 +1,2142 @@
+import { useEffect, useMemo, useState, FormEvent, ChangeEvent } from 'react';
+import {
+  LayoutDashboard,
+  Film,
+  Users,
+  CreditCard,
+  Banknote,
+  Plus,
+  Pencil,
+  Trash2,
+  ArrowLeft,
+  Database,
+  Shield,
+  ShieldOff,
+  Search,
+  X,
+  Check,
+  Upload,
+  Link2,
+  RotateCcw,
+  Settings,
+  Globe,
+  HardDrive,
+  Copy,
+  RefreshCw,
+  Image as ImageIcon,
+  ExternalLink,
+  Cloud,
+} from 'lucide-react';
+import { CatalogItem, Episode, MediaType } from '../data/catalog';
+import {
+  adminDeleteSubscription,
+  adminGrantUserPass,
+  adminSetUserRole,
+  adminUpdatePaymentSettings,
+  adminUpdatePricing,
+  adminUpdateSubscriptionStatus,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  DEFAULT_PAYMENT_BACKEND_URL,
+  DEFAULT_UGANDA_PRICES,
+  deleteCatalogItem,
+  deleteStorageAsset,
+  fetchR2Status,
+  fetchR2StorageObjects,
+  fetchServerStorageFiles,
+  leaveOnlyTheMechanicCatalog,
+  listFirebaseStorageObjects,
+  R2Status,
+  sanitizeHttpsBackendUrl,
+  seedDefaultCatalog,
+  StorageAssetRecord,
+  SubscriptionRecord,
+  UgandaPlanId,
+  uploadAdminMediaFile,
+  upsertCatalogItem,
+  UserProfile,
+} from '../services/firestoreService';
+
+type AdminSection =
+  | 'overview'
+  | 'catalog'
+  | 'storage'
+  | 'users'
+  | 'payments'
+  | 'pricing'
+  | 'settings';
+
+interface AdminDashboardProps {
+  adminUid: string;
+  adminEmail: string;
+  catalog: CatalogItem[];
+  isCatalogSeeded: boolean;
+  users: UserProfile[];
+  subscriptions: SubscriptionRecord[];
+  storageAssets: StorageAssetRecord[];
+  prices: Record<UgandaPlanId, number>;
+  paymentBackendUrl: string;
+  syncError?: string | null;
+  onClose: () => void;
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+const POSTER_PRESETS = Array.from({ length: 16 }, (_, i) =>
+  `/images/poster_${String(i + 1).padStart(2, '0')}.jpg`
+);
+
+export function AdminDashboard({
+  adminUid,
+  adminEmail,
+  catalog,
+  isCatalogSeeded,
+  users,
+  subscriptions,
+  storageAssets,
+  prices,
+  paymentBackendUrl,
+  syncError,
+  onClose,
+}: AdminDashboardProps) {
+  const [section, setSection] = useState<AdminSection>('overview');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogTypeFilter, setCatalogTypeFilter] = useState<'all' | MediaType>('all');
+  const [userSearch, setUserSearch] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'active' | 'paused' | 'revoked'>('all');
+
+  // Storage File Manager State
+  const [storageSearch, setStorageSearch] = useState('');
+  const [storageKindFilter, setStorageKindFilter] = useState<'all' | 'video' | 'image'>('all');
+  const [discoveredStorage, setDiscoveredStorage] = useState<StorageAssetRecord[]>([]);
+  const [isRefreshingStorage, setIsRefreshingStorage] = useState(false);
+  const [storageFallbackNotice, setStorageFallbackNotice] = useState<string | null>(null);
+  const [r2Status, setR2Status] = useState<R2Status | null>(null);
+  const [uploadBackendChoice, setUploadBackendChoice] = useState<'auto' | 'r2' | 'firebase'>('auto');
+  const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
+  const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
+
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmTrimOthers, setConfirmTrimOthers] = useState(false);
+
+  // Pricing Editor State
+  const [priceDrafts, setPriceDrafts] = useState<Record<UgandaPlanId, string>>({
+    '1-day': String(prices['1-day']),
+    '3-days': String(prices['3-days']),
+    '1-week': String(prices['1-week']),
+    '1-month': String(prices['1-month']),
+  });
+  const [pricingNotice, setPricingNotice] = useState<string | null>(null);
+
+  // Payment Backend Settings State
+  const [paymentUrlDraft, setPaymentUrlDraft] = useState(paymentBackendUrl);
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPriceDrafts({
+      '1-day': String(prices['1-day']),
+      '3-days': String(prices['3-days']),
+      '1-week': String(prices['1-week']),
+      '1-month': String(prices['1-month']),
+    });
+  }, [prices]);
+
+  useEffect(() => {
+    setPaymentUrlDraft(paymentBackendUrl);
+  }, [paymentBackendUrl]);
+
+  // Catalog Create / Edit Form Modal State
+  const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [formTitle, setFormTitle] = useState('');
+  const [formYear, setFormYear] = useState('2026');
+  const [formType, setFormType] = useState<MediaType>('movie');
+  const [formGenre, setFormGenre] = useState('Action');
+  const [formDuration, setFormDuration] = useState('1h 45m');
+  const [formRating, setFormRating] = useState('PG-13');
+  const [formPoster, setFormPoster] = useState('/images/poster_01.jpg');
+  const [formCast, setFormCast] = useState('');
+  const [formSynopsis, setFormSynopsis] = useState('');
+  const [formStreamUrl, setFormStreamUrl] = useState('');
+  const [formDownloadUrl, setFormDownloadUrl] = useState('');
+  const [formEpisodes, setFormEpisodes] = useState<Episode[]>([]);
+  const [uploadStatus, setUploadStatus] = useState<{
+    target: string;
+    percent: number;
+  } | null>(null);
+
+  const stats = useMemo(() => {
+    const moviesCount = catalog.filter((c) => c.type === 'movie').length;
+    const seriesCount = catalog.filter((c) => c.type === 'series').length;
+    const activeSubs = subscriptions.filter((s) => s.status === 'active');
+    const totalRevenueUgx = subscriptions
+      .filter((s) => s.status !== 'revoked')
+      .reduce((sum, s) => sum + (Number(s.amountUgx) || 0), 0);
+    const subscribedUsersCount = users.filter((u) => u.isSubscribed).length;
+
+    return {
+      moviesCount,
+      seriesCount,
+      activeSubsCount: activeSubs.length,
+      totalRevenueUgx,
+      subscribedUsersCount,
+    };
+  }, [catalog, subscriptions, users]);
+
+  const tierBreakdown = useMemo(() => {
+    const tiers: { id: UgandaPlanId; label: string; price: number }[] = [
+      { id: '1-day', label: '1 Day', price: prices['1-day'] },
+      { id: '3-days', label: '3 Days', price: prices['3-days'] },
+      { id: '1-week', label: '1 Week', price: prices['1-week'] },
+      { id: '1-month', label: '1 Month', price: prices['1-month'] },
+    ];
+    return tiers.map((tier) => {
+      const matching = subscriptions.filter(
+        (s) => s.planId === tier.id && s.status !== 'revoked'
+      );
+      const activeCount = matching.filter((s) => s.status === 'active').length;
+      const revenue = matching.reduce((sum, s) => sum + s.amountUgx, 0);
+      return { ...tier, count: matching.length, activeCount, revenue };
+    });
+  }, [subscriptions, prices]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return catalog.filter((item) => {
+      if (catalogTypeFilter !== 'all' && item.type !== catalogTypeFilter) return false;
+      if (q && !item.title.toLowerCase().includes(q) && !item.genre.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [catalog, catalogSearch, catalogTypeFilter]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (!q) return true;
+      return (
+        u.email.toLowerCase().includes(q) ||
+        u.displayName.toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q)
+      );
+    });
+  }, [users, userSearch]);
+
+  const refreshStorageDiscovery = async () => {
+    setIsRefreshingStorage(true);
+    try {
+      const [status, r2Items, cloudItems, serverItems] = await Promise.all([
+        fetchR2Status(),
+        fetchR2StorageObjects(),
+        listFirebaseStorageObjects(),
+        fetchServerStorageFiles(),
+      ]);
+      setR2Status(status);
+      setDiscoveredStorage([...r2Items, ...cloudItems, ...serverItems]);
+    } catch {
+      // Non-fatal; Firestore index still renders
+    } finally {
+      setIsRefreshingStorage(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchR2Status().then(setR2Status);
+  }, []);
+
+  useEffect(() => {
+    if (section === 'storage') {
+      void refreshStorageDiscovery();
+    }
+  }, [section]);
+
+  const mergedStorageAssets = useMemo(() => {
+    const byKey = new Map<string, StorageAssetRecord>();
+    for (const item of storageAssets) {
+      const key = item.path || item.url;
+      byKey.set(key, item);
+    }
+    for (const item of discoveredStorage) {
+      const key = item.path || item.url;
+      if (!byKey.has(key)) {
+        byKey.set(key, item);
+      }
+    }
+    return Array.from(byKey.values()).sort(
+      (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+    );
+  }, [storageAssets, discoveredStorage]);
+
+  const storageSummary = useMemo(() => {
+    const totalBytes = mergedStorageAssets.reduce((sum, f) => sum + (f.sizeBytes || 0), 0);
+    const videosCount = mergedStorageAssets.filter((f) => f.kind === 'video').length;
+    const imagesCount = mergedStorageAssets.filter((f) => f.kind === 'image').length;
+    return {
+      totalFiles: mergedStorageAssets.length,
+      totalBytes,
+      videosCount,
+      imagesCount,
+    };
+  }, [mergedStorageAssets]);
+
+  const filteredStorageAssets = useMemo(() => {
+    const q = storageSearch.trim().toLowerCase();
+    return mergedStorageAssets.filter((asset) => {
+      if (storageKindFilter !== 'all' && asset.kind !== storageKindFilter) return false;
+      if (
+        q &&
+        !asset.name.toLowerCase().includes(q) &&
+        !asset.contentType.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [mergedStorageAssets, storageSearch, storageKindFilter]);
+
+  const filteredSubscriptions = useMemo(() => {
+    if (paymentFilter === 'all') return subscriptions;
+    return subscriptions.filter((s) => s.status === paymentFilter);
+  }, [subscriptions, paymentFilter]);
+
+  const openCreateForm = () => {
+    setEditingItem(null);
+    setFormTitle('');
+    setFormYear('2026');
+    setFormType('movie');
+    setFormGenre('Action');
+    setFormDuration('1h 45m');
+    setFormRating('PG-13');
+    setFormPoster('/images/poster_01.jpg');
+    setFormCast('');
+    setFormSynopsis('');
+    setFormStreamUrl('');
+    setFormDownloadUrl('');
+    setFormEpisodes([]);
+    setUploadStatus(null);
+    setIsFormOpen(true);
+  };
+
+  const openEditForm = (item: CatalogItem) => {
+    setEditingItem(item);
+    setFormTitle(item.title);
+    setFormYear(String(item.year));
+    setFormType(item.type);
+    setFormGenre(item.genre);
+    setFormDuration(item.duration);
+    setFormRating(item.rating);
+    setFormPoster(item.poster);
+    setFormCast(item.cast.join(', '));
+    setFormSynopsis(item.synopsis);
+    setFormStreamUrl(item.streamUrl ?? '');
+    setFormDownloadUrl(item.downloadUrl ?? '');
+    setFormEpisodes(item.episodes ? item.episodes.map((ep) => ({ ...ep })) : []);
+    setUploadStatus(null);
+    setIsFormOpen(true);
+  };
+
+  const runAction = async (label: string, fn: () => Promise<void>) => {
+    setErrorBanner(null);
+    setBusyMessage(label);
+    try {
+      await fn();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Operation failed');
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const handleFileUpload = async (
+    e: ChangeEvent<HTMLInputElement>,
+    kind: 'video' | 'image',
+    target: string,
+    onSuccess: (url: string) => void
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setErrorBanner(null);
+    setUploadStatus({ target, percent: 0 });
+    try {
+      const url = await uploadAdminMediaFile(
+        file,
+        kind,
+        (percent) => {
+          setUploadStatus({ target, percent });
+        },
+        {
+          preferredProvider: uploadBackendChoice,
+          onFallback: (notice) => setStorageFallbackNotice(notice),
+        }
+      );
+      onSuccess(url);
+      if (section === 'storage') {
+        void refreshStorageDiscovery();
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'File upload failed.');
+    } finally {
+      setUploadStatus(null);
+    }
+  };
+
+  const handleCopyAssetUrl = async (asset: StorageAssetRecord) => {
+    try {
+      const fullUrl = asset.url.startsWith('/')
+        ? `${window.location.origin}${asset.url}`
+        : asset.url;
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedAssetId(asset.id);
+      window.setTimeout(() => {
+        setCopiedAssetId((curr) => (curr === asset.id ? null : curr));
+      }, 1800);
+    } catch {
+      setErrorBanner('Unable to copy link to clipboard.');
+    }
+  };
+
+  const handleUseAssetInTitle = (asset: StorageAssetRecord) => {
+    if (catalog.length === 1) {
+      const target = catalog[0];
+      openEditForm(target);
+      if (asset.kind === 'image') {
+        setFormPoster(asset.url);
+      } else {
+        setFormStreamUrl(asset.url);
+        setFormDownloadUrl(asset.url);
+      }
+      return;
+    }
+
+    openCreateForm();
+    if (asset.kind === 'image') {
+      setFormPoster(asset.url);
+    } else {
+      setFormStreamUrl(asset.url);
+      setFormDownloadUrl(asset.url);
+    }
+  };
+
+  const handleSaveCatalogForm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!formTitle.trim() || !formSynopsis.trim()) {
+      setErrorBanner('Title and synopsis are required.');
+      return;
+    }
+
+    await runAction(editingItem ? 'Updating title...' : 'Adding title...', async () => {
+      await upsertCatalogItem(
+        {
+          id: editingItem?.id,
+          title: formTitle,
+          year: Number(formYear) || 2026,
+          type: formType,
+          genre: formGenre || 'Action',
+          duration: formDuration || (formType === 'series' ? 'Season 1' : '1h 30m'),
+          rating: formRating || 'PG-13',
+          poster: formPoster || '/images/poster_01.jpg',
+          cast: formCast
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          synopsis: formSynopsis,
+          streamUrl: formStreamUrl.trim(),
+          downloadUrl: formDownloadUrl.trim(),
+          episodes: formType === 'series' ? formEpisodes : undefined,
+        },
+        Boolean(editingItem)
+      );
+      setIsFormOpen(false);
+    });
+  };
+
+  const handleSavePricing = async (e: FormEvent) => {
+    e.preventDefault();
+    setPricingNotice(null);
+
+    const parsed: Record<UgandaPlanId, number> = {
+      '1-day': Math.round(Number(priceDrafts['1-day'])),
+      '3-days': Math.round(Number(priceDrafts['3-days'])),
+      '1-week': Math.round(Number(priceDrafts['1-week'])),
+      '1-month': Math.round(Number(priceDrafts['1-month'])),
+    };
+
+    const invalid = (Object.values(parsed) as number[]).some(
+      (n) => !Number.isFinite(n) || n < 100 || n > 100000000
+    );
+    if (invalid) {
+      setErrorBanner('Each pass price must be between 100 and 100,000,000 UGX.');
+      return;
+    }
+
+    await runAction('Saving Uganda pass prices...', async () => {
+      await adminUpdatePricing(parsed, adminUid);
+      setPricingNotice('Uganda pass prices updated for Subscribe checkout and Pesapal.');
+    });
+  };
+
+  const handleSavePaymentSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    setPaymentNotice(null);
+    const trimmed = paymentUrlDraft.trim();
+    if (trimmed && !sanitizeHttpsBackendUrl(trimmed)) {
+      setErrorBanner('Enter a valid public https:// payment backend URL.');
+      return;
+    }
+
+    await runAction('Saving payment backend link...', async () => {
+      await adminUpdatePaymentSettings(trimmed, adminUid);
+      setPaymentNotice(
+        trimmed
+          ? 'Payment backend link updated for Uganda pass checkout and verification.'
+          : 'Payment backend link cleared; server default Pesapal URL will be used.'
+      );
+    });
+  };
+
+  const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'catalog', label: 'Catalog', icon: Film },
+    { id: 'storage', label: 'Storage', icon: HardDrive },
+    { id: 'users', label: 'Users', icon: Users },
+    { id: 'payments', label: 'Payments', icon: CreditCard },
+    { id: 'pricing', label: 'Pricing', icon: Banknote },
+    { id: 'settings', label: 'Settings', icon: Settings },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 h-dvh w-full bg-[#0d131d] text-white flex flex-col lg:flex-row overflow-hidden">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-[#111824] border-r border-[#1e2738] p-4 justify-between">
+        <div className="space-y-6">
+          <div className="flex items-center gap-2.5 px-2">
+            <img
+              src="/images/logo.jpg"
+              alt="CALMALENG.NET"
+              className="w-8 h-8 rounded-full object-cover ring-1 ring-white/15"
+            />
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold tracking-tight truncate">
+                CALMALENG<span className="text-[#7c869a]">.NET</span>
+              </p>
+              <p className="text-[11px] text-[#8b93f8] font-medium">Admin Console</p>
+            </div>
+          </div>
+
+          <nav className="space-y-1" aria-label="Admin sections">
+            {navItems.map(({ id, label, icon: Icon }) => {
+              const active = section === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSection(id)}
+                  className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium transition-colors ${
+                    active
+                      ? 'bg-[#1c2538] text-white border border-[#2d3b59]'
+                      : 'text-[#8e98ad] hover:text-white hover:bg-[#161f2f]'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${active ? 'text-[#fb954d]' : ''}`} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="space-y-3 pt-4 border-t border-[#1e2738]">
+          <div className="px-2">
+            <p className="text-[11px] text-[#6d778a]">Signed in admin</p>
+            <p className="text-xs font-medium text-white truncate mt-0.5">{adminEmail}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full h-10 px-3 rounded-xl bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-white flex items-center justify-center gap-2 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Catalog</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* Top Bar */}
+        <header className="h-[56px] shrink-0 bg-[#111824] border-b border-[#1e2738] px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 min-w-0 text-sm">
+            <span className="text-[#6d778a] hidden sm:inline">CALMALENG.NET</span>
+            <span className="text-[#3a465e] hidden sm:inline">/</span>
+            <span className="font-semibold text-white truncate capitalize">
+              Admin Console · {section}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {busyMessage && (
+              <span className="text-xs text-[#fb954d] font-medium hidden sm:inline">
+                {busyMessage}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="h-9 px-3.5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Title</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="lg:hidden h-9 px-3 rounded-full bg-[#182131] border border-[#2a364d] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Exit</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Mobile Section Switcher */}
+        <div className="lg:hidden flex overflow-x-auto bg-[#111824] border-b border-[#1e2738] shrink-0">
+          {navItems.map(({ id, label, icon: Icon }) => {
+            const active = section === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSection(id)}
+                className={`flex-1 min-w-[72px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#fb954d] text-white bg-[#172030]'
+                    : 'border-transparent text-[#7c869a]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          {(errorBanner || syncError) && (
+            <div className="p-3.5 rounded-xl bg-[#2a151b] border border-[#ef4444]/40 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
+              <span>{errorBanner || syncError}</span>
+              {errorBanner && (
+                <button
+                  type="button"
+                  onClick={() => setErrorBanner(null)}
+                  className="text-white/70 hover:text-white"
+                  aria-label="Dismiss error"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {!isCatalogSeeded && (
+            <div className="p-4 rounded-xl bg-[#182131] border border-[#fb954d]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-white">
+                  Firestore Catalog Not Seeded Yet
+                </p>
+                <p className="text-xs text-[#9aa5ba] mt-0.5">
+                  Import THE MECHANIC into Firestore to manage streams, downloads, and details live.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => runAction('Seeding catalog...', seedDefaultCatalog)}
+                className="h-10 px-4 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Seed THE MECHANIC</span>
+              </button>
+            </div>
+          )}
+
+          {/* OVERVIEW SECTION */}
+          {section === 'overview' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Catalog Titles</p>
+                  <p className="text-2xl font-bold text-white tabular-nums mt-1">
+                    {catalog.length}
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
+                    {stats.moviesCount} movies · {stats.seriesCount} series
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Registered Users</p>
+                  <p className="text-2xl font-bold text-white tabular-nums mt-1">
+                    {users.length}
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
+                    {stats.subscribedUsersCount} subscribed
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Active Passes</p>
+                  <p className="text-2xl font-bold text-[#6ee7b7] tabular-nums mt-1">
+                    {stats.activeSubsCount}
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
+                    {subscriptions.length} total records
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Total UGX Revenue</p>
+                  <p className="text-2xl font-bold text-[#fb954d] tabular-nums mt-1">
+                    {stats.totalRevenueUgx.toLocaleString()} UGX
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1">Uganda pass ledger</p>
+                </div>
+              </div>
+
+              {/* Tier Breakdown Table */}
+              <div className="rounded-xl bg-[#131a26] border border-[#1f293b] overflow-hidden">
+                <div className="px-4 py-3.5 border-b border-[#1f293b] flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-white">
+                    Uganda Pass Plan Breakdown
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => runAction('Syncing catalog...', seedDefaultCatalog)}
+                    className="text-xs font-medium text-[#8b93f8] hover:text-white transition-colors"
+                  >
+                    Sync THE MECHANIC
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#0f1622] text-[#7c869a] border-b border-[#1f293b]">
+                      <tr>
+                        <th className="py-2.5 px-4 font-medium">Plan</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Price</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Active</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Total Sales</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Revenue</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1c2536]">
+                      {tierBreakdown.map((tier) => (
+                        <tr key={tier.id} className="hover:bg-[#172030]/60">
+                          <td className="py-3 px-4 font-medium text-white">{tier.label}</td>
+                          <td className="py-3 px-4 text-right tabular-nums text-[#b7c0d1]">
+                            {tier.price.toLocaleString()} UGX
+                          </td>
+                          <td className="py-3 px-4 text-right tabular-nums text-[#6ee7b7]">
+                            {tier.activeCount}
+                          </td>
+                          <td className="py-3 px-4 text-right tabular-nums text-[#b7c0d1]">
+                            {tier.count}
+                          </td>
+                          <td className="py-3 px-4 text-right tabular-nums font-semibold text-white">
+                            {tier.revenue.toLocaleString()} UGX
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CATALOG MANAGEMENT SECTION */}
+          {section === 'catalog' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-sm">
+                  <Search className="w-4 h-4 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Filter titles or genres..."
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#131a26] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {(catalog.length > 1 ||
+                    (catalog.length === 1 && catalog[0].id !== 'the-mechanic')) && (
+                    confirmTrimOthers ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAction('Deleting other titles...', async () => {
+                              await leaveOnlyTheMechanicCatalog();
+                              setConfirmTrimOthers(false);
+                            })
+                          }
+                          className="h-10 px-3.5 rounded-xl bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                        >
+                          Confirm Delete Others
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmTrimOthers(false)}
+                          aria-label="Cancel cleanup"
+                          className="h-10 w-10 rounded-xl bg-[#1a2436] hover:bg-[#233048] text-[#9aa5ba] hover:text-white flex items-center justify-center shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmTrimOthers(true)}
+                        className="h-10 px-3.5 rounded-xl bg-[#25171c] hover:bg-[#3a1f26] border border-[#59262f] text-[#fca5a5] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Leave Only THE MECHANIC</span>
+                      </button>
+                    )
+                  )}
+
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
+                    {(['all', 'movie', 'series'] as const).map((typeOpt) => (
+                      <button
+                        key={typeOpt}
+                        type="button"
+                        onClick={() => setCatalogTypeFilter(typeOpt)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
+                          catalogTypeFilter === typeOpt
+                            ? 'bg-[#222d42] text-white'
+                            : 'text-[#8e98ad] hover:text-white'
+                        }`}
+                      >
+                        {typeOpt === 'all' ? 'All' : typeOpt === 'movie' ? 'Movies' : 'Series'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#131a26] border border-[#1f293b] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#0f1622] text-[#7c869a] border-b border-[#1f293b]">
+                      <tr>
+                        <th className="py-2.5 px-4 font-medium">Title</th>
+                        <th className="py-2.5 px-4 font-medium">Type</th>
+                        <th className="py-2.5 px-4 font-medium">Genre</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Year</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1c2536]">
+                      {filteredCatalog.map((item) => (
+                        <tr key={item.id} className="hover:bg-[#172030]/60">
+                          <td className="py-2.5 px-4">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={item.poster}
+                                alt={item.title}
+                                className="w-8 h-12 rounded object-cover bg-[#0f1622] shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-white truncate max-w-[180px] sm:max-w-xs">
+                                  {item.title}
+                                </p>
+                                <p className="text-[11px] text-[#6d778a]">
+                                  {item.duration} · {item.rating}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 capitalize text-[#b7c0d1]">{item.type}</td>
+                          <td className="py-2.5 px-4 text-[#b7c0d1]">{item.genre}</td>
+                          <td className="py-2.5 px-4 text-right tabular-nums text-[#8e98ad]">
+                            {item.year}
+                          </td>
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditForm(item)}
+                                aria-label={`Edit ${item.title}`}
+                                className="h-9 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-white inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Edit</span>
+                              </button>
+
+                              {confirmDeleteId === item.id ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    runAction('Deleting title...', async () => {
+                                      await deleteCatalogItem(item.id);
+                                      setConfirmDeleteId(null);
+                                    })
+                                  }
+                                  className="h-9 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white font-semibold"
+                                >
+                                  Confirm
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(item.id)}
+                                  aria-label={`Delete ${item.title}`}
+                                  className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#3a1f26] text-[#fca5a5] inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredCatalog.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-10 text-center text-[#7c869a]">
+                            No catalog titles match your filter.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STORAGE FILE MANAGER SECTION */}
+          {section === 'storage' && (
+            <div className="space-y-5">
+              {/* Storage Summary Metrics */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Stored Files</p>
+                  <p className="text-2xl font-bold text-white tabular-nums mt-1">
+                    {storageSummary.totalFiles}
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1">Cloud & local media</p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Total Storage Used</p>
+                  <p className="text-2xl font-bold text-[#fb954d] tabular-nums mt-1">
+                    {formatFileSize(storageSummary.totalBytes)}
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1">R2 & Firebase buckets</p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Video Files</p>
+                  <p className="text-2xl font-bold text-white tabular-nums mt-1">
+                    {storageSummary.videosCount}
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1">Movies & episodes</p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
+                  <p className="text-xs text-[#8e98ad]">Poster Images</p>
+                  <p className="text-2xl font-bold text-[#6ee7b7] tabular-nums mt-1">
+                    {storageSummary.imagesCount}
+                  </p>
+                  <p className="text-[11px] text-[#6d778a] mt-1">Cover artwork</p>
+                </div>
+              </div>
+
+              {/* Cloudflare R2 Object Storage Status & Target */}
+              <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                      r2Status?.configured
+                        ? 'bg-[#112432] border-[#38bdf8]/40 text-[#38bdf8]'
+                        : 'bg-[#1a2232] border-[#2c384f] text-[#8e98ad]'
+                    }`}
+                  >
+                    <Cloud className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-white">
+                      {r2Status?.configured
+                        ? `Cloudflare R2 Object Storage · ${r2Status.bucket}`
+                        : 'Cloudflare R2 Object Storage Ready'}
+                    </p>
+                    <p className="text-[11px] text-[#8e98ad] mt-0.5">
+                      {r2Status?.configured
+                        ? r2Status.hasPublicUrl
+                          ? `Serving direct public CDN links via ${r2Status.publicUrl}`
+                          : 'Streaming & downloading via signed R2 byte-range proxy (/api/media/r2)'
+                        : 'Add R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Settings -> Secrets to route uploads to Cloudflare R2 (optional R2_PUBLIC_URL for custom CDN).'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0d131d] border border-[#1f293b] self-start shrink-0">
+                  {(
+                    [
+                      { id: 'auto', label: r2Status?.configured ? 'Auto (R2)' : 'Auto' },
+                      { id: 'r2', label: 'Cloudflare R2' },
+                      { id: 'firebase', label: 'Firebase' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setUploadBackendChoice(opt.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                        uploadBackendChoice === opt.id
+                          ? 'bg-[#222d42] text-white'
+                          : 'text-[#8e98ad] hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {storageFallbackNotice && (
+                <div className="p-3.5 rounded-xl bg-[#241c13] border border-[#fb954d]/40 text-xs text-[#fde68a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <span>{storageFallbackNotice}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href="https://console.firebase.google.com/project/gen-lang-client-0913374576/storage"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-8 px-3 rounded-lg bg-[#fb954d] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <span>Open Storage Console</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setStorageFallbackNotice(null)}
+                      aria-label="Dismiss notice"
+                      className="text-white/70 hover:text-white p-1"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Upload & Filter Controls */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {uploadStatus?.target === 'storage-video'
+                        ? `Uploading Video ${uploadStatus.percent}%`
+                        : 'Upload Video'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                      className="sr-only"
+                      disabled={Boolean(uploadStatus)}
+                      onChange={(e) =>
+                        void handleFileUpload(e, 'video', 'storage-video', () => undefined)
+                      }
+                    />
+                  </label>
+
+                  <label className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                    <ImageIcon className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                    <span>
+                      {uploadStatus?.target === 'storage-poster'
+                        ? `Uploading Poster ${uploadStatus.percent}%`
+                        : 'Upload Poster'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      disabled={Boolean(uploadStatus)}
+                      onChange={(e) =>
+                        void handleFileUpload(e, 'image', 'storage-poster', () => undefined)
+                      }
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => void refreshStorageDiscovery()}
+                    disabled={isRefreshingStorage}
+                    className="h-10 px-3.5 rounded-full bg-[#131a26] hover:bg-[#1a2436] border border-[#242f42] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isRefreshingStorage ? 'animate-spin text-[#fb954d]' : ''}`}
+                    />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="relative flex-1 sm:w-60">
+                    <Search className="w-4 h-4 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={storageSearch}
+                      onChange={(e) => setStorageSearch(e.target.value)}
+                      placeholder="Search stored files..."
+                      className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#131a26] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
+                    {(['all', 'video', 'image'] as const).map((kindOpt) => (
+                      <button
+                        key={kindOpt}
+                        type="button"
+                        onClick={() => setStorageKindFilter(kindOpt)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
+                          storageKindFilter === kindOpt
+                            ? 'bg-[#222d42] text-white'
+                            : 'text-[#8e98ad] hover:text-white'
+                        }`}
+                      >
+                        {kindOpt === 'all' ? 'All' : kindOpt === 'video' ? 'Videos' : 'Posters'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {uploadStatus && (
+                <div className="p-3.5 rounded-xl bg-[#131a26] border border-[#26334a] space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-white">
+                      {uploadBackendChoice === 'r2' ||
+                      (uploadBackendChoice === 'auto' && r2Status?.configured)
+                        ? 'Uploading media to Cloudflare R2 Object Storage...'
+                        : 'Uploading media to Firebase Cloud Storage...'}
+                    </span>
+                    <span className="tabular-nums font-semibold text-[#fb954d]">
+                      {uploadStatus.percent}%
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[#0d131d] overflow-hidden">
+                    <div
+                      className="h-full bg-[#fb954d] transition-all duration-150"
+                      style={{ width: `${uploadStatus.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Stored Files List */}
+              <div className="rounded-xl bg-[#131a26] border border-[#1f293b] divide-y divide-[#1c2536] overflow-hidden">
+                {filteredStorageAssets.map((asset) => {
+                  const isCopied = copiedAssetId === asset.id;
+                  const isConfirmingDelete = confirmDeleteAssetId === asset.id;
+
+                  return (
+                    <div
+                      key={`${asset.provider}-${asset.path}-${asset.id}`}
+                      className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#172030]/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {asset.kind === 'image' ? (
+                          <img
+                            src={asset.url}
+                            alt={asset.name}
+                            className="w-11 h-14 rounded-lg object-cover bg-[#0d131d] border border-[#222d40] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
+                            <Film className="w-5 h-5 text-[#fb954d]" />
+                          </div>
+                        )}
+
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                            {asset.name}
+                          </p>
+                          <p className="text-[11px] text-[#8e98ad] mt-1 tabular-nums truncate">
+                            {formatFileSize(asset.sizeBytes)} · {asset.contentType} ·{' '}
+                            <span
+                              className={
+                                asset.provider === 'r2'
+                                  ? 'text-[#38bdf8]'
+                                  : asset.provider === 'firebase'
+                                  ? 'text-[#fb954d]'
+                                  : 'text-[#8b93f8]'
+                              }
+                            >
+                              {asset.provider === 'r2'
+                                ? 'Cloudflare R2'
+                                : asset.provider === 'firebase'
+                                ? 'Firebase Cloud'
+                                : 'Local Server'}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyAssetUrl(asset)}
+                          className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                            isCopied
+                              ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
+                              : 'bg-[#1a2436] hover:bg-[#233048] border-[#29364f] text-white'
+                          }`}
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy Link</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleUseAssetInTitle(asset)}
+                          className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#29364f] text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                          <span>
+                            {catalog.length === 1 ? `Use in ${catalog[0].title}` : 'Use in Title'}
+                          </span>
+                        </button>
+
+                        {isConfirmingDelete ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAction(`Deleting ${asset.name}...`, async () => {
+                                  await deleteStorageAsset(asset);
+                                  setDiscoveredStorage((prev) =>
+                                    prev.filter(
+                                      (f) => f.id !== asset.id && f.path !== asset.path
+                                    )
+                                  );
+                                  setConfirmDeleteAssetId(null);
+                                })
+                              }
+                              className="h-9 px-3 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAssetId(null)}
+                              aria-label="Cancel delete"
+                              className="h-9 w-9 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[#9aa5ba] hover:text-white flex items-center justify-center"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteAssetId(asset.id)}
+                            aria-label={`Delete ${asset.name}`}
+                            className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#3a1f26] text-[#fca5a5] inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {filteredStorageAssets.length === 0 && (
+                  <div className="py-12 px-4 text-center space-y-2">
+                    <HardDrive className="w-7 h-7 text-[#6d778a] mx-auto" />
+                    <p className="text-xs font-medium text-[#b7c0d1]">
+                      No media files in storage yet.
+                    </p>
+                    <p className="text-[11px] text-[#7c869a]">
+                      Upload MP4/WebM movies, episode videos, or poster images to store them in Cloudflare R2 or Firebase Cloud Storage.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* USERS & RBAC SECTION */}
+          {section === 'users' && (
+            <div className="space-y-4">
+              <div className="relative max-w-sm">
+                <Search className="w-4 h-4 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search users by name or email..."
+                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#131a26] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                />
+              </div>
+
+              <div className="rounded-xl bg-[#131a26] border border-[#1f293b] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#0f1622] text-[#7c869a] border-b border-[#1f293b]">
+                      <tr>
+                        <th className="py-2.5 px-4 font-medium">User</th>
+                        <th className="py-2.5 px-4 font-medium">Role</th>
+                        <th className="py-2.5 px-4 font-medium">Pass Status</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Grant Pass</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Access</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1c2536]">
+                      {filteredUsers.map((u) => {
+                        const isRootAdmin = u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+                        return (
+                          <tr key={u.uid} className="hover:bg-[#172030]/60">
+                            <td className="py-3 px-4">
+                              <p className="font-semibold text-white">{u.displayName}</p>
+                              <p className="text-[11px] text-[#7c869a]">{u.email}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <span
+                                className={`font-medium ${
+                                  u.role === 'admin' ? 'text-[#fb954d]' : 'text-[#b7c0d1]'
+                                }`}
+                              >
+                                {u.role === 'admin' ? 'Admin' : 'Member'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4">
+                              {u.isSubscribed ? (
+                                <span className="text-[#6ee7b7] font-medium tabular-nums">
+                                  {u.activePlanLabel || 'Active Pass'}
+                                </span>
+                              ) : (
+                                <span className="text-[#6d778a]">No active pass</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <select
+                                aria-label={`Set Uganda pass for ${u.email}`}
+                                value={u.isSubscribed ? u.activePlanId : 'none'}
+                                onChange={(e) =>
+                                  runAction(`Updating ${u.displayName}'s pass...`, () =>
+                                    adminGrantUserPass(
+                                      u,
+                                      e.target.value as UgandaPlanId | 'none',
+                                      prices
+                                    )
+                                  )
+                                }
+                                className="h-9 px-2.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
+                              >
+                                <option value="none">No Pass (Locked)</option>
+                                <option value="1-day">
+                                  1 Day ({prices['1-day'].toLocaleString()} UGX)
+                                </option>
+                                <option value="3-days">
+                                  3 Days ({prices['3-days'].toLocaleString()} UGX)
+                                </option>
+                                <option value="1-week">
+                                  1 Week ({prices['1-week'].toLocaleString()} UGX)
+                                </option>
+                                <option value="1-month">
+                                  1 Month ({prices['1-month'].toLocaleString()} UGX)
+                                </option>
+                              </select>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              {isRootAdmin ? (
+                                <span className="text-[11px] text-[#7c869a]">Owner</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    runAction('Updating role...', () =>
+                                      adminSetUserRole(
+                                        u,
+                                        u.role === 'admin' ? 'user' : 'admin',
+                                        adminUid
+                                      )
+                                    )
+                                  }
+                                  className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                                    u.role === 'admin'
+                                      ? 'bg-[#25171c] border-[#59262f] text-[#fca5a5] hover:bg-[#351f26]'
+                                      : 'bg-[#1a2436] border-[#2c3a54] text-white hover:bg-[#223048]'
+                                  }`}
+                                >
+                                  {u.role === 'admin' ? (
+                                    <>
+                                      <ShieldOff className="w-3.5 h-3.5" />
+                                      <span>Demote</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Shield className="w-3.5 h-3.5 text-[#fb954d]" />
+                                      <span>Make Admin</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredUsers.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-10 text-center text-[#7c869a]">
+                            No users registered yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PAYMENTS / SUBSCRIPTIONS SECTION */}
+          {section === 'payments' && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start w-fit">
+                {(['all', 'active', 'paused', 'revoked'] as const).map((statusOpt) => (
+                  <button
+                    key={statusOpt}
+                    type="button"
+                    onClick={() => setPaymentFilter(statusOpt)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
+                      paymentFilter === statusOpt
+                        ? 'bg-[#222d42] text-white'
+                        : 'text-[#8e98ad] hover:text-white'
+                    }`}
+                  >
+                    {statusOpt}
+                  </button>
+                ))}
+              </div>
+
+              <div className="rounded-xl bg-[#131a26] border border-[#1f293b] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#0f1622] text-[#7c869a] border-b border-[#1f293b]">
+                      <tr>
+                        <th className="py-2.5 px-4 font-medium">User</th>
+                        <th className="py-2.5 px-4 font-medium">Plan</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Amount</th>
+                        <th className="py-2.5 px-4 font-medium">Status</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1c2536]">
+                      {filteredSubscriptions.map((sub) => (
+                        <tr key={sub.id} className="hover:bg-[#172030]/60">
+                          <td className="py-3 px-4 text-white font-medium">{sub.userEmail}</td>
+                          <td className="py-3 px-4 text-[#b7c0d1]">{sub.planLabel}</td>
+                          <td className="py-3 px-4 text-right tabular-nums font-semibold text-white">
+                            {sub.amountUgx.toLocaleString()} UGX
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`capitalize font-medium ${
+                                sub.status === 'active'
+                                  ? 'text-[#6ee7b7]'
+                                  : sub.status === 'paused'
+                                  ? 'text-[#fbbf24]'
+                                  : 'text-[#fca5a5]'
+                              }`}
+                            >
+                              {sub.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {sub.status !== 'active' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    runAction('Activating pass...', () =>
+                                      adminUpdateSubscriptionStatus(sub, 'active')
+                                    )
+                                  }
+                                  className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#6ee7b7] hover:bg-[#1e372e]"
+                                >
+                                  Activate
+                                </button>
+                              )}
+                              {sub.status === 'active' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    runAction('Revoking pass...', () =>
+                                      adminUpdateSubscriptionStatus(sub, 'revoked')
+                                    )
+                                  }
+                                  className="h-8 px-2.5 rounded-lg bg-[#2a1d14] text-[#fbbf24] hover:bg-[#3b281b]"
+                                >
+                                  Revoke
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  runAction('Deleting record...', () =>
+                                    adminDeleteSubscription(sub.id)
+                                  )
+                                }
+                                aria-label="Delete subscription record"
+                                className="h-8 px-2 rounded-lg bg-[#25171c] text-[#fca5a5] hover:bg-[#351f26]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredSubscriptions.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-10 text-center text-[#7c869a]">
+                            No Uganda pass payments recorded yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PRICING MANAGEMENT SECTION */}
+          {section === 'pricing' && (
+            <div className="max-w-2xl space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-white">
+                  Uganda Pass Subscription Pricing
+                </h2>
+                <p className="text-xs text-[#8e98ad] mt-1">
+                  Update UGX rates across the Subscribe checkout modal, Admin pass grants, and Pesapal orders.
+                </p>
+              </div>
+
+              {pricingNotice && (
+                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] text-xs text-[#6ee7b7]">
+                  {pricingNotice}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleSavePricing}
+                className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {(
+                    [
+                      { id: '1-day', label: '1 Day Pass', hint: '24-hour full access' },
+                      { id: '3-days', label: '3 Days Pass', hint: '72-hour weekend pass' },
+                      { id: '1-week', label: '1 Week Pass', hint: '7 days unlimited' },
+                      { id: '1-month', label: '1 Month Pass', hint: '30 days unlimited' },
+                    ] as const
+                  ).map((tier) => (
+                    <div
+                      key={tier.id}
+                      className="p-3.5 rounded-xl bg-[#0f1622] border border-[#222d40] space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor={`price-${tier.id}`}
+                          className="text-xs font-semibold text-white"
+                        >
+                          {tier.label}
+                        </label>
+                        <span className="text-[11px] text-[#7c869a]">{tier.hint}</span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          id={`price-${tier.id}`}
+                          type="number"
+                          min={100}
+                          max={100000000}
+                          step={100}
+                          required
+                          value={priceDrafts[tier.id]}
+                          onChange={(e) => {
+                            setPricingNotice(null);
+                            setPriceDrafts((prev) => ({
+                              ...prev,
+                              [tier.id]: e.target.value,
+                            }));
+                          }}
+                          className="w-full h-11 pl-3 pr-14 rounded-lg bg-[#131a26] border border-[#2a364d] text-sm font-semibold text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-[#8e98ad]">
+                          UGX
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1f293b]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPricingNotice(null);
+                      setPriceDrafts({
+                        '1-day': String(DEFAULT_UGANDA_PRICES['1-day']),
+                        '3-days': String(DEFAULT_UGANDA_PRICES['3-days']),
+                        '1-week': String(DEFAULT_UGANDA_PRICES['1-week']),
+                        '1-month': String(DEFAULT_UGANDA_PRICES['1-month']),
+                      });
+                    }}
+                    className="h-11 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Defaults</span>
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Save UGX Prices</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* PAYMENT BACKEND SETTINGS SECTION */}
+          {section === 'settings' && (
+            <div className="max-w-2xl space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-white">
+                  Payment Backend Link Settings
+                </h2>
+                <p className="text-xs text-[#8e98ad] mt-1">
+                  Configure the live HTTPS gateway endpoint used by checkout and status verification. API consumer secrets remain protected on the server.
+                </p>
+              </div>
+
+              {paymentNotice && (
+                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] text-xs text-[#6ee7b7]">
+                  {paymentNotice}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleSavePaymentSettings}
+                className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
+              >
+                <div className="space-y-2">
+                  <label
+                    htmlFor="payment-backend-url"
+                    className="text-xs font-semibold text-white flex items-center gap-2"
+                  >
+                    <Globe className="w-4 h-4 text-[#fb954d]" />
+                    <span>Payment Backend Link (HTTPS)</span>
+                  </label>
+                  <input
+                    id="payment-backend-url"
+                    type="url"
+                    value={paymentUrlDraft}
+                    onChange={(e) => {
+                      setPaymentNotice(null);
+                      setPaymentUrlDraft(e.target.value);
+                    }}
+                    placeholder={DEFAULT_PAYMENT_BACKEND_URL}
+                    className="w-full h-11 px-3.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                  />
+                  <p className="text-[11px] text-[#7c869a]">
+                    Supports Pesapal Live, Pesapal Sandbox, or a custom HTTPS backend exposing /submit-order and /status.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentNotice(null);
+                      setPaymentUrlDraft('https://pay.pesapal.com/v3');
+                    }}
+                    className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                      paymentUrlDraft.trim() === 'https://pay.pesapal.com/v3'
+                        ? 'bg-[#1c2538] border-[#fb954d] text-white'
+                        : 'bg-[#0f1622] border-[#222d40] text-[#9aa5ba] hover:text-white'
+                    }`}
+                  >
+                    Pesapal Live
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentNotice(null);
+                      setPaymentUrlDraft('https://cybqa.pesapal.com/pesapalv3');
+                    }}
+                    className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                      paymentUrlDraft.trim() === 'https://cybqa.pesapal.com/pesapalv3'
+                        ? 'bg-[#1c2538] border-[#fb954d] text-white'
+                        : 'bg-[#0f1622] border-[#222d40] text-[#9aa5ba] hover:text-white'
+                    }`}
+                  >
+                    Pesapal Sandbox
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1f293b]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentNotice(null);
+                      setPaymentUrlDraft(DEFAULT_PAYMENT_BACKEND_URL);
+                    }}
+                    className="h-11 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Default</span>
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Save Backend Link</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Add / Edit Catalog Modal */}
+      {isFormOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setIsFormOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingItem ? 'Edit catalog title' : 'Add catalog title'}
+        >
+          <form
+            onSubmit={handleSaveCatalogForm}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg md:max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-white">
+                {editingItem ? `Edit ${editingItem.title}` : 'Add Movie or Series'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsFormOpen(false)}
+                aria-label="Close form"
+                className="w-9 h-9 rounded-full bg-[#1b2333] text-[#94a3b8] hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-[#9aa5ba] mb-1">Title</label>
+                <input
+                  type="text"
+                  required
+                  value={formTitle}
+                  onChange={(e) => setFormTitle(e.target.value)}
+                  placeholder="HARD TARGET 3"
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#9aa5ba] mb-1">Type</label>
+                <select
+                  value={formType}
+                  onChange={(e) => setFormType(e.target.value as MediaType)}
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                >
+                  <option value="movie">Movie</option>
+                  <option value="series">Series</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#9aa5ba] mb-1">Year</label>
+                <input
+                  type="number"
+                  min={1900}
+                  max={2100}
+                  value={formYear}
+                  onChange={(e) => setFormYear(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#9aa5ba] mb-1">Genre</label>
+                <input
+                  type="text"
+                  value={formGenre}
+                  onChange={(e) => setFormGenre(e.target.value)}
+                  placeholder="Action"
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#9aa5ba] mb-1">Duration</label>
+                <input
+                  type="text"
+                  value={formDuration}
+                  onChange={(e) => setFormDuration(e.target.value)}
+                  placeholder="1h 45m"
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#9aa5ba] mb-1">Rating</label>
+                <input
+                  type="text"
+                  value={formRating}
+                  onChange={(e) => setFormRating(e.target.value)}
+                  placeholder="PG-13"
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#9aa5ba] mb-1">Cast (comma-separated)</label>
+                <input
+                  type="text"
+                  value={formCast}
+                  onChange={(e) => setFormCast(e.target.value)}
+                  placeholder="Actor One, Actor Two"
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs text-[#9aa5ba]">Poster URL or Upload</label>
+                  <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                    <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                    <span>
+                      {uploadStatus?.target === 'poster'
+                        ? `Uploading ${uploadStatus.percent}%`
+                        : 'Upload Poster'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      onChange={(e) =>
+                        void handleFileUpload(e, 'image', 'poster', (url) => setFormPoster(url))
+                      }
+                    />
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={formPoster}
+                  onChange={(e) => setFormPoster(e.target.value)}
+                  placeholder="/images/poster_01.jpg or https://..."
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                />
+                <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+                  {POSTER_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setFormPoster(preset)}
+                      className={`w-8 h-12 rounded overflow-hidden shrink-0 border-2 ${
+                        formPoster === preset
+                          ? 'border-[#fb954d]'
+                          : 'border-transparent opacity-65 hover:opacity-100'
+                      }`}
+                    >
+                      <img src={preset} alt="" className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1f293b]">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-[#fb954d]" />
+                    <span>Watch / Stream Link (External URL or Upload)</span>
+                  </label>
+                  <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                    <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                    <span>
+                      {uploadStatus?.target === 'stream'
+                        ? `Uploading ${uploadStatus.percent}%`
+                        : 'Upload Video'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                      className="sr-only"
+                      onChange={(e) =>
+                        void handleFileUpload(e, 'video', 'stream', (url) => {
+                          setFormStreamUrl(url);
+                          if (!formDownloadUrl.trim()) {
+                            setFormDownloadUrl(url);
+                          }
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={formStreamUrl}
+                  onChange={(e) => setFormStreamUrl(e.target.value)}
+                  placeholder="https://... (YouTube, MP4, stream URL) or /uploads/..."
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                    <span>Direct Download Link (File URL or Upload)</span>
+                  </label>
+                  <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                    <Upload className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                    <span>
+                      {uploadStatus?.target === 'download'
+                        ? `Uploading ${uploadStatus.percent}%`
+                        : 'Upload Direct File'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                      className="sr-only"
+                      onChange={(e) =>
+                        void handleFileUpload(e, 'video', 'download', (url) =>
+                          setFormDownloadUrl(url)
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={formDownloadUrl}
+                  onChange={(e) => setFormDownloadUrl(e.target.value)}
+                  placeholder="https://.../movie.mp4 or /uploads/..."
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-[#9aa5ba] mb-1">Synopsis</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={formSynopsis}
+                  onChange={(e) => setFormSynopsis(e.target.value)}
+                  className="w-full p-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                />
+              </div>
+
+              {formType === 'series' && (
+                <div className="sm:col-span-2 space-y-2.5 pt-2 border-t border-[#1f293b]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-white">
+                      Episodes ({formEpisodes.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormEpisodes((prev) => [
+                          ...prev,
+                          {
+                            number: prev.length + 1,
+                            title: `Episode ${prev.length + 1}`,
+                            duration: '45m',
+                            synopsis: 'New episode synopsis.',
+                            streamUrl: '',
+                            downloadUrl: '',
+                          },
+                        ])
+                      }
+                      className="text-xs font-medium text-[#fb954d] hover:text-[#fca86b]"
+                    >
+                      + Add Episode
+                    </button>
+                  </div>
+                  {formEpisodes.map((ep, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-xl bg-[#0e151f] border border-[#222d40] space-y-2"
+                    >
+                      <div className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          value={ep.title}
+                          onChange={(e) => {
+                            const next = [...formEpisodes];
+                            next[idx] = { ...ep, title: e.target.value };
+                            setFormEpisodes(next);
+                          }}
+                          placeholder="Episode title"
+                          className="col-span-7 h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-xs text-white"
+                        />
+                        <input
+                          type="text"
+                          value={ep.duration}
+                          onChange={(e) => {
+                            const next = [...formEpisodes];
+                            next[idx] = { ...ep, duration: e.target.value };
+                            setFormEpisodes(next);
+                          }}
+                          placeholder="45m"
+                          className="col-span-3 h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-xs text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormEpisodes((prev) =>
+                              prev
+                                .filter((_, i) => i !== idx)
+                                .map((item, i) => ({ ...item, number: i + 1 }))
+                            )
+                          }
+                          aria-label="Remove episode"
+                          className="col-span-2 h-9 rounded-lg bg-[#25171c] text-[#fca5a5] flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={ep.streamUrl ?? ''}
+                            onChange={(e) => {
+                              const next = [...formEpisodes];
+                              next[idx] = { ...ep, streamUrl: e.target.value };
+                              setFormEpisodes(next);
+                            }}
+                            placeholder="Episode stream link"
+                            className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-[11px] text-white"
+                          />
+                          <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
+                            <Upload className="w-3 h-3 text-[#fb954d]" />
+                            <span>
+                              {uploadStatus?.target === `ep-stream-${idx}`
+                                ? `${uploadStatus.percent}%`
+                                : 'Video'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                              className="sr-only"
+                              onChange={(e) =>
+                                void handleFileUpload(e, 'video', `ep-stream-${idx}`, (url) => {
+                                  setFormEpisodes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? {
+                                            ...item,
+                                            streamUrl: url,
+                                            downloadUrl: item.downloadUrl || url,
+                                          }
+                                        : item
+                                    )
+                                  );
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={ep.downloadUrl ?? ''}
+                            onChange={(e) => {
+                              const next = [...formEpisodes];
+                              next[idx] = { ...ep, downloadUrl: e.target.value };
+                              setFormEpisodes(next);
+                            }}
+                            placeholder="Episode direct download link"
+                            className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-[11px] text-white"
+                          />
+                          <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
+                            <Upload className="w-3 h-3 text-[#6ee7b7]" />
+                            <span>
+                              {uploadStatus?.target === `ep-dl-${idx}`
+                                ? `${uploadStatus.percent}%`
+                                : 'Direct'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                              className="sr-only"
+                              onChange={(e) =>
+                                void handleFileUpload(e, 'video', `ep-dl-${idx}`, (url) => {
+                                  setFormEpisodes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, downloadUrl: url } : item
+                                    )
+                                  );
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={Boolean(uploadStatus)}
+              className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              <Check className="w-4 h-4" />
+              <span>{editingItem ? 'Save Changes' : 'Create Title'}</span>
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
