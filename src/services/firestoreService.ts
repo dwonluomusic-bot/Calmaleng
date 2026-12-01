@@ -850,6 +850,53 @@ export async function adminUpdatePaymentSettings(
   }
 }
 
+export interface PesapalCredentialStatus {
+  configured: boolean;
+  source: 'admin' | 'environment' | 'none';
+}
+
+async function getAdminApiHeaders(): Promise<HeadersInit> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in as an admin to manage Pesapal credentials.');
+  return { Authorization: `Bearer ${await user.getIdToken()}` };
+}
+
+export async function fetchPesapalCredentialStatus(): Promise<PesapalCredentialStatus> {
+  const response = await fetch('/api/admin/pesapal/credentials', {
+    headers: await getAdminApiHeaders(),
+  });
+  const data = (await response.json().catch(() => ({}))) as Partial<PesapalCredentialStatus> & {
+    error?: string;
+  };
+  if (!response.ok) throw new Error(data.error || 'Unable to check Pesapal credential status.');
+  return {
+    configured: Boolean(data.configured),
+    source: data.source === 'admin' || data.source === 'environment' ? data.source : 'none',
+  };
+}
+
+export async function savePesapalCredentials(
+  consumerKey: string,
+  consumerSecret: string
+): Promise<PesapalCredentialStatus> {
+  const response = await fetch('/api/admin/pesapal/credentials', {
+    method: 'PUT',
+    headers: {
+      ...(await getAdminApiHeaders()),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ consumerKey, consumerSecret }),
+  });
+  const data = (await response.json().catch(() => ({}))) as Partial<PesapalCredentialStatus> & {
+    error?: string;
+  };
+  if (!response.ok) throw new Error(data.error || 'Unable to save Pesapal credentials.');
+  return {
+    configured: Boolean(data.configured),
+    source: data.source === 'admin' || data.source === 'environment' ? data.source : 'none',
+  };
+}
+
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const MAX_CLOUD_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB

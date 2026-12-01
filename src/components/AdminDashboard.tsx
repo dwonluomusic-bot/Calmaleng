@@ -38,6 +38,7 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   DEFAULT_PAYMENT_BACKEND_URL,
   DEFAULT_UGANDA_PRICES,
+  fetchPesapalCredentialStatus,
   deleteCatalogItem,
   deleteStorageAsset,
   fetchR2Status,
@@ -47,6 +48,7 @@ import {
   listFirebaseStorageObjects,
   R2Status,
   sanitizeHttpsBackendUrl,
+  savePesapalCredentials,
   seedDefaultCatalog,
   StorageAssetRecord,
   SubscriptionRecord,
@@ -138,6 +140,12 @@ export function AdminDashboard({
   // Payment Backend Settings State
   const [paymentUrlDraft, setPaymentUrlDraft] = useState(paymentBackendUrl);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [pesapalKeyDraft, setPesapalKeyDraft] = useState('');
+  const [pesapalSecretDraft, setPesapalSecretDraft] = useState('');
+  const [pesapalCredentialStatus, setPesapalCredentialStatus] = useState<{
+    configured: boolean;
+    source: 'admin' | 'environment' | 'none';
+  } | null>(null);
 
   useEffect(() => {
     setPriceDrafts({
@@ -151,6 +159,23 @@ export function AdminDashboard({
   useEffect(() => {
     setPaymentUrlDraft(paymentBackendUrl);
   }, [paymentBackendUrl]);
+
+  useEffect(() => {
+    if (section !== 'settings') return;
+    let active = true;
+    void fetchPesapalCredentialStatus()
+      .then((status) => {
+        if (active) setPesapalCredentialStatus(status);
+      })
+      .catch((err) => {
+        if (active) {
+          setErrorBanner(err instanceof Error ? err.message : 'Unable to check Pesapal credentials.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [section]);
 
   // Catalog Create / Edit Form Modal State
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
@@ -501,6 +526,24 @@ export function AdminDashboard({
           ? 'Payment backend link updated for Uganda pass checkout and verification.'
           : 'Payment backend link cleared; server default Pesapal URL will be used.'
       );
+    });
+  };
+
+  const handleSavePesapalCredentials = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorBanner(null);
+    setPaymentNotice(null);
+    if (!pesapalKeyDraft.trim() || !pesapalSecretDraft.trim()) {
+      setErrorBanner('Enter both Pesapal API keys.');
+      return;
+    }
+
+    await runAction('Encrypting and saving Pesapal keys...', async () => {
+      const status = await savePesapalCredentials(pesapalKeyDraft, pesapalSecretDraft);
+      setPesapalCredentialStatus(status);
+      setPesapalKeyDraft('');
+      setPesapalSecretDraft('');
+      setPaymentNotice('Pesapal API keys saved securely. The secret is never shown again.');
     });
   };
 
@@ -1727,6 +1770,78 @@ export function AdminDashboard({
                   >
                     <Check className="w-4 h-4" />
                     <span>Save Backend Link</span>
+                  </button>
+                </div>
+              </form>
+
+              <form
+                onSubmit={handleSavePesapalCredentials}
+                className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">Pesapal API credentials</h3>
+                    <p className="text-[11px] text-[#7c869a] mt-1">
+                      Add or rotate the Pesapal consumer key and secret. Credentials are encrypted before storage and never returned to the browser.
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-[#2a364d] bg-[#0f1622] px-2.5 py-1 text-[10px] text-[#b7c0d1]">
+                    {pesapalCredentialStatus === null
+                      ? 'Checking status'
+                      : pesapalCredentialStatus.source === 'admin'
+                      ? 'Admin keys active'
+                      : pesapalCredentialStatus.source === 'environment'
+                      ? 'Server keys active'
+                      : 'Not configured'}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="pesapal-consumer-key" className="text-xs font-medium text-white">
+                      Consumer key
+                    </label>
+                    <input
+                      id="pesapal-consumer-key"
+                      type="text"
+                      autoComplete="off"
+                      maxLength={512}
+                      required
+                      value={pesapalKeyDraft}
+                      onChange={(e) => setPesapalKeyDraft(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="pesapal-consumer-secret" className="text-xs font-medium text-white">
+                      Consumer secret
+                    </label>
+                    <input
+                      id="pesapal-consumer-secret"
+                      type="password"
+                      autoComplete="new-password"
+                      maxLength={512}
+                      required
+                      value={pesapalSecretDraft}
+                      onChange={(e) => setPesapalSecretDraft(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f293b] pt-3">
+                  <p className="text-[10px] text-[#7c869a]">
+                    {pesapalCredentialStatus?.configured
+                      ? 'Saving replaces the active credentials.'
+                      : 'Both keys are required to activate Pesapal checkout.'}
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={Boolean(busyMessage)}
+                    className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Save Pesapal keys</span>
                   </button>
                 </div>
               </form>
