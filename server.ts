@@ -146,13 +146,162 @@ async function getLivePaymentBackendUrl(): Promise<string> {
   }
 }
 
-function getPesapalCredentials(): { consumerKey: string; consumerSecret: string } | null {
-  const consumerKey = process.env.PESAPAL_CONSUMER_KEY?.trim();
-  const consumerSecret = process.env.PESAPAL_CONSUMER_SECRET?.trim();
-  if (!consumerKey || !consumerSecret) {
+interface PesapalCredentials {
+  consumerKey: string;
+  consumerSecret: string;
+}
+
+interface PesapalCredentialState {
+  credentials: PesapalCredentials | null;
+  source: 'admin' | 'environment' | 'none';
+  expiresAt: number;
+}
+
+let cachedPesapalCredentialState: PesapalCredentialState | null = null;
+
+function getSupabaseServiceConfig(): { url: string; key: string } | null {
+  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  if (!url || !key) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') return null;
+    return { url: parsed.origin, key };
+  } catch {
     return null;
   }
-  return { consumerKey, consumerSecret };
+}
+
+function getPesapalEncryptionKey(): Buffer {
+  const { key } = getSupabaseServiceConfig() || {};
+  if (!key) throw new Error('Secure payment credential storage is not configured.');
+  return Buffer.from(
+    crypto.hkdfSync('sha256', Buffer.from(key), 'calmaleng-pesapal-credentials-v1', 'aes-256-gcm', 32)
+  );
+}
+
+function encryptPesapalCredentials(credentials: PesapalCredentials): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getPesapalEncryptionKey(), iv);
+  cipher.setAAD(Buffer.from('payment-gateway:pesapal:v1'));
+  const encrypted = Buffer.concat([
+    cipher.update(JSON.stringify(credentials), 'utf8'),
+    cipher.final(),
+  ]);
+  return JSON.stringify({
+    version: 1,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64'),
+  });
+}
+
+function decryptPesapalCredentials(payload: string): PesapalCredentials {
+  const value = JSON.parse(payload) as {
+    version?: number;
+    iv?: string;
+    tag?: string;
+    data?: string;
+  };
+  if (value.version !== 1 || !value.iv || !value.tag || !value.data) {
+    throw new Error('Stored Pesapal credentials have an unsupported format.');
+  }
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    getPesapalEncryptionKey(),
+    Buffer.from(value.iv, 'base64')
+  );
+  decipher.setAAD(Buffer.from('payment-gateway:pesapal:v1'));
+  decipher.setAuthTag(Buffer.from(value.tag, 'base64'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(value.data, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
+  const credentials = JSON.parse(decrypted) as Partial<PesapalCredentials>;
+  if (!credentials.consumerKey || !credentials.consumerSecret) {
+    throw new Error('Stored Pesapal credentials are incomplete.');
+  }
+  return {
+    consumerKey: credentials.consumerKey,
+    consumerSecret: credentials.consumerSecret,
+  };
+}
+
+async function readStoredPesapalCredentials(): Promise<PesapalCredentials | null> {
+  const config = getSupabaseServiceConfig();
+  if (!config) return null;
+  const url = new URL('/rest/v1/payment_gateway_secrets', config.url);
+  url.searchParams.set('provider', 'eq.pesapal');
+  url.searchParams.set('select', 'encrypted_credentials');
+  url.searchParams.set('limit', '1');
+  const response = await fetch(url, {
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) throw new Error('Unable to read secure payment settings.');
+  const rows = (await response.json()) as Array<{ encrypted_credentials?: string }>;
+  const payload = rows[0]?.encrypted_credentials;
+  return typeof payload === 'string' ? decryptPesapalCredentials(payload) : null;
+}
+
+async function getPesapalCredentialState(): Promise<PesapalCredentialState> {
+  if (cachedPesapalCredentialState && cachedPesapalCredentialState.expiresAt > Date.now()) {
+    return cachedPesapalCredentialState;
+  }
+
+  const envKey = process.env.PESAPAL_CONSUMER_KEY?.trim();
+  const envSecret = process.env.PESAPAL_CONSUMER_SECRET?.trim();
+  const envCredentials = envKey && envSecret
+    ? { consumerKey: envKey, consumerSecret: envSecret }
+    : null;
+
+  try {
+    const adminCredentials = await readStoredPesapalCredentials();
+    cachedPesapalCredentialState = {
+      credentials: adminCredentials || envCredentials,
+      source: adminCredentials ? 'admin' : envCredentials ? 'environment' : 'none',
+      expiresAt: Date.now() + 30_000,
+    };
+  } catch {
+    cachedPesapalCredentialState = {
+      credentials: envCredentials,
+      source: envCredentials ? 'environment' : 'none',
+      expiresAt: Date.now() + 5_000,
+    };
+  }
+  return cachedPesapalCredentialState;
+}
+
+async function savePesapalCredentials(credentials: PesapalCredentials, updatedBy: string): Promise<void> {
+  const config = getSupabaseServiceConfig();
+  if (!config) throw new Error('Secure payment credential storage is not configured.');
+  const url = new URL('/rest/v1/payment_gateway_secrets?on_conflict=provider', config.url);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify({
+      provider: 'pesapal',
+      encrypted_credentials: encryptPesapalCredentials(credentials),
+      updated_by: updatedBy,
+      updated_at: new Date().toISOString(),
+    }),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) throw new Error('Unable to save Pesapal credentials securely.');
+  cachedPesapalCredentialState = {
+    credentials,
+    source: 'admin',
+    expiresAt: Date.now() + 30_000,
+  };
 }
 
 interface R2Config {
@@ -527,7 +676,7 @@ async function getLiveUgandaPlanCatalog(): Promise<
 }
 
 async function requestPesapalToken(baseUrl: string): Promise<string> {
-  const creds = getPesapalCredentials();
+  const { credentials: creds } = await getPesapalCredentialState();
   if (!creds) {
     throw new Error(
       'Pesapal API credentials are not configured. Add PESAPAL_CONSUMER_KEY and PESAPAL_CONSUMER_SECRET in Secrets.'
@@ -1333,15 +1482,60 @@ async function startServer() {
   });
 
   app.get('/api/pesapal/config-status', async (_req: Request, res: Response) => {
-    const creds = getPesapalCredentials();
+    const credentialState = await getPesapalCredentialState();
     const backendUrl = await getLivePaymentBackendUrl();
     const isCustomBackend = !isPesapalHost(backendUrl);
     res.json({
-      configured: Boolean(creds) || isCustomBackend,
+      configured: Boolean(credentialState.credentials) || isCustomBackend,
       env: (process.env.PESAPAL_ENV || 'live').toLowerCase(),
       backendUrl,
       isCustomBackend,
     });
+  });
+
+  app.get('/api/admin/pesapal/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const state = await getPesapalCredentialState();
+      res.json({ configured: Boolean(state.credentials), source: state.source });
+    } catch {
+      res.status(503).json({ error: 'Unable to read Pesapal credential status.' });
+    }
+  });
+
+  app.put('/api/admin/pesapal/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const body = req.body as { consumerKey?: unknown; consumerSecret?: unknown };
+      const consumerKey = typeof body?.consumerKey === 'string' ? body.consumerKey.trim() : '';
+      const consumerSecret = typeof body?.consumerSecret === 'string' ? body.consumerSecret.trim() : '';
+      if (!consumerKey || !consumerSecret || consumerKey.length > 512 || consumerSecret.length > 512) {
+        res.status(400).json({ error: 'Enter both Pesapal keys (maximum 512 characters each).' });
+        return;
+      }
+
+      await savePesapalCredentials({ consumerKey, consumerSecret }, authResult.user.uid);
+      res.json({ configured: true, source: 'admin' });
+    } catch {
+      res.status(503).json({ error: 'Unable to save Pesapal credentials securely.' });
+    }
   });
 
   app.post('/api/pesapal/submit-order', async (req: Request, res: Response) => {
