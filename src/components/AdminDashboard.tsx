@@ -122,6 +122,7 @@ export function AdminDashboard({
   const [uploadBackendChoice, setUploadBackendChoice] = useState<'auto' | 'r2' | 'firebase'>('auto');
   const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
   const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
+  const [confirmDeleteSubscriptionId, setConfirmDeleteSubscriptionId] = useState<string | null>(null);
 
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -557,6 +558,16 @@ export function AdminDashboard({
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
+  const sectionDescriptions: Record<AdminSection, string> = {
+    overview: 'A live snapshot of your catalog, members, and Uganda pass sales.',
+    catalog: 'Publish and maintain the films and series available to your audience.',
+    storage: 'Manage video and poster files across your connected storage providers.',
+    users: 'Review member access, account roles, and subscription passes.',
+    payments: 'Monitor pass records and manage subscription access.',
+    pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
+    settings: 'Configure payment services and secure provider credentials.',
+  };
+
   return (
     <div className="fixed inset-0 z-50 h-dvh w-full bg-[#0d131d] text-white flex flex-col lg:flex-row overflow-hidden">
       {/* Desktop Sidebar */}
@@ -583,8 +594,9 @@ export function AdminDashboard({
                 <button
                   key={id}
                   type="button"
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => setSection(id)}
-                  className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium transition-colors ${
+                  className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
                     active
                       ? 'bg-[#1c2538] text-white border border-[#2d3b59]'
                       : 'text-[#8e98ad] hover:text-white hover:bg-[#161f2f]'
@@ -652,15 +664,16 @@ export function AdminDashboard({
         </header>
 
         {/* Mobile Section Switcher */}
-        <div className="lg:hidden flex overflow-x-auto bg-[#111824] border-b border-[#1e2738] shrink-0">
+        <nav className="lg:hidden flex overflow-x-auto bg-[#111824] border-b border-[#1e2738] shrink-0" aria-label="Admin sections">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active = section === id;
             return (
               <button
                 key={id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setSection(id)}
-                className={`flex-1 min-w-[72px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap ${
+                className={`flex-none min-w-[76px] px-3 min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#fb954d] ${
                   active
                     ? 'border-[#fb954d] text-white bg-[#172030]'
                     : 'border-transparent text-[#7c869a]'
@@ -671,10 +684,24 @@ export function AdminDashboard({
               </button>
             );
           })}
-        </div>
+        </nav>
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex flex-col gap-1 border-b border-[#1e2738] pb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#fb954d]">
+                CALMALENG.NET · ADMIN
+              </p>
+              <h1 className="mt-1 text-2xl font-bold tracking-tight text-white capitalize sm:text-3xl">
+                {section}
+              </h1>
+            </div>
+            <p className="max-w-xl text-sm leading-relaxed text-[#9aa5ba]">
+              {sectionDescriptions[section]}
+            </p>
+          </div>
+
           {(errorBanner || syncError) && (
             <div className="p-3.5 rounded-xl bg-[#2a151b] border border-[#ef4444]/40 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
               <span>{errorBanner || syncError}</span>
@@ -1544,18 +1571,40 @@ export function AdminDashboard({
                                   Revoke
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  runAction('Deleting record...', () =>
-                                    adminDeleteSubscription(sub.id)
-                                  )
-                                }
-                                aria-label="Delete subscription record"
-                                className="h-8 px-2 rounded-lg bg-[#25171c] text-[#fca5a5] hover:bg-[#351f26]"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {confirmDeleteSubscriptionId === sub.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <span className="sr-only">Confirm deletion of {sub.userEmail}&apos;s subscription record</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Deleting record...', async () => {
+                                        await adminDeleteSubscription(sub.id);
+                                        setConfirmDeleteSubscriptionId(null);
+                                      })
+                                    }
+                                    className="h-8 px-2 rounded-lg bg-[#dc2626] text-white hover:bg-[#ef4444]"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteSubscriptionId(null)}
+                                    aria-label="Cancel deleting subscription record"
+                                    className="h-8 px-2 rounded-lg bg-[#1a2436] text-[#b7c0d1] hover:bg-[#233048]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSubscriptionId(sub.id)}
+                                  aria-label={`Delete subscription record for ${sub.userEmail}`}
+                                  className="h-8 px-2 rounded-lg bg-[#25171c] text-[#fca5a5] hover:bg-[#351f26]"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
