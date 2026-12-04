@@ -18,8 +18,8 @@
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
   --color-panel: var(--panel);
-  --font-sans: 'Plus Jakarta Sans', sans-serif;
-  --font-display: 'Outfit', sans-serif;
+  --font-sans: var(--app-font-sans, 'Plus Jakarta Sans', sans-serif);
+  --font-display: var(--app-font-display, 'Outfit', sans-serif);
 }
 
 @layer base {
@@ -29,7 +29,7 @@
     min-height: 100dvh;
     background-color: var(--background);
     color: var(--foreground);
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: var(--app-font-sans, 'Plus Jakarta Sans'), -apple-system, BlinkMacSystemFont, sans-serif;
     overflow-x: hidden;
     -webkit-text-size-adjust: 100%;
   }
@@ -41,7 +41,7 @@
 }
 
 .font-display {
-  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  font-family: var(--app-font-display, 'Outfit'), 'Plus Jakarta Sans', sans-serif;
 }
 
 ::-webkit-scrollbar {

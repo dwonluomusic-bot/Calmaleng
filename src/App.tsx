@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect, type CSSProperties } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   CATALOG_ITEMS,
@@ -7,7 +7,13 @@ import {
 } from './data/catalog';
 import { auth } from './firebase';
 import {
+  DEFAULT_SITE_APPEARANCE,
+  SITE_FONT_PRESETS,
+  SiteAppearanceSettings,
+} from './data/siteAppearance';
+import {
   activateUgandaSubscription,
+  adminUpdateSiteAppearance,
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
   DEFAULT_PAYMENT_BACKEND_URL,
@@ -16,6 +22,7 @@ import {
   StorageAssetRecord,
   SubscriptionRecord,
   subscribeToAdminStatus,
+  subscribeToSiteAppearance,
   subscribeToAllSubscriptions,
   subscribeToAllUsers,
   subscribeToCatalog,
@@ -61,6 +68,7 @@ export default function App() {
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
   const [pricing, setPricing] = useState<Record<UgandaPlanId, number>>(DEFAULT_UGANDA_PRICES);
   const [paymentBackendUrl, setPaymentBackendUrl] = useState<string>(DEFAULT_PAYMENT_BACKEND_URL);
+  const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
   // Subscribe to public Firestore catalog & live Uganda pricing
   useEffect(() => {
@@ -81,9 +89,14 @@ export default function App() {
         setPricing(DEFAULT_UGANDA_PRICES);
       }
     );
+    const unsubAppearance = subscribeToSiteAppearance(
+      setSiteAppearance,
+      () => setSiteAppearance(DEFAULT_SITE_APPEARANCE)
+    );
     return () => {
       unsubCatalog();
       unsubPricing();
+      unsubAppearance();
     };
   }, []);
 
@@ -196,12 +209,7 @@ export default function App() {
     });
   }, [authReady, currentUser, isAdmin, firestoreCatalog]);
 
-  const catalogItems = useMemo(() => {
-    if (firestoreCatalog && firestoreCatalog.length > 0) {
-      return firestoreCatalog;
-    }
-    return CATALOG_ITEMS;
-  }, [firestoreCatalog]);
+  const catalogItems = useMemo(() => firestoreCatalog ?? CATALOG_ITEMS, [firestoreCatalog]);
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
   const activeSelectedItem = useMemo(() => {
@@ -321,7 +329,13 @@ export default function App() {
   }, [authReady, currentUser, pricing]);
 
   return (
-    <div className="min-h-dvh w-full bg-background text-foreground flex flex-col font-sans">
+    <div
+      className="min-h-dvh w-full bg-background text-foreground flex flex-col font-sans"
+      style={{
+        '--app-font-sans': SITE_FONT_PRESETS[siteAppearance.fontStyle].body,
+        '--app-font-display': SITE_FONT_PRESETS[siteAppearance.fontStyle].display,
+      } as CSSProperties}
+    >
       <Header
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -344,6 +358,8 @@ export default function App() {
       <BottomNav
         activeTab={activeTab}
         isLoginOpen={isAuthOpen}
+        labels={siteAppearance.navigationLabels}
+        navigationStyle={siteAppearance.navigationStyle}
         onSelectTab={handleSelectTab}
       />
 
@@ -398,6 +414,10 @@ export default function App() {
           storageAssets={storageAssets}
           prices={pricing}
           paymentBackendUrl={paymentBackendUrl}
+          siteAppearance={siteAppearance}
+          onSaveSiteAppearance={(settings) =>
+            adminUpdateSiteAppearance(settings, currentUser.uid)
+          }
           syncError={adminSyncError}
           onClose={() => setIsAdminOpen(false)}
         />
