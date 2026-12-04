@@ -30,13 +30,17 @@ export function Header({
         <button
           type="button"
           onClick={onLogoClick}
-          className="flex items-center shrink-0 min-h-[44px] min-w-[44px] justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#13b981] rounded-lg"
-          aria-label="CALMALENG.NET Home"
+          className="flex items-center shrink-0 min-h-[44px] min-w-12 justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#13b981] rounded-lg"
+          aria-label="Wanluo Movies Home"
         >
           <img
-            src="/images/logo.jpg"
-            alt="CALMALENG.NET"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover ring-1 ring-[#758078]/25 shrink-0"
+            src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/file_000000005a3c820ea58926a6e3bcd782-YRM0jLxKp2GE2lRcXcFamm3DAVQWaR.png"
+            alt="Wanluo Movies logo"
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = '/images/wanluo-movies-logo.png';
+            }}
+            className="w-12 h-12 object-contain shrink-0"
           />
         </button>
 

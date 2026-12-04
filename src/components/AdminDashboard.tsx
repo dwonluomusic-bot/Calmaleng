@@ -564,9 +564,13 @@ export function AdminDashboard({
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <img
-              src="/images/logo.jpg"
-              alt="CALMALENG.NET"
-              className="w-8 h-8 rounded-full object-cover ring-1 ring-white/15"
+              src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/file_000000005a3c820ea58926a6e3bcd782-YRM0jLxKp2GE2lRcXcFamm3DAVQWaR.png"
+              alt="Wanluo Movies logo"
+              onError={(event) => {
+                event.currentTarget.onerror = null;
+                event.currentTarget.src = '/images/wanluo-movies-logo.png';
+              }}
+              className="w-12 h-12 shrink-0 object-contain"
             />
             <div className="min-w-0">
               <p className="font-display text-sm font-bold tracking-tight truncate">
