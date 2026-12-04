@@ -5,11 +5,12 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   User,
 } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth, googleProvider } from '../firebase';
 import { updateUserDisplayName } from '../services/firestoreService';
 
 interface AuthModalProps {
@@ -39,7 +40,7 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in must be enabled in Firebase Console under Authentication > Sign-in method.';
+      return 'This sign-in method must be enabled in Firebase Console under Authentication > Sign-in method.';
     default:
       return err instanceof Error ? err.message : 'Unable to complete authentication.';
   }
@@ -70,6 +71,26 @@ export function AuthModal({
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setNotice('');
+    setIsLoading(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      onClose();
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code !== 'auth/popup-closed-by-user') {
+        setError(mapFirebaseAuthError(err));
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleEmailAuth = async (e: FormEvent) => {
     e.preventDefault();
@@ -175,7 +196,7 @@ export function AuthModal({
             </h2>
             {!user && (
               <p className="text-xs text-[#8e98ad] mt-1">
-                Sign in with email and password to access your watchlist and pass.
+                Sign in with Google or email and password to access your watchlist and pass.
               </p>
             )}
           </div>
@@ -236,6 +257,21 @@ export function AuthModal({
           </div>
         ) : (
           <div className="space-y-4">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={handleGoogleSignIn}
+              className="w-full h-11 rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#101721] text-sm font-semibold inline-flex items-center justify-center transition-colors active:scale-[0.98]"
+            >
+              Continue with Google
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="h-px flex-1 bg-[#222c3f]" />
+              <span className="text-[11px] font-medium text-[#6d778a]">or with email</span>
+              <div className="h-px flex-1 bg-[#222c3f]" />
+            </div>
+
             {/* Sign In / Create Account Mode Switcher */}
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0e151f] border border-[#20293b]">
               <button

@@ -8,8 +8,8 @@ import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 
-const firebaseProjectId = process.env.VITE_FIREBASE_PROJECT_ID || '';
-const firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || '';
+const firebaseProjectId = 'wan-luo';
+const firebaseApiKey = process.env.apiKey || process.env.VITE_FIREBASE_API_KEY || '';
 const firebaseDatabaseId = process.env.VITE_FIREBASE_DATABASE_ID || '(default)';
 
 const __filename = fileURLToPath(import.meta.url);

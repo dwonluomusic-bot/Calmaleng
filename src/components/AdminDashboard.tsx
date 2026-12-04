@@ -1062,7 +1062,7 @@ export function AdminDashboard({
                   <span>{storageFallbackNotice}</span>
                   <div className="flex items-center gap-2 shrink-0">
                     <a
-                      href={`https://console.firebase.google.com/project/${import.meta.env.VITE_FIREBASE_PROJECT_ID}/storage`}
+                      href="https://console.firebase.google.com/project/wan-luo/storage"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="h-8 px-3 rounded-lg bg-[#fb954d] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
