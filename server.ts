@@ -1,5 +1,7 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'crypto';
+
+dotenv.config({ path: ['.env.development.local', '.env'] });
 import express, { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -256,8 +258,8 @@ async function getPesapalCredentialState(): Promise<PesapalCredentialState> {
     return cachedPesapalCredentialState;
   }
 
-  const envKey = process.env.PESAPAL_CONSUMER_KEY?.trim();
-  const envSecret = process.env.PESAPAL_CONSUMER_SECRET?.trim();
+  const envKey = (process.env.PESAPAL_CONSUMER_KEY || process.env.API_KEY_3)?.trim();
+  const envSecret = (process.env.PESAPAL_CONSUMER_SECRET || process.env.API_KEY_2_2)?.trim();
   const envCredentials = envKey && envSecret
     ? { consumerKey: envKey, consumerSecret: envSecret }
     : null;
