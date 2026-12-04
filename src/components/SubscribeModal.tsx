@@ -150,11 +150,20 @@ export function SubscribeModal({
         body: JSON.stringify({ planId: currentPlan.id }),
       });
 
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         redirectUrl?: string;
         orderTrackingId?: string;
         error?: string;
-      };
+      } | null;
+
+      if (!data) {
+        setError(
+          res.status === 404
+            ? 'Checkout is temporarily unavailable. Please try again later.'
+            : 'Checkout returned an unexpected response. Please try again.'
+        );
+        return;
+      }
 
       if (!res.ok || !data.redirectUrl || !data.orderTrackingId) {
         setError(data.error || 'Could not start Pesapal checkout.');
