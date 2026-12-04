@@ -1,5 +1,7 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'crypto';
+
+dotenv.config({ path: ['.env.development.local', '.env'] });
 import express, { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
