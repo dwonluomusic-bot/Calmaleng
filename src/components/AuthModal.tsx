@@ -2,9 +2,11 @@ import { FormEvent, useEffect, useState } from 'react';
 import { X, Shield, LogOut, Eye, EyeOff, Mail } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   User,
@@ -34,12 +36,20 @@ function mapFirebaseAuthError(err: unknown): string {
       return 'Incorrect email or password.';
     case 'auth/email-already-in-use':
       return 'An account with this email already exists. Try signing in.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account with this email already exists. Sign in with your existing method first.';
     case 'auth/weak-password':
       return 'Password must be at least 6 characters long.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in window. Allow pop-ups and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'The Google sign-in window was closed before completion.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for sign-in. Add it in Firebase Console under Authentication > Settings > Authorized domains.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in must be enabled in Firebase Console under Authentication > Sign-in method.';
+      return 'This sign-in method must be enabled in Firebase Console under Authentication > Sign-in method.';
     default:
       return err instanceof Error ? err.message : 'Unable to complete authentication.';
   }
@@ -101,6 +111,22 @@ export function AuthModal({
         void sendEmailVerification(cred.user).catch(() => undefined);
         onClose();
       }
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setNotice('');
+    setIsLoading(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
+      onClose();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -268,6 +294,27 @@ export function AuthModal({
               >
                 Create Account
               </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={handleGoogleSignIn}
+              className="w-full h-11 rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-slate-900 text-sm font-semibold inline-flex items-center justify-center gap-2.5 transition-colors"
+            >
+              <svg aria-hidden="true" viewBox="0 0 48 48" className="w-5 h-5">
+                <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.7c3.9-3.6 6-8.8 6-15Z" />
+                <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.7-5.1c-1.8 1.2-4 1.9-6.8 1.9-5.2 0-9.6-3.5-11.2-8.2H5.9v5.2A20 20 0 0 0 24 44Z" />
+                <path fill="#FBBC05" d="M12.8 27.7a12 12 0 0 1 0-7.4v-5.2H5.9a20 20 0 0 0 0 17.8l6.9-5.2Z" />
+                <path fill="#EA4335" d="M24 12.1c3 0 5.7 1 7.8 3.1l5.9-5.9C34.1 6 29.5 4 24 4A20 20 0 0 0 5.9 15.1l6.9 5.2c1.6-4.7 6-8.2 11.2-8.2Z" />
+              </svg>
+              <span>Continue with Google</span>
+            </button>
+
+            <div className="flex items-center gap-3" aria-hidden="true">
+              <span className="h-px flex-1 bg-[#2a3447]" />
+              <span className="text-[10px] font-semibold tracking-[0.18em] text-[#7c869a]">OR USE EMAIL</span>
+              <span className="h-px flex-1 bg-[#2a3447]" />
             </div>
 
             <form onSubmit={handleEmailAuth} className="space-y-3">
