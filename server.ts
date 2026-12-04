@@ -256,8 +256,8 @@ async function getPesapalCredentialState(): Promise<PesapalCredentialState> {
     return cachedPesapalCredentialState;
   }
 
-  const envKey = process.env.PESAPAL_CONSUMER_KEY?.trim();
-  const envSecret = process.env.PESAPAL_CONSUMER_SECRET?.trim();
+  const envKey = (process.env.PESAPAL_CONSUMER_KEY || process.env.API_KEY_4 || '').trim();
+  const envSecret = (process.env.PESAPAL_CONSUMER_SECRET || process.env.API_KEY_2_3 || '').trim();
   const envCredentials = envKey && envSecret
     ? { consumerKey: envKey, consumerSecret: envSecret }
     : null;
@@ -682,7 +682,7 @@ async function requestPesapalToken(baseUrl: string): Promise<string> {
   const { credentials: creds } = await getPesapalCredentialState();
   if (!creds) {
     throw new Error(
-      'Pesapal API credentials are not configured. Add PESAPAL_CONSUMER_KEY and PESAPAL_CONSUMER_SECRET in Secrets.'
+      'Pesapal API credentials are not configured. Set PESAPAL_CONSUMER_KEY and PESAPAL_CONSUMER_SECRET, or provide API_KEY_4 and API_KEY_2_3.'
     );
   }
 
