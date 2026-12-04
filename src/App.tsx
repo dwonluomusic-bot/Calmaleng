@@ -204,6 +204,10 @@ export default function App() {
   }, [firestoreCatalog]);
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
+  const availableGenres = useMemo(
+    () => [...new Set(catalogItems.map((item) => item.genre))].sort((a, b) => a.localeCompare(b)),
+    [catalogItems]
+  );
   const activeSelectedItem = useMemo(() => {
     if (!selectedItem) return null;
     return catalogItems.find((c) => c.id === selectedItem.id) ?? selectedItem;
@@ -274,8 +278,6 @@ export default function App() {
   const activeLabel = useMemo(() => {
     const parts: string[] = [];
     if (showWatchlistOnly) parts.push('My Saved List');
-    else if (activeTab === 'movies') parts.push('Movies');
-    else if (activeTab === 'series') parts.push('Series');
     if (selectedGenre !== 'All') parts.push(selectedGenre);
     if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
     if (parts.length === 0) return undefined;
@@ -321,7 +323,7 @@ export default function App() {
   }, [authReady, currentUser, pricing]);
 
   return (
-    <div className="min-h-dvh w-full bg-[#101721] text-white flex flex-col">
+    <div className="min-h-dvh w-full bg-[#080c09] text-[#e8efea] flex flex-col">
       <Header
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -339,6 +341,10 @@ export default function App() {
         onSelectItem={setSelectedItem}
         onResetFilters={handleResetFilters}
         activeLabel={activeLabel}
+        activeTab={activeTab}
+        selectedGenre={selectedGenre}
+        genres={availableGenres}
+        onSelectGenre={setSelectedGenre}
       />
 
       <BottomNav
