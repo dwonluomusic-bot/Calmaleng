@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
 import { SiteAppearanceSettings as SiteAppearancePanel } from './SiteAppearanceSettings';
+import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
 import {
   adminDeleteSubscription,
@@ -581,9 +582,14 @@ export function AdminDashboard({
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <img
-              src="/images/logo.jpg"
-              alt="CALMALENG.NET"
-              className="w-8 h-8 rounded-full object-cover ring-1 ring-white/15"
+              src={BRAND_LOGO_SOURCE}
+              onError={(event) => {
+                event.currentTarget.onerror = null;
+                event.currentTarget.src = BRAND_LOGO_FALLBACK;
+              }}
+              alt="Wanluo Movies logo"
+              decoding="async"
+              className="h-12 w-12 shrink-0 rounded-lg object-contain"
             />
             <div className="min-w-0">
               <p className="font-display text-sm font-bold tracking-tight truncate">
