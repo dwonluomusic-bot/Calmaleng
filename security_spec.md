@@ -1,4 +1,4 @@
-# CALMALENG.NET Firestore Security Specification
+# wanluomovies Firestore Security Specification
 
 ## Data Invariants
 1. **Public Read / Admin Write Catalog**: Anyone may view `/catalog/{itemId}`, while only verified administrators (`isAdmin()`) may create, update, or delete catalog items.

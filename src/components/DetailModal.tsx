@@ -268,7 +268,7 @@ export function DetailModal({
       )}`;
     } else if (rawUrl.startsWith('/api/media/r2/')) {
       const sep = rawUrl.includes('?') ? '&' : '?';
-      href = `${rawUrl}${sep}download=1&name=${encodeURIComponent(safeTitle || 'calmaleng-media')}`;
+      href = `${rawUrl}${sep}download=1&name=${encodeURIComponent(safeTitle || 'wanluomovies-media')}`;
     } else {
       try {
         const parsed = new URL(rawUrl);
@@ -276,7 +276,7 @@ export function DetailModal({
           const decodedPath = decodeURIComponent(parsed.pathname);
           const extMatch = /\.(mp4|webm|mov|m4v|ogg|jpg|jpeg|png|webp)$/i.exec(decodedPath);
           const ext = extMatch ? extMatch[0].toLowerCase() : '.mp4';
-          const downloadFileName = `${safeTitle || 'calmaleng-media'}${ext}`;
+          const downloadFileName = `${safeTitle || 'wanluomovies-media'}${ext}`;
           parsed.searchParams.set(
             'response-content-disposition',
             `attachment; filename="${downloadFileName}"`
@@ -290,7 +290,7 @@ export function DetailModal({
 
     const link = document.createElement('a');
     link.href = href;
-    link.download = safeTitle || 'calmaleng-media';
+    link.download = safeTitle || 'wanluomovies-media';
     if (!isLocalServed) {
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
@@ -422,7 +422,7 @@ export function DetailModal({
                 Subscription Required
               </p>
               <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
-                Subscribe to CALMALENG.NET Pass to watch and download {item.title}.
+                Subscribe to wanluomovies Pass to watch and download {item.title}.
               </p>
               <button
                 type="button"

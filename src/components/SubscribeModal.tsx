@@ -204,7 +204,7 @@ export function SubscribeModal({
                 id="subscribe-modal-title"
                 className="font-display text-xl font-bold text-white"
               >
-                {checkoutUrl ? 'Pesapal Checkout' : 'CALMALENG.NET Pass'}
+                {checkoutUrl ? 'Pesapal Checkout' : 'wanluomovies Pass'}
               </h2>
               <p className="text-xs text-[#8e98ad] mt-1">
                 {checkoutUrl

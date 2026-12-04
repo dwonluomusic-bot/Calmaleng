@@ -2,7 +2,7 @@
   "entities": {
     "CatalogItem": {
       "title": "CatalogItem",
-      "description": "A movie or series entry displayed in the CALMALENG.NET streaming catalog.",
+      "description": "A movie or series entry displayed in the wanluomovies streaming catalog.",
       "type": "object",
       "properties": {
         "id": {

@@ -1656,7 +1656,7 @@ async function startServer() {
           id: merchantReference,
           currency: 'UGX',
           amount: plan.amountUgx,
-          description: `CALMALENG.NET ${plan.label}`,
+          description: `wanluomovies ${plan.label}`,
           callback_url: callbackUrl,
           notification_id: notificationId,
           billing_address: {
