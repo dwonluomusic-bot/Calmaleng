@@ -321,7 +321,7 @@ export default function App() {
   }, [authReady, currentUser, pricing]);
 
   return (
-    <div className="min-h-dvh w-full bg-[#101721] text-white flex flex-col">
+    <div className="min-h-dvh w-full bg-background text-foreground flex flex-col font-sans">
       <Header
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
