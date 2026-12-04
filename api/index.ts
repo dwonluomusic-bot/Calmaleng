@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { createServerApp } from '../server';
+import { createServerApp } from '../server.js';
 
 let appPromise: ReturnType<typeof createServerApp> | undefined;
 
