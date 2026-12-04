@@ -2,6 +2,8 @@ import { FormEvent, useEffect, useState } from 'react';
 import { X, Shield, LogOut, Eye, EyeOff, Mail } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -38,8 +40,16 @@ function mapFirebaseAuthError(err: unknown): string {
       return 'Password must be at least 6 characters long.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/account-exists-with-different-credential':
+      return 'This email already uses another sign-in method. Sign in with that method first.';
+    case 'auth/popup-closed-by-user':
+      return 'The Google sign-in window was closed before completing sign-in.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google sign-in window. Allow popups and try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for Firebase sign-in. Add it under Authentication > Settings in Firebase Console.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in must be enabled in Firebase Console under Authentication > Sign-in method.';
+      return 'Enable the requested sign-in provider in Firebase Console under Authentication > Sign-in method.';
     default:
       return err instanceof Error ? err.message : 'Unable to complete authentication.';
   }
@@ -101,6 +111,22 @@ export function AuthModal({
         void sendEmailVerification(cred.user).catch(() => undefined);
         onClose();
       }
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleAuth = async () => {
+    setError('');
+    setNotice('');
+    setIsLoading(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
+      onClose();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -175,7 +201,7 @@ export function AuthModal({
             </h2>
             {!user && (
               <p className="text-xs text-[#8e98ad] mt-1">
-                Sign in with email and password to access your watchlist and pass.
+                Sign in with Google or email to access your watchlist and pass.
               </p>
             )}
           </div>
@@ -268,6 +294,26 @@ export function AuthModal({
               >
                 Create Account
               </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleGoogleAuth()}
+              disabled={isLoading}
+              className="w-full h-11 rounded-xl bg-white hover:bg-[#f1f4f8] disabled:opacity-60 text-[#202124] text-sm font-semibold inline-flex items-center justify-center gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] focus-visible:ring-offset-2 focus-visible:ring-offset-[#131a26]"
+            >
+              <span aria-hidden="true" className="font-display text-lg font-bold text-[#4285f4]">
+                G
+              </span>
+              <span>{isLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+            </button>
+
+            <div className="flex items-center gap-3" aria-hidden="true">
+              <span className="h-px flex-1 bg-[#283247]" />
+              <span className="text-[11px] font-medium uppercase tracking-wider text-[#7c869a]">
+                or use email
+              </span>
+              <span className="h-px flex-1 bg-[#283247]" />
             </div>
 
             <form onSubmit={handleEmailAuth} className="space-y-3">
