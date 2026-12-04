@@ -19,7 +19,7 @@ export function BottomNav({ activeTab, isLoginOpen, onSelectTab }: BottomNavProp
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 inset-x-0 z-40 bg-[#161c28]/95 backdrop-blur-md border-t border-[#202737] pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 inset-x-0 z-40 border-t border-foreground/10 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
     >
       <div className="w-full max-w-3xl mx-auto h-[54px] grid grid-cols-4">
         {tabs.map(({ id, label, icon: Icon }) => {
@@ -30,8 +30,8 @@ export function BottomNav({ activeTab, isLoginOpen, onSelectTab }: BottomNavProp
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8b93f8] ${
-                isActive ? 'text-[#8b93f8]' : 'text-[#687285] hover:text-[#a2acc0]'
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00e2a1] ${
+                isActive ? 'text-[#00e2a1]' : 'text-[#687285] hover:text-[#a2acc0]'
               }`}
             >
               <Icon
