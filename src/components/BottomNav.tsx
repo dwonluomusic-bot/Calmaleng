@@ -1,19 +1,17 @@
-import { Home, Film, Tv, UserCircle2 } from 'lucide-react';
+import { Film, Home, Tv } from 'lucide-react';
 
-export type NavTab = 'home' | 'movies' | 'series' | 'login';
+export type NavTab = 'home' | 'movies' | 'series';
 
 interface BottomNavProps {
   activeTab: NavTab;
-  isLoginOpen: boolean;
   onSelectTab: (tab: NavTab) => void;
 }
 
-export function BottomNav({ activeTab, isLoginOpen, onSelectTab }: BottomNavProps) {
+export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
   const tabs: { id: NavTab; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'movies', label: 'Movies', icon: Film },
     { id: 'series', label: 'Series', icon: Tv },
-    { id: 'login', label: 'Login', icon: UserCircle2 },
   ];
 
   return (
@@ -21,9 +19,9 @@ export function BottomNav({ activeTab, isLoginOpen, onSelectTab }: BottomNavProp
       aria-label="Primary navigation"
       className="fixed bottom-0 inset-x-0 z-40 bg-[#161c28]/95 backdrop-blur-md border-t border-[#202737] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="w-full max-w-3xl mx-auto h-[54px] grid grid-cols-4">
+      <div className="w-full max-w-3xl mx-auto h-[54px] grid grid-cols-3">
         {tabs.map(({ id, label, icon: Icon }) => {
-          const isActive = id === 'login' ? isLoginOpen : !isLoginOpen && activeTab === id;
+          const isActive = activeTab === id;
           return (
             <button
               key={id}
@@ -34,14 +32,8 @@ export function BottomNav({ activeTab, isLoginOpen, onSelectTab }: BottomNavProp
                 isActive ? 'text-[#8b93f8]' : 'text-[#687285] hover:text-[#a2acc0]'
               }`}
             >
-              <Icon
-                className="w-[19px] h-[19px]"
-                strokeWidth={isActive ? 2.2 : 1.75}
-                aria-hidden="true"
-              />
-              <span className="text-[10px] font-medium tracking-tight leading-none mt-0.5">
-                {label}
-              </span>
+              <Icon className="w-[19px] h-[19px]" strokeWidth={isActive ? 2.2 : 1.75} aria-hidden="true" />
+              <span className="text-[10px] font-medium tracking-tight leading-none mt-0.5">{label}</span>
             </button>
           );
         })}

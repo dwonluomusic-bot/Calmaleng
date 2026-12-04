@@ -1,52 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  X,
-  Play,
-  Pause,
-  Plus,
-  Check,
-  Volume2,
-  VolumeX,
-  Maximize2,
-  Lock,
-  Download,
-} from 'lucide-react';
+import { Download, Maximize2, Pause, Play, Volume2, VolumeX, X } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
-import { sanitizeMediaUrl } from '../services/firestoreService';
 
 interface DetailModalProps {
   item: CatalogItem | null;
-  isSubscribed: boolean;
-  isInWatchlist: boolean;
-  isDownloaded: boolean;
-  onToggleWatchlist: (id: string) => void;
-  onDownloadComplete: (id: string) => void;
-  onRemoveDownload: (id: string) => void;
-  onRequireSubscribe: () => void;
   onClose: () => void;
-}
-
-const PREVIEW_DURATION_SEC = 90;
-
-function formatTime(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(s / 60);
-  const secs = s % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 function isDirectVideoFile(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith('/uploads/')) return true;
-  if (url.startsWith('/api/media/r2/')) {
-    return /\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(url);
-  }
+  if (url.startsWith('/uploads/') || url.startsWith('/api/media/r2/')) return true;
   try {
-    const parsed = new URL(url);
-    const decodedPath = decodeURIComponent(parsed.pathname);
-    return /\.(mp4|webm|mov|m4v|ogg)$/i.test(decodedPath);
+    return /\.(mp4|webm|mov|m4v|ogg)$/i.test(decodeURIComponent(new URL(url).pathname));
   } catch {
-    return /\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(url);
+    return false;
   }
 }
 
@@ -55,24 +22,22 @@ function toEmbedUrl(url: string): string {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
     if (host.includes('youtube.com')) {
-      const vid = parsed.searchParams.get('v');
-      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1`;
+      const videoId = parsed.searchParams.get('v');
+      if (videoId) return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1`;
     }
     if (host === 'youtu.be') {
-      const vid = parsed.pathname.replace(/^\/+/, '');
-      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1`;
+      const videoId = parsed.pathname.replace(/^\/+/, '');
+      if (videoId) return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1`;
     }
     if (host.includes('vimeo.com') && !host.includes('player.vimeo.com')) {
-      const vid = parsed.pathname.replace(/^\/+/, '').split('/')[0];
-      if (vid && /^\d+$/.test(vid)) {
-        return `https://player.vimeo.com/video/${vid}?autoplay=1`;
+      const videoId = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+      if (videoId && /^\d+$/.test(videoId)) {
+        return `https://player.vimeo.com/video/${videoId}?autoplay=1`;
       }
     }
     if (host.includes('drive.google.com')) {
       const match = /\/file\/d\/([^/]+)/.exec(parsed.pathname);
-      if (match?.[1]) {
-        return `https://drive.google.com/file/d/${encodeURIComponent(match[1])}/preview`;
-      }
+      if (match?.[1]) return `https://drive.google.com/file/d/${encodeURIComponent(match[1])}/preview`;
     }
   } catch {
     return url;
@@ -80,257 +45,67 @@ function toEmbedUrl(url: string): string {
   return url;
 }
 
-export function DetailModal({
-  item,
-  isSubscribed,
-  isInWatchlist,
-  isDownloaded,
-  onToggleWatchlist,
-  onDownloadComplete,
-  onRemoveDownload,
-  onRequireSubscribe,
-  onClose,
-}: DetailModalProps) {
+export function DetailModal({ item, onClose }: DetailModalProps) {
+  const [activeEpisode, setActiveEpisode] = useState(1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [progress, setProgress] = useState(12);
-  const [quality, setQuality] = useState<'1080p' | '720p' | '480p'>('1080p');
-  const [activeEpisode, setActiveEpisode] = useState(1);
-  const [downloadPct, setDownloadPct] = useState<number | null>(null);
-  const [gateNotice, setGateNotice] = useState(false);
-
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    setIsPlaying(false);
-    setProgress(12);
     setActiveEpisode(1);
-    setDownloadPct(null);
-    setGateNotice(false);
-    if (!item) return;
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = item.poster;
-    img.onload = () => {
-      imgRef.current = img;
-    };
+    setIsPlaying(false);
+    setIsMuted(false);
   }, [item]);
 
-  // Enforce: stop playback and downloads immediately if subscription is inactive
-  useEffect(() => {
-    if (!isSubscribed) {
-      setIsPlaying(false);
-      setDownloadPct(null);
-      videoRef.current?.pause();
-    } else {
-      setGateNotice(false);
-    }
-  }, [isSubscribed]);
-
-  const currentEpForStream = item?.episodes?.find((ep) => ep.number === activeEpisode);
-  const resolvedStreamUrl =
-    sanitizeMediaUrl(currentEpForStream?.streamUrl) ||
-    sanitizeMediaUrl(item?.streamUrl) ||
-    (isDirectVideoFile(sanitizeMediaUrl(currentEpForStream?.downloadUrl))
-      ? sanitizeMediaUrl(currentEpForStream?.downloadUrl)
-      : '') ||
-    (isDirectVideoFile(sanitizeMediaUrl(item?.downloadUrl))
-      ? sanitizeMediaUrl(item?.downloadUrl)
-      : '');
-  const hasDirectVideo = Boolean(resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl));
-  const hasExternalStream = Boolean(resolvedStreamUrl && !hasDirectVideo);
-
-  useEffect(() => {
-    if (!isPlaying || !isSubscribed || hasDirectVideo || hasExternalStream) return;
-    const timer = window.setInterval(() => {
-      setProgress((prev) => (prev >= 100 ? 0 : prev + 0.4));
-    }, 200);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, isSubscribed, hasDirectVideo, hasExternalStream]);
-
-  useEffect(() => {
-    if (downloadPct === null || !item || !isSubscribed) return;
-    if (downloadPct >= 100) {
-      onDownloadComplete(item.id);
-      setDownloadPct(null);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setDownloadPct((prev) => (prev === null ? null : Math.min(100, prev + 20)));
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [downloadPct, item, isSubscribed, onDownloadComplete]);
-
   useEffect(() => {
     if (!item) return;
-    let rafId = 0;
-
-    const drawFrame = () => {
-      const canvas = canvasRef.current;
-      const img = imgRef.current;
-      if (canvas && img && img.complete && img.naturalWidth > 0) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
-
-          ctx.save();
-          ctx.filter = 'blur(22px) brightness(0.45)';
-          const bgScale = Math.max(w / img.naturalWidth, h / img.naturalHeight) * 1.15;
-          const bw = img.naturalWidth * bgScale;
-          const bh = img.naturalHeight * bgScale;
-          ctx.drawImage(img, (w - bw) / 2, (h - bh) / 2, bw, bh);
-          ctx.restore();
-
-          const activePlay = isPlaying && isSubscribed;
-          const t = progress / 100;
-          const zoom = activePlay ? 1.04 + Math.sin(t * Math.PI) * 0.08 : 1.02;
-          const panX = activePlay ? Math.sin(t * Math.PI * 2) * 14 : 0;
-          const panY = activePlay ? Math.cos(t * Math.PI * 2) * 10 : 0;
-
-          const fgScale = Math.min((w * 0.96) / img.naturalWidth, (h * 0.96) / img.naturalHeight) * zoom;
-          const fw = img.naturalWidth * fgScale;
-          const fh = img.naturalHeight * fgScale;
-
-          ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.65)';
-          ctx.shadowBlur = 24;
-          ctx.drawImage(img, (w - fw) / 2 + panX, (h - fh) / 2 + panY, fw, fh);
-          ctx.restore();
-        }
-      }
-      if (isPlaying && isSubscribed) {
-        rafId = window.requestAnimationFrame(drawFrame);
-      }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
     };
-
-    drawFrame();
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [item, isPlaying, isSubscribed, progress]);
-
-  useEffect(() => {
-    if (!item) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [item, onClose]);
 
   if (!item) return null;
 
-  const currentEp = item.episodes?.find((ep) => ep.number === activeEpisode);
-  const currentSeconds = (progress / 100) * PREVIEW_DURATION_SEC;
+  const episode = item.episodes?.find((entry) => entry.number === activeEpisode);
+  const streamUrl = episode?.streamUrl || item.streamUrl || episode?.downloadUrl || item.downloadUrl || '';
+  const directVideo = isDirectVideoFile(streamUrl);
+  const embedUrl = streamUrl && !directVideo ? toEmbedUrl(streamUrl) : '';
+  const downloadUrl = episode?.downloadUrl || item.downloadUrl || (directVideo ? streamUrl : '');
 
-  const resolvedDownloadUrl =
-    sanitizeMediaUrl(currentEp?.downloadUrl) ||
-    sanitizeMediaUrl(item.downloadUrl) ||
-    (isDirectVideoFile(resolvedStreamUrl) ? resolvedStreamUrl : '');
-
-  const handlePlayAttempt = () => {
-    if (!isSubscribed) {
-      setGateNotice(true);
-      onRequireSubscribe();
-      return;
-    }
-    if (hasDirectVideo && videoRef.current) {
+  const play = () => {
+    if (directVideo && videoRef.current) {
       if (videoRef.current.paused) {
         void videoRef.current.play().catch(() => undefined);
-        setIsPlaying(true);
       } else {
         videoRef.current.pause();
-        setIsPlaying(false);
       }
       return;
     }
-    setIsPlaying((p) => !p);
+    if (embedUrl) setIsPlaying(true);
   };
 
-  const triggerRealFileDownload = (rawUrl: string) => {
-    const safeTitle = `${item.title}${currentEp ? `-Ep${currentEp.number}` : ''}`
-      .replace(/[^a-zA-Z0-9_-]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-
-    let href = rawUrl;
-    const isLocalServed = rawUrl.startsWith('/uploads/') || rawUrl.startsWith('/api/media/r2/');
-
-    if (rawUrl.startsWith('/uploads/')) {
-      const filename = rawUrl.slice('/uploads/'.length);
-      href = `/api/media/download/${encodeURIComponent(filename)}?name=${encodeURIComponent(
-        safeTitle || filename
-      )}`;
-    } else if (rawUrl.startsWith('/api/media/r2/')) {
-      const sep = rawUrl.includes('?') ? '&' : '?';
-      href = `${rawUrl}${sep}download=1&name=${encodeURIComponent(safeTitle || 'calmaleng-media')}`;
-    } else {
-      try {
-        const parsed = new URL(rawUrl);
-        if (parsed.hostname.includes('firebasestorage.googleapis.com')) {
-          const decodedPath = decodeURIComponent(parsed.pathname);
-          const extMatch = /\.(mp4|webm|mov|m4v|ogg|jpg|jpeg|png|webp)$/i.exec(decodedPath);
-          const ext = extMatch ? extMatch[0].toLowerCase() : '.mp4';
-          const downloadFileName = `${safeTitle || 'calmaleng-media'}${ext}`;
-          parsed.searchParams.set(
-            'response-content-disposition',
-            `attachment; filename="${downloadFileName}"`
-          );
-          href = parsed.toString();
-        }
-      } catch {
-        href = rawUrl;
-      }
-    }
-
-    const link = document.createElement('a');
-    link.href = href;
-    link.download = safeTitle || 'calmaleng-media';
-    if (!isLocalServed) {
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-    }
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+  const download = () => {
+    if (!downloadUrl) return;
+    const anchor = document.createElement('a');
+    anchor.href = downloadUrl;
+    anchor.download = `${item.title}${episode ? `-Ep${episode.number}` : ''}`;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
   };
 
-  const handleDownloadAttempt = () => {
-    if (!isSubscribed) {
-      setGateNotice(true);
-      onRequireSubscribe();
-      return;
-    }
-    if (isDownloaded) {
-      onRemoveDownload(item.id);
-      return;
-    }
-    if (resolvedDownloadUrl) {
-      triggerRealFileDownload(resolvedDownloadUrl);
-      onDownloadComplete(item.id);
-      return;
-    }
-    if (downloadPct === null) {
-      setDownloadPct(0);
-    }
-  };
-
-  const handleFullscreen = () => {
-    if (!isSubscribed) {
-      onRequireSubscribe();
-      return;
-    }
-    const el = stageRef.current;
-    if (!el) return;
+  const toggleFullscreen = () => {
+    const stage = stageRef.current;
+    if (!stage) return;
     if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => undefined);
-    } else if (el.requestFullscreen) {
-      el.requestFullscreen().catch(() => undefined);
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void stage.requestFullscreen?.().catch(() => undefined);
     }
   };
 
@@ -344,18 +119,14 @@ export function DetailModal({
     >
       <div
         className="w-full max-w-2xl md:max-w-3xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] shadow-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
       >
-        {/* Cinema Player Stage */}
-        <div
-          ref={stageRef}
-          className="relative aspect-video w-full bg-[#090d14] overflow-hidden"
-        >
-          {isSubscribed && hasDirectVideo ? (
+        <div ref={stageRef} className="relative aspect-video w-full bg-[#090d14] overflow-hidden">
+          {directVideo ? (
             <video
               ref={videoRef}
-              key={resolvedStreamUrl}
-              src={resolvedStreamUrl}
+              key={streamUrl}
+              src={streamUrl}
               poster={item.poster}
               controls
               playsInline
@@ -365,44 +136,41 @@ export function DetailModal({
               onPause={() => setIsPlaying(false)}
               className="w-full h-full object-contain bg-black"
             />
-          ) : isSubscribed && hasExternalStream && isPlaying ? (
-            <div className="relative w-full h-full bg-black">
-              <iframe
-                key={resolvedStreamUrl}
-                src={toEmbedUrl(resolvedStreamUrl)}
-                title={item.title}
-                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                allowFullScreen
-                className="w-full h-full border-0 bg-black"
-              />
-              <a
-                href={resolvedStreamUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="absolute bottom-2.5 right-2.5 z-10 px-2.5 py-1 rounded-md bg-black/75 hover:bg-black text-[11px] font-medium text-white border border-white/15 transition-colors"
-              >
-                Open stream link
-              </a>
-            </div>
+          ) : embedUrl && isPlaying ? (
+            <iframe
+              key={embedUrl}
+              src={embedUrl}
+              title={`${item.title} video`}
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowFullScreen
+              className="w-full h-full border-0 bg-black"
+            />
           ) : (
             <>
               <img
                 src={item.poster}
-                alt={item.title}
-                referrerPolicy="no-referrer"
+                alt=""
+                aria-hidden="true"
                 className="absolute inset-0 w-full h-full object-cover opacity-35 blur-md scale-105"
               />
-              <canvas
-                ref={canvasRef}
-                width={640}
-                height={360}
-                className={`relative w-full h-full object-cover ${!isSubscribed ? 'brightness-50' : ''}`}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#131a26] via-black/30 to-black/50 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#131a26] via-black/30 to-black/50" />
+              {embedUrl ? (
+                <button
+                  type="button"
+                  onClick={play}
+                  aria-label="Play video"
+                  className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
+                >
+                  <Play className="w-6 h-6 fill-current ml-0.5" />
+                </button>
+              ) : (
+                <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-[#b7c0d1]">
+                  Video isn&apos;t available for this title yet.
+                </p>
+              )}
             </>
           )}
 
-          {/* Close Button */}
           <button
             type="button"
             onClick={onClose}
@@ -412,267 +180,109 @@ export function DetailModal({
             <X className="w-5 h-5" />
           </button>
 
-          {!isSubscribed ? (
-            /* Subscription Gate Overlay */
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center">
-              <div className="w-12 h-12 rounded-full bg-[#131a26]/90 border border-[#fb954d]/50 text-[#fb954d] flex items-center justify-center mb-3 shadow-lg">
-                <Lock className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <p className="text-sm font-semibold text-white">
-                Subscription Required
-              </p>
-              <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
-                Subscribe to CALMALENG.NET Pass to watch and download {item.title}.
-              </p>
+          {directVideo && (
+            <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2">
               <button
                 type="button"
-                onClick={onRequireSubscribe}
-                className="mt-4 h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold shadow-lg shadow-[#fb954d]/25 transition-transform active:scale-95"
+                onClick={() => {
+                  if (!videoRef.current) return;
+                  if (videoRef.current.paused) void videoRef.current.play().catch(() => undefined);
+                  else videoRef.current.pause();
+                }}
+                aria-label={isPlaying ? 'Pause video' : 'Play video'}
+                className="w-10 h-10 rounded-full bg-black/65 text-white flex items-center justify-center"
               >
-                Subscribe to Watch & Download
+                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMuted((muted) => !muted)}
+                aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+                className="w-10 h-10 rounded-full bg-black/65 text-white flex items-center justify-center"
+              >
+                {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label="Toggle fullscreen"
+                className="w-10 h-10 rounded-full bg-black/65 text-white flex items-center justify-center"
+              >
+                <Maximize2 className="w-4 h-4" />
               </button>
             </div>
-          ) : hasDirectVideo || (hasExternalStream && isPlaying) ? null : (
-            <>
-              {/* Center Play / Pause Trigger */}
-              <button
-                type="button"
-                onClick={handlePlayAttempt}
-                aria-label={isPlaying ? 'Pause stream' : 'Play stream'}
-                className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white flex items-center justify-center shadow-lg shadow-[#fb954d]/30 transition-transform active:scale-95"
-              >
-                {isPlaying ? (
-                  <Pause className="w-6 h-6 fill-current" />
-                ) : (
-                  <Play className="w-6 h-6 fill-current ml-0.5" />
-                )}
-              </button>
-
-              {!hasExternalStream && (
-                /* Player Controls Bar for fallback preview */
-                <div className="absolute bottom-0 inset-x-0 px-4 py-3 flex flex-col gap-2">
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={0.4}
-                    value={progress}
-                    onChange={(e) => setProgress(Number(e.target.value))}
-                    aria-label="Seek playback position"
-                    className="w-full h-1 accent-[#fb954d] cursor-pointer"
-                  />
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handlePlayAttempt}
-                        className="hover:text-white transition-colors font-medium"
-                      >
-                        {isPlaying ? 'Pause' : 'Play'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsMuted((m) => !m)}
-                        aria-label={isMuted ? 'Unmute' : 'Mute'}
-                        className="hover:text-white transition-colors"
-                      >
-                        {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                      </button>
-                      <span className="tabular-nums text-[#94a3b8]">
-                        {formatTime(currentSeconds)} / {formatTime(PREVIEW_DURATION_SEC)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setQuality((q) =>
-                            q === '1080p' ? '720p' : q === '720p' ? '480p' : '1080p'
-                          )
-                        }
-                        className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[11px] font-medium tabular-nums transition-colors"
-                      >
-                        {quality}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleFullscreen}
-                        aria-label="Toggle fullscreen"
-                        className="p-1 text-slate-300 hover:text-white transition-colors"
-                      >
-                        <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
           )}
         </div>
 
-        {/* Metadata & Actions */}
         <div className="p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col gap-4">
-            <div>
-              <h2
-                id="detail-modal-title"
-                className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight"
-              >
-                {item.title}
-              </h2>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#8e98ad] mt-1.5">
-                <span className="tabular-nums">{item.year}</span>
-                <span aria-hidden="true">·</span>
-                <span className="capitalize">{item.type}</span>
-                <span aria-hidden="true">·</span>
-                <span>{item.genre}</span>
-                <span aria-hidden="true">·</span>
-                <span>{item.duration}</span>
-                <span aria-hidden="true">·</span>
-                <span>{item.rating}</span>
-              </div>
+          <div>
+            <h2 id="detail-modal-title" className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight">
+              {item.title}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#8e98ad] mt-1.5">
+              <span>{item.year}</span><span aria-hidden="true">·</span>
+              <span className="capitalize">{item.type}</span><span aria-hidden="true">·</span>
+              <span>{item.genre}</span><span aria-hidden="true">·</span>
+              <span>{item.duration}</span><span aria-hidden="true">·</span>
+              <span>{item.rating}</span>
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={play}
+              disabled={!streamUrl}
+              className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>{item.type === 'series' ? `Watch Ep ${activeEpisode}` : 'Watch Now'}</span>
+            </button>
+            {downloadUrl && (
               <button
                 type="button"
-                onClick={handlePlayAttempt}
-                className={`h-11 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${
-                  isSubscribed
-                    ? 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
-                    : 'bg-[#1b2333] border border-[#2f3541] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
-                }`}
+                onClick={download}
+                className="h-11 px-4 rounded-full border border-[#2c364a] bg-[#171f2e] text-white text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#1e283b]"
               >
-                {isSubscribed ? (
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
-                )}
-                <span>{item.type === 'series' ? `Watch Ep ${activeEpisode}` : 'Watch Now'}</span>
+                <Download className="w-3.5 h-3.5" />
+                <span>Download</span>
               </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadAttempt}
-                disabled={downloadPct !== null}
-                className={`h-11 px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  !isSubscribed
-                    ? 'bg-[#171f2e] border-[#2c364a] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
-                    : isDownloaded
-                    ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
-                    : 'bg-[#171f2e] border-[#2c364a] text-white hover:bg-[#1e283b]'
-                }`}
-              >
-                {!isSubscribed ? (
-                  <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
-                ) : isDownloaded ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {!isSubscribed
-                    ? 'Download'
-                    : downloadPct !== null
-                    ? `Downloading ${downloadPct}%`
-                    : isDownloaded
-                    ? 'Downloaded'
-                    : 'Download'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onToggleWatchlist(item.id)}
-                className={`h-11 px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  isInWatchlist
-                    ? 'bg-[#1c283d] border-[#8b93f8] text-[#8b93f8]'
-                    : 'bg-[#171f2e] border-[#2c364a] text-white hover:bg-[#1e283b]'
-                }`}
-              >
-                {isInWatchlist ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>In My List</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>My List</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {gateNotice && !isSubscribed && (
-              <p className="text-xs text-[#fb954d]">
-                An active subscription is required to watch or download titles.
-              </p>
             )}
           </div>
 
           <p className="text-sm leading-relaxed text-[#b7c0d1]">{item.synopsis}</p>
-
           <div className="text-xs text-[#7c869a]">
-            <span className="text-[#9aa5ba] font-medium">Cast: </span>
-            {item.cast.join(', ')}
+            <span className="text-[#9aa5ba] font-medium">Cast: </span>{item.cast.join(', ')}
           </div>
 
           {item.episodes && item.episodes.length > 0 && (
-            <div className="pt-4 border-t border-[#202838] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-white">Episodes</h3>
-                {currentEp && (
-                  <span className="text-xs text-[#7c869a] tabular-nums">
-                    Episode {currentEp.number} · {currentEp.duration}
-                  </span>
-                )}
-              </div>
+            <section className="pt-4 border-t border-[#202838] space-y-2.5" aria-labelledby="episodes-heading">
+              <h3 id="episodes-heading" className="text-sm font-semibold text-white">Episodes</h3>
               <div className="space-y-2">
-                {item.episodes.map((ep) => {
-                  const selected = ep.number === activeEpisode;
-                  return (
-                    <button
-                      key={ep.number}
-                      type="button"
-                      onClick={() => {
-                        setActiveEpisode(ep.number);
-                        if (!isSubscribed) {
-                          setGateNotice(true);
-                          onRequireSubscribe();
-                          return;
-                        }
-                        setProgress(0);
-                        setIsPlaying(true);
-                      }}
-                      className={`w-full text-left p-3 rounded-xl border transition-colors flex items-start justify-between gap-3 ${
-                        selected
-                          ? 'bg-[#1a2436] border-[#8b93f8]/60'
-                          : 'bg-[#0f1622] border-[#1f2838] hover:border-[#2e3a52]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
-                          {!isSubscribed && (
-                            <Lock className="w-3 h-3 text-[#fb954d] shrink-0" aria-hidden="true" />
-                          )}
-                          <span>
-                            {ep.number}. {ep.title}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-[#7c869a] mt-0.5 line-clamp-1">
-                          {ep.synopsis}
-                        </p>
-                      </div>
-                      <span className="text-[11px] text-[#8e98ad] tabular-nums shrink-0">
-                        {ep.duration}
-                      </span>
-                    </button>
-                  );
-                })}
+                {item.episodes.map((entry) => (
+                  <button
+                    key={entry.number}
+                    type="button"
+                    onClick={() => {
+                      setActiveEpisode(entry.number);
+                      setIsPlaying(false);
+                    }}
+                    aria-pressed={entry.number === activeEpisode}
+                    className={`w-full text-left p-3 rounded-xl border transition-colors flex items-start justify-between gap-3 ${
+                      entry.number === activeEpisode
+                        ? 'bg-[#1a2436] border-[#8b93f8]/60'
+                        : 'bg-[#0f1622] border-[#1f2838] hover:border-[#2e3a52]'
+                    }`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-white truncate">{entry.number}. {entry.title}</span>
+                      <span className="block text-[11px] text-[#7c869a] mt-0.5 line-clamp-1">{entry.synopsis}</span>
+                    </span>
+                    <span className="text-[11px] text-[#8e98ad] tabular-nums shrink-0">{entry.duration}</span>
+                  </button>
+                ))}
               </div>
-            </div>
+            </section>
           )}
         </div>
       </div>
