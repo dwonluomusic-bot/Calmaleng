@@ -1,4 +1,5 @@
 import { Search, X, Check, User, Shield } from 'lucide-react';
+import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 
 interface HeaderProps {
   searchQuery: string;
@@ -34,9 +35,14 @@ export function Header({
           aria-label="CALMALENG.NET Home"
         >
           <img
-            src="/images/logo.jpg"
-            alt="CALMALENG.NET"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover ring-1 ring-white/15 shrink-0"
+            src={BRAND_LOGO_SOURCE}
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = BRAND_LOGO_FALLBACK;
+            }}
+            alt="Wanluo Movies logo"
+            decoding="async"
+            className="h-16 w-16 shrink-0 rounded-lg object-contain"
           />
         </button>
 
