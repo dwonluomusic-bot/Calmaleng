@@ -256,8 +256,8 @@ async function getPesapalCredentialState(): Promise<PesapalCredentialState> {
     return cachedPesapalCredentialState;
   }
 
-  const envKey = process.env.PESAPAL_CONSUMER_KEY?.trim();
-  const envSecret = process.env.PESAPAL_CONSUMER_SECRET?.trim();
+  const envKey = (process.env.PESAPAL_CONSUMER_KEY || process.env.API_KEY_3)?.trim();
+  const envSecret = (process.env.PESAPAL_CONSUMER_SECRET || process.env.API_KEY_2_2)?.trim();
   const envCredentials = envKey && envSecret
     ? { consumerKey: envKey, consumerSecret: envSecret }
     : null;
