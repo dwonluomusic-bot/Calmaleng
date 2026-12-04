@@ -28,6 +28,8 @@ import {
   Cloud,
 } from 'lucide-react';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
+import { SiteAppearanceSettings as SiteAppearancePanel } from './SiteAppearanceSettings';
+import type { SiteAppearanceSettings } from '../data/siteAppearance';
 import {
   adminDeleteSubscription,
   adminGrantUserPass,
@@ -77,6 +79,8 @@ interface AdminDashboardProps {
   storageAssets: StorageAssetRecord[];
   prices: Record<UgandaPlanId, number>;
   paymentBackendUrl: string;
+  siteAppearance: SiteAppearanceSettings;
+  onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
   syncError?: string | null;
   onClose: () => void;
 }
@@ -103,6 +107,8 @@ export function AdminDashboard({
   storageAssets,
   prices,
   paymentBackendUrl,
+  siteAppearance,
+  onSaveSiteAppearance,
   syncError,
   onClose,
 }: AdminDashboardProps) {
@@ -954,18 +960,28 @@ export function AdminDashboard({
                               </button>
 
                               {confirmDeleteId === item.id ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    runAction('Deleting title...', async () => {
-                                      await deleteCatalogItem(item.id);
-                                      setConfirmDeleteId(null);
-                                    })
-                                  }
-                                  className="h-9 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white font-semibold"
-                                >
-                                  Confirm
-                                </button>
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Deleting title...', async () => {
+                                        await deleteCatalogItem(item.id);
+                                        setConfirmDeleteId(null);
+                                      })
+                                    }
+                                    className="h-9 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white font-semibold"
+                                  >
+                                    Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    aria-label={`Cancel deleting ${item.title}`}
+                                    className="h-9 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[#b7c0d1]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
                               ) : (
                                 <button
                                   type="button"
@@ -1725,8 +1741,13 @@ export function AdminDashboard({
 
           {/* PAYMENT BACKEND SETTINGS SECTION */}
           {section === 'settings' && (
-            <div className="max-w-2xl space-y-5">
-              <div>
+            <div className="max-w-3xl space-y-8">
+              <SiteAppearancePanel
+                settings={siteAppearance}
+                onSave={onSaveSiteAppearance}
+              />
+
+              <div className="border-t border-[#1f293b] pt-6">
                 <h2 className="text-base font-semibold text-white">
                   Payment Backend Link Settings
                 </h2>

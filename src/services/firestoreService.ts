@@ -29,6 +29,11 @@ import {
   RETIRED_DEFAULT_CATALOG_IDS,
 } from '../data/catalog';
 import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase';
+import {
+  DEFAULT_SITE_APPEARANCE,
+  sanitizeSiteAppearance,
+  SiteAppearanceSettings,
+} from '../data/siteAppearance';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'dwonluomusic@gmail.com';
 
@@ -818,6 +823,54 @@ export function subscribeToPaymentSettings(
       else onData(DEFAULT_PAYMENT_BACKEND_URL);
     }
   );
+}
+
+export function subscribeToSiteAppearance(
+  onData: (settings: SiteAppearanceSettings) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'settings/appearance';
+  return onSnapshot(
+    doc(db, 'settings', 'appearance'),
+    (snap) => {
+      onData(snap.exists() ? sanitizeSiteAppearance(snap.data()) : DEFAULT_SITE_APPEARANCE);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else onData(DEFAULT_SITE_APPEARANCE);
+    }
+  );
+}
+
+export async function adminUpdateSiteAppearance(
+  settings: SiteAppearanceSettings,
+  adminUid: string
+) {
+  const path = 'settings/appearance';
+  const safeSettings = sanitizeSiteAppearance(settings);
+  for (const [key, label] of Object.entries(safeSettings.navigationLabels)) {
+    if (!label || label.length > 24) {
+      throw new Error(`Navigation label for ${key} must be between 1 and 24 characters.`);
+    }
+  }
+
+  const payload = {
+    ...safeSettings,
+    updatedBy: adminUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const appearanceRef = doc(db, 'settings', 'appearance');
+    const snap = await getDoc(appearanceRef);
+    if (snap.exists()) {
+      await updateDoc(appearanceRef, payload);
+    } else {
+      await setDoc(appearanceRef, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 export async function adminUpdatePaymentSettings(

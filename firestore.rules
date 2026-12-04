@@ -159,6 +159,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAppearanceSettings(data) {
+      return data.keys().hasAll([
+          'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
+        ])
+        && data.navigationLabels is map
+        && data.navigationLabels.keys().hasAll(['home', 'movies', 'series', 'login'])
+        && data.navigationLabels.keys().hasOnly(['home', 'movies', 'series', 'login'])
+        && data.navigationLabels.home is string
+        && data.navigationLabels.home.size() >= 1 && data.navigationLabels.home.size() <= 24
+        && data.navigationLabels.movies is string
+        && data.navigationLabels.movies.size() >= 1 && data.navigationLabels.movies.size() <= 24
+        && data.navigationLabels.series is string
+        && data.navigationLabels.series.size() >= 1 && data.navigationLabels.series.size() <= 24
+        && data.navigationLabels.login is string
+        && data.navigationLabels.login.size() >= 1 && data.navigationLabels.login.size() <= 24
+        && data.navigationStyle in ['bar', 'floating']
+        && data.fontStyle in ['cinematic', 'editorial', 'system']
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidStorageAsset(data) {
       return data.keys().hasAll([
           'id', 'name', 'path', 'url', 'kind', 'contentType',
@@ -309,7 +333,7 @@ service cloud.firestore {
 
     // --- Settings Collection (Pricing & Payment Backend Configuration) ---
     match /settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId == 'pricing' || settingId == 'payment');
+      allow get: if isValidId(settingId) && (settingId == 'pricing' || settingId == 'payment' || settingId == 'appearance');
 
       allow create: if isAdmin()
         && isValidId(settingId)
@@ -317,7 +341,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (settingId == 'pricing' && isValidPricingSettings(incoming())) ||
-          (settingId == 'payment' && isValidPaymentSettings(incoming()))
+          (settingId == 'payment' && isValidPaymentSettings(incoming())) ||
+          (settingId == 'appearance' && isValidAppearanceSettings(incoming()))
         );
 
       allow update: if isAdmin()
@@ -334,6 +359,11 @@ service cloud.firestore {
             && isValidPaymentSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'paymentBackendUrl', 'updatedBy', 'updatedAt'
+            ])) ||
+          (settingId == 'appearance'
+            && isValidAppearanceSettings(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
             ]))
         );
     }
