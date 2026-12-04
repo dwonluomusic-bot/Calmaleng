@@ -40,7 +40,16 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in must be enabled in Firebase Console under Authentication > Sign-in method.';
+      return 'This sign-in method is disabled. Enable it in Firebase Console under Authentication > Sign-in method.';
+    case 'auth/unauthorized-domain':
+      return 'This site is not authorized for Firebase sign-in. Add its hostname in Firebase Console under Authentication > Settings > Authorized domains.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in popup. Allow popups for this site and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Google sign-in was cancelled. Try again when you are ready.';
+    case 'auth/network-request-failed':
+      return 'A network error interrupted sign-in. Check your connection and try again.';
     default:
       return err instanceof Error ? err.message : 'Unable to complete authentication.';
   }
@@ -80,8 +89,11 @@ export function AuthModal({
       await signInWithPopup(auth, googleProvider);
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
-      if (!msg.includes('popup-closed-by-user')) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
         setError(mapFirebaseAuthError(err));
       }
     } finally {
