@@ -7,7 +7,17 @@ import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+function requireFirebaseEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing Firebase configuration: set ${name}.`);
+  return value;
+}
+
+const firebaseConfig = {
+  apiKey: requireFirebaseEnv('VITE_FIREBASE_API_KEY'),
+  projectId: requireFirebaseEnv('VITE_FIREBASE_PROJECT_ID'),
+  firestoreDatabaseId: requireFirebaseEnv('VITE_FIREBASE_DATABASE_ID'),
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
