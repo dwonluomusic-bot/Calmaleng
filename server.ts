@@ -6,15 +6,15 @@ import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
-
 const firebaseProjectId = process.env.VITE_FIREBASE_PROJECT_ID || '';
 const firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || '';
 const firebaseDatabaseId = process.env.VITE_FIREBASE_DATABASE_ID || '(default)';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
+const UPLOADS_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'calmaleng-uploads')
+  : path.resolve(__dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const BOOTSTRAPPED_ADMIN_EMAIL = 'dwonluomusic@gmail.com';
@@ -764,7 +764,7 @@ function resolvePublicOrigin(req: Request): string {
   return `${proto}://${host}`;
 }
 
-async function startServer() {
+export async function createServerApp(withFrontend = false) {
   const app = express();
   app.set('trust proxy', true);
 
@@ -1906,30 +1906,43 @@ async function startServer() {
     });
   });
 
-  // Mount Vite in dev or serve built dist/ in production
-  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(__dirname, 'dist'));
-  if (isProd) {
-    app.use(express.static(path.join(__dirname, 'dist')));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
-    });
-  } else {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+  if (withFrontend) {
+    const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(__dirname, 'dist'));
+    if (isProd) {
+      app.use(express.static(path.join(__dirname, 'dist')));
+      app.get('*', (_req: Request, res: Response) => {
+        res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+      });
+    } else {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    }
   }
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Internal server error';
     res.status(500).json({ error: message });
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createServerApp(true);
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 }
 
-void startServer();
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  void startServer();
+}
