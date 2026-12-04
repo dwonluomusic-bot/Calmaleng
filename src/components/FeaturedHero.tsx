@@ -26,7 +26,7 @@ export function FeaturedHero({ items, onSelectItem }: FeaturedHeroProps) {
       <div className="mx-auto flex min-h-[270px] max-w-7xl items-end px-4 pb-10 pt-8 sm:min-h-[350px] sm:px-6 sm:pb-12">
         <div className="max-w-xl">
           <p className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.24em] text-brand">
-            <span className="h-2 w-2 rounded-full bg-brand" /> Featured · Calmaleng
+            <span className="h-2 w-2 rounded-full bg-brand" /> Featured · wanluomovies
           </p>
           <h1 className="font-display text-3xl font-extrabold tracking-tight text-foreground text-balance sm:text-5xl">{item.title}</h1>
           <p className="mt-3 line-clamp-2 max-w-lg text-sm leading-relaxed text-muted sm:text-base">{item.synopsis}</p>

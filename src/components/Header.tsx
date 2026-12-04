@@ -32,7 +32,7 @@ export function Header({
           type="button"
           onClick={onLogoClick}
           className="flex items-center shrink-0 min-h-[44px] min-w-[44px] justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1] rounded-lg"
-          aria-label="CALMALENG.NET Home"
+          aria-label="wanluomovies Home"
         >
           <img
             src={BRAND_LOGO_SOURCE}
