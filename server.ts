@@ -7,7 +7,10 @@ import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+
+const firebaseProjectId = process.env.VITE_FIREBASE_PROJECT_ID || '';
+const firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || '';
+const firebaseDatabaseId = process.env.VITE_FIREBASE_DATABASE_ID || '(default)';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -126,9 +129,9 @@ async function getLivePaymentBackendUrl(): Promise<string> {
   const fallback = getPesapalBaseUrl();
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      firebaseConfig.projectId
+      firebaseProjectId
     )}/databases/${encodeURIComponent(
-      firebaseConfig.firestoreDatabaseId
+      firebaseDatabaseId
     )}/documents/settings/payment`;
     const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
     if (!res.ok) return fallback;
@@ -562,7 +565,7 @@ async function verifyFirebaseToken(
   if (!idToken) return null;
 
   const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -598,9 +601,9 @@ async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promi
 
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      firebaseConfig.projectId
+      firebaseProjectId
     )}/databases/${encodeURIComponent(
-      firebaseConfig.firestoreDatabaseId
+      firebaseDatabaseId
     )}/documents/admins/${encodeURIComponent(user.uid)}`;
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${idToken}` },
@@ -643,9 +646,9 @@ async function getLiveUgandaPlanCatalog(): Promise<
 
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      firebaseConfig.projectId
+      firebaseProjectId
     )}/databases/${encodeURIComponent(
-      firebaseConfig.firestoreDatabaseId
+      firebaseDatabaseId
     )}/documents/settings/pricing`;
     const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
     if (!res.ok) return buildResult(fallbackAmounts);
