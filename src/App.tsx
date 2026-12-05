@@ -339,6 +339,7 @@ export default function App() {
       <Header
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onLogoClick={handleResetFilters}
         onSubscribeClick={() => setIsSubscribeOpen(true)}
         onLoginClick={() => setIsAuthOpen(true)}
         onAdminClick={() => setIsAdminOpen(true)}
