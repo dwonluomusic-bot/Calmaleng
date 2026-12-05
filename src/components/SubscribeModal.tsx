@@ -227,11 +227,6 @@ export function SubscribeModal({
 
   const startCheckoutForPlan = useCallback(
     async (planId: UgandaPlanId) => {
-      if (!user) {
-        onClose();
-        onRequireAuth(planId);
-        return;
-      }
       if (!activeGateway) {
         setError(gatewayError || 'No payment gateway is currently available.');
         return;

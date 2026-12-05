@@ -368,11 +368,16 @@ export default function App() {
   }, [activeTab, selectedGenre, searchQuery, showWatchlistOnly, filteredItems.length]);
 
   useEffect(() => {
-    if (!authReady || !currentUser) return;
+    if (!authReady) return;
     const params = new URLSearchParams(window.location.search);
     const orderToken = params.get('payment_order');
     const gateway = params.get('payment_gateway');
     if (!orderToken || !gateway) return;
+
+    if (!currentUser) {
+      setIsAuthOpen(true);
+      return;
+    }
 
     const providerReference =
       gateway === 'pesapal'

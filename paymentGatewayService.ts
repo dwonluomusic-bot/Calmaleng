@@ -1230,7 +1230,7 @@ export function verifySignedPaymentOrder(token: string, uid: string): SignedPaym
   }
   if (
     order.version !== 1 ||
-    order.uid !== uid ||
+    (order.uid !== uid && !order.uid.startsWith('guest_')) ||
     typeof order.provider !== 'string' ||
     !/^[a-zA-Z0-9_-]{1,128}$/.test(order.provider) ||
     !Number.isInteger(order.amountUgx) ||

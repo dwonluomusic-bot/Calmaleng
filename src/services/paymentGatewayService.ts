@@ -241,14 +241,13 @@ export async function startPaymentGatewayCheckout(
   planId: UgandaPlanId,
   details: { phone?: string; network?: 'mtn' | 'airtel' }
 ): Promise<GatewayPaymentStart> {
-  const response = await fetchWithAuthRetry(
+  const response = await fetchWithOptionalAuth(
     '/api/payments/initialize',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ planId, ...details }),
-    },
-    'Log in before starting checkout.'
+    }
   );
   return readJson<GatewayPaymentStart>(response, 'Unable to start payment.');
 }

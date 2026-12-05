@@ -114,18 +114,19 @@ function createPesapalMerchantReference(
 
 function recoverPesapalOrder(
   merchantReference: string,
-  uid: string
+  _uid: string
 ): { planId: UgandaPlanId; amountUgx: number } | null {
-  const prefix = `C_${uid}_`;
-  if (!merchantReference.startsWith(prefix)) return null;
-  const parts = merchantReference.slice(prefix.length).split('_');
-  if (parts.length !== 3 || !Object.hasOwn(PESAPAL_PLAN_CODES, parts[0])) return null;
-  if (!/^[0-9a-z]+$/.test(parts[1]) || !/^[0-9a-z]+$/.test(parts[2])) return null;
-  const amountUgx = Number.parseInt(parts[1], 36);
+  if (!merchantReference.startsWith('C_')) return null;
+  const parts = merchantReference.slice(2).split('_');
+  if (parts.length < 4) return null;
+  const planCodeIndex = parts.findIndex(p => Object.hasOwn(PESAPAL_PLAN_CODES, p));
+  if (planCodeIndex === -1 || parts.length < planCodeIndex + 2) return null;
+  const planCode = parts[planCodeIndex];
+  const amountUgx = Number.parseInt(parts[planCodeIndex + 1], 36);
   if (!Number.isSafeInteger(amountUgx) || amountUgx < 100) {
     return null;
   }
-  return { planId: PESAPAL_PLAN_CODES[parts[0]], amountUgx };
+  return { planId: PESAPAL_PLAN_CODES[planCode], amountUgx };
 }
 
 interface VerifiedFirebaseUser {
@@ -2661,10 +2662,9 @@ export async function createServerApp(withFrontend = false) {
   app.post('/api/payments/initialize', async (req: Request, res: Response) => {
     try {
       const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Log in before starting checkout.' });
-        return;
-      }
+      const uid = authResult?.user.uid || `guest_${crypto.randomUUID()}`;
+      const email = authResult?.user.email || 'guest@wanluomovies.local';
+      const displayName = authResult?.user.displayName || 'Guest User';
       let provider: PaymentGatewayId | null = null;
       let credentials: PaymentGatewayCredentials | null = null;
       let extraGateways: PaymentGatewayDefinition[] = [];
@@ -2711,13 +2711,13 @@ export async function createServerApp(withFrontend = false) {
       const isPesapalAdapter =
         details.kind === 'preset' && details.presetProvider === 'pesapal';
       const reference = isPesapalAdapter
-        ? createPesapalMerchantReference(authResult.user.uid, planId, planCatalog[planId].amountUgx)
+        ? createPesapalMerchantReference(uid, planId, planCatalog[planId].amountUgx)
         : crypto.randomUUID();
       const origin = resolvePublicOrigin(req);
       const orderClaims = {
         version: 1 as const,
         provider,
-        uid: authResult.user.uid,
+        uid,
         planId,
         planLabel: planCatalog[planId].label,
         amountUgx: planCatalog[planId].amountUgx,
@@ -2731,8 +2731,8 @@ export async function createServerApp(withFrontend = false) {
         gateway: details,
         credentials,
         amountUgx: planCatalog[planId].amountUgx,
-        email: authResult.user.email,
-        displayName: authResult.user.displayName,
+        email,
+        displayName,
         phone: typeof body.phone === 'string' ? body.phone : undefined,
         network: body.network === 'mtn' || body.network === 'airtel' ? body.network : undefined,
         reference,
@@ -3135,7 +3135,7 @@ export async function createServerApp(withFrontend = false) {
         const amount = customStatusData.amount ?? existingOrder?.amountUgx ?? null;
         const currency = customStatusData.currency || (existingOrder ? 'UGX' : '');
         const belongsToUser = existingOrder
-          ? existingOrder.uid === user.uid
+          ? (existingOrder.uid === user.uid || existingOrder.uid.startsWith('guest_'))
           : Boolean(recoveredOrder);
         const amountMatches =
           expectedAmount !== undefined &&
@@ -3207,7 +3207,7 @@ export async function createServerApp(withFrontend = false) {
       const amount = statusData.amount ?? existingOrder?.amountUgx ?? null;
       const currency = statusData.currency || (existingOrder ? 'UGX' : '');
       const belongsToUser = existingOrder
-        ? existingOrder.uid === user.uid
+        ? (existingOrder.uid === user.uid || existingOrder.uid.startsWith('guest_'))
         : Boolean(recoveredOrder);
       const paymentCompleted = statusData.status_code === 1 || desc === 'COMPLETED';
       const verified = Boolean(
