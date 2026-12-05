@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { X, Check, ArrowLeft } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { X, Check } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { UgandaPlanId } from '../services/firestoreService';
+import type { ActivePaymentGateway } from '../data/paymentGateways';
+import { startPaymentGatewayCheckout, verifyPaymentGatewayCheckout } from '../services/paymentGatewayService';
 
 interface PlanOption {
   id: UgandaPlanId;
@@ -11,13 +13,36 @@ interface PlanOption {
   tag?: string;
 }
 
+interface SavedPaymentOrder {
+  token: string;
+  providerReference: string;
+  phone: string;
+}
+
+function readSavedPaymentOrder(): SavedPaymentOrder | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem('calmaleng-pending-payment');
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as Partial<SavedPaymentOrder>;
+    return typeof saved.token === 'string' && typeof saved.providerReference === 'string'
+      ? { token: saved.token, providerReference: saved.providerReference, phone: String(saved.phone || '') }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 interface SubscribeModalProps {
   isOpen: boolean;
   isSubscribed: boolean;
   user: User | null;
   activePlanLabel: string | null;
   prices: Record<UgandaPlanId, number>;
-  onActivate: (planId: UgandaPlanId, planLabel: string) => Promise<void>;
+  activeGateway: ActivePaymentGateway | null;
+  isGatewayLoading: boolean;
+  gatewayError: string | null;
+  onActivate: (planId: UgandaPlanId, planLabel: string, amountUgx: number, paymentId: string) => Promise<void>;
   onCancelPlan: () => Promise<void>;
   onRequireAuth: () => void;
   onClose: () => void;
@@ -29,6 +54,9 @@ export function SubscribeModal({
   user,
   activePlanLabel,
   prices,
+  activeGateway,
+  isGatewayLoading,
+  gatewayError,
   onActivate,
   onCancelPlan,
   onRequireAuth,
@@ -66,114 +94,114 @@ export function SubscribeModal({
   );
 
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>('1-month');
+  const [phone, setPhone] = useState(() => readSavedPaymentOrder()?.phone || '');
+  const [network, setNetwork] = useState<'mtn' | 'airtel'>('mtn');
   const [isLoading, setIsLoading] = useState(false);
+  const [isWaitingForPayment, setIsWaitingForPayment] = useState(() => Boolean(readSavedPaymentOrder()));
   const [error, setError] = useState('');
-  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
-  const [orderTrackingId, setOrderTrackingId] = useState<string | null>(null);
+  const [orderToken, setOrderToken] = useState<string | null>(() => readSavedPaymentOrder()?.token || null);
+  const [providerReference, setProviderReference] = useState<string | undefined>(() => readSavedPaymentOrder()?.providerReference);
+  const pollControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
+      pollControllerRef.current?.abort();
+      pollControllerRef.current = null;
       setError('');
     }
+    return () => pollControllerRef.current?.abort();
   }, [isOpen]);
-
-  // Poll Pesapal transaction status while checkout iframe is open
-  useEffect(() => {
-    if (!isOpen || !orderTrackingId || !user) return;
-    let active = true;
-
-    const checkStatus = async () => {
-      try {
-        const idToken = await user.getIdToken();
-        const res = await fetch(
-          `/api/pesapal/status?orderTrackingId=${encodeURIComponent(orderTrackingId)}`,
-          {
-            headers: { Authorization: `Bearer ${idToken}` },
-          }
-        );
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          verified?: boolean;
-          status?: string;
-          planId?: UgandaPlanId;
-          planLabel?: string;
-        };
-
-        if (!active) return;
-
-        if (data.verified) {
-          const planId = data.planId ?? selectedPlan;
-          const plan = plans.find((p) => p.id === planId) ?? plans[3];
-          const label =
-            data.planLabel || `${plan.label} · ${plan.priceUgx.toLocaleString()} UGX`;
-          await onActivate(planId, label);
-          setCheckoutUrl(null);
-          setOrderTrackingId(null);
-          onClose();
-        }
-      } catch {
-        // retry on next poll interval
-      }
-    };
-
-    const timer = window.setInterval(() => {
-      void checkStatus();
-    }, 3500);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [isOpen, orderTrackingId, user, selectedPlan, plans, onActivate, onClose]);
 
   if (!isOpen) return null;
 
   const currentPlan = plans.find((p) => p.id === selectedPlan) ?? plans[3];
 
-  const handleStartPesapalCheckout = async () => {
+  const checkPendingPayment = async (
+    token: string,
+    reference: string | undefined,
+    signal: AbortSignal
+  ): Promise<boolean> => {
+    const result = await verifyPaymentGatewayCheckout(token, reference);
+    if (signal.aborted) return false;
+    if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
+      await onActivate(result.planId, result.planLabel, result.amount, result.paymentId);
+      setIsWaitingForPayment(false);
+      setOrderToken(null);
+      window.sessionStorage.removeItem('calmaleng-pending-payment');
+      onClose();
+      return true;
+    }
+    if (['FAILED', 'REJECTED', 'CANCELLED', 'TF', 'REVERSED'].includes(result.status.toUpperCase())) {
+      setIsWaitingForPayment(false);
+      window.sessionStorage.removeItem('calmaleng-pending-payment');
+      setOrderToken(null);
+      setError('The payment was not completed. You can try again or contact support if you were charged.');
+      return true;
+    }
+    return false;
+  };
+
+  const handleStartGatewayCheckout = async () => {
     if (!user) {
       onClose();
       onRequireAuth();
+      return;
+    }
+    if (!activeGateway) {
+      setError(gatewayError || 'No payment gateway is currently available.');
+      return;
+    }
+    if (activeGateway.phoneRequired && !phone.trim()) {
+      setError('Enter the mobile-money phone number for this payment.');
       return;
     }
 
     setError('');
     setIsLoading(true);
     try {
-      const idToken = await user.getIdToken();
-      const res = await fetch('/api/pesapal/submit-order', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ planId: currentPlan.id }),
+      const payment = await startPaymentGatewayCheckout(currentPlan.id, {
+        phone: activeGateway.phoneRequired ? phone : undefined,
+        network: activeGateway.networks.length ? network : undefined,
       });
-
-      const data = (await res.json().catch(() => null)) as {
-        redirectUrl?: string;
-        orderTrackingId?: string;
-        error?: string;
-      } | null;
-
-      if (!data) {
-        setError(
-          res.status === 404
-            ? 'Checkout is temporarily unavailable. Please try again later.'
-            : 'Checkout returned an unexpected response. Please try again.'
-        );
+      if (payment.mode === 'redirect' && payment.redirectUrl) {
+        window.location.assign(payment.redirectUrl);
         return;
       }
 
-      if (!res.ok || !data.redirectUrl || !data.orderTrackingId) {
-        setError(data.error || 'Could not start Pesapal checkout.');
-        return;
-      }
-
-      setOrderTrackingId(data.orderTrackingId);
-      setCheckoutUrl(data.redirectUrl);
+      setOrderToken(payment.orderToken);
+      setProviderReference(payment.providerReference);
+      setIsWaitingForPayment(true);
+      window.sessionStorage.setItem('calmaleng-pending-payment', JSON.stringify({
+        token: payment.orderToken,
+        providerReference: payment.providerReference,
+        phone,
+      }));
+      const controller = new AbortController();
+      pollControllerRef.current?.abort();
+      pollControllerRef.current = controller;
+      void (async () => {
+        while (!controller.signal.aborted) {
+          try {
+            const complete = await checkPendingPayment(
+              payment.orderToken,
+              payment.providerReference,
+              controller.signal
+            );
+            if (complete) return;
+          } catch {
+            if (controller.signal.aborted) return;
+          }
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, 3500);
+            controller.signal.addEventListener('abort', () => {
+              window.clearTimeout(timer);
+              resolve();
+            }, { once: true });
+          });
+        }
+      })();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Network error starting checkout.');
+      setError(err instanceof Error ? err.message : 'Unable to start this payment.');
     } finally {
       setIsLoading(false);
     }
@@ -188,39 +216,19 @@ export function SubscribeModal({
       aria-labelledby="subscribe-modal-title"
     >
       <div
-        className={`w-full ${
-          checkoutUrl ? 'max-w-xl md:max-w-2xl' : 'max-w-md sm:max-w-lg'
-        } max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5`}
+        className="w-full max-w-md sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            {checkoutUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCheckoutUrl(null);
-                  setOrderTrackingId(null);
-                }}
-                aria-label="Back to plans"
-                className="w-9 h-9 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-white flex items-center justify-center"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-            )}
-            <div>
-              <h2
-                id="subscribe-modal-title"
-                className="font-display text-xl font-bold text-white"
-              >
-                {checkoutUrl ? 'Pesapal Checkout' : 'wanluomovies Pass'}
-              </h2>
-              <p className="text-xs text-[#8e98ad] mt-1">
-                {checkoutUrl
-                  ? `${currentPlan.label} · ${currentPlan.priceUgx.toLocaleString()} UGX`
-                  : 'Choose a pass to unlock HD watching and offline downloads.'}
-              </p>
-            </div>
+          <div>
+            <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-white">
+              {isWaitingForPayment ? 'Waiting for payment' : 'wanluomovies Pass'}
+            </h2>
+            <p className="mt-1 text-xs text-[#8e98ad]">
+              {activeGateway
+                ? `${activeGateway.name} · ${currentPlan.priceUgx.toLocaleString()} UGX`
+                : 'Choose a pass to unlock HD watching and offline downloads.'}
+            </p>
           </div>
           <button
             type="button"
@@ -262,17 +270,34 @@ export function SubscribeModal({
               {isLoading ? 'Updating...' : 'Cancel Subscription'}
             </button>
           </div>
-        ) : checkoutUrl ? (
-          <div className="space-y-3">
-            <div className="w-full h-[min(62dvh,460px)] rounded-xl overflow-hidden bg-white border border-[#242e42]">
-              <iframe
-                src={checkoutUrl}
-                title="Pesapal Payment Checkout"
-                className="w-full h-full border-0"
-              />
+        ) : isWaitingForPayment ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-4 space-y-2">
+              <p className="text-sm font-semibold text-white">Approve the request on your phone</p>
+              <p className="text-xs leading-relaxed text-[#9aa5ba]">
+                {activeGateway?.name} sent a payment prompt for {currentPlan.priceUgx.toLocaleString()} UGX to {phone}.
+                Keep this window open while we confirm the provider response.
+              </p>
+              <div className="flex items-center gap-2 text-xs text-[#ffc18e]" role="status" aria-live="polite">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[#fb954d]" />
+                Checking payment status…
+              </div>
             </div>
-
-            {error && <p className="text-xs text-[#fb7185] text-center">{error}</p>}
+            {error && <p className="text-xs text-[#fb7185]">{error}</p>}
+            <button
+              type="button"
+              onClick={async () => {
+                if (!orderToken) return;
+                try {
+                  await checkPendingPayment(orderToken, providerReference, new AbortController().signal);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Unable to check payment status.');
+                }
+              }}
+              className="w-full h-10 rounded-full border border-[#2a364d] bg-[#182131] text-xs font-medium text-[#d4d9e4] hover:border-[#fb954d]"
+            >
+              Check payment status
+            </button>
           </div>
         ) : (
           <div className="space-y-4">
@@ -311,10 +336,41 @@ export function SubscribeModal({
               })}
             </div>
 
+            {activeGateway?.phoneRequired && (
+              <div className="space-y-3 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="payment-phone" className="text-xs font-medium text-white">Mobile-money phone number</label>
+                  <input
+                    id="payment-phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder="0772 123 456"
+                    className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                  />
+                </div>
+                {activeGateway.networks.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="payment-network" className="text-xs font-medium text-white">Mobile network</label>
+                    <select
+                      id="payment-network"
+                      value={network}
+                      onChange={(event) => setNetwork(event.target.value as 'mtn' | 'airtel')}
+                      className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                    >
+                      {activeGateway.networks.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
             <ul className="space-y-1.5 text-xs text-[#b7c0d1]">
               <li className="flex items-center gap-2">
                 <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
-                <span>Secured by Pesapal UGX checkout</span>
+                <span>Secured by {activeGateway?.name || 'your payment provider'} · UGX</span>
               </li>
               <li className="flex items-center gap-2">
                 <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
@@ -322,19 +378,25 @@ export function SubscribeModal({
               </li>
             </ul>
 
-            {error && <p className="text-xs text-[#fb7185]">{error}</p>}
+            {(gatewayError || error) && <p className="text-xs text-[#fb7185]" role="alert">{error || gatewayError}</p>}
 
             <button
               type="button"
-              disabled={isLoading}
-              onClick={handleStartPesapalCheckout}
+              disabled={isLoading || isGatewayLoading || !activeGateway}
+              onClick={() => void handleStartGatewayCheckout()}
               className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] disabled:opacity-70 text-white text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
             >
               {isLoading
-                ? 'Connecting to Pesapal...'
+                ? 'Starting secure checkout…'
+                : isGatewayLoading
+                ? 'Loading payment option…'
+                : !activeGateway
+                ? 'Payments unavailable'
                 : !user
                 ? `Sign in to Pay ${currentPlan.priceUgx.toLocaleString()} UGX`
-                : `Pay ${currentPlan.priceUgx.toLocaleString()} UGX via Pesapal`}
+                : activeGateway.checkoutMode === 'push'
+                ? `Request ${activeGateway.name} payment · ${currentPlan.priceUgx.toLocaleString()} UGX`
+                : `Continue to ${activeGateway.name} · ${currentPlan.priceUgx.toLocaleString()} UGX`}
             </button>
           </div>
         )}

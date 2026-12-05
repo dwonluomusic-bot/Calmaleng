@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'crypto';
 import express, { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
@@ -6,6 +6,21 @@ import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
+import { PAYMENT_GATEWAYS, getPaymentGateway, type PaymentGatewayId } from './src/data/paymentGateways.js';
+import {
+  createSignedPaymentOrder,
+  isGatewayPaymentVerified,
+  queryGatewayPayment,
+  readGatewayStore,
+  startGatewayPayment,
+  testGatewayCredentials,
+  verifySignedPaymentOrder,
+  writeGatewayStore,
+} from './paymentGatewayService.js';
+
+dotenv.config({ path: '.env.development.local', override: false });
+dotenv.config({ override: false });
+
 const firebaseProjectId = process.env.VITE_FIREBASE_PROJECT_ID || '';
 const firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || '';
 const firebaseDatabaseId = process.env.VITE_FIREBASE_DATABASE_ID || '(default)';
@@ -190,154 +205,33 @@ interface PesapalCredentials {
 interface PesapalCredentialState {
   credentials: PesapalCredentials | null;
   source: 'admin' | 'environment' | 'none';
-  expiresAt: number;
-}
-
-let cachedPesapalCredentialState: PesapalCredentialState | null = null;
-
-function getSupabaseServiceConfig(): { url: string; key: string } | null {
-  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-  if (!url || !key) return null;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') return null;
-    return { url: parsed.origin, key };
-  } catch {
-    return null;
-  }
-}
-
-function getPesapalEncryptionKey(): Buffer {
-  const { key } = getSupabaseServiceConfig() || {};
-  if (!key) throw new Error('Secure payment credential storage is not configured.');
-  return Buffer.from(
-    crypto.hkdfSync('sha256', Buffer.from(key), 'calmaleng-pesapal-credentials-v1', 'aes-256-gcm', 32)
-  );
-}
-
-function encryptPesapalCredentials(credentials: PesapalCredentials): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', getPesapalEncryptionKey(), iv);
-  cipher.setAAD(Buffer.from('payment-gateway:pesapal:v1'));
-  const encrypted = Buffer.concat([
-    cipher.update(JSON.stringify(credentials), 'utf8'),
-    cipher.final(),
-  ]);
-  return JSON.stringify({
-    version: 1,
-    iv: iv.toString('base64'),
-    tag: cipher.getAuthTag().toString('base64'),
-    data: encrypted.toString('base64'),
-  });
-}
-
-function decryptPesapalCredentials(payload: string): PesapalCredentials {
-  const value = JSON.parse(payload) as {
-    version?: number;
-    iv?: string;
-    tag?: string;
-    data?: string;
-  };
-  if (value.version !== 1 || !value.iv || !value.tag || !value.data) {
-    throw new Error('Stored Pesapal credentials have an unsupported format.');
-  }
-  const decipher = crypto.createDecipheriv(
-    'aes-256-gcm',
-    getPesapalEncryptionKey(),
-    Buffer.from(value.iv, 'base64')
-  );
-  decipher.setAAD(Buffer.from('payment-gateway:pesapal:v1'));
-  decipher.setAuthTag(Buffer.from(value.tag, 'base64'));
-  const decrypted = Buffer.concat([
-    decipher.update(Buffer.from(value.data, 'base64')),
-    decipher.final(),
-  ]).toString('utf8');
-  const credentials = JSON.parse(decrypted) as Partial<PesapalCredentials>;
-  if (!credentials.consumerKey || !credentials.consumerSecret) {
-    throw new Error('Stored Pesapal credentials are incomplete.');
-  }
-  return {
-    consumerKey: credentials.consumerKey,
-    consumerSecret: credentials.consumerSecret,
-  };
-}
-
-async function readStoredPesapalCredentials(): Promise<PesapalCredentials | null> {
-  const config = getSupabaseServiceConfig();
-  if (!config) return null;
-  const url = new URL('/rest/v1/payment_gateway_secrets', config.url);
-  url.searchParams.set('provider', 'eq.pesapal');
-  url.searchParams.set('select', 'encrypted_credentials');
-  url.searchParams.set('limit', '1');
-  const response = await fetch(url, {
-    headers: {
-      apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
-      Accept: 'application/json',
-    },
-    signal: AbortSignal.timeout(4000),
-  });
-  if (!response.ok) throw new Error('Unable to read secure payment settings.');
-  const rows = (await response.json()) as Array<{ encrypted_credentials?: string }>;
-  const payload = rows[0]?.encrypted_credentials;
-  return typeof payload === 'string' ? decryptPesapalCredentials(payload) : null;
 }
 
 async function getPesapalCredentialState(): Promise<PesapalCredentialState> {
-  if (cachedPesapalCredentialState && cachedPesapalCredentialState.expiresAt > Date.now()) {
-    return cachedPesapalCredentialState;
-  }
-
   const envKey = (process.env.PESAPAL_CONSUMER_KEY || process.env.API_KEY_4 || '').trim();
   const envSecret = (process.env.PESAPAL_CONSUMER_SECRET || process.env.API_KEY_2_3 || '').trim();
-  const envCredentials = envKey && envSecret
-    ? { consumerKey: envKey, consumerSecret: envSecret }
-    : null;
-
+  const envCredentials = envKey && envSecret ? { consumerKey: envKey, consumerSecret: envSecret } : null;
   try {
-    const adminCredentials = await readStoredPesapalCredentials();
-    cachedPesapalCredentialState = {
-      credentials: adminCredentials || envCredentials,
-      source: adminCredentials ? 'admin' : envCredentials ? 'environment' : 'none',
-      expiresAt: Date.now() + 30_000,
-    };
+    const store = await readGatewayStore();
+    const adminCredentials = store.credentials.pesapal;
+    if (adminCredentials?.consumerKey && adminCredentials.consumerSecret) {
+      return {
+        credentials: { consumerKey: adminCredentials.consumerKey, consumerSecret: adminCredentials.consumerSecret },
+        source: 'admin',
+      };
+    }
   } catch {
-    cachedPesapalCredentialState = {
-      credentials: envCredentials,
-      source: envCredentials ? 'environment' : 'none',
-      expiresAt: Date.now() + 5_000,
-    };
+    // Environment credentials remain available when secure admin storage is unavailable.
   }
-  return cachedPesapalCredentialState;
+  return { credentials: envCredentials, source: envCredentials ? 'environment' : 'none' };
 }
 
 async function savePesapalCredentials(credentials: PesapalCredentials, updatedBy: string): Promise<void> {
-  const config = getSupabaseServiceConfig();
-  if (!config) throw new Error('Secure payment credential storage is not configured.');
-  const url = new URL('/rest/v1/payment_gateway_secrets?on_conflict=provider', config.url);
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=minimal',
-    },
-    body: JSON.stringify({
-      provider: 'pesapal',
-      encrypted_credentials: encryptPesapalCredentials(credentials),
-      updated_by: updatedBy,
-      updated_at: new Date().toISOString(),
-    }),
-    signal: AbortSignal.timeout(6000),
-  });
-  if (!response.ok) throw new Error('Unable to save Pesapal credentials securely.');
-  cachedPesapalCredentialState = {
-    credentials,
-    source: 'admin',
-    expiresAt: Date.now() + 30_000,
-  };
+  const store = await readGatewayStore();
+  store.credentials.pesapal = { ...credentials, mode: 'live' };
+  store.validatedAt.pesapal = new Date().toISOString();
+  store.activeGateway ??= 'pesapal';
+  await writeGatewayStore(store, updatedBy);
 }
 
 interface R2Config {
@@ -1514,6 +1408,272 @@ export async function createServerApp(withFrontend = false) {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to delete R2 object.';
       res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/payments/config', async (_req: Request, res: Response) => {
+    try {
+      const store = await readGatewayStore();
+      const activeGateway = store.activeGateway;
+      const details = activeGateway ? getPaymentGateway(activeGateway) : undefined;
+      res.json({
+        gateway: details
+          ? {
+              id: details.id,
+              name: details.name,
+              checkoutMode: details.checkoutMode,
+              phoneRequired: details.phoneRequired,
+              networks: details.id === 'pawapay'
+                ? [{ id: 'mtn', label: 'MTN MoMo' }, { id: 'airtel', label: 'Airtel Money' }]
+                : [],
+            }
+          : null,
+      });
+    } catch {
+      res.status(503).json({ error: 'Payment gateway settings are unavailable.' });
+    }
+  });
+
+  app.get('/api/admin/payment-gateways', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const store = await readGatewayStore();
+      const configured = Object.fromEntries(
+        PAYMENT_GATEWAYS.map(({ id }) => [id, Boolean(store.credentials[id] && store.validatedAt[id])])
+      );
+      res.json({
+        activeGateway: store.activeGateway,
+        configured,
+        validatedAt: store.validatedAt,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to load payment gateway settings.';
+      res.status(503).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/payment-gateways/test', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const body = req.body as { provider?: unknown; credentials?: unknown };
+      const provider = String(body.provider || '');
+      if (!PAYMENT_GATEWAYS.some((gateway) => gateway.id === provider)) {
+        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        return;
+      }
+      if (!body.credentials || typeof body.credentials !== 'object' || Array.isArray(body.credentials)) {
+        res.status(400).json({ error: 'Enter the gateway credentials to validate.' });
+        return;
+      }
+      await testGatewayCredentials(provider as PaymentGatewayId, body.credentials as Record<string, string>);
+      res.json({ valid: true });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.put('/api/admin/payment-gateways/:provider/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const provider = req.params.provider;
+      if (!PAYMENT_GATEWAYS.some((gateway) => gateway.id === provider)) {
+        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        return;
+      }
+      const credentials = (req.body as { credentials?: unknown })?.credentials;
+      if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) {
+        res.status(400).json({ error: 'Gateway credentials are required.' });
+        return;
+      }
+      await testGatewayCredentials(provider as PaymentGatewayId, credentials as Record<string, string>);
+      const store = await readGatewayStore();
+      store.credentials[provider as PaymentGatewayId] = credentials as Record<string, string>;
+      store.validatedAt[provider as PaymentGatewayId] = new Date().toISOString();
+      await writeGatewayStore(store, authResult.user.uid);
+      res.json({ saved: true, configured: true, validatedAt: store.validatedAt[provider as PaymentGatewayId] });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.put('/api/admin/payment-gateways/active', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const provider = String((req.body as { provider?: unknown })?.provider || '');
+      if (!PAYMENT_GATEWAYS.some((gateway) => gateway.id === provider)) {
+        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        return;
+      }
+      const gatewayId = provider as PaymentGatewayId;
+      const store = await readGatewayStore();
+      const credentials = store.credentials[gatewayId];
+      if (!credentials || !store.validatedAt[gatewayId]) {
+        res.status(400).json({ error: 'Save and validate this gateway’s credentials before activating it.' });
+        return;
+      }
+      await testGatewayCredentials(gatewayId, credentials);
+      store.activeGateway = gatewayId;
+      store.validatedAt[gatewayId] = new Date().toISOString();
+      await writeGatewayStore(store, authResult.user.uid);
+      res.json({ activeGateway: gatewayId });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to activate payment gateway.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/payments/initialize', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Sign in before starting checkout.' });
+        return;
+      }
+      const store = await readGatewayStore();
+      const provider = store.activeGateway;
+      if (!provider) {
+        res.status(503).json({ error: 'No payment gateway is active. Ask an admin to configure one.' });
+        return;
+      }
+      const body = req.body as { planId?: unknown; phone?: unknown; network?: unknown };
+      const planId = String(body.planId || '') as UgandaPlanId;
+      const planCatalog = await getLiveUgandaPlanCatalog();
+      if (!Object.hasOwn(planCatalog, planId)) {
+        res.status(400).json({ error: 'Invalid Uganda pass selected.' });
+        return;
+      }
+      const details = getPaymentGateway(provider);
+      if (!details) {
+        res.status(503).json({ error: 'The active payment gateway is unavailable.' });
+        return;
+      }
+      const credentials = store.credentials[provider];
+      if (!credentials || !store.validatedAt[provider]) {
+        res.status(503).json({ error: 'The active payment gateway has no saved credentials.' });
+        return;
+      }
+      const reference = provider === 'pesapal'
+        ? createPesapalMerchantReference(authResult.user.uid, planId, planCatalog[planId].amountUgx)
+        : crypto.randomUUID();
+      const origin = resolvePublicOrigin(req);
+      const orderClaims = {
+        version: 1 as const,
+        provider,
+        uid: authResult.user.uid,
+        planId,
+        planLabel: planCatalog[planId].label,
+        amountUgx: planCatalog[planId].amountUgx,
+        reference,
+        issuedAt: Date.now(),
+      };
+      const callbackToken = createSignedPaymentOrder(orderClaims);
+      const callbackUrl = `${origin}/?payment_gateway=${provider}&payment_order=${encodeURIComponent(callbackToken)}`;
+      const started = await startGatewayPayment({
+        provider,
+        credentials,
+        amountUgx: planCatalog[planId].amountUgx,
+        email: authResult.user.email,
+        displayName: authResult.user.displayName,
+        phone: typeof body.phone === 'string' ? body.phone : undefined,
+        network: body.network === 'mtn' || body.network === 'airtel' ? body.network : undefined,
+        reference,
+        callbackUrl,
+        ipnUrl: `${origin}/api/pesapal/ipn`,
+      });
+      const orderToken = createSignedPaymentOrder({ ...orderClaims, providerReference: started.providerReference });
+      res.json({
+        provider,
+        providerName: details.name,
+        mode: started.mode,
+        redirectUrl: started.redirectUrl || null,
+        providerReference: started.providerReference,
+        orderToken,
+        planId,
+        planLabel: planCatalog[planId].label,
+        amountUgx: planCatalog[planId].amountUgx,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to start payment.';
+      res.status(message.includes('not configured') ? 503 : 502).json({ error: message });
+    }
+  });
+
+  app.post('/api/payments/status', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication is required to verify a payment.' });
+        return;
+      }
+      const body = req.body as { orderToken?: unknown; providerReference?: unknown };
+      const token = typeof body?.orderToken === 'string' ? body.orderToken : '';
+      const order = verifySignedPaymentOrder(token, authResult.user.uid);
+      const providerReference = typeof body.providerReference === 'string'
+        ? body.providerReference
+        : order.providerReference || '';
+      if (!providerReference || providerReference.length > 256 || !/^[a-zA-Z0-9_-]+$/.test(providerReference)) {
+        res.status(400).json({ error: 'A valid payment reference is required.' });
+        return;
+      }
+      if (order.providerReference && order.provider !== 'flutterwave' && providerReference !== order.providerReference) {
+        res.status(403).json({ error: 'Payment reference does not match this order.' });
+        return;
+      }
+      const store = await readGatewayStore();
+      const credentials = store.credentials[order.provider];
+      if (!credentials || !store.validatedAt[order.provider]) {
+        res.status(503).json({ error: 'Payment gateway credentials are unavailable.' });
+        return;
+      }
+      const status = await queryGatewayPayment(order.provider, credentials, providerReference);
+      const verified = isGatewayPaymentVerified(order, status);
+      const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
+      res.json({
+        verified,
+        status: status.status,
+        amount: status.amount,
+        currency: status.currency,
+        planId: verified ? order.planId : null,
+        planLabel: verified ? order.planLabel : null,
+        paymentId: verified ? paymentId : null,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to verify payment status.';
+      res.status(message.includes('does not belong') || message.includes('does not match') ? 403 : 400).json({ error: message });
     }
   });
 

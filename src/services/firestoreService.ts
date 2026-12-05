@@ -7,6 +7,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -361,36 +362,42 @@ export async function activateUgandaSubscription(
   user: User,
   planId: UgandaPlanId,
   planLabel: string,
-  amountUgx?: number
+  amountUgx?: number,
+  idempotencyKey?: string
 ) {
-  const subId = sanitizeId(`sub-${user.uid.slice(0, 8)}-${Date.now()}`);
+  const subId = idempotencyKey
+    ? sanitizeId(idempotencyKey)
+    : sanitizeId(`sub-${user.uid.slice(0, 8)}-${Date.now()}`);
   const resolvedAmount =
     typeof amountUgx === 'number' && Number.isInteger(amountUgx) && amountUgx >= 100
       ? amountUgx
       : DEFAULT_UGANDA_PRICES[planId];
 
   try {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'subscriptions', subId), {
-      id: subId,
-      userId: user.uid,
-      userEmail: (user.email || 'member@calmaleng.net').slice(0, 200),
-      planId,
-      planLabel: planLabel.slice(0, 80),
-      amountUgx: resolvedAmount,
-      status: 'active',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const subscriptionRef = doc(db, 'subscriptions', subId);
+    const userRef = doc(db, 'users', user.uid);
+    await runTransaction(db, async (transaction) => {
+      const existingSubscription = await transaction.get(subscriptionRef);
+      if (!existingSubscription.exists()) {
+        transaction.set(subscriptionRef, {
+          id: subId,
+          userId: user.uid,
+          userEmail: (user.email || 'member@calmaleng.net').slice(0, 200),
+          planId,
+          planLabel: planLabel.slice(0, 80),
+          amountUgx: resolvedAmount,
+          status: 'active',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      transaction.update(userRef, {
+        isSubscribed: true,
+        activePlanId: planId,
+        activePlanLabel: planLabel.slice(0, 80),
+        updatedAt: serverTimestamp(),
+      });
     });
-
-    batch.update(doc(db, 'users', user.uid), {
-      isSubscribed: true,
-      activePlanId: planId,
-      activePlanLabel: planLabel.slice(0, 80),
-      updatedAt: serverTimestamp(),
-    });
-
-    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `subscriptions/${subId}`);
   }
