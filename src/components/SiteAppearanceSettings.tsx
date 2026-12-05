@@ -18,7 +18,7 @@ const navigationItems: { id: PublicNavigationId; label: string; hint: string }[]
   { id: 'home', label: 'Home', hint: 'Main catalog page' },
   { id: 'movies', label: 'Movies', hint: 'Movie filter' },
   { id: 'series', label: 'Series', hint: 'Series filter' },
-  { id: 'login', label: 'Login', hint: 'Sign-in panel' },
+  { id: 'login', label: 'Login', hint: 'Login panel' },
 ];
 
 export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSettingsProps) {

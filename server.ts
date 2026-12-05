@@ -2266,7 +2266,7 @@ export async function createServerApp(withFrontend = false) {
   ) {
     if (!authResult) {
       res.status(401).json({
-        error: 'Initial payment gateway setup is locked. Sign in as a verified admin to update keys.',
+        error: 'Initial payment gateway setup is locked. Log in as a verified admin to update keys.',
       });
       return;
     }
@@ -2276,7 +2276,7 @@ export async function createServerApp(withFrontend = false) {
     ) {
       res.status(403).json({
         error:
-          'Initial payment gateway setup is locked. Verify your email address (check your inbox or sign in with Google) to update payment gateways.',
+          'Initial payment gateway setup is locked. Verify your email address (check your inbox or log in with Google) to update payment gateways.',
       });
       return;
     }
@@ -2293,7 +2293,7 @@ export async function createServerApp(withFrontend = false) {
     }
     if (!authResult.user.emailVerified && BOOTSTRAPPED_ADMIN_EMAILS.has(authResult.user.email.trim().toLowerCase())) {
       res.status(403).json({
-        error: 'Verify your email address (check your inbox or sign in with Google) to manage payment gateways.',
+        error: 'Verify your email address (check your inbox or log in with Google) to manage payment gateways.',
       });
       return null;
     }
@@ -2662,7 +2662,7 @@ export async function createServerApp(withFrontend = false) {
     try {
       const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
-        res.status(401).json({ error: 'Sign in before starting checkout.' });
+        res.status(401).json({ error: 'Log in before starting checkout.' });
         return;
       }
       let provider: PaymentGatewayId | null = null;

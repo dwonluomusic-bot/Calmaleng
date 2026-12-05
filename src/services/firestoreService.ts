@@ -959,7 +959,7 @@ export async function fetchPesapalCredentialStatus(): Promise<PesapalCredentialS
   const response = await fetchAdminApiWithRetry(
     '/api/admin/pesapal/credentials',
     {},
-    'Sign in as an admin to manage Pesapal credentials.'
+    'Log in as an admin to manage Pesapal credentials.'
   );
   const data = (await response.json().catch(() => ({}))) as Partial<PesapalCredentialStatus> & {
     error?: string;
@@ -982,7 +982,7 @@ export async function savePesapalCredentials(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ consumerKey, consumerSecret }),
     },
-    'Sign in as an admin to manage Pesapal credentials.'
+    'Log in as an admin to manage Pesapal credentials.'
   );
   const data = (await response.json().catch(() => ({}))) as Partial<PesapalCredentialStatus> & {
     error?: string;
@@ -1067,7 +1067,7 @@ export async function fetchR2CredentialAdminStatus(): Promise<R2CredentialAdminS
   const res = await fetchAdminApiWithRetry(
     '/api/admin/r2/credentials',
     {},
-    'Sign in as admin to check R2 settings.'
+    'Log in as admin to check R2 settings.'
   );
   const data = (await res.json().catch(() => ({}))) as R2CredentialAdminStatus & { error?: string };
   if (!res.ok) throw new Error(data.error || 'Unable to check R2 credentials.');
@@ -1088,7 +1088,7 @@ export async function saveR2AdminCredentials(credentials: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(credentials),
     },
-    'Sign in as admin to save R2 credentials.'
+    'Log in as admin to save R2 credentials.'
   );
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new Error(data.error || 'Failed to save R2 credentials.');
@@ -1104,7 +1104,7 @@ export async function fetchR2Status(): Promise<R2Status> {
     const res = await fetchAdminApiWithRetry(
       '/api/admin/r2/status',
       {},
-      'Sign in as admin to check R2 status.'
+      'Log in as admin to check R2 status.'
     );
     if (!res.ok) {
       return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
@@ -1187,7 +1187,7 @@ async function uploadToR2(
         contentType,
       }),
     },
-    'You must be signed in as admin to upload files.'
+    'You must be logged in as admin to upload files.'
   );
 
   const presignData = (await presignRes.json()) as {
@@ -1311,7 +1311,7 @@ export async function uploadAdminMediaFile(
     onFallback?: (notice: string) => void;
   }
 ): Promise<string> {
-  const user = await getAuthenticatedUser('You must be signed in as admin to upload files.');
+  const user = await getAuthenticatedUser('You must be logged in as admin to upload files.');
 
   const ext = getFileExtension(file.name);
   const allowedExts = kind === 'video' ? VIDEO_EXTENSIONS : IMAGE_EXTENSIONS;

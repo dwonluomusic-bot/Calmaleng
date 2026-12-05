@@ -37,21 +37,21 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/user-not-found':
       return 'Incorrect email or password.';
     case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Try signing in.';
+      return 'An account with this email already exists. Try logging in.';
     case 'auth/weak-password':
       return 'Password must be at least 6 characters long.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/account-exists-with-different-credential':
-      return 'This email already uses another sign-in method. Sign in with that method first.';
+      return 'This email already uses another login method. Log in with that method first.';
     case 'auth/popup-closed-by-user':
-      return 'The Google sign-in window was closed before completing sign-in.';
+      return 'The Google login window was closed before completing login.';
     case 'auth/popup-blocked':
-      return 'Your browser blocked the Google sign-in window. Allow popups and try again.';
+      return 'Your browser blocked the Google login window. Allow popups and try again.';
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized for Firebase sign-in. Add it under Authentication > Settings in Firebase Console.';
+      return 'This domain is not authorized for Firebase login. Add it under Authentication > Settings in Firebase Console.';
     case 'auth/operation-not-allowed':
-      return 'Enable the requested sign-in provider in Firebase Console under Authentication > Sign-in method.';
+      return 'Enable the requested login provider in Firebase Console Authentication settings.';
     default:
       return err instanceof Error ? err.message : 'Unable to complete authentication.';
   }
@@ -66,7 +66,7 @@ export function AuthModal({
   onOpenAdmin,
   onClose,
 }: AuthModalProps) {
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -102,7 +102,7 @@ export function AuthModal({
 
     setIsLoading(true);
     try {
-      if (authMode === 'signin') {
+      if (authMode === 'login') {
         await signInWithEmailAndPassword(auth, cleanEmail, password);
         onClose();
       } else {
@@ -201,11 +201,11 @@ export function AuthModal({
               id="auth-modal-title"
               className="font-display text-xl font-bold text-white"
             >
-              {user ? 'Account' : authMode === 'signin' ? 'Sign in to wanluomovies' : 'Create Account'}
+              {user ? 'Account' : authMode === 'login' ? 'Log in to wanluomovies' : 'Create Account'}
             </h2>
             {!user && (
               <p className="text-xs text-[#8e98ad] mt-1">
-                Sign in with Google or email to access your watchlist and pass.
+                Log in with Google or email to access your watchlist and pass.
               </p>
             )}
           </div>
@@ -284,22 +284,22 @@ export function AuthModal({
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Sign In / Create Account Mode Switcher */}
+            {/* Login / Create Account Mode Switcher */}
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0e151f] border border-[#20293b]">
               <button
                 type="button"
                 onClick={() => {
-                  setAuthMode('signin');
+                  setAuthMode('login');
                   setError('');
                   setNotice('');
                 }}
                 className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
-                  authMode === 'signin'
+                  authMode === 'login'
                     ? 'bg-[#1c2538] text-white'
                     : 'text-[#7c869a] hover:text-white'
                 }`}
               >
-                Sign In
+                Login
               </button>
               <button
                 type="button"
@@ -377,7 +377,7 @@ export function AuthModal({
                   <label htmlFor="auth-password" className="block text-xs text-[#9aa5ba]">
                     Password
                   </label>
-                  {authMode === 'signin' && (
+                  {authMode === 'login' && (
                     <button
                       type="button"
                       disabled={isLoading}
@@ -394,7 +394,7 @@ export function AuthModal({
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={6}
-                    autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                    autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={authMode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
@@ -420,11 +420,11 @@ export function AuthModal({
                 className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] disabled:opacity-70 text-white text-sm font-semibold transition-all active:scale-[0.98]"
               >
                 {isLoading
-                  ? authMode === 'signin'
-                    ? 'Signing in...'
+                  ? authMode === 'login'
+                    ? 'Logging in...'
                     : 'Creating account...'
-                  : authMode === 'signin'
-                  ? 'Sign in with Email'
+                  : authMode === 'login'
+                  ? 'Log in with Email'
                   : 'Create Email Account'}
               </button>
             </form>
@@ -434,7 +434,7 @@ export function AuthModal({
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-white">First-time payment setup</p>
                   <p className="text-[11px] text-[#7c869a]">
-                    Add your first gateway API key without signing in.
+                    Add your first gateway API key without logging in.
                   </p>
                 </div>
                 <button

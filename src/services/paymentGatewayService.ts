@@ -124,7 +124,7 @@ export async function fetchPaymentGatewayAdminStatus(): Promise<PaymentGatewayAd
   const response = await fetchWithAuthRetry(
     '/api/admin/payment-gateways',
     {},
-    'Sign in as an admin to manage payment gateways.'
+    'Log in as an admin to manage payment gateways.'
   );
   return readJson<PaymentGatewayAdminStatus>(response, 'Unable to load gateway settings.');
 }
@@ -139,7 +139,7 @@ export async function createPaymentGateway(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     },
-    'Sign in as an admin to manage payment gateways.'
+    'Log in as an admin to manage payment gateways.'
   );
   return readJson<{ gateway: PaymentGatewayDefinition }>(response, 'Unable to add payment gateway.');
 }
@@ -155,7 +155,7 @@ export async function updatePaymentGateway(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     },
-    'Sign in as an admin to manage payment gateways.'
+    'Log in as an admin to manage payment gateways.'
   );
   return readJson<{ gateway: PaymentGatewayDefinition }>(response, 'Unable to update payment gateway.');
 }
@@ -166,7 +166,7 @@ export async function deletePaymentGateway(provider: PaymentGatewayId): Promise<
     {
       method: 'DELETE',
     },
-    'Sign in as an admin to manage payment gateways.'
+    'Log in as an admin to manage payment gateways.'
   );
   await readJson(response, 'Unable to delete payment gateway.');
 }
@@ -226,7 +226,7 @@ export async function activatePaymentGateway(provider: PaymentGatewayId): Promis
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider }),
     },
-    'Sign in as an admin to manage payment gateways.'
+    'Log in as an admin to manage payment gateways.'
   );
   await readJson(response, 'Unable to activate payment gateway.');
 }
@@ -248,7 +248,7 @@ export async function startPaymentGatewayCheckout(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ planId, ...details }),
     },
-    'Sign in before starting checkout.'
+    'Log in before starting checkout.'
   );
   return readJson<GatewayPaymentStart>(response, 'Unable to start payment.');
 }
@@ -264,7 +264,7 @@ export async function verifyPaymentGatewayCheckout(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderToken, providerReference }),
     },
-    'Sign in to verify this payment.'
+    'Log in to verify this payment.'
   );
   return readJson<GatewayPaymentStatus>(response, 'Unable to verify payment status.');
 }

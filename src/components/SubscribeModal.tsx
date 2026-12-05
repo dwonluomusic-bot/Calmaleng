@@ -415,7 +415,7 @@ export function SubscribeModal({
                 : !activeGateway
                 ? 'Payments unavailable'
                 : !user
-                ? `Sign in to Pay ${currentPlan.priceUgx.toLocaleString()} UGX`
+                ? `Log in to Pay ${currentPlan.priceUgx.toLocaleString()} UGX`
                 : activeGateway.checkoutMode === 'push'
                 ? `Request ${activeGateway.name} payment · ${currentPlan.priceUgx.toLocaleString()} UGX`
                 : `Continue to ${activeGateway.name} · ${currentPlan.priceUgx.toLocaleString()} UGX`}

@@ -838,7 +838,7 @@ export function AdminDashboard({
 
         <div className="space-y-3 pt-4 border-t border-[#1e2738]">
           <div className="px-2">
-            <p className="text-[11px] text-[#6d778a]">Signed in admin</p>
+            <p className="text-[11px] text-[#6d778a]">Logged in admin</p>
             <p className="text-xs font-medium text-white truncate mt-0.5">{adminEmail}</p>
           </div>
           <button
@@ -2106,7 +2106,7 @@ export function AdminDashboard({
 
                 {auth.currentUser && !auth.currentUser.emailVerified && !isGatewaySetupUnlocked && (
                   <div role="alert" className="rounded-xl border border-[#fb954d]/40 bg-[#231b15] p-3.5 text-xs text-[#ffd0a6]">
-                    Initial gateway setup is locked. Verify your email address (check your inbox or sign in with Google) to update or add payment gateways.
+                    Initial gateway setup is locked. Verify your email address (check your inbox or log in with Google) to update or add payment gateways.
                   </div>
                 )}
 

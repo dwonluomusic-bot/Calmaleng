@@ -166,7 +166,7 @@ export function InitialGatewaySetupModal({
               Connect Payment Gateway API
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
-              Add your first payment provider’s API credentials without signing in. Once verified and saved, public setup locks automatically.
+              Add your first payment provider’s API credentials without logging in. Once verified and saved, public setup locks automatically.
             </p>
           </div>
           <button
@@ -186,7 +186,7 @@ export function InitialGatewaySetupModal({
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-white">Setup is already locked</p>
                 <p className="text-xs leading-relaxed text-[#9aa5ba]">
-                  A payment gateway is already configured. Sign in with a verified admin account and open the Admin Dashboard to rotate keys or add custom gateways.
+                  A payment gateway is already configured. Log in with a verified admin account and open the Admin Dashboard to rotate keys or add custom gateways.
                 </p>
               </div>
             </div>
