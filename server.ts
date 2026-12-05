@@ -6,7 +6,7 @@ import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
-import { PAYMENT_GATEWAYS, getPaymentGateway, type PaymentGatewayId } from './src/data/paymentGateways.js';
+import { PAYMENT_GATEWAYS, getPaymentGateway, type PaymentGatewayId, type PaymentGatewayCredentials } from './src/data/paymentGateways.js';
 import {
   createSignedPaymentOrder,
   isGatewayPaymentVerified,
@@ -1548,8 +1548,21 @@ export async function createServerApp(withFrontend = false) {
 
   app.get('/api/payments/config', async (_req: Request, res: Response) => {
     try {
-      const store = await readGatewayStore();
-      const activeGateway = store.activeGateway;
+      let activeGateway: PaymentGatewayId | null = null;
+      try {
+        const store = await readGatewayStore();
+        activeGateway = store.activeGateway;
+      } catch {
+        // Fallback to environment credentials if store read fails (e.g., Supabase not configured)
+      }
+
+      if (!activeGateway) {
+        const pesapalState = await getPesapalCredentialState();
+        if (pesapalState.credentials) {
+          activeGateway = 'pesapal';
+        }
+      }
+
       const details = activeGateway ? getPaymentGateway(activeGateway) : undefined;
       res.json({
         gateway: details
@@ -1565,6 +1578,22 @@ export async function createServerApp(withFrontend = false) {
           : null,
       });
     } catch {
+      const pesapalState = await getPesapalCredentialState().catch(() => ({ credentials: null }));
+      if (pesapalState.credentials) {
+        const details = getPaymentGateway('pesapal');
+        res.json({
+          gateway: details
+            ? {
+                id: details.id,
+                name: details.name,
+                checkoutMode: details.checkoutMode,
+                phoneRequired: details.phoneRequired,
+                networks: [],
+              }
+            : null,
+        });
+        return;
+      }
       res.status(503).json({ error: 'Payment gateway settings are unavailable.' });
     }
   });
@@ -1698,9 +1727,32 @@ export async function createServerApp(withFrontend = false) {
         res.status(401).json({ error: 'Sign in before starting checkout.' });
         return;
       }
-      const store = await readGatewayStore();
-      const provider = store.activeGateway;
-      if (!provider) {
+      let provider: PaymentGatewayId | null = null;
+      let credentials: PaymentGatewayCredentials | null = null;
+
+      try {
+        const store = await readGatewayStore();
+        provider = store.activeGateway;
+        if (provider && store.credentials[provider] && store.validatedAt[provider]) {
+          credentials = store.credentials[provider] || null;
+        }
+      } catch {
+        // Fallback to environment credentials
+      }
+
+      if (!provider || !credentials) {
+        const pesapalState = await getPesapalCredentialState();
+        if (pesapalState.credentials) {
+          provider = 'pesapal';
+          credentials = {
+            consumerKey: pesapalState.credentials.consumerKey,
+            consumerSecret: pesapalState.credentials.consumerSecret,
+            mode: ((process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live'),
+          };
+        }
+      }
+
+      if (!provider || !credentials) {
         res.status(503).json({ error: 'No payment gateway is active. Ask an admin to configure one.' });
         return;
       }
@@ -1714,11 +1766,6 @@ export async function createServerApp(withFrontend = false) {
       const details = getPaymentGateway(provider);
       if (!details) {
         res.status(503).json({ error: 'The active payment gateway is unavailable.' });
-        return;
-      }
-      const credentials = store.credentials[provider];
-      if (!credentials || !store.validatedAt[provider]) {
-        res.status(503).json({ error: 'The active payment gateway has no saved credentials.' });
         return;
       }
       const reference = provider === 'pesapal'
