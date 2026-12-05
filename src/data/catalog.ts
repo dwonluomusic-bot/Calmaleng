@@ -43,20 +43,6 @@ export const RETIRED_DEFAULT_CATALOG_IDS: readonly string[] = [
   'x-men-1',
 ];
 
-export const CATALOG_ITEMS: CatalogItem[] = [
-  {
-    id: 'the-mechanic',
-    title: 'THE MECHANIC',
-    year: 2026,
-    type: 'movie',
-    genre: 'Action',
-    duration: '1h 33m',
-    rating: 'R',
-    poster: '/images/poster_09.jpg',
-    cast: ['Jason Statham', 'Ben Foster', 'Donald Sutherland'],
-    synopsis:
-      'An elite contract specialist takes on a reckless apprentice after his longtime mentor is assassinated, leading to an explosive showdown.',
-  },
-];
+export const CATALOG_ITEMS: CatalogItem[] = [];
 
 export const GENRE_FILTERS = ['All', 'Action', 'Romance', 'Historical', 'Drama', 'Thriller', 'Sci-Fi', 'Fantasy'] as const;

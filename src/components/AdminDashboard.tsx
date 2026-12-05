@@ -194,7 +194,7 @@ export function AdminDashboard({
   const [formGenre, setFormGenre] = useState('Action');
   const [formDuration, setFormDuration] = useState('1h 45m');
   const [formRating, setFormRating] = useState('PG-13');
-  const [formPoster, setFormPoster] = useState('/images/poster_01.jpg');
+  const [formPoster, setFormPoster] = useState('');
   const [formCast, setFormCast] = useState('');
   const [formSynopsis, setFormSynopsis] = useState('');
   const [formStreamUrl, setFormStreamUrl] = useState('');
@@ -348,7 +348,7 @@ export function AdminDashboard({
     setFormGenre('Action');
     setFormDuration('1h 45m');
     setFormRating('PG-13');
-    setFormPoster('/images/poster_01.jpg');
+    setFormPoster('');
     setFormCast('');
     setFormSynopsis('');
     setFormStreamUrl('');
@@ -477,7 +477,7 @@ export function AdminDashboard({
           genre: formGenre || 'Action',
           duration: formDuration || (formType === 'series' ? 'Season 1' : '1h 30m'),
           rating: formRating || 'PG-13',
-          poster: formPoster || '/images/poster_01.jpg',
+          poster: formPoster,
           cast: formCast
             .split(',')
             .map((s) => s.trim())
@@ -2059,7 +2059,7 @@ export function AdminDashboard({
                   type="text"
                   value={formPoster}
                   onChange={(e) => setFormPoster(e.target.value)}
-                  placeholder="/images/poster_01.jpg or https://..."
+                  placeholder="https://..."
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
                 <div className="flex items-center gap-1.5 overflow-x-auto py-1">
