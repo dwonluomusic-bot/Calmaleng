@@ -3,7 +3,6 @@ import { Search, X, Check, User, Shield } from 'lucide-react';
 interface HeaderProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
-  onLogoClick: () => void;
   onSubscribeClick: () => void;
   onLoginClick: () => void;
   onAdminClick: () => void;
@@ -15,7 +14,6 @@ interface HeaderProps {
 export function Header({
   searchQuery,
   onSearchChange,
-  onLogoClick,
   onSubscribeClick,
   onLoginClick,
   onAdminClick,
@@ -26,18 +24,6 @@ export function Header({
   return (
     <header className="sticky top-0 z-30 w-full border-b border-foreground/10 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
-        {/* Brand Logo */}
-        <button
-          type="button"
-          onClick={onLogoClick}
-          className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
-          aria-label="WANLUOMOVIES home"
-        >
-          <span className="font-display text-xl font-black uppercase tracking-tight text-foreground sm:text-2xl">
-            WANLUOMOVIES
-          </span>
-        </button>
-
         {/* Search Input */}
         <div className="order-3 w-full min-w-0 max-w-none">
           <label className="relative flex items-center w-full">
