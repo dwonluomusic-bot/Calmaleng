@@ -29,6 +29,7 @@ import { CatalogItem, Episode, MediaType } from '../data/catalog';
 import { SiteAppearanceSettings as SiteAppearancePanel } from './SiteAppearanceSettings';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   adminDeleteSubscription,
   adminGrantUserPass,
@@ -1120,7 +1121,7 @@ export function AdminDashboard({
                   <span>{storageFallbackNotice}</span>
                   <div className="flex items-center gap-2 shrink-0">
                     <a
-                      href={`https://console.firebase.google.com/project/${import.meta.env.VITE_FIREBASE_PROJECT_ID}/storage`}
+                      href={`https://console.firebase.google.com/project/${import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId}/storage`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="h-8 px-3 rounded-lg bg-[#fb954d] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"

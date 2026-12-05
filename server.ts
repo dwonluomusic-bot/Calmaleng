@@ -1,12 +1,12 @@
 import dotenv from 'dotenv';
 import crypto from 'crypto';
-import express, { Request, Response, NextFunction } from 'express';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
-import { PAYMENT_GATEWAYS, getPaymentGateway, type PaymentGatewayId, type PaymentGatewayCredentials } from './src/data/paymentGateways.js';
+import { PAYMENT_GATEWAYS, getPaymentGateway, type PaymentGatewayId, type PaymentGatewayCredentials } from './src/data/paymentGateways.ts';
 import {
   createSignedPaymentOrder,
   isGatewayPaymentVerified,
@@ -16,17 +16,35 @@ import {
   testGatewayCredentials,
   verifySignedPaymentOrder,
   writeGatewayStore,
-} from './paymentGatewayService.js';
+} from './paymentGatewayService.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
 dotenv.config({ override: false });
 
-const firebaseProjectId = process.env.VITE_FIREBASE_PROJECT_ID || '';
-const firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || '';
-const firebaseDatabaseId = process.env.VITE_FIREBASE_DATABASE_ID || '(default)';
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+let appletFirebaseConfig: {
+  projectId?: string;
+  apiKey?: string;
+  firestoreDatabaseId?: string;
+} = {};
+try {
+  const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (fs.existsSync(configPath)) {
+    appletFirebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  }
+} catch {
+  // Ignore malformed config and rely on environment variables.
+}
+
+const firebaseProjectId =
+  process.env.VITE_FIREBASE_PROJECT_ID || appletFirebaseConfig.projectId || '';
+const firebaseApiKey =
+  process.env.VITE_FIREBASE_API_KEY || appletFirebaseConfig.apiKey || '';
+const firebaseDatabaseId =
+  process.env.VITE_FIREBASE_DATABASE_ID || appletFirebaseConfig.firestoreDatabaseId || '(default)';
+
 const UPLOADS_DIR = process.env.VERCEL
   ? path.join('/tmp', 'calmaleng-uploads')
   : path.resolve(__dirname, 'uploads');
@@ -502,44 +520,156 @@ function inferContentTypeFromExt(ext: string): string {
   return map[ext] || 'application/octet-stream';
 }
 
-async function verifyFirebaseToken(
-  authHeader?: string
-): Promise<{ user: VerifiedFirebaseUser; idToken: string } | null> {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function getGoogleSecureTokenCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (cachedGoogleCerts && now < cachedGoogleCerts.expiresAt) {
+    return cachedGoogleCerts.certs;
+  }
+  const res = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+    { signal: AbortSignal.timeout(5000) }
+  );
+  if (!res.ok) {
+    throw new Error(`Failed to fetch Google public certs (${res.status})`);
+  }
+  const certs = (await res.json()) as Record<string, string>;
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const maxAgeMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+  cachedGoogleCerts = {
+    certs,
+    expiresAt: now + Math.max(60_000, Math.min(maxAgeMs, 24 * 3600 * 1000)),
+  };
+  return certs;
+}
+
+async function verifyFirebaseJwtWithCerts(
+  idToken: string
+): Promise<VerifiedFirebaseUser | null> {
+  if (!firebaseProjectId) return null;
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  try {
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as {
+      alg?: string;
+      kid?: string;
+    };
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      aud?: string;
+      iss?: string;
+      sub?: string;
+      exp?: number;
+      iat?: number;
+      auth_time?: number;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+    };
+
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.aud !== firebaseProjectId) return null;
+    if (payload.iss !== `https://securetoken.google.com/${firebaseProjectId}`) return null;
+    if (!payload.sub || typeof payload.sub !== 'string' || payload.sub.length > 128) return null;
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec - 60) return null;
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
+
+    const certs = await getGoogleSecureTokenCerts();
+    const cert = certs[header.kid];
+    if (!cert) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const validSig = verifier.verify(cert, Buffer.from(sigB64, 'base64url'));
+    if (!validSig) return null;
+
+    if (!payload.email) return null;
+    return {
+      uid: payload.sub,
+      email: payload.email,
+      displayName: payload.name || payload.email.split('@')[0] || 'Member',
+      emailVerified: Boolean(payload.email_verified),
+    };
+  } catch {
     return null;
   }
-  const idToken = authHeader.slice('Bearer '.length).trim();
+}
+
+function extractIdTokenFromInput(input?: string | Request): string | null {
+  if (!input) return null;
+  if (typeof input === 'string') {
+    const match = /^Bearer\s+(.+)$/i.exec(input.trim());
+    return match ? match[1].trim() || null : null;
+  }
+
+  const customHeader = input.headers['x-firebase-id-token'];
+  const rawCustom = Array.isArray(customHeader) ? customHeader[0] : customHeader;
+  if (typeof rawCustom === 'string' && rawCustom.trim()) {
+    const cleaned = rawCustom.trim().replace(/^Bearer\s+/i, '');
+    if (cleaned) return cleaned;
+  }
+
+  const authHeader = input.headers.authorization;
+  if (typeof authHeader === 'string') {
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    if (match && match[1].trim()) return match[1].trim();
+  }
+  return null;
+}
+
+async function verifyFirebaseToken(
+  authSource?: string | Request
+): Promise<{ user: VerifiedFirebaseUser; idToken: string } | null> {
+  const idToken = extractIdTokenFromInput(authSource);
   if (!idToken) return null;
 
-  const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken }),
-    }
-  );
+  if (firebaseApiKey) {
+    try {
+      const res = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+          signal: AbortSignal.timeout(5000),
+        }
+      );
 
-  if (!res.ok) return null;
-  const data = (await res.json()) as {
-    users?: Array<{
-      localId?: string;
-      email?: string;
-      displayName?: string;
-      emailVerified?: boolean;
-    }>;
-  };
-  const user = data.users?.[0];
-  if (!user?.localId || !user.email) return null;
-  return {
-    idToken,
-    user: {
-      uid: user.localId,
-      email: user.email,
-      displayName: user.displayName || user.email.split('@')[0] || 'Member',
-      emailVerified: Boolean(user.emailVerified),
-    },
-  };
+      if (res.ok) {
+        const data = (await res.json()) as {
+          users?: Array<{
+            localId?: string;
+            email?: string;
+            displayName?: string;
+            emailVerified?: boolean;
+          }>;
+        };
+        const user = data.users?.[0];
+        if (user?.localId && user.email) {
+          return {
+            idToken,
+            user: {
+              uid: user.localId,
+              email: user.email,
+              displayName: user.displayName || user.email.split('@')[0] || 'Member',
+              emailVerified: Boolean(user.emailVerified),
+            },
+          };
+        }
+      }
+    } catch {
+      // Fall through to cryptographic certificate verification
+    }
+  }
+
+  const jwtUser = await verifyFirebaseJwtWithCerts(idToken);
+  if (!jwtUser) return null;
+  return { idToken, user: jwtUser };
 }
 
 async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promise<boolean> {
@@ -744,7 +874,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/admin/upload', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to upload media.' });
         return;
@@ -876,7 +1006,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.get('/api/admin/storage', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to inspect storage.' });
         return;
@@ -936,7 +1066,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.delete('/api/admin/storage/:filename', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to delete media.' });
         return;
@@ -1057,7 +1187,7 @@ export async function createServerApp(withFrontend = false) {
   // CORS-safe raw binary upload proxy to Cloudflare R2
   app.post('/api/admin/r2/upload', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to upload media to R2.' });
         return;
@@ -1203,7 +1333,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.get('/api/admin/r2/credentials', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1236,7 +1366,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.put('/api/admin/r2/credentials', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1317,7 +1447,7 @@ export async function createServerApp(withFrontend = false) {
   });
 
   app.get('/api/admin/r2/status', async (req: Request, res: Response) => {
-    const authResult = await verifyFirebaseToken(req.headers.authorization);
+    const authResult = await verifyFirebaseToken(req);
     if (!authResult) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -1339,7 +1469,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/admin/r2/presign', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to upload to R2.' });
         return;
@@ -1410,7 +1540,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.get('/api/admin/r2/objects', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to inspect R2 storage.' });
         return;
@@ -1498,7 +1628,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.delete('/api/admin/r2/object', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to delete R2 objects.' });
         return;
@@ -1600,7 +1730,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.get('/api/admin/payment-gateways', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1626,7 +1756,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/admin/payment-gateways/test', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1655,7 +1785,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.put('/api/admin/payment-gateways/:provider/credentials', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1688,7 +1818,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.put('/api/admin/payment-gateways/active', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1722,7 +1852,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/payments/initialize', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Sign in before starting checkout.' });
         return;
@@ -1816,7 +1946,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/payments/status', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication is required to verify a payment.' });
         return;
@@ -1836,8 +1966,21 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
       const store = await readGatewayStore();
-      const credentials = store.credentials[order.provider];
-      if (!credentials || !store.validatedAt[order.provider]) {
+      let credentials =
+        store.credentials[order.provider] && store.validatedAt[order.provider]
+          ? store.credentials[order.provider]
+          : undefined;
+      if (!credentials && order.provider === 'pesapal') {
+        const pesapalState = await getPesapalCredentialState();
+        if (pesapalState.credentials) {
+          credentials = {
+            consumerKey: pesapalState.credentials.consumerKey,
+            consumerSecret: pesapalState.credentials.consumerSecret,
+            mode: (process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live',
+          };
+        }
+      }
+      if (!credentials) {
         res.status(503).json({ error: 'Payment gateway credentials are unavailable.' });
         return;
       }
@@ -1873,7 +2016,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.get('/api/admin/pesapal/credentials', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1891,7 +2034,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.put('/api/admin/pesapal/credentials', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required.' });
         return;
@@ -1918,7 +2061,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/pesapal/submit-order', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to initiate checkout.' });
         return;
@@ -2101,7 +2244,7 @@ export async function createServerApp(withFrontend = false) {
 
   app.get('/api/pesapal/status', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to verify payment status.' });
         return;
@@ -2358,9 +2501,24 @@ export async function createServerApp(withFrontend = false) {
   return app;
 }
 
+function resolveListenPort(): number {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--port' && args[i + 1]) {
+      const parsed = Number(args[i + 1]);
+      if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return Number(process.env.PORT) || 3000;
+}
+
 async function startServer() {
   const app = await createServerApp(true);
-  const port = Number(process.env.PORT) || 3000;
+  const port = resolveListenPort();
   app.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });

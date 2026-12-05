@@ -926,16 +926,41 @@ export interface PesapalCredentialStatus {
   source: 'admin' | 'environment' | 'none';
 }
 
-async function getAdminApiHeaders(): Promise<HeadersInit> {
+async function getAuthenticatedUser(message: string): Promise<User> {
+  await auth.authStateReady();
   const user = auth.currentUser;
-  if (!user) throw new Error('Sign in as an admin to manage Pesapal credentials.');
-  return { Authorization: `Bearer ${await user.getIdToken()}` };
+  if (!user) throw new Error(message);
+  return user;
+}
+
+async function fetchAdminApiWithRetry(
+  url: string,
+  init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
+  unauthenticatedMessage: string
+): Promise<Response> {
+  const user = await getAuthenticatedUser(unauthenticatedMessage);
+  const send = async (forceRefresh: boolean) => {
+    const idToken = await user.getIdToken(forceRefresh);
+    return fetch(url, {
+      ...init,
+      headers: {
+        ...(init.headers || {}),
+        Authorization: `Bearer ${idToken}`,
+        'X-Firebase-Id-Token': idToken,
+      },
+    });
+  };
+  const first = await send(false);
+  if (first.status !== 401) return first;
+  return send(true);
 }
 
 export async function fetchPesapalCredentialStatus(): Promise<PesapalCredentialStatus> {
-  const response = await fetch('/api/admin/pesapal/credentials', {
-    headers: await getAdminApiHeaders(),
-  });
+  const response = await fetchAdminApiWithRetry(
+    '/api/admin/pesapal/credentials',
+    {},
+    'Sign in as an admin to manage Pesapal credentials.'
+  );
   const data = (await response.json().catch(() => ({}))) as Partial<PesapalCredentialStatus> & {
     error?: string;
   };
@@ -950,14 +975,15 @@ export async function savePesapalCredentials(
   consumerKey: string,
   consumerSecret: string
 ): Promise<PesapalCredentialStatus> {
-  const response = await fetch('/api/admin/pesapal/credentials', {
-    method: 'PUT',
-    headers: {
-      ...(await getAdminApiHeaders()),
-      'Content-Type': 'application/json',
+  const response = await fetchAdminApiWithRetry(
+    '/api/admin/pesapal/credentials',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ consumerKey, consumerSecret }),
     },
-    body: JSON.stringify({ consumerKey, consumerSecret }),
-  });
+    'Sign in as an admin to manage Pesapal credentials.'
+  );
   const data = (await response.json().catch(() => ({}))) as Partial<PesapalCredentialStatus> & {
     error?: string;
   };
@@ -1038,12 +1064,11 @@ export interface R2CredentialAdminStatus {
 }
 
 export async function fetchR2CredentialAdminStatus(): Promise<R2CredentialAdminStatus> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Sign in as admin to check R2 settings.');
-  const idToken = await user.getIdToken();
-  const res = await fetch('/api/admin/r2/credentials', {
-    headers: { Authorization: `Bearer ${idToken}` },
-  });
+  const res = await fetchAdminApiWithRetry(
+    '/api/admin/r2/credentials',
+    {},
+    'Sign in as admin to check R2 settings.'
+  );
   const data = (await res.json().catch(() => ({}))) as R2CredentialAdminStatus & { error?: string };
   if (!res.ok) throw new Error(data.error || 'Unable to check R2 credentials.');
   return data;
@@ -1056,31 +1081,31 @@ export async function saveR2AdminCredentials(credentials: {
   bucket: string;
   publicUrl?: string;
 }): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Sign in as admin to save R2 credentials.');
-  const idToken = await user.getIdToken();
-  const res = await fetch('/api/admin/r2/credentials', {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-      'Content-Type': 'application/json',
+  const res = await fetchAdminApiWithRetry(
+    '/api/admin/r2/credentials',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
     },
-    body: JSON.stringify(credentials),
-  });
+    'Sign in as admin to save R2 credentials.'
+  );
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new Error(data.error || 'Failed to save R2 credentials.');
 }
 
 export async function fetchR2Status(): Promise<R2Status> {
+  await auth.authStateReady();
   const user = auth.currentUser;
   if (!user) {
     return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
   }
   try {
-    const idToken = await user.getIdToken();
-    const res = await fetch('/api/admin/r2/status', {
-      headers: { Authorization: `Bearer ${idToken}` },
-    });
+    const res = await fetchAdminApiWithRetry(
+      '/api/admin/r2/status',
+      {},
+      'Sign in as admin to check R2 status.'
+    );
     if (!res.ok) {
       return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
     }
@@ -1101,6 +1126,7 @@ function uploadViaR2Proxy(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/admin/r2/upload', true);
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.setRequestHeader('X-Firebase-Id-Token', idToken);
     xhr.setRequestHeader('X-File-Name', file.name);
     xhr.setRequestHeader('X-Media-Kind', kind);
     xhr.setRequestHeader('X-R2-Key', objectKey);
@@ -1150,18 +1176,19 @@ async function uploadToR2(
   idToken: string,
   onProgress?: (percent: number) => void
 ): Promise<{ url: string; key: string; size: number }> {
-  const presignRes = await fetch('/api/admin/r2/presign', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-      'Content-Type': 'application/json',
+  const presignRes = await fetchAdminApiWithRetry(
+    '/api/admin/r2/presign',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: file.name,
+        kind,
+        contentType,
+      }),
     },
-    body: JSON.stringify({
-      filename: file.name,
-      kind,
-      contentType,
-    }),
-  });
+    'You must be signed in as admin to upload files.'
+  );
 
   const presignData = (await presignRes.json()) as {
     uploadUrl?: string;
@@ -1233,6 +1260,7 @@ function uploadViaServerEndpoint(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/admin/upload', true);
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.setRequestHeader('X-Firebase-Id-Token', idToken);
     xhr.setRequestHeader('X-File-Name', file.name);
     xhr.setRequestHeader('X-Media-Kind', kind);
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
@@ -1283,10 +1311,7 @@ export async function uploadAdminMediaFile(
     onFallback?: (notice: string) => void;
   }
 ): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('You must be signed in as admin to upload files.');
-  }
+  const user = await getAuthenticatedUser('You must be signed in as admin to upload files.');
 
   const ext = getFileExtension(file.name);
   const allowedExts = kind === 'video' ? VIDEO_EXTENSIONS : IMAGE_EXTENSIONS;
@@ -1472,13 +1497,15 @@ export function subscribeToStorageAssets(
 }
 
 export async function fetchR2StorageObjects(): Promise<StorageAssetRecord[]> {
+  await auth.authStateReady();
   const user = auth.currentUser;
   if (!user) return [];
   try {
-    const idToken = await user.getIdToken();
-    const res = await fetch('/api/admin/r2/objects', {
-      headers: { Authorization: `Bearer ${idToken}` },
-    });
+    const res = await fetchAdminApiWithRetry(
+      '/api/admin/r2/objects',
+      {},
+      'Admin authentication required.'
+    );
     if (!res.ok) return [];
     const data = (await res.json()) as {
       configured?: boolean;
@@ -1504,12 +1531,14 @@ export async function fetchR2StorageObjects(): Promise<StorageAssetRecord[]> {
 }
 
 export async function fetchServerStorageFiles(): Promise<StorageAssetRecord[]> {
+  await auth.authStateReady();
   const user = auth.currentUser;
   if (!user) return [];
-  const idToken = await user.getIdToken();
-  const res = await fetch('/api/admin/storage', {
-    headers: { Authorization: `Bearer ${idToken}` },
-  });
+  const res = await fetchAdminApiWithRetry(
+    '/api/admin/storage',
+    {},
+    'Admin authentication required.'
+  );
   if (!res.ok) return [];
   const data = (await res.json()) as {
     files?: Array<{
@@ -1581,17 +1610,15 @@ export async function listFirebaseStorageObjects(): Promise<StorageAssetRecord[]
 
 export async function deleteStorageAsset(asset: StorageAssetRecord): Promise<void> {
   if (asset.provider === 'r2' && asset.path) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('Admin authentication required.');
-    const idToken = await user.getIdToken();
-    const res = await fetch('/api/admin/r2/object', {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-        'Content-Type': 'application/json',
+    const res = await fetchAdminApiWithRetry(
+      '/api/admin/r2/object',
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: asset.path }),
       },
-      body: JSON.stringify({ key: asset.path }),
-    });
+      'Admin authentication required.'
+    );
     if (!res.ok && res.status !== 404) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(body.error || 'Failed to delete Cloudflare R2 object.');
@@ -1614,13 +1641,11 @@ export async function deleteStorageAsset(asset: StorageAssetRecord): Promise<voi
       : asset.url.startsWith('/uploads/')
       ? asset.url.slice('/uploads/'.length)
       : asset.name;
-    const user = auth.currentUser;
-    if (!user) throw new Error('Admin authentication required.');
-    const idToken = await user.getIdToken();
-    const res = await fetch(`/api/admin/storage/${encodeURIComponent(rawName)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${idToken}` },
-    });
+    const res = await fetchAdminApiWithRetry(
+      `/api/admin/storage/${encodeURIComponent(rawName)}`,
+      { method: 'DELETE' },
+      'Admin authentication required.'
+    );
     if (!res.ok && res.status !== 404) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(body.error || 'Failed to delete local server file.');

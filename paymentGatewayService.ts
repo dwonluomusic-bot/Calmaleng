@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { PAYMENT_GATEWAYS, type PaymentGatewayCredentials, type PaymentGatewayId } from './src/data/paymentGateways.js';
+import { PAYMENT_GATEWAYS, type PaymentGatewayCredentials, type PaymentGatewayId } from './src/data/paymentGateways.ts';
 
 export interface GatewayCredentialStore {
   activeGateway: PaymentGatewayId | null;
@@ -60,6 +60,13 @@ const GATEWAY_FIELDS: Record<PaymentGatewayId, string[]> = {
   pawapay: ['apiToken'],
 };
 
+const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32);
+let inMemoryGatewayStore: GatewayCredentialStore = {
+  activeGateway: null,
+  credentials: {},
+  validatedAt: {},
+};
+
 function getSupabaseServiceConfig(): { url: string; key: string } | null {
   const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
@@ -71,6 +78,12 @@ function getSupabaseServiceConfig(): { url: string; key: string } | null {
   } catch {
     return null;
   }
+}
+
+function getOrderSigningKey(): Buffer {
+  const config = getSupabaseServiceConfig();
+  const baseSecret = config ? Buffer.from(config.key) : EPHEMERAL_SIGNING_SECRET;
+  return Buffer.from(crypto.hkdfSync('sha256', baseSecret, 'calmaleng-payment-order-v1', 'hmac-sha256', 32));
 }
 
 function encryptionKey(): Buffer {
@@ -116,7 +129,13 @@ function decryptStore(payload: string): GatewayCredentialStore {
 
 export async function readGatewayStore(): Promise<GatewayCredentialStore> {
   const config = getSupabaseServiceConfig();
-  if (!config) throw new Error('Secure payment credential storage is not configured.');
+  if (!config) {
+    return {
+      activeGateway: inMemoryGatewayStore.activeGateway,
+      credentials: { ...inMemoryGatewayStore.credentials },
+      validatedAt: { ...inMemoryGatewayStore.validatedAt },
+    };
+  }
   const url = new URL('/rest/v1/payment_gateway_secrets', config.url);
   url.searchParams.set('provider', `eq.${GATEWAY_ROW_PROVIDER}`);
   url.searchParams.set('select', 'encrypted_credentials');
@@ -133,7 +152,14 @@ export async function readGatewayStore(): Promise<GatewayCredentialStore> {
 
 export async function writeGatewayStore(store: GatewayCredentialStore, updatedBy: string): Promise<void> {
   const config = getSupabaseServiceConfig();
-  if (!config) throw new Error('Secure payment credential storage is not configured.');
+  if (!config) {
+    inMemoryGatewayStore = {
+      activeGateway: store.activeGateway ?? null,
+      credentials: { ...store.credentials },
+      validatedAt: { ...store.validatedAt },
+    };
+    return;
+  }
   const url = new URL('/rest/v1/payment_gateway_secrets?on_conflict=provider', config.url);
   const response = await fetch(url, {
     method: 'POST',
@@ -463,10 +489,8 @@ export async function queryGatewayPayment(provider: PaymentGatewayId, credential
 }
 
 export function createSignedPaymentOrder(order: SignedPaymentOrder): string {
-  const config = getSupabaseServiceConfig();
-  if (!config) throw new Error('Secure payment verification is not configured.');
   const payload = Buffer.from(JSON.stringify(order)).toString('base64url');
-  const key = Buffer.from(crypto.hkdfSync('sha256', Buffer.from(config.key), 'calmaleng-payment-order-v1', 'hmac-sha256', 32));
+  const key = getOrderSigningKey();
   const signature = crypto.createHmac('sha256', key).update(payload).digest('base64url');
   return `${payload}.${signature}`;
 }
@@ -474,9 +498,7 @@ export function createSignedPaymentOrder(order: SignedPaymentOrder): string {
 export function verifySignedPaymentOrder(token: string, uid: string): SignedPaymentOrder {
   const [payload, signature, extra] = token.split('.');
   if (!payload || !signature || extra) throw new Error('Invalid payment order token.');
-  const config = getSupabaseServiceConfig();
-  if (!config) throw new Error('Secure payment verification is not configured.');
-  const key = Buffer.from(crypto.hkdfSync('sha256', Buffer.from(config.key), 'calmaleng-payment-order-v1', 'hmac-sha256', 32));
+  const key = getOrderSigningKey();
   const expected = crypto.createHmac('sha256', key).update(payload).digest();
   let received: Buffer;
   try { received = Buffer.from(signature, 'base64url'); } catch { throw new Error('Invalid payment order token.'); }

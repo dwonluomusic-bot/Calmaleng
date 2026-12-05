@@ -35,24 +35,31 @@ export interface GatewayPaymentStatus {
 }
 
 async function getCurrentUser(): Promise<User | null> {
-  const user = auth.currentUser;
-  if (user) return user;
-  return new Promise((resolve) => {
-    const unsubscribe = auth.onAuthStateChanged((u) => {
-      unsubscribe();
-      resolve(u);
-    });
-    setTimeout(() => {
-      unsubscribe();
-      resolve(null);
-    }, 1500);
-  });
+  await auth.authStateReady();
+  return auth.currentUser;
 }
 
-async function adminHeaders(): Promise<HeadersInit> {
+async function fetchWithAuthRetry(
+  url: string,
+  init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
+  unauthenticatedMessage: string
+): Promise<Response> {
   const user = await getCurrentUser();
-  if (!user) throw new Error('Sign in as an admin to manage payment gateways.');
-  return { Authorization: `Bearer ${await user.getIdToken()}` };
+  if (!user) throw new Error(unauthenticatedMessage);
+  const send = async (forceRefresh: boolean) => {
+    const idToken = await user.getIdToken(forceRefresh);
+    return fetch(url, {
+      ...init,
+      headers: {
+        ...(init.headers || {}),
+        Authorization: `Bearer ${idToken}`,
+        'X-Firebase-Id-Token': idToken,
+      },
+    });
+  };
+  const first = await send(false);
+  if (first.status !== 401) return first;
+  return send(true);
 }
 
 async function readJson<T>(response: Response, fallback: string): Promise<T> {
@@ -62,7 +69,11 @@ async function readJson<T>(response: Response, fallback: string): Promise<T> {
 }
 
 export async function fetchPaymentGatewayAdminStatus(): Promise<PaymentGatewayAdminStatus> {
-  const response = await fetch('/api/admin/payment-gateways', { headers: await adminHeaders() });
+  const response = await fetchWithAuthRetry(
+    '/api/admin/payment-gateways',
+    {},
+    'Sign in as an admin to manage payment gateways.'
+  );
   return readJson<PaymentGatewayAdminStatus>(response, 'Unable to load gateway settings.');
 }
 
@@ -70,20 +81,28 @@ export async function savePaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials
 ): Promise<{ saved: boolean; configured: boolean; validatedAt: string }> {
-  const response = await fetch(`/api/admin/payment-gateways/${provider}/credentials`, {
-    method: 'PUT',
-    headers: { ...(await adminHeaders()), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credentials }),
-  });
+  const response = await fetchWithAuthRetry(
+    `/api/admin/payment-gateways/${provider}/credentials`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credentials }),
+    },
+    'Sign in as an admin to manage payment gateways.'
+  );
   return readJson(response, 'Unable to save gateway credentials.');
 }
 
 export async function activatePaymentGateway(provider: PaymentGatewayId): Promise<void> {
-  const response = await fetch('/api/admin/payment-gateways/active', {
-    method: 'PUT',
-    headers: { ...(await adminHeaders()), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider }),
-  });
+  const response = await fetchWithAuthRetry(
+    '/api/admin/payment-gateways/active',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider }),
+    },
+    'Sign in as an admin to manage payment gateways.'
+  );
   await readJson(response, 'Unable to activate payment gateway.');
 }
 
@@ -97,16 +116,15 @@ export async function startPaymentGatewayCheckout(
   planId: UgandaPlanId,
   details: { phone?: string; network?: 'mtn' | 'airtel' }
 ): Promise<GatewayPaymentStart> {
-  const user = await getCurrentUser();
-  if (!user) throw new Error('Sign in before starting checkout.');
-  const response = await fetch('/api/payments/initialize', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${await user.getIdToken()}`,
-      'Content-Type': 'application/json',
+  const response = await fetchWithAuthRetry(
+    '/api/payments/initialize',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ planId, ...details }),
     },
-    body: JSON.stringify({ planId, ...details }),
-  });
+    'Sign in before starting checkout.'
+  );
   return readJson<GatewayPaymentStart>(response, 'Unable to start payment.');
 }
 
@@ -114,15 +132,14 @@ export async function verifyPaymentGatewayCheckout(
   orderToken: string,
   providerReference?: string
 ): Promise<GatewayPaymentStatus> {
-  const user = await getCurrentUser();
-  if (!user) throw new Error('Sign in to verify this payment.');
-  const response = await fetch('/api/payments/status', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${await user.getIdToken()}`,
-      'Content-Type': 'application/json',
+  const response = await fetchWithAuthRetry(
+    '/api/payments/status',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderToken, providerReference }),
     },
-    body: JSON.stringify({ orderToken, providerReference }),
-  });
+    'Sign in to verify this payment.'
+  );
   return readJson<GatewayPaymentStatus>(response, 'Unable to verify payment status.');
 }

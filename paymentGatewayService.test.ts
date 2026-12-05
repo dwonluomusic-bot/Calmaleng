@@ -8,8 +8,8 @@ import {
   testGatewayCredentials,
   verifySignedPaymentOrder,
   type GatewayPaymentStatus,
-} from './paymentGatewayService.js';
-import type { PaymentGatewayId } from './src/data/paymentGateways.js';
+} from './paymentGatewayService.ts';
+import type { PaymentGatewayId } from './src/data/paymentGateways.ts';
 
 const originalFetch = globalThis.fetch;
 const originalSupabaseUrl = process.env.SUPABASE_URL;
