@@ -187,7 +187,7 @@ export function subscribeToCatalog(
           genre: String(data.genre ?? 'Action'),
           duration: String(data.duration ?? '1h 30m'),
           rating: String(data.rating ?? 'PG-13'),
-          poster: String(data.poster ?? '/images/poster_01.jpg'),
+          poster: String(data.poster ?? ''),
           cast: Array.isArray(data.cast) ? data.cast.map(String) : [],
           synopsis: String(data.synopsis ?? ''),
           streamUrl: typeof data.streamUrl === 'string' ? sanitizeMediaUrl(data.streamUrl) : undefined,
@@ -548,7 +548,7 @@ export async function upsertCatalogItem(
     genre: item.genre.trim().slice(0, 40),
     duration: item.duration.trim().slice(0, 40),
     rating: item.rating.trim().slice(0, 20),
-    poster: (sanitizeMediaUrl(item.poster) || '/images/poster_01.jpg').slice(0, 500),
+    poster: sanitizeMediaUrl(item.poster).slice(0, 500),
     cast: item.cast
       .map((c) => c.trim().slice(0, 80))
       .filter(Boolean)
