@@ -9,7 +9,6 @@ import {
   Pencil,
   Trash2,
   ArrowLeft,
-  Database,
   Shield,
   ShieldOff,
   Search,
@@ -52,7 +51,6 @@ import {
   R2Status,
   sanitizeHttpsBackendUrl,
   savePesapalCredentials,
-  seedDefaultCatalog,
   StorageAssetRecord,
   SubscriptionRecord,
   UgandaPlanId,
@@ -93,10 +91,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
-
-const POSTER_PRESETS = Array.from({ length: 16 }, (_, i) =>
-  `/images/poster_${String(i + 1).padStart(2, '0')}.jpg`
-);
 
 export function AdminDashboard({
   adminUid,
@@ -462,8 +456,8 @@ export function AdminDashboard({
 
   const handleSaveCatalogForm = async (e: FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim() || !formSynopsis.trim()) {
-      setErrorBanner('Title and synopsis are required.');
+    if (!formTitle.trim() || !formSynopsis.trim() || !formPoster.trim()) {
+      setErrorBanner('Title, poster, and synopsis are required.');
       return;
     }
 
@@ -731,24 +725,22 @@ export function AdminDashboard({
           )}
 
           {!isCatalogSeeded && (
-            <div className="p-4 rounded-xl bg-[#182131] border border-[#fb954d]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-white">
-                  Firestore Catalog Not Seeded Yet
-                </p>
-                <p className="text-xs text-[#9aa5ba] mt-0.5">
-                  Import THE MECHANIC into Firestore to manage streams, downloads, and details live.
-                </p>
+              <div className="p-4 rounded-xl bg-[#182131] border border-[#fb954d]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-white">Your catalog is empty</p>
+                  <p className="text-xs text-[#9aa5ba] mt-0.5">
+                    Add a title to publish it. Include a poster image and synopsis so it can be saved and displayed.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openCreateForm}
+                  className="h-10 px-4 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add First Title</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => runAction('Seeding catalog...', seedDefaultCatalog)}
-                className="h-10 px-4 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Database className="w-3.5 h-3.5" />
-                <span>Seed THE MECHANIC</span>
-              </button>
-            </div>
           )}
 
           {/* OVERVIEW SECTION */}
@@ -800,13 +792,7 @@ export function AdminDashboard({
                   <h2 className="text-sm font-semibold text-white">
                     Uganda Pass Plan Breakdown
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => runAction('Syncing catalog...', seedDefaultCatalog)}
-                    className="text-xs font-medium text-[#8b93f8] hover:text-white transition-colors"
-                  >
-                    Sync THE MECHANIC
-                  </button>
+                  <span className="text-xs text-[#7c869a]">Live subscription totals</span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -1581,17 +1567,30 @@ export function AdminDashboard({
                                 </button>
                               )}
                               {sub.status === 'active' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    runAction('Revoking pass...', () =>
-                                      adminUpdateSubscriptionStatus(sub, 'revoked')
-                                    )
-                                  }
-                                  className="h-8 px-2.5 rounded-lg bg-[#2a1d14] text-[#fbbf24] hover:bg-[#3b281b]"
-                                >
-                                  Revoke
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Pausing pass...', () =>
+                                        adminUpdateSubscriptionStatus(sub, 'paused')
+                                      )
+                                    }
+                                    className="h-8 px-2.5 rounded-lg bg-[#222d42] text-[#b7c0d1] hover:bg-[#2b3953]"
+                                  >
+                                    Pause
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Revoking pass...', () =>
+                                        adminUpdateSubscriptionStatus(sub, 'revoked')
+                                      )
+                                    }
+                                    className="h-8 px-2.5 rounded-lg bg-[#2a1d14] text-[#fbbf24] hover:bg-[#3b281b]"
+                                  >
+                                    Revoke
+                                  </button>
+                                </>
                               )}
                               {confirmDeleteSubscriptionId === sub.id ? (
                                 <div className="inline-flex items-center gap-1">
@@ -1600,7 +1599,7 @@ export function AdminDashboard({
                                     type="button"
                                     onClick={() =>
                                       runAction('Deleting record...', async () => {
-                                        await adminDeleteSubscription(sub.id);
+                                        await adminDeleteSubscription(sub);
                                         setConfirmDeleteSubscriptionId(null);
                                       })
                                     }
@@ -2062,22 +2061,9 @@ export function AdminDashboard({
                   placeholder="https://..."
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
-                <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-                  {POSTER_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setFormPoster(preset)}
-                      className={`w-8 h-12 rounded overflow-hidden shrink-0 border-2 ${
-                        formPoster === preset
-                          ? 'border-[#fb954d]'
-                          : 'border-transparent opacity-65 hover:opacity-100'
-                      }`}
-                    >
-                      <img src={preset} alt="" className="w-full h-full object-cover" />
-                    </button>
-                  ))}
-                </div>
+                <p className="text-[11px] text-[#7c869a]">
+                  Upload an image or provide its public URL. A poster is required to publish a title.
+                </p>
               </div>
 
               <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1f293b]">
