@@ -411,48 +411,7 @@ export function SubscribeModal({
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#242e42] bg-[#0f1622] px-3.5 py-2.5">
-              <div className="flex items-center gap-2 text-xs text-[#ffc18e]" role="status" aria-live="polite">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[#fb954d]" />
-                <span>Checking payment status…</span>
-              </div>
-              <a
-                href={checkoutUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#fb954d] hover:text-[#fca86b]"
-              >
-                <span>Open {gatewayDisplayName} in new tab</span>
-                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              </a>
-            </div>
-
             {error && <p className="text-xs text-[#fb7185]" role="alert">{error}</p>}
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={clearPendingCheckoutState}
-                className="h-10 px-4 rounded-full border border-[#2a364d] bg-[#182131] text-xs font-medium text-[#b7c0d1] hover:text-white hover:border-[#3c4d6d] inline-flex items-center justify-center gap-1.5 shrink-0"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Back to plans</span>
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!orderToken) return;
-                  try {
-                    await checkPendingPayment(orderToken, providerReference, new AbortController().signal);
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Unable to check payment status.');
-                  }
-                }}
-                className="flex-1 h-10 rounded-full border border-[#2a364d] bg-[#182131] text-xs font-medium text-[#d4d9e4] hover:border-[#fb954d]"
-              >
-                Check payment status
-              </button>
-            </div>
           </div>
         ) : isWaitingForPayment ? (
           <div className="space-y-4">
@@ -462,36 +421,8 @@ export function SubscribeModal({
                 {activeGateway?.name} sent a payment prompt for {currentPlan.priceUgx.toLocaleString()} UGX to {phone}.
                 Keep this window open while we confirm the provider response.
               </p>
-              <div className="flex items-center gap-2 text-xs text-[#ffc18e]" role="status" aria-live="polite">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[#fb954d]" />
-                Checking payment status…
-              </div>
             </div>
             {error && <p className="text-xs text-[#fb7185]">{error}</p>}
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={clearPendingCheckoutState}
-                className="h-10 px-4 rounded-full border border-[#2a364d] bg-[#182131] text-xs font-medium text-[#b7c0d1] hover:text-white hover:border-[#3c4d6d] inline-flex items-center justify-center gap-1.5 shrink-0"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Back</span>
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!orderToken) return;
-                  try {
-                    await checkPendingPayment(orderToken, providerReference, new AbortController().signal);
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Unable to check payment status.');
-                  }
-                }}
-                className="flex-1 h-10 rounded-full border border-[#2a364d] bg-[#182131] text-xs font-medium text-[#d4d9e4] hover:border-[#fb954d]"
-              >
-                Check payment status
-              </button>
-            </div>
           </div>
         ) : (
           <div className="space-y-4">

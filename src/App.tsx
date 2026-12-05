@@ -280,6 +280,10 @@ export default function App() {
   };
 
   const handleOpenSubscribe = () => {
+    if (!currentUser) {
+      setIsAuthOpen(true);
+      return;
+    }
     setIsSubscribeOpen(true);
     setGatewayLoadError(null);
     setIsGatewayLoading(true);
@@ -496,6 +500,7 @@ export default function App() {
 
       <DetailModal
         item={activeSelectedItem}
+        user={currentUser}
         isSubscribed={isSubscribed}
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={

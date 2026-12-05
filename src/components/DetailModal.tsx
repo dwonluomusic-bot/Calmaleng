@@ -12,10 +12,12 @@ import {
   Download,
 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
+import { type User } from 'firebase/auth';
 import { sanitizeMediaUrl } from '../services/firestoreService';
 
 interface DetailModalProps {
   item: CatalogItem | null;
+  user: User | null;
   isSubscribed: boolean;
   isInWatchlist: boolean;
   isDownloaded: boolean;
@@ -82,6 +84,7 @@ function toEmbedUrl(url: string): string {
 
 export function DetailModal({
   item,
+  user,
   isSubscribed,
   isInWatchlist,
   isDownloaded,
@@ -91,6 +94,8 @@ export function DetailModal({
   onRequireSubscribe,
   onClose,
 }: DetailModalProps) {
+  const canAccess = Boolean(user && isSubscribed);
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [progress, setProgress] = useState(12);
@@ -120,16 +125,16 @@ export function DetailModal({
     };
   }, [item]);
 
-  // Enforce: stop playback and downloads immediately if subscription is inactive
+  // Enforce: stop playback and downloads immediately if access is inactive
   useEffect(() => {
-    if (!isSubscribed) {
+    if (!canAccess) {
       setIsPlaying(false);
       setDownloadPct(null);
       videoRef.current?.pause();
     } else {
       setGateNotice(false);
     }
-  }, [isSubscribed]);
+  }, [canAccess]);
 
   const currentEpForStream = item?.episodes?.find((ep) => ep.number === activeEpisode);
   const resolvedStreamUrl =
@@ -145,15 +150,15 @@ export function DetailModal({
   const hasExternalStream = Boolean(resolvedStreamUrl && !hasDirectVideo);
 
   useEffect(() => {
-    if (!isPlaying || !isSubscribed || hasDirectVideo || hasExternalStream) return;
+    if (!isPlaying || !canAccess || hasDirectVideo || hasExternalStream) return;
     const timer = window.setInterval(() => {
       setProgress((prev) => (prev >= 100 ? 0 : prev + 0.4));
     }, 200);
     return () => window.clearInterval(timer);
-  }, [isPlaying, isSubscribed, hasDirectVideo, hasExternalStream]);
+  }, [isPlaying, canAccess, hasDirectVideo, hasExternalStream]);
 
   useEffect(() => {
-    if (downloadPct === null || !item || !isSubscribed) return;
+    if (downloadPct === null || !item || !canAccess) return;
     if (downloadPct >= 100) {
       onDownloadComplete(item.id);
       setDownloadPct(null);
@@ -163,7 +168,7 @@ export function DetailModal({
       setDownloadPct((prev) => (prev === null ? null : Math.min(100, prev + 20)));
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [downloadPct, item, isSubscribed, onDownloadComplete]);
+  }, [downloadPct, item, canAccess, onDownloadComplete]);
 
   useEffect(() => {
     if (!item) return;
@@ -187,7 +192,7 @@ export function DetailModal({
           ctx.drawImage(img, (w - bw) / 2, (h - bh) / 2, bw, bh);
           ctx.restore();
 
-          const activePlay = isPlaying && isSubscribed;
+          const activePlay = isPlaying && canAccess;
           const t = progress / 100;
           const zoom = activePlay ? 1.04 + Math.sin(t * Math.PI) * 0.08 : 1.02;
           const panX = activePlay ? Math.sin(t * Math.PI * 2) * 14 : 0;
@@ -204,7 +209,7 @@ export function DetailModal({
           ctx.restore();
         }
       }
-      if (isPlaying && isSubscribed) {
+      if (isPlaying && canAccess) {
         rafId = window.requestAnimationFrame(drawFrame);
       }
     };
@@ -213,16 +218,7 @@ export function DetailModal({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [item, isPlaying, isSubscribed, progress]);
-
-  useEffect(() => {
-    if (!item) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [item, onClose]);
+  }, [item, isPlaying, canAccess, progress]);
 
   if (!item) return null;
 
@@ -235,7 +231,7 @@ export function DetailModal({
     (isDirectVideoFile(resolvedStreamUrl) ? resolvedStreamUrl : '');
 
   const handlePlayAttempt = () => {
-    if (!isSubscribed) {
+    if (!canAccess) {
       setGateNotice(true);
       onRequireSubscribe();
       return;
@@ -301,7 +297,7 @@ export function DetailModal({
   };
 
   const handleDownloadAttempt = () => {
-    if (!isSubscribed) {
+    if (!canAccess) {
       setGateNotice(true);
       onRequireSubscribe();
       return;
@@ -321,69 +317,52 @@ export function DetailModal({
   };
 
   const handleFullscreen = () => {
-    if (!isSubscribed) {
+    if (!canAccess) {
       onRequireSubscribe();
       return;
     }
     const el = stageRef.current;
     if (!el) return;
     if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => undefined);
-    } else if (el.requestFullscreen) {
-      el.requestFullscreen().catch(() => undefined);
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void el.requestFullscreen().catch(() => undefined);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 md:p-6"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4 md:p-6 overflow-y-auto"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="detail-modal-title"
     >
       <div
-        className="w-full max-w-2xl md:max-w-3xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] shadow-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        className="w-full max-w-2xl max-h-[94dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Cinema Player Stage */}
-        <div
-          ref={stageRef}
-          className="relative aspect-video w-full bg-[#090d14] overflow-hidden"
-        >
-          {isSubscribed && hasDirectVideo ? (
+        {/* Media Stage */}
+        <div ref={stageRef} className="relative w-full aspect-video bg-black overflow-hidden group">
+          {canAccess && hasDirectVideo ? (
             <video
               ref={videoRef}
-              key={resolvedStreamUrl}
               src={resolvedStreamUrl}
-              poster={item.poster}
               controls
               playsInline
-              autoPlay={isPlaying}
-              muted={isMuted}
+              autoPlay
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
               className="w-full h-full object-contain bg-black"
             />
-          ) : isSubscribed && hasExternalStream && isPlaying ? (
-            <div className="relative w-full h-full bg-black">
-              <iframe
-                key={resolvedStreamUrl}
-                src={toEmbedUrl(resolvedStreamUrl)}
-                title={item.title}
-                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                allowFullScreen
-                className="w-full h-full border-0 bg-black"
-              />
-              <a
-                href={resolvedStreamUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="absolute bottom-2.5 right-2.5 z-10 px-2.5 py-1 rounded-md bg-black/75 hover:bg-black text-[11px] font-medium text-white border border-white/15 transition-colors"
-              >
-                Open stream link
-              </a>
-            </div>
+          ) : canAccess && hasExternalStream && isPlaying ? (
+            <iframe
+              src={toEmbedUrl(resolvedStreamUrl)}
+              title={item.title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              className="w-full h-full border-0 bg-black"
+            />
           ) : (
             <>
               <img
@@ -396,7 +375,7 @@ export function DetailModal({
                 ref={canvasRef}
                 width={640}
                 height={360}
-                className={`relative w-full h-full object-cover ${!isSubscribed ? 'brightness-50' : ''}`}
+                className={`relative w-full h-full object-cover ${!canAccess ? 'brightness-50' : ''}`}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#131a26] via-black/30 to-black/50 pointer-events-none" />
             </>
@@ -412,24 +391,26 @@ export function DetailModal({
             <X className="w-5 h-5" />
           </button>
 
-          {!isSubscribed ? (
-            /* Subscription Gate Overlay */
+          {!canAccess ? (
+            /* Subscription & Login Gate Overlay */
             <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center">
               <div className="w-12 h-12 rounded-full bg-[#131a26]/90 border border-[#fb954d]/50 text-[#fb954d] flex items-center justify-center mb-3 shadow-lg">
                 <Lock className="w-5 h-5" aria-hidden="true" />
               </div>
               <p className="text-sm font-semibold text-white">
-                Subscription Required
+                {!user ? 'Login & Subscription Required' : 'Subscription Required'}
               </p>
               <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
-                Subscribe to wanluomovies Pass to watch and download {item.title}.
+                {!user
+                  ? `Log in and subscribe to watch and download ${item.title}.`
+                  : `Subscribe to wanluomovies Pass to watch and download ${item.title}.`}
               </p>
               <button
                 type="button"
                 onClick={onRequireSubscribe}
                 className="mt-4 h-11 px-5 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 text-xs font-semibold shadow-lg shadow-yellow-500/25 transition-transform active:scale-95"
               >
-                Subscribe to Watch & Download
+                {!user ? 'Log In / Subscribe' : 'Subscribe to Watch & Download'}
               </button>
             </div>
           ) : hasDirectVideo || (hasExternalStream && isPlaying) ? null : (
@@ -539,12 +520,12 @@ export function DetailModal({
                 type="button"
                 onClick={handlePlayAttempt}
                 className={`h-11 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${
-                  isSubscribed
+                  canAccess
                     ? 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
                     : 'bg-[#1b2333] border border-[#2f3541] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
                 }`}
               >
-                {isSubscribed ? (
+                {canAccess ? (
                   <Play className="w-3.5 h-3.5 fill-current" />
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
@@ -557,14 +538,14 @@ export function DetailModal({
                 onClick={handleDownloadAttempt}
                 disabled={downloadPct !== null}
                 className={`h-11 px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  !isSubscribed
+                  !canAccess
                     ? 'bg-[#171f2e] border-[#2c364a] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
                     : isDownloaded
                     ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
                     : 'bg-[#171f2e] border-[#2c364a] text-white hover:bg-[#1e283b]'
                 }`}
               >
-                {!isSubscribed ? (
+                {!canAccess ? (
                   <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
                 ) : isDownloaded ? (
                   <Check className="w-3.5 h-3.5" />
@@ -572,7 +553,7 @@ export function DetailModal({
                   <Download className="w-3.5 h-3.5" />
                 )}
                 <span>
-                  {!isSubscribed
+                  {!canAccess
                     ? 'Download'
                     : downloadPct !== null
                     ? `Downloading ${downloadPct}%`
@@ -605,9 +586,11 @@ export function DetailModal({
               </button>
             </div>
 
-            {gateNotice && !isSubscribed && (
+            {gateNotice && !canAccess && (
               <p className="text-xs text-[#fb954d]">
-                An active subscription is required to watch or download titles.
+                {!user
+                  ? 'Please log in and subscribe to watch or download titles.'
+                  : 'An active subscription is required to watch or download titles.'}
               </p>
             )}
           </div>
@@ -638,7 +621,7 @@ export function DetailModal({
                       type="button"
                       onClick={() => {
                         setActiveEpisode(ep.number);
-                        if (!isSubscribed) {
+                        if (!canAccess) {
                           setGateNotice(true);
                           onRequireSubscribe();
                           return;
@@ -654,7 +637,7 @@ export function DetailModal({
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
-                          {!isSubscribed && (
+                          {!canAccess && (
                             <Lock className="w-3 h-3 text-[#fb954d] shrink-0" aria-hidden="true" />
                           )}
                           <span>
