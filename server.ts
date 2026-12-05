@@ -711,14 +711,10 @@ async function getLiveUgandaPlanCatalog(): Promise<
   }
 }
 
-async function requestPesapalToken(baseUrl: string): Promise<string> {
-  const { credentials: creds } = await getPesapalCredentialState();
-  if (!creds) {
-    throw new Error(
-      'Pesapal API credentials are not configured. Set PESAPAL_CONSUMER_KEY and PESAPAL_CONSUMER_SECRET, or provide API_KEY_4 and API_KEY_2_3.'
-    );
-  }
-
+async function requestPesapalTokenWithCredentials(
+  baseUrl: string,
+  creds: PesapalCredentials
+): Promise<string> {
   const res = await fetch(`${baseUrl}/api/Auth/RequestToken`, {
     method: 'POST',
     headers: {
@@ -729,21 +725,49 @@ async function requestPesapalToken(baseUrl: string): Promise<string> {
       consumer_key: creds.consumerKey,
       consumer_secret: creds.consumerSecret,
     }),
+    signal: AbortSignal.timeout(10000),
   });
 
-  const data = (await res.json()) as {
+  let data: {
     token?: string;
-    error?: { message?: string; code?: string };
+    error?: { message?: string; code?: string } | string;
     message?: string;
+    status?: string | number;
   };
+  try {
+    data = (await res.json()) as typeof data;
+  } catch {
+    throw new Error(`Pesapal auth returned an unreadable response (HTTP ${res.status}).`);
+  }
+
+  const errorCode = typeof data.error === 'object' ? data.error?.code : undefined;
+  const errorMessage =
+    (typeof data.error === 'object' ? data.error?.message : data.error) || data.message;
 
   if (!res.ok || !data.token) {
+    if (errorCode === 'invalid_consumer_key_or_secret_provided') {
+      throw new Error(
+        'Pesapal rejected the consumer key or secret. Confirm both keys belong to the selected live or sandbox account, then try again.'
+      );
+    }
+    const providerStatus = data.status ? `provider status ${data.status}; ` : '';
     throw new Error(
-      data.error?.message || data.message || `Pesapal auth failed (${res.status})`
+      errorMessage ||
+        `Pesapal auth failed (${providerStatus}HTTP ${res.status}${errorCode ? `; ${errorCode}` : ''}).`
     );
   }
 
   return data.token;
+}
+
+async function requestPesapalToken(baseUrl: string): Promise<string> {
+  const { credentials } = await getPesapalCredentialState();
+  if (!credentials) {
+    throw new Error(
+      'Pesapal API credentials are not configured. Add the consumer key and secret in Admin Settings.'
+    );
+  }
+  return requestPesapalTokenWithCredentials(baseUrl, credentials);
 }
 
 async function ensureIpnRegistered(
@@ -1567,10 +1591,17 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      await savePesapalCredentials({ consumerKey, consumerSecret }, authResult.user.uid);
+      const credentials = { consumerKey, consumerSecret };
+      const backendUrl = await getLivePaymentBackendUrl();
+      if (isPesapalHost(backendUrl)) {
+        await requestPesapalTokenWithCredentials(backendUrl, credentials);
+      }
+      await savePesapalCredentials(credentials, authResult.user.uid);
       res.json({ configured: true, source: 'admin' });
-    } catch {
-      res.status(503).json({ error: 'Unable to save Pesapal credentials securely.' });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to save Pesapal credentials securely.';
+      const isCredentialError = message.startsWith('Pesapal rejected the consumer key or secret.');
+      res.status(isCredentialError ? 400 : 503).json({ error: message });
     }
   });
 
