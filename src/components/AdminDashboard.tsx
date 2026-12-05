@@ -24,7 +24,10 @@ import {
   Image as ImageIcon,
   ExternalLink,
   Cloud,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
+import { auth } from '../firebase';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
 import { SiteAppearanceSettings as SiteAppearancePanel } from './SiteAppearanceSettings';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
@@ -158,9 +161,13 @@ export function AdminDashboard({
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
 
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
+  const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
   const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesapal');
-  const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({});
+  const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
+    mode: 'live',
+  });
+  const [revealedSecretFields, setRevealedSecretFields] = useState<Record<string, boolean>>({});
   const [isGatewayModalOpen, setIsGatewayModalOpen] = useState(false);
   const [editingGateway, setEditingGateway] = useState<PaymentGatewayDefinition | null>(null);
   const [confirmDeleteGatewayId, setConfirmDeleteGatewayId] = useState<string | null>(null);
@@ -560,24 +567,49 @@ export function AdminDashboard({
   const refreshGatewayStatus = async () => {
     const status = await fetchPaymentGatewayAdminStatus();
     setGatewayStatus(status);
+    setGatewayError(null);
     return status;
   };
 
   const selectSection = (nextSection: AdminSection) => {
     setSection(nextSection);
     if (nextSection === 'settings') {
+      setGatewayError(null);
       void refreshGatewayStatus().catch((err) => {
-        setErrorBanner(err instanceof Error ? err.message : 'Unable to load gateway settings.');
+        const message = err instanceof Error ? err.message : 'Unable to load gateway settings.';
+        setGatewayError(message);
+        setErrorBanner(message);
       });
       void refreshR2Credentials().catch(() => {});
     }
   };
 
+  const buildInitialCredentialDraft = (gateway: PaymentGatewayDefinition): PaymentGatewayCredentials => {
+    const hasEnvField = gateway.fields.some((field) => field.type === 'environment');
+    return hasEnvField ? { mode: 'live' } : {};
+  };
+
+  const buildNormalizedGatewayCredentials = (
+    gateway: PaymentGatewayDefinition,
+    draft: PaymentGatewayCredentials
+  ): PaymentGatewayCredentials => {
+    const normalized: PaymentGatewayCredentials = {};
+    for (const field of gateway.fields) {
+      if (field.type === 'environment') {
+        normalized[field.id] = draft[field.id] === 'sandbox' ? 'sandbox' : 'live';
+      } else {
+        normalized[field.id] = (draft[field.id] || '').trim();
+      }
+    }
+    return normalized;
+  };
+
   const selectGatewayCard = (gateway: PaymentGatewayDefinition) => {
     setSelectedGatewayId(gateway.id);
-    const hasEnvField = gateway.fields.some((field) => field.type === 'environment');
-    setGatewayCredentialDraft(hasEnvField ? { mode: 'live' } : {});
+    setGatewayCredentialDraft(buildInitialCredentialDraft(gateway));
+    setRevealedSecretFields({});
     setGatewayNotice(null);
+    setGatewayError(null);
     setConfirmDeleteGatewayId(null);
   };
 
@@ -586,6 +618,7 @@ export function AdminDashboard({
     existingId?: string
   ) => {
     setGatewayNotice(null);
+    setGatewayError(null);
     const result = existingId
       ? await updatePaymentGateway(existingId, input)
       : await createPaymentGateway(input);
@@ -600,24 +633,46 @@ export function AdminDashboard({
 
   const handleDeleteGateway = async (gateway: PaymentGatewayDefinition) => {
     setGatewayNotice(null);
+    setGatewayError(null);
     await runAction(`Deleting ${gateway.name}...`, async () => {
-      await deletePaymentGateway(gateway.id);
-      const nextStatus = await refreshGatewayStatus();
-      setConfirmDeleteGatewayId(null);
-      if (selectedGatewayId === gateway.id) {
-        const fallback = nextStatus.gateways?.[0] || BUILTIN_GATEWAY_DEFINITIONS[0];
-        selectGatewayCard(fallback);
+      try {
+        await deletePaymentGateway(gateway.id);
+        const nextStatus = await refreshGatewayStatus();
+        setConfirmDeleteGatewayId(null);
+        if (selectedGatewayId === gateway.id) {
+          const fallback = nextStatus.gateways?.[0] || BUILTIN_GATEWAY_DEFINITIONS[0];
+          selectGatewayCard(fallback);
+        }
+        setGatewayNotice(`${gateway.name} and its encrypted secrets have been removed.`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : `Unable to delete ${gateway.name}.`;
+        setGatewayError(message);
+        throw err;
       }
-      setGatewayNotice(`${gateway.name} and its encrypted secrets have been removed.`);
     });
   };
 
   const handleTestGatewayCredentials = async () => {
     if (!selectedGateway) return;
     setGatewayNotice(null);
+    setGatewayError(null);
+    const normalized = buildNormalizedGatewayCredentials(selectedGateway, gatewayCredentialDraft);
+    const missingField = selectedGateway.fields.find(
+      (field) => field.type !== 'environment' && !normalized[field.id]
+    );
+    if (missingField) {
+      setGatewayError(`Enter ${missingField.label} before testing connection.`);
+      return;
+    }
     await runAction(`Testing ${selectedGateway.name} credentials...`, async () => {
-      await testPaymentGatewayCredentials(selectedGateway.id, gatewayCredentialDraft);
-      setGatewayNotice(`${selectedGateway.name} credentials passed the read-only API check.`);
+      try {
+        await testPaymentGatewayCredentials(selectedGateway.id, normalized);
+        setGatewayNotice(`${selectedGateway.name} credentials passed the read-only API check.`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
+        setGatewayError(message);
+        throw err;
+      }
     });
   };
 
@@ -625,22 +680,52 @@ export function AdminDashboard({
     e.preventDefault();
     if (!selectedGateway) return;
     setGatewayNotice(null);
+    setGatewayError(null);
+    const normalized = buildNormalizedGatewayCredentials(selectedGateway, gatewayCredentialDraft);
+    const missingField = selectedGateway.fields.find(
+      (field) => field.type !== 'environment' && !normalized[field.id]
+    );
+    if (missingField) {
+      setGatewayError(`Enter ${missingField.label} before saving.`);
+      return;
+    }
     await runAction(`Validating and saving ${selectedGateway.name} credentials...`, async () => {
-      await savePaymentGatewayCredentials(selectedGateway.id, gatewayCredentialDraft);
-      const hasEnvField = selectedGateway.fields.some((field) => field.type === 'environment');
-      setGatewayCredentialDraft(hasEnvField ? { mode: 'live' } : {});
-      await refreshGatewayStatus();
-      setGatewayNotice('Credentials validated and encrypted. They are never returned to the browser.');
+      try {
+        const result = await savePaymentGatewayCredentials(selectedGateway.id, normalized);
+        setGatewayCredentialDraft(buildInitialCredentialDraft(selectedGateway));
+        setRevealedSecretFields({});
+        await refreshGatewayStatus();
+        if (result.autoActivated || result.activeGateway === selectedGateway.id) {
+          setGatewayNotice(
+            `Credentials validated and encrypted. ${selectedGateway.name} is active for checkout.`
+          );
+        } else {
+          setGatewayNotice(
+            `Credentials validated and encrypted for ${selectedGateway.name}. Click “Make active gateway” above to use it for checkout.`
+          );
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
+        setGatewayError(message);
+        throw err;
+      }
     });
   };
 
   const handleActivateGateway = async (provider: PaymentGatewayId) => {
     const targetName = gatewayList.find((gateway) => gateway.id === provider)?.name || provider;
     setGatewayNotice(null);
+    setGatewayError(null);
     await runAction(`Validating ${targetName} before activation...`, async () => {
-      await activatePaymentGateway(provider);
-      await refreshGatewayStatus();
-      setGatewayNotice(`${targetName} is now the active checkout gateway.`);
+      try {
+        await activatePaymentGateway(provider);
+        await refreshGatewayStatus();
+        setGatewayNotice(`${targetName} is now the active checkout gateway.`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : `Unable to activate ${targetName}.`;
+        setGatewayError(message);
+        throw err;
+      }
     });
   };
 
@@ -1967,6 +2052,26 @@ export function AdminDashboard({
                   </button>
                 </div>
 
+                {auth.currentUser && !auth.currentUser.emailVerified && (
+                  <div role="alert" className="rounded-xl border border-[#fb954d]/40 bg-[#231b15] p-3.5 text-xs text-[#ffd0a6]">
+                    Verify your email address (check your inbox or sign in with Google) before validating or saving payment gateway credentials.
+                  </div>
+                )}
+
+                {gatewayError && (
+                  <div role="alert" className="rounded-xl border border-[#ef4444]/40 bg-[#2a151b] p-3.5 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
+                    <span>{gatewayError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setGatewayError(null)}
+                      className="text-white/70 hover:text-white shrink-0"
+                      aria-label="Dismiss payment gateway error"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 {gatewayNotice && (
                   <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#6ee7b7]">
                     {gatewayNotice}
@@ -2114,59 +2219,100 @@ export function AdminDashboard({
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {selectedGateway.fields.map((field) => (
-                        <div key={field.id} className="space-y-1.5">
-                          <label htmlFor={`gateway-${selectedGateway.id}-${field.id}`} className="text-xs font-medium text-white">
-                            {field.label}
-                          </label>
-                          {field.type === 'environment' ? (
-                            <select
-                              id={`gateway-${selectedGateway.id}-${field.id}`}
-                              value={gatewayCredentialDraft[field.id] || 'live'}
-                              onChange={(event) =>
-                                setGatewayCredentialDraft((current) => ({
-                                  ...current,
-                                  [field.id]: event.target.value,
-                                }))
-                              }
-                              className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
-                            >
-                              <option value="live">Live</option>
-                              <option value="sandbox">Sandbox</option>
-                            </select>
-                          ) : (
-                            <input
-                              id={`gateway-${selectedGateway.id}-${field.id}`}
-                              type={field.type === 'password' ? 'password' : 'text'}
-                              autoComplete="off"
-                              maxLength={512}
-                              required
-                              value={gatewayCredentialDraft[field.id] || ''}
-                              onChange={(event) =>
-                                setGatewayCredentialDraft((current) => ({
-                                  ...current,
-                                  [field.id]: event.target.value,
-                                }))
-                              }
-                              placeholder={
-                                gatewayStatus?.configured[selectedGateway.id]
-                                  ? 'Enter a new value to rotate this credential'
-                                  : ''
-                              }
-                              className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
-                            />
-                          )}
-                        </div>
-                      ))}
+                      {selectedGateway.fields.map((field) => {
+                        const isPassword = field.type === 'password';
+                        const isRevealed = Boolean(revealedSecretFields[field.id]);
+                        return (
+                          <div key={field.id} className="space-y-1.5">
+                            <label htmlFor={`gateway-${selectedGateway.id}-${field.id}`} className="text-xs font-medium text-white">
+                              {field.label}
+                            </label>
+                            {field.type === 'environment' ? (
+                              <select
+                                id={`gateway-${selectedGateway.id}-${field.id}`}
+                                value={gatewayCredentialDraft[field.id] || 'live'}
+                                onChange={(event) => {
+                                  setGatewayError(null);
+                                  setGatewayNotice(null);
+                                  setGatewayCredentialDraft((current) => ({
+                                    ...current,
+                                    [field.id]: event.target.value,
+                                  }));
+                                }}
+                                className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                              >
+                                <option value="live">Live</option>
+                                <option value="sandbox">Sandbox</option>
+                              </select>
+                            ) : (
+                              <div className="relative">
+                                <input
+                                  id={`gateway-${selectedGateway.id}-${field.id}`}
+                                  type={isPassword && !isRevealed ? 'password' : 'text'}
+                                  autoComplete="off"
+                                  maxLength={512}
+                                  required
+                                  value={gatewayCredentialDraft[field.id] || ''}
+                                  onChange={(event) => {
+                                    setGatewayError(null);
+                                    setGatewayNotice(null);
+                                    setGatewayCredentialDraft((current) => ({
+                                      ...current,
+                                      [field.id]: event.target.value,
+                                    }));
+                                  }}
+                                  placeholder={
+                                    gatewayStatus?.configured[selectedGateway.id]
+                                      ? 'Enter a new value to rotate this credential'
+                                      : ''
+                                  }
+                                  className={`h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 ${
+                                    isPassword ? 'pr-10' : ''
+                                  } text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]`}
+                                />
+                                {isPassword && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedSecretFields((prev) => ({
+                                        ...prev,
+                                        [field.id]: !prev[field.id],
+                                      }))
+                                    }
+                                    aria-label={isRevealed ? `Hide ${field.label}` : `Show ${field.label}`}
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md text-[#7c869a] hover:text-white flex items-center justify-center"
+                                  >
+                                    {isRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
+
+                    {gatewayError && (
+                      <div role="alert" className="rounded-lg border border-[#ef4444]/40 bg-[#2a151b] p-3 text-xs text-[#fca5a5]">
+                        {gatewayError}
+                      </div>
+                    )}
+
+                    {gatewayNotice && (
+                      <div role="status" className="rounded-lg border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#6ee7b7]">
+                        {gatewayNotice}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f293b] pt-3">
                       <p className="max-w-xl text-[11px] leading-relaxed text-[#7c869a]">
                         {gatewayStatus?.activeGateway === selectedGateway.id
                           ? 'This is the active checkout gateway. Saving valid credentials keeps it active.'
-                          : 'After credentials validate, choose “Make active gateway” above to use it for checkout.'}
+                          : gatewayStatus?.configured[selectedGateway.id]
+                          ? 'Credentials are saved. Choose “Make active gateway” above to use this gateway for checkout.'
+                          : 'Valid credentials are encrypted and saved to Firestore.'}
                       </p>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
                           disabled={Boolean(busyMessage)}
@@ -2181,7 +2327,7 @@ export function AdminDashboard({
                           className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] px-4 text-xs font-semibold text-white disabled:opacity-60 whitespace-nowrap"
                         >
                           <Check className="h-4 w-4" />
-                          Validate and save
+                          {busyMessage?.includes('Validating') ? 'Validating...' : 'Validate and save'}
                         </button>
                       </div>
                     </div>

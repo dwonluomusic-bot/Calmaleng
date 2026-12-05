@@ -517,6 +517,23 @@ export function resolveGatewayDefinition(
   return getAllGatewayDefinitions(extraGateways).find((gateway) => gateway.id === providerId);
 }
 
+export function normalizeGatewayCredentials(
+  credentials: PaymentGatewayCredentials,
+  gatewayDef?: PaymentGatewayDefinition
+): PaymentGatewayCredentials {
+  const normalized: PaymentGatewayCredentials = {};
+  for (const [key, value] of Object.entries(credentials)) {
+    if (typeof value === 'string') {
+      normalized[key] = value.trim();
+    }
+  }
+  const hasEnvField = gatewayDef?.fields.some((field) => field.type === 'environment');
+  if (hasEnvField && !normalized.mode) {
+    normalized.mode = 'live';
+  }
+  return normalized;
+}
+
 function validateCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials,
@@ -679,13 +696,14 @@ export async function testGatewayCredentials(
   gatewayDef?: PaymentGatewayDefinition
 ): Promise<void> {
   const resolved = gatewayDef || resolveGatewayDefinition(provider);
-  validateCredentials(provider, credentials, resolved);
+  const cleanCredentials = normalizeGatewayCredentials(credentials, resolved);
+  validateCredentials(provider, cleanCredentials, resolved);
 
   if (resolved?.kind === 'custom' && resolved.customConfig) {
     const cfg = resolved.customConfig;
     validateGatewayHttpsUrl(cfg.initializeUrl, 'Initialize payment endpoint URL');
     validateGatewayHttpsUrl(cfg.statusUrl, 'Payment status endpoint URL');
-    const authHeaders = buildCustomAuthHeaders(cfg, credentials);
+    const authHeaders = buildCustomAuthHeaders(cfg, cleanCredentials);
     if (cfg.healthUrl) {
       const safeHealth = validateGatewayHttpsUrl(cfg.healthUrl, 'Credential check endpoint URL');
       const { response, data } = await jsonRequest(safeHealth, {
@@ -727,40 +745,40 @@ export async function testGatewayCredentials(
         })();
 
   if (preset === 'pesapal') {
-    await pesapalAccessToken(credentials);
+    await pesapalAccessToken(cleanCredentials);
     return;
   }
   if (preset === 'mtn') {
-    await mtnAccessToken(credentials);
+    await mtnAccessToken(cleanCredentials);
     return;
   }
   if (preset === 'airtel') {
-    await airtelAccessToken(credentials);
+    await airtelAccessToken(cleanCredentials);
     return;
   }
   if (preset === 'flutterwave') {
-    const base = gatewayBase(preset, credentials.mode);
+    const base = gatewayBase(preset, cleanCredentials.mode);
     const { response, data } = await jsonRequest(`${base}/v3/balances/UGX`, {
-      headers: { Authorization: `Bearer ${credentials.secretKey}`, Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${cleanCredentials.secretKey}`, Accept: 'application/json' },
     });
     if (!response.ok || data.status !== 'success') throw providerError(preset, response.status, data);
     return;
   }
   if (preset === 'pawapay') {
-    const base = gatewayBase(preset, credentials.mode);
+    const base = gatewayBase(preset, cleanCredentials.mode);
     const { response, data } = await jsonRequest(`${base}/v2/wallet-balances`, {
-      headers: { Authorization: `Bearer ${credentials.apiToken}`, Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${cleanCredentials.apiToken}`, Accept: 'application/json' },
     });
     if (!response.ok) throw providerError(preset, response.status, data);
     return;
   }
-  const base = gatewayBase(preset, credentials.mode);
+  const base = gatewayBase(preset, cleanCredentials.mode);
   const probeRef = `credential-check-${crypto.randomUUID()}`;
   const url = new URL('/api/mobile-money/check-request-status', base);
   url.searchParams.set('internal_reference', probeRef);
-  url.searchParams.set('account_no', credentials.accountNo);
+  url.searchParams.set('account_no', cleanCredentials.accountNo);
   const { response, data } = await jsonRequest(url.toString(), {
-    headers: { Authorization: `Bearer ${credentials.apiKey}`, Accept: 'application/json' },
+    headers: { Authorization: `Bearer ${cleanCredentials.apiKey}`, Accept: 'application/json' },
   });
   if (response.status === 401 || response.status === 403) throw providerError(preset, response.status, data);
 }

@@ -18,6 +18,7 @@ import {
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   isGatewayPaymentVerified,
+  normalizeGatewayCredentials,
   queryGatewayPayment,
   readGatewayStore,
   resolveGatewayDefinition,
@@ -1818,8 +1819,12 @@ export async function createServerApp(withFrontend = false) {
         setToServerValue: 'REQUEST_TIME',
       })),
     };
-    if (params.updateMaskFields?.length) {
-      write.updateMask = { fieldPaths: params.updateMaskFields };
+    const timestampSet = new Set(params.timestampFields);
+    const maskPaths = (params.updateMaskFields || []).filter(
+      (fieldPath) => !timestampSet.has(fieldPath) && Object.hasOwn(encodedFields, fieldPath)
+    );
+    if (maskPaths.length) {
+      write.updateMask = { fieldPaths: maskPaths };
     }
     const res = await fetch(`${firestoreBaseUrl()}/documents:commit`, {
       method: 'POST',
@@ -1883,7 +1888,7 @@ export async function createServerApp(withFrontend = false) {
         docId: params.gateway.id,
         fields: mutableFields,
         timestampFields: ['updatedAt'],
-        updateMaskFields: [...Object.keys(mutableFields), 'updatedAt'],
+        updateMaskFields: Object.keys(mutableFields),
         idToken: params.idToken,
       });
     } else {
@@ -1909,8 +1914,7 @@ export async function createServerApp(withFrontend = false) {
   }): Promise<void> {
     const envelope = encryptGatewaySecretEnvelope(params.gatewayId, params.credentials);
     const existingDoc = await firestoreGetDoc('payment_gateway_secrets', params.gatewayId, params.idToken);
-    const fields = {
-      id: envelope.id,
+    const mutableFields = {
       algorithm: envelope.algorithm,
       iv: envelope.iv,
       tag: envelope.tag,
@@ -1920,11 +1924,9 @@ export async function createServerApp(withFrontend = false) {
     await firestoreCommitWrite({
       collectionPath: 'payment_gateway_secrets',
       docId: params.gatewayId,
-      fields,
+      fields: existingDoc ? mutableFields : { id: envelope.id, ...mutableFields },
       timestampFields: ['updatedAt'],
-      updateMaskFields: existingDoc
-        ? ['algorithm', 'iv', 'tag', 'data', 'updatedBy', 'updatedAt']
-        : undefined,
+      updateMaskFields: existingDoc ? Object.keys(mutableFields) : undefined,
       idToken: params.idToken,
     });
   }
@@ -1948,7 +1950,7 @@ export async function createServerApp(withFrontend = false) {
       docId: 'payment',
       fields,
       timestampFields: ['updatedAt'],
-      updateMaskFields: existingDoc ? [...Object.keys(fields), 'updatedAt'] : undefined,
+      updateMaskFields: existingDoc ? Object.keys(fields) : undefined,
       idToken: params.idToken,
     });
   }
@@ -1989,10 +1991,13 @@ export async function createServerApp(withFrontend = false) {
     ]);
 
     const mergedGateways = mergeGatewayDefinitions(store.gateways, fsGateways);
-    let dirty = mergedGateways.length !== store.gateways.length;
-    store.gateways = mergedGateways.filter(
+    const nextExtraGateways = mergedGateways.filter(
       (item) => !BUILTIN_GATEWAY_DEFINITIONS.some((builtIn) => builtIn.id === item.id) || item.name !== getPaymentGateway(item.id)?.name
     );
+    let dirty =
+      nextExtraGateways.length !== store.gateways.length ||
+      nextExtraGateways.some((item, idx) => item.id !== store.gateways[idx]?.id);
+    store.gateways = nextExtraGateways;
 
     for (const rawDoc of fsGateways) {
       const id = typeof rawDoc.id === 'string' ? rawDoc.id : '';
@@ -2119,17 +2124,29 @@ export async function createServerApp(withFrontend = false) {
     }
   });
 
+  async function requireVerifiedGatewayAdmin(req: Request, res: Response) {
+    const authResult = await verifyFirebaseToken(req);
+    if (!authResult) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return null;
+    }
+    if (!authResult.user.emailVerified && BOOTSTRAPPED_ADMIN_EMAILS.has(authResult.user.email.trim().toLowerCase())) {
+      res.status(403).json({
+        error: 'Verify your email address (check your inbox or sign in with Google) to manage payment gateways.',
+      });
+      return null;
+    }
+    if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+      res.status(403).json({ error: 'Admin access is required.' });
+      return null;
+    }
+    return authResult;
+  }
+
   app.get('/api/admin/payment-gateways', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const configured = Object.fromEntries(
         allGateways.map(({ id }) => [id, Boolean(store.credentials[id] && store.validatedAt[id])])
@@ -2148,15 +2165,8 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/admin/payment-gateways', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const definition = sanitizeGatewayDefinitionInput(req.body);
       if (allGateways.some((item) => item.id === definition.id)) {
@@ -2182,15 +2192,8 @@ export async function createServerApp(withFrontend = false) {
 
   app.put('/api/admin/payment-gateways/active', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
       const provider = String((req.body as { provider?: unknown })?.provider || '');
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
@@ -2231,15 +2234,8 @@ export async function createServerApp(withFrontend = false) {
 
   app.put('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
       const provider = String(req.params.provider || '').trim();
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const existing = allGateways.find((item) => item.id === provider);
@@ -2279,15 +2275,8 @@ export async function createServerApp(withFrontend = false) {
 
   app.delete('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
       const provider = String(req.params.provider || '').trim();
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const existing = allGateways.find((item) => item.id === provider);
@@ -2320,15 +2309,8 @@ export async function createServerApp(withFrontend = false) {
 
   app.post('/api/admin/payment-gateways/test', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
       const body = req.body as { provider?: unknown; credentials?: unknown };
       const provider = String(body.provider || '');
       const { allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
@@ -2341,7 +2323,11 @@ export async function createServerApp(withFrontend = false) {
         res.status(400).json({ error: 'Enter the gateway credentials to validate.' });
         return;
       }
-      await testGatewayCredentials(provider, body.credentials as Record<string, string>, gatewayDef);
+      const cleanCredentials = normalizeGatewayCredentials(
+        body.credentials as Record<string, string>,
+        gatewayDef
+      );
+      await testGatewayCredentials(provider, cleanCredentials, gatewayDef);
       res.json({ valid: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
@@ -2351,15 +2337,8 @@ export async function createServerApp(withFrontend = false) {
 
   app.put('/api/admin/payment-gateways/:provider/credentials', async (req: Request, res: Response) => {
     try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
       const provider = String(req.params.provider || '').trim();
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
@@ -2367,17 +2346,25 @@ export async function createServerApp(withFrontend = false) {
         res.status(400).json({ error: 'Choose a supported payment gateway.' });
         return;
       }
-      const credentials = (req.body as { credentials?: unknown })?.credentials;
-      if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) {
+      const rawCredentials = (req.body as { credentials?: unknown })?.credentials;
+      if (!rawCredentials || typeof rawCredentials !== 'object' || Array.isArray(rawCredentials)) {
         res.status(400).json({ error: 'Gateway credentials are required.' });
         return;
       }
-      await testGatewayCredentials(provider, credentials as Record<string, string>, gatewayDef);
+      const credentials = normalizeGatewayCredentials(
+        rawCredentials as Record<string, string>,
+        gatewayDef
+      );
+      await testGatewayCredentials(provider, credentials, gatewayDef);
       const validatedAt = new Date().toISOString();
-      store.credentials[provider] = credentials as Record<string, string>;
+      store.credentials[provider] = credentials;
       store.validatedAt[provider] = validatedAt;
+      const autoActivated = !store.activeGateway;
+      if (autoActivated) {
+        store.activeGateway = provider;
+      }
       await writeGatewayStore(store, authResult.user.uid);
-      await Promise.all([
+      const syncTasks: Array<Promise<void>> = [
         syncGatewayDocToFirestore({
           gateway: gatewayDef,
           configured: true,
@@ -2387,12 +2374,28 @@ export async function createServerApp(withFrontend = false) {
         }),
         syncEncryptedSecretToFirestore({
           gatewayId: provider,
-          credentials: credentials as Record<string, string>,
+          credentials,
           adminUid: authResult.user.uid,
           idToken: authResult.idToken,
         }),
-      ]);
-      res.json({ saved: true, configured: true, validatedAt });
+      ];
+      if (store.activeGateway === provider) {
+        syncTasks.push(
+          syncActiveGatewaySummaryToFirestore({
+            gateway: gatewayDef,
+            adminUid: authResult.user.uid,
+            idToken: authResult.idToken,
+          })
+        );
+      }
+      await Promise.all(syncTasks);
+      res.json({
+        saved: true,
+        configured: true,
+        validatedAt,
+        activeGateway: store.activeGateway,
+        autoActivated,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
       res.status(400).json({ error: message });

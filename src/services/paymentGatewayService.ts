@@ -156,7 +156,13 @@ export async function testPaymentGatewayCredentials(
 export async function savePaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials
-): Promise<{ saved: boolean; configured: boolean; validatedAt: string }> {
+): Promise<{
+  saved: boolean;
+  configured: boolean;
+  validatedAt: string;
+  activeGateway?: PaymentGatewayId | null;
+  autoActivated?: boolean;
+}> {
   const response = await fetchWithAuthRetry(
     `/api/admin/payment-gateways/${encodeURIComponent(provider)}/credentials`,
     {

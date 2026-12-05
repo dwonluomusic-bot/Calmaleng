@@ -5,6 +5,7 @@ import {
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   isGatewayPaymentVerified,
+  normalizeGatewayCredentials,
   queryGatewayPayment,
   resolveGatewayDefinition,
   sanitizeGatewayDefinitionInput,
@@ -99,6 +100,40 @@ describe('payment gateway credentials', () => {
       stubFetch(testCase.responses);
       await assert.doesNotReject(testGatewayCredentials(testCase.provider, credentials(testCase.provider)));
     }
+  });
+
+  it('trims pasted whitespace from credentials and defaults environment mode to live', async () => {
+    const pesapalDef = resolveGatewayDefinition('pesapal');
+    const normalized = normalizeGatewayCredentials(
+      { consumerKey: '  demo-key \n', consumerSecret: '\tdemo-secret  ' },
+      pesapalDef
+    );
+    assert.deepEqual(normalized, {
+      consumerKey: 'demo-key',
+      consumerSecret: 'demo-secret',
+      mode: 'live',
+    });
+
+    let requestedUrl = '';
+    let requestedBody = '';
+    globalThis.fetch = (async (input, init) => {
+      requestedUrl = String(input);
+      requestedBody = String(init?.body || '');
+      return json({ token: 'live-token' });
+    }) as typeof fetch;
+
+    await assert.doesNotReject(
+      testGatewayCredentials(
+        'pesapal',
+        { consumerKey: '  demo-key ', consumerSecret: ' demo-secret\n' },
+        pesapalDef
+      )
+    );
+    assert.equal(requestedUrl, 'https://pay.pesapal.com/v3/api/Auth/RequestToken');
+    assert.deepEqual(JSON.parse(requestedBody), {
+      consumer_key: 'demo-key',
+      consumer_secret: 'demo-secret',
+    });
   });
 });
 
