@@ -44,6 +44,39 @@ interface PendingOrder {
   createdAt: number;
 }
 
+const PESAPAL_PLAN_CODES: Record<string, UgandaPlanId> = {
+  D: '1-day',
+  T: '3-days',
+  W: '1-week',
+  M: '1-month',
+};
+
+function createPesapalMerchantReference(
+  uid: string,
+  planId: UgandaPlanId,
+  amountUgx: number
+): string {
+  const code = Object.entries(PESAPAL_PLAN_CODES).find(([, id]) => id === planId)?.[0];
+  if (!code) throw new Error('Invalid Uganda subscription plan.');
+  return `C_${uid}_${code}_${amountUgx.toString(36)}_${Date.now().toString(36)}`;
+}
+
+function recoverPesapalOrder(
+  merchantReference: string,
+  uid: string
+): { planId: UgandaPlanId; amountUgx: number } | null {
+  const prefix = `C_${uid}_`;
+  if (!merchantReference.startsWith(prefix)) return null;
+  const parts = merchantReference.slice(prefix.length).split('_');
+  if (parts.length !== 3 || !Object.hasOwn(PESAPAL_PLAN_CODES, parts[0])) return null;
+  if (!/^[0-9a-z]+$/.test(parts[1]) || !/^[0-9a-z]+$/.test(parts[2])) return null;
+  const amountUgx = Number.parseInt(parts[1], 36);
+  if (!Number.isSafeInteger(amountUgx) || amountUgx < 100) {
+    return null;
+  }
+  return { planId: PESAPAL_PLAN_CODES[parts[0]], amountUgx };
+}
+
 interface VerifiedFirebaseUser {
   uid: string;
   email: string;
@@ -1560,7 +1593,11 @@ export async function createServerApp(withFrontend = false) {
       const plan = planCatalog[planId];
 
       const origin = resolvePublicOrigin(req);
-      const merchantReference = `CALM-${user.uid.slice(0, 6)}-${Date.now()}`;
+      const merchantReference = createPesapalMerchantReference(
+        user.uid,
+        planId,
+        plan.amountUgx
+      );
       const callbackUrl = `${origin}/?pesapal_callback=1&plan=${encodeURIComponent(planId)}`;
       const backendUrl = await getLivePaymentBackendUrl();
 
@@ -1762,6 +1799,8 @@ export async function createServerApp(withFrontend = false) {
           confirmationCode?: string | null;
           amount?: number | null;
           currency?: string;
+          merchantReference?: string;
+          merchant_reference?: string;
           error?: string | { message?: string };
         };
 
@@ -1774,10 +1813,31 @@ export async function createServerApp(withFrontend = false) {
           return;
         }
 
-        const verified = Boolean(customStatusData.verified);
+        const merchantReference =
+          customStatusData.merchantReference ||
+          customStatusData.merchant_reference ||
+          existingOrder?.merchantReference ||
+          '';
+        const recoveredOrder = recoverPesapalOrder(merchantReference, user.uid);
+        const planId = existingOrder?.planId ?? recoveredOrder?.planId;
+        const expectedAmount = existingOrder?.amountUgx ?? recoveredOrder?.amountUgx;
+        const amount = customStatusData.amount ?? existingOrder?.amountUgx ?? null;
+        const currency = customStatusData.currency || (existingOrder ? 'UGX' : '');
+        const belongsToUser = existingOrder
+          ? existingOrder.uid === user.uid
+          : Boolean(recoveredOrder);
+        const amountMatches =
+          expectedAmount !== undefined &&
+          amount === expectedAmount &&
+          currency.toUpperCase() === 'UGX';
+        const verified = Boolean(customStatusData.verified && belongsToUser && amountMatches);
         const statusText = (
           customStatusData.status || (verified ? 'COMPLETED' : 'PENDING')
         ).toUpperCase();
+        const planLabel = planId
+          ? existingOrder?.planLabel ||
+            `${DEFAULT_PLAN_CATALOG[planId].title} · ${expectedAmount?.toLocaleString()} UGX`
+          : null;
 
         if (existingOrder) {
           existingOrder.status = statusText;
@@ -1786,13 +1846,13 @@ export async function createServerApp(withFrontend = false) {
         res.json({
           verified,
           status: statusText,
-          statusCode: customStatusData.statusCode ?? (verified ? 1 : 0),
+          statusCode: verified ? customStatusData.statusCode ?? 1 : 0,
           paymentMethod: customStatusData.paymentMethod || null,
           confirmationCode: customStatusData.confirmationCode || null,
-          amount: customStatusData.amount ?? existingOrder?.amountUgx ?? null,
-          currency: customStatusData.currency || 'UGX',
-          planId: existingOrder?.planId || null,
-          planLabel: existingOrder?.planLabel || null,
+          amount,
+          currency: currency || 'UGX',
+          planId: verified ? planId || null : null,
+          planLabel: verified ? planLabel : null,
         });
         return;
       }
@@ -1829,22 +1889,43 @@ export async function createServerApp(withFrontend = false) {
       }
 
       const desc = (statusData.payment_status_description || '').toUpperCase();
-      const verified = statusData.status_code === 1 || desc === 'COMPLETED';
+      const merchantReference = statusData.merchant_reference || existingOrder?.merchantReference || '';
+      const recoveredOrder = recoverPesapalOrder(merchantReference, user.uid);
+      const planId = existingOrder?.planId ?? recoveredOrder?.planId;
+      const expectedAmount = existingOrder?.amountUgx ?? recoveredOrder?.amountUgx;
+      const amount = statusData.amount ?? existingOrder?.amountUgx ?? null;
+      const currency = statusData.currency || (existingOrder ? 'UGX' : '');
+      const belongsToUser = existingOrder
+        ? existingOrder.uid === user.uid
+        : Boolean(recoveredOrder);
+      const paymentCompleted = statusData.status_code === 1 || desc === 'COMPLETED';
+      const verified = Boolean(
+        paymentCompleted &&
+          belongsToUser &&
+          expectedAmount !== undefined &&
+          amount === expectedAmount &&
+          currency.toUpperCase() === 'UGX'
+      );
+      const statusText = desc || (verified ? 'COMPLETED' : 'PENDING');
+      const planLabel = planId
+        ? existingOrder?.planLabel ||
+          `${DEFAULT_PLAN_CATALOG[planId].title} · ${expectedAmount?.toLocaleString()} UGX`
+        : null;
 
       if (existingOrder) {
-        existingOrder.status = desc || (verified ? 'COMPLETED' : 'PENDING');
+        existingOrder.status = statusText;
       }
 
       res.json({
         verified,
-        status: desc || 'PENDING',
-        statusCode: statusData.status_code ?? 0,
+        status: statusText,
+        statusCode: verified ? statusData.status_code ?? 1 : statusData.status_code ?? 0,
         paymentMethod: statusData.payment_method || null,
         confirmationCode: statusData.confirmation_code || null,
-        amount: statusData.amount ?? existingOrder?.amountUgx ?? null,
-        currency: statusData.currency || 'UGX',
-        planId: existingOrder?.planId || null,
-        planLabel: existingOrder?.planLabel || null,
+        amount,
+        currency: currency || 'UGX',
+        planId: verified ? planId || null : null,
+        planLabel: verified ? planLabel : null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Status check failed.';
