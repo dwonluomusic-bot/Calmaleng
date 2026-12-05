@@ -1,5 +1,4 @@
 import { Search, X, Check, User, Shield } from 'lucide-react';
-import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 
 interface HeaderProps {
   searchQuery: string;
@@ -31,19 +30,12 @@ export function Header({
         <button
           type="button"
           onClick={onLogoClick}
-          className="flex items-center shrink-0 min-h-[44px] min-w-[44px] justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1] rounded-lg"
-          aria-label="wanluomovies Home"
+          className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+          aria-label="WANLUOMOVIES home"
         >
-          <img
-            src={BRAND_LOGO_SOURCE}
-            onError={(event) => {
-              event.currentTarget.onerror = null;
-              event.currentTarget.src = BRAND_LOGO_FALLBACK;
-            }}
-            alt="Wanluo Movies logo"
-            decoding="async"
-            className="h-16 w-16 shrink-0 rounded-lg object-contain"
-          />
+          <span className="font-display text-xl font-black uppercase tracking-tight text-foreground sm:text-2xl">
+            WANLUOMOVIES
+          </span>
         </button>
 
         {/* Search Input */}
