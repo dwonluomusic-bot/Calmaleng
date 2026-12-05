@@ -13,7 +13,7 @@
 2. **Non-Admin Catalog Edit**: `update /catalog/hard-target` as standard verified user.
 3. **Self-Privilege Escalation on Registration**: `create /users/uid1` with `role: "admin"` by non-admin user.
 4. **Role Mutation Shadow Update**: `update /users/uid1` adding `role: "admin"` or ghost field `shadowFlag: true`.
-5. **Email Spoofing Attack**: `read /admins/uid1` with `email: "dwonluomusic@gmail.com"` and `email_verified: false`.
+5. **Email Spoofing Attack**: `read /admins/uid1` with either bootstrapped admin email and `email_verified: false`. Both bootstrapped admin emails require verified Firebase email claims.
 6. **Cross-User PII Read**: `get /users/uid2` authenticated as `uid1` (non-admin).
 7. **Blanket User List Scraping**: `list /users` as standard non-admin user.
 8. **Invalid Document ID Poisoning**: `create /catalog/bad$id!!` or 200-char ID.

@@ -32,7 +32,10 @@ const UPLOADS_DIR = process.env.VERCEL
   : path.resolve(__dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
-const BOOTSTRAPPED_ADMIN_EMAIL = 'dwonluomusic@gmail.com';
+const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
+  'dwonluomusic@gmail.com',
+  'rubangakenerobinson96@gmail.com',
+]);
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
@@ -524,7 +527,7 @@ async function verifyFirebaseToken(
 
 async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promise<boolean> {
   if (!user.emailVerified) return false;
-  if (user.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+  if (BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.trim().toLowerCase())) return true;
 
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(

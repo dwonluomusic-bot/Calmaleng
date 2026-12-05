@@ -35,7 +35,7 @@ import {
   adminSetUserRole,
   adminUpdatePricing,
   adminUpdateSubscriptionStatus,
-  BOOTSTRAPPED_ADMIN_EMAIL,
+  BOOTSTRAPPED_ADMIN_EMAILS,
   DEFAULT_UGANDA_PRICES,
   deleteCatalogItem,
   deleteStorageAsset,
@@ -1373,7 +1373,9 @@ export function AdminDashboard({
                     </thead>
                     <tbody className="divide-y divide-[#1c2536]">
                       {filteredUsers.map((u) => {
-                        const isRootAdmin = u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+                        const isRootAdmin = BOOTSTRAPPED_ADMIN_EMAILS.includes(
+      u.email.trim().toLowerCase() as (typeof BOOTSTRAPPED_ADMIN_EMAILS)[number]
+    );
                         return (
                           <tr key={u.uid} className="hover:bg-[#172030]/60">
                             <td className="py-3 px-4">
