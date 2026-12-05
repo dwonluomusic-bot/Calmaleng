@@ -23,7 +23,14 @@ if (missingFirebaseConfig.length > 0) {
 }
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, import.meta.env.VITE_FIREBASE_DATABASE_ID || '(default)');
+const configuredDatabaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim();
+const isValidCustomDatabaseId = Boolean(
+  configuredDatabaseId && /^[a-z][a-z0-9-]{2,61}[a-z0-9]$/.test(configuredDatabaseId)
+);
+export const db = getFirestore(
+  app,
+  isValidCustomDatabaseId ? configuredDatabaseId : '(default)'
+);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
