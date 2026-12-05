@@ -60,10 +60,12 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
+  const [pendingAutoStartPlan, setPendingAutoStartPlan] = useState<UgandaPlanId | null>(null);
   const [gatewaySetupState, setGatewaySetupState] = useState<PaymentGatewaySetupState | null>(null);
   const [activePaymentGateway, setActivePaymentGateway] = useState<ActivePaymentGateway | null>(null);
   const [isGatewayLoading, setIsGatewayLoading] = useState(false);
   const [gatewayLoadError, setGatewayLoadError] = useState<string | null>(null);
+  const openSubscribeRef = useRef<() => void>(() => {});
 
   // Firebase Auth & Profile State
   const [authReady, setAuthReady] = useState(false);
@@ -135,10 +137,28 @@ export default function App() {
         console.error('Failed to ensure user profile:', err);
       }
 
-      if (typeof window !== 'undefined' && window.sessionStorage.getItem('calmaleng-pending-checkout') === '1') {
-        window.sessionStorage.removeItem('calmaleng-pending-checkout');
-        setIsAuthOpen(false);
-        setIsSubscribeOpen(true);
+      if (typeof window !== 'undefined') {
+        const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
+        if (rawPending) {
+          window.sessionStorage.removeItem('calmaleng-pending-checkout');
+          let planToStart: UgandaPlanId = '1-month';
+          try {
+            const parsed = JSON.parse(rawPending) as { planId?: string };
+            if (
+              parsed.planId === '1-day' ||
+              parsed.planId === '3-days' ||
+              parsed.planId === '1-week' ||
+              parsed.planId === '1-month'
+            ) {
+              planToStart = parsed.planId;
+            }
+          } catch {
+            // Keep default plan when legacy '1' flag is stored
+          }
+          setPendingAutoStartPlan(planToStart);
+          setIsAuthOpen(false);
+          openSubscribeRef.current();
+        }
       }
     });
     return () => unsub();
@@ -276,6 +296,8 @@ export default function App() {
     ]).finally(() => setIsGatewayLoading(false));
   };
 
+  openSubscribeRef.current = handleOpenSubscribe;
+
   const handleToggleWatchlist = async (id: string) => {
     if (!currentUser) {
       setIsAuthOpen(true);
@@ -362,6 +384,21 @@ export default function App() {
           params.get('transaction_id') ||
           undefined;
 
+    if (
+      typeof window !== 'undefined' &&
+      window.self !== window.top &&
+      window.name === 'calmaleng-checkout-frame'
+    ) {
+      window.parent.postMessage(
+        {
+          type: 'calmaleng-payment-callback',
+          orderToken,
+          providerReference,
+        },
+        window.location.origin
+      );
+    }
+
     let active = true;
     const verifyCallback = async () => {
       for (let attempt = 0; attempt < 60 && active; attempt += 1) {
@@ -391,6 +428,31 @@ export default function App() {
       active = false;
     };
   }, [authReady, currentUser, pricing]);
+
+  const isEmbeddedPaymentReturn = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return Boolean(
+      params.get('payment_order') &&
+        params.get('payment_gateway') &&
+        window.self !== window.top &&
+        window.name === 'calmaleng-checkout-frame'
+    );
+  }, []);
+
+  if (isEmbeddedPaymentReturn) {
+    return (
+      <div className="min-h-dvh w-full bg-[#0b1018] text-white flex items-center justify-center p-6 font-sans">
+        <div className="max-w-sm w-full rounded-2xl border border-[#242e42] bg-[#131a26] p-6 text-center space-y-3">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent" />
+          <h1 className="font-display text-lg font-bold text-white">Confirming your payment</h1>
+          <p className="text-xs text-[#9aa5ba]">
+            Pesapal returned your transaction. Your wanluomovies pass will unlock automatically in a moment.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -451,6 +513,8 @@ export default function App() {
         isGatewayLoading={isGatewayLoading}
         gatewayError={gatewayLoadError}
         isGatewaySetupUnlocked={Boolean(gatewaySetupState?.unlocked)}
+        autoStartPlanId={pendingAutoStartPlan}
+        onConsumeAutoStart={() => setPendingAutoStartPlan(null)}
         onOpenGatewaySetup={handleOpenGatewaySetup}
         onActivate={async (planId, planLabel, amountUgx, paymentId) => {
           if (!currentUser) return;
@@ -460,14 +524,20 @@ export default function App() {
           if (!currentUser) return;
           await cancelUgandaSubscription(currentUser.uid);
         }}
-        onRequireAuth={() => {
+        onRequireAuth={(planId) => {
           if (typeof window !== 'undefined') {
-            window.sessionStorage.setItem('calmaleng-pending-checkout', '1');
+            window.sessionStorage.setItem(
+              'calmaleng-pending-checkout',
+              JSON.stringify({ planId, autoStart: true })
+            );
           }
           setIsSubscribeOpen(false);
           setIsAuthOpen(true);
         }}
-        onClose={() => setIsSubscribeOpen(false)}
+        onClose={() => {
+          setPendingAutoStartPlan(null);
+          setIsSubscribeOpen(false);
+        }}
       />
 
       <AuthModal
@@ -477,7 +547,13 @@ export default function App() {
         isGatewaySetupUnlocked={Boolean(gatewaySetupState?.unlocked)}
         onOpenGatewaySetup={handleOpenGatewaySetup}
         onOpenAdmin={() => setIsAdminOpen(true)}
-        onClose={() => setIsAuthOpen(false)}
+        onClose={() => {
+          if (!currentUser && typeof window !== 'undefined') {
+            window.sessionStorage.removeItem('calmaleng-pending-checkout');
+            setPendingAutoStartPlan(null);
+          }
+          setIsAuthOpen(false);
+        }}
       />
 
       <InitialGatewaySetupModal
