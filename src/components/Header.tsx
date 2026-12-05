@@ -1,8 +1,10 @@
 import { Search, X, Check, User, Shield } from 'lucide-react';
+import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 
 interface HeaderProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
+  onLogoClick: () => void;
   onSubscribeClick: () => void;
   onLoginClick: () => void;
   onAdminClick: () => void;
@@ -14,6 +16,7 @@ interface HeaderProps {
 export function Header({
   searchQuery,
   onSearchChange,
+  onLogoClick,
   onSubscribeClick,
   onLoginClick,
   onAdminClick,
@@ -24,6 +27,24 @@ export function Header({
   return (
     <header className="sticky top-0 z-30 w-full border-b border-foreground/10 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
+        <button
+          type="button"
+          onClick={onLogoClick}
+          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+          aria-label="WANLUOMOVIES home"
+        >
+          <img
+            src={BRAND_LOGO_SOURCE}
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = BRAND_LOGO_FALLBACK;
+            }}
+            alt="WANLUOMOVIES logo"
+            decoding="async"
+            className="h-16 w-16 shrink-0 rounded-lg object-contain"
+          />
+        </button>
+
         {/* Search Input */}
         <div className="order-3 w-full min-w-0 max-w-none">
           <label className="relative flex items-center w-full">
