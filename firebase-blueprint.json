@@ -325,7 +325,7 @@
     },
     "PaymentSettings": {
       "title": "PaymentSettings",
-      "description": "Admin-configurable HTTPS payment backend URL.",
+      "description": "Admin-configurable HTTPS payment backend URL and active public checkout gateway summary.",
       "type": "object",
       "properties": {
         "paymentBackendUrl": {
@@ -333,9 +333,33 @@
           "description": "HTTPS payment backend base URL (e.g., https://pay.pesapal.com/v3 or custom payment gateway backend).",
           "maxLength": 500
         },
+        "activeGatewayId": {
+          "type": "string",
+          "description": "ID of the single currently active checkout payment gateway.",
+          "maxLength": 128
+        },
+        "activeGatewayName": {
+          "type": "string",
+          "description": "Public display name of the active payment gateway.",
+          "maxLength": 80
+        },
+        "activeCheckoutMode": {
+          "type": "string",
+          "description": "Checkout flow mode for the active gateway.",
+          "enum": ["redirect", "push"]
+        },
+        "activePhoneRequired": {
+          "type": "boolean",
+          "description": "Whether customer phone input is required for the active gateway."
+        },
+        "activeNetworks": {
+          "type": "string",
+          "description": "Supported mobile money network selector mode.",
+          "enum": ["none", "mtn-airtel"]
+        },
         "updatedBy": {
           "type": "string",
-          "description": "UID of the admin who updated the payment backend link.",
+          "description": "UID of the admin who updated payment settings.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -346,7 +370,164 @@
           "description": "Server last-modified timestamp."
         }
       },
-      "required": ["paymentBackendUrl", "updatedBy", "updatedAt"]
+      "required": ["updatedBy", "updatedAt"]
+    },
+    "PaymentGateway": {
+      "title": "PaymentGateway",
+      "description": "Admin-configured preset or custom HTTPS API payment gateway definition (non-secret configuration).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "URL-safe unique gateway identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name shown to admins and customers.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Short summary of the payment gateway.",
+          "maxLength": 240
+        },
+        "kind": {
+          "type": "string",
+          "description": "Whether this gateway uses a built-in adapter or a custom API configuration.",
+          "enum": ["preset", "custom"]
+        },
+        "presetProvider": {
+          "type": "string",
+          "description": "Underlying adapter key for preset gateways or 'custom'.",
+          "enum": ["pesapal", "flutterwave", "mtn", "airtel", "relworx", "pawapay", "custom"]
+        },
+        "checkoutMode": {
+          "type": "string",
+          "description": "Customer checkout interaction flow.",
+          "enum": ["redirect", "push"]
+        },
+        "phoneRequired": {
+          "type": "boolean",
+          "description": "Whether checkout prompts for the customer's mobile-money number."
+        },
+        "networks": {
+          "type": "string",
+          "description": "Mobile network dropdown option.",
+          "enum": ["none", "mtn-airtel"]
+        },
+        "fields": {
+          "type": "array",
+          "description": "Credential field definitions rendered in the admin credential form (never values)."
+        },
+        "customConfig": {
+          "type": "object",
+          "description": "HTTPS endpoints, authentication scheme, and JSON dot-path response mapping for custom API gateways."
+        },
+        "configured": {
+          "type": "boolean",
+          "description": "Whether encrypted server credentials are saved for this gateway."
+        },
+        "validatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of the last successful credential check, or empty string.",
+          "maxLength": 64
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the admin who added the gateway.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the admin who last updated the gateway.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "kind",
+        "presetProvider",
+        "checkoutMode",
+        "phoneRequired",
+        "networks",
+        "fields",
+        "configured",
+        "validatedAt",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentGatewaySecret": {
+      "title": "PaymentGatewaySecret",
+      "description": "Admin-only AES-256-GCM encrypted credential envelope backup for a payment gateway (never plaintext).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Gateway identifier matching /payment_gateways/{gatewayId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "Authenticated encryption algorithm.",
+          "enum": ["aes-256-gcm"]
+        },
+        "iv": {
+          "type": "string",
+          "description": "Base64 initialization vector.",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "tag": {
+          "type": "string",
+          "description": "Base64 GCM authentication tag.",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64 encrypted credential ciphertext.",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the admin who saved the encrypted credentials.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": ["id", "algorithm", "iv", "tag", "data", "updatedBy", "updatedAt"]
     },
     "StorageAsset": {
       "title": "StorageAsset",
@@ -444,7 +625,15 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/PricingSettings" },
-      "description": "Application settings documents (pricing and payment backend URL); writable strictly by admins."
+      "description": "Application settings documents (pricing, active payment gateway summary, and appearance); writable strictly by admins."
+    },
+    "/payment_gateways/{gatewayId}": {
+      "schema": { "$ref": "#/entities/PaymentGateway" },
+      "description": "Admin-managed preset and custom payment gateway definitions (no plaintext API secrets)."
+    },
+    "/payment_gateway_secrets/{gatewayId}": {
+      "schema": { "$ref": "#/entities/PaymentGatewaySecret" },
+      "description": "Admin-only AES-256-GCM encrypted credential envelopes for payment gateways."
     },
     "/storage_files/{fileId}": {
       "schema": { "$ref": "#/entities/StorageAsset" },

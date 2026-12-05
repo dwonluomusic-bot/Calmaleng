@@ -2,14 +2,32 @@ import { auth } from '../firebase';
 import type { User } from 'firebase/auth';
 import type {
   ActivePaymentGateway,
+  CustomGatewayConfig,
+  GatewayFieldDefinition,
   PaymentGatewayCredentials,
+  PaymentGatewayDefinition,
   PaymentGatewayId,
   PaymentGatewayStatus,
+  PresetProviderId,
 } from '../data/paymentGateways';
 import type { UgandaPlanId } from './firestoreService';
 
 export interface PaymentGatewayAdminStatus extends PaymentGatewayStatus {
   validatedAt: Partial<Record<PaymentGatewayId, string>>;
+  gateways: PaymentGatewayDefinition[];
+}
+
+export interface CreateOrUpdateGatewayInput {
+  id?: string;
+  name: string;
+  description: string;
+  kind: 'preset' | 'custom';
+  presetProvider?: PresetProviderId | 'custom';
+  checkoutMode?: 'redirect' | 'push';
+  phoneRequired?: boolean;
+  networks?: 'none' | 'mtn-airtel';
+  fields?: GatewayFieldDefinition[];
+  customConfig?: CustomGatewayConfig;
 }
 
 export interface GatewayPaymentStart {
@@ -77,12 +95,70 @@ export async function fetchPaymentGatewayAdminStatus(): Promise<PaymentGatewayAd
   return readJson<PaymentGatewayAdminStatus>(response, 'Unable to load gateway settings.');
 }
 
+export async function createPaymentGateway(
+  input: CreateOrUpdateGatewayInput
+): Promise<{ gateway: PaymentGatewayDefinition }> {
+  const response = await fetchWithAuthRetry(
+    '/api/admin/payment-gateways',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    'Sign in as an admin to manage payment gateways.'
+  );
+  return readJson<{ gateway: PaymentGatewayDefinition }>(response, 'Unable to add payment gateway.');
+}
+
+export async function updatePaymentGateway(
+  provider: PaymentGatewayId,
+  input: CreateOrUpdateGatewayInput
+): Promise<{ gateway: PaymentGatewayDefinition }> {
+  const response = await fetchWithAuthRetry(
+    `/api/admin/payment-gateways/${encodeURIComponent(provider)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    'Sign in as an admin to manage payment gateways.'
+  );
+  return readJson<{ gateway: PaymentGatewayDefinition }>(response, 'Unable to update payment gateway.');
+}
+
+export async function deletePaymentGateway(provider: PaymentGatewayId): Promise<void> {
+  const response = await fetchWithAuthRetry(
+    `/api/admin/payment-gateways/${encodeURIComponent(provider)}`,
+    {
+      method: 'DELETE',
+    },
+    'Sign in as an admin to manage payment gateways.'
+  );
+  await readJson(response, 'Unable to delete payment gateway.');
+}
+
+export async function testPaymentGatewayCredentials(
+  provider: PaymentGatewayId,
+  credentials: PaymentGatewayCredentials
+): Promise<void> {
+  const response = await fetchWithAuthRetry(
+    '/api/admin/payment-gateways/test',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, credentials }),
+    },
+    'Sign in as an admin to manage payment gateways.'
+  );
+  await readJson(response, 'Unable to validate gateway credentials.');
+}
+
 export async function savePaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials
 ): Promise<{ saved: boolean; configured: boolean; validatedAt: string }> {
   const response = await fetchWithAuthRetry(
-    `/api/admin/payment-gateways/${provider}/credentials`,
+    `/api/admin/payment-gateways/${encodeURIComponent(provider)}/credentials`,
     {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

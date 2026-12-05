@@ -6,16 +6,27 @@ import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
-import { PAYMENT_GATEWAYS, getPaymentGateway, type PaymentGatewayId, type PaymentGatewayCredentials } from './src/data/paymentGateways.ts';
+import {
+  BUILTIN_GATEWAY_DEFINITIONS,
+  getPaymentGateway,
+  type PaymentGatewayCredentials,
+  type PaymentGatewayDefinition,
+  type PaymentGatewayId,
+} from './src/data/paymentGateways.ts';
 import {
   createSignedPaymentOrder,
+  decryptGatewaySecretEnvelope,
+  encryptGatewaySecretEnvelope,
   isGatewayPaymentVerified,
   queryGatewayPayment,
   readGatewayStore,
+  resolveGatewayDefinition,
+  sanitizeGatewayDefinitionInput,
   startGatewayPayment,
   testGatewayCredentials,
   verifySignedPaymentOrder,
   writeGatewayStore,
+  type EncryptedSecretEnvelope,
 } from './paymentGatewayService.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
@@ -1676,14 +1687,412 @@ export async function createServerApp(withFrontend = false) {
     }
   });
 
+  type FirestoreValue =
+    | { stringValue: string }
+    | { booleanValue: boolean }
+    | { integerValue: string }
+    | { nullValue: null }
+    | { arrayValue: { values?: FirestoreValue[] } }
+    | { mapValue: { fields?: Record<string, FirestoreValue> } };
+
+  const toFirestoreValue = (value: unknown): FirestoreValue => {
+    if (value === null || value === undefined) return { nullValue: null };
+    if (typeof value === 'boolean') return { booleanValue: value };
+    if (typeof value === 'number' && Number.isInteger(value)) return { integerValue: String(value) };
+    if (Array.isArray(value)) {
+      return { arrayValue: { values: value.map((item) => toFirestoreValue(item)) } };
+    }
+    if (typeof value === 'object') {
+      const fields: Record<string, FirestoreValue> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (v !== undefined) fields[k] = toFirestoreValue(v);
+      }
+      return { mapValue: { fields } };
+    }
+    return { stringValue: String(value) };
+  };
+
+  const fromFirestoreValue = (value: FirestoreValue | undefined): unknown => {
+    if (!value) return undefined;
+    if ('stringValue' in value) return value.stringValue;
+    if ('booleanValue' in value) return value.booleanValue;
+    if ('integerValue' in value) return Number(value.integerValue);
+    if ('nullValue' in value) return null;
+    if ('arrayValue' in value) {
+      return (value.arrayValue.values || []).map((item) => fromFirestoreValue(item));
+    }
+    if ('mapValue' in value) {
+      const result: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value.mapValue.fields || {})) {
+        result[k] = fromFirestoreValue(v);
+      }
+      return result;
+    }
+    return undefined;
+  };
+
+  const firestoreDocPath = (collectionPath: string, docId: string) =>
+    `projects/${firebaseProjectId}/databases/${firebaseDatabaseId}/documents/${collectionPath}/${docId}`;
+
+  const firestoreBaseUrl = () =>
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseProjectId
+    )}/databases/${encodeURIComponent(firebaseDatabaseId)}`;
+
+  async function firestoreGetDoc(
+    collectionPath: string,
+    docId: string,
+    idToken?: string
+  ): Promise<Record<string, unknown> | null> {
+    if (!firebaseProjectId) return null;
+    try {
+      const headers: Record<string, string> = {};
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      const res = await fetch(
+        `${firestoreBaseUrl()}/documents/${encodeURIComponent(collectionPath)}/${encodeURIComponent(docId)}`,
+        { headers, signal: AbortSignal.timeout(4000) }
+      );
+      if (!res.ok) return null;
+      const raw = (await res.json()) as { fields?: Record<string, FirestoreValue> };
+      const parsed: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(raw.fields || {})) {
+        parsed[k] = fromFirestoreValue(v);
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  async function firestoreListDocs(
+    collectionPath: string,
+    idToken: string
+  ): Promise<Array<Record<string, unknown>>> {
+    if (!firebaseProjectId) return [];
+    try {
+      const res = await fetch(
+        `${firestoreBaseUrl()}/documents/${encodeURIComponent(collectionPath)}?pageSize=100`,
+        {
+          headers: { Authorization: `Bearer ${idToken}` },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (!res.ok) return [];
+      const raw = (await res.json()) as {
+        documents?: Array<{ fields?: Record<string, FirestoreValue> }>;
+      };
+      return (raw.documents || []).map((docItem) => {
+        const parsed: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(docItem.fields || {})) {
+          parsed[k] = fromFirestoreValue(v);
+        }
+        return parsed;
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function firestoreCommitWrite(
+    params: {
+      collectionPath: string;
+      docId: string;
+      fields: Record<string, unknown>;
+      timestampFields: string[];
+      updateMaskFields?: string[];
+      idToken: string;
+    }
+  ): Promise<void> {
+    if (!firebaseProjectId) return;
+    const encodedFields: Record<string, FirestoreValue> = {};
+    for (const [k, v] of Object.entries(params.fields)) {
+      if (v !== undefined) encodedFields[k] = toFirestoreValue(v);
+    }
+    const write: Record<string, unknown> = {
+      update: {
+        name: firestoreDocPath(params.collectionPath, params.docId),
+        fields: encodedFields,
+      },
+      updateTransforms: params.timestampFields.map((fieldPath) => ({
+        fieldPath,
+        setToServerValue: 'REQUEST_TIME',
+      })),
+    };
+    if (params.updateMaskFields?.length) {
+      write.updateMask = { fieldPaths: params.updateMaskFields };
+    }
+    const res = await fetch(`${firestoreBaseUrl()}/documents:commit`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ writes: [write] }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Firestore sync failed (${res.status}): ${errText.slice(0, 180)}`);
+    }
+  }
+
+  async function firestoreDeleteDoc(
+    collectionPath: string,
+    docId: string,
+    idToken: string
+  ): Promise<void> {
+    if (!firebaseProjectId) return;
+    await fetch(
+      `${firestoreBaseUrl()}/documents/${encodeURIComponent(collectionPath)}/${encodeURIComponent(docId)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${idToken}` },
+        signal: AbortSignal.timeout(4000),
+      }
+    ).catch(() => undefined);
+  }
+
+  async function syncGatewayDocToFirestore(params: {
+    gateway: PaymentGatewayDefinition;
+    configured: boolean;
+    validatedAt: string;
+    adminUid: string;
+    idToken: string;
+  }): Promise<void> {
+    const existingDoc = await firestoreGetDoc('payment_gateways', params.gateway.id, params.idToken);
+    const mutableFields: Record<string, unknown> = {
+      name: params.gateway.name,
+      description: params.gateway.description,
+      kind: params.gateway.kind,
+      presetProvider: params.gateway.presetProvider,
+      checkoutMode: params.gateway.checkoutMode,
+      phoneRequired: params.gateway.phoneRequired,
+      networks: params.gateway.networks,
+      fields: params.gateway.fields,
+      configured: params.configured,
+      validatedAt: params.validatedAt,
+      updatedBy: params.adminUid,
+    };
+    if (params.gateway.kind === 'custom' && params.gateway.customConfig) {
+      mutableFields.customConfig = params.gateway.customConfig;
+    }
+
+    if (existingDoc) {
+      await firestoreCommitWrite({
+        collectionPath: 'payment_gateways',
+        docId: params.gateway.id,
+        fields: mutableFields,
+        timestampFields: ['updatedAt'],
+        updateMaskFields: [...Object.keys(mutableFields), 'updatedAt'],
+        idToken: params.idToken,
+      });
+    } else {
+      await firestoreCommitWrite({
+        collectionPath: 'payment_gateways',
+        docId: params.gateway.id,
+        fields: {
+          id: params.gateway.id,
+          ...mutableFields,
+          createdBy: params.adminUid,
+        },
+        timestampFields: ['createdAt', 'updatedAt'],
+        idToken: params.idToken,
+      });
+    }
+  }
+
+  async function syncEncryptedSecretToFirestore(params: {
+    gatewayId: string;
+    credentials: PaymentGatewayCredentials;
+    adminUid: string;
+    idToken: string;
+  }): Promise<void> {
+    const envelope = encryptGatewaySecretEnvelope(params.gatewayId, params.credentials);
+    const existingDoc = await firestoreGetDoc('payment_gateway_secrets', params.gatewayId, params.idToken);
+    const fields = {
+      id: envelope.id,
+      algorithm: envelope.algorithm,
+      iv: envelope.iv,
+      tag: envelope.tag,
+      data: envelope.data,
+      updatedBy: params.adminUid,
+    };
+    await firestoreCommitWrite({
+      collectionPath: 'payment_gateway_secrets',
+      docId: params.gatewayId,
+      fields,
+      timestampFields: ['updatedAt'],
+      updateMaskFields: existingDoc
+        ? ['algorithm', 'iv', 'tag', 'data', 'updatedBy', 'updatedAt']
+        : undefined,
+      idToken: params.idToken,
+    });
+  }
+
+  async function syncActiveGatewaySummaryToFirestore(params: {
+    gateway: PaymentGatewayDefinition;
+    adminUid: string;
+    idToken: string;
+  }): Promise<void> {
+    const existingDoc = await firestoreGetDoc('settings', 'payment', params.idToken);
+    const fields = {
+      activeGatewayId: params.gateway.id,
+      activeGatewayName: params.gateway.name,
+      activeCheckoutMode: params.gateway.checkoutMode,
+      activePhoneRequired: params.gateway.phoneRequired,
+      activeNetworks: params.gateway.networks,
+      updatedBy: params.adminUid,
+    };
+    await firestoreCommitWrite({
+      collectionPath: 'settings',
+      docId: 'payment',
+      fields,
+      timestampFields: ['updatedAt'],
+      updateMaskFields: existingDoc ? [...Object.keys(fields), 'updatedAt'] : undefined,
+      idToken: params.idToken,
+    });
+  }
+
+  function mergeGatewayDefinitions(
+    storeGateways: PaymentGatewayDefinition[],
+    firestoreDocs: Array<Record<string, unknown>>
+  ): PaymentGatewayDefinition[] {
+    const map = new Map<string, PaymentGatewayDefinition>();
+    for (const item of BUILTIN_GATEWAY_DEFINITIONS) {
+      map.set(item.id, item);
+    }
+    for (const item of storeGateways) {
+      map.set(item.id, item);
+    }
+    for (const raw of firestoreDocs) {
+      try {
+        const id = typeof raw.id === 'string' ? raw.id : '';
+        if (!id) continue;
+        const parsed = sanitizeGatewayDefinitionInput(raw, id);
+        map.set(parsed.id, {
+          ...parsed,
+          isBuiltIn: BUILTIN_GATEWAY_DEFINITIONS.some((item) => item.id === parsed.id),
+        });
+      } catch {
+        // Ignore malformed Firestore gateway docs
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  async function hydrateGatewayStoreFromFirestore(idToken: string) {
+    const store = await readGatewayStore();
+    const [fsGateways, fsSecrets, fsPaymentSettings] = await Promise.all([
+      firestoreListDocs('payment_gateways', idToken),
+      firestoreListDocs('payment_gateway_secrets', idToken),
+      firestoreGetDoc('settings', 'payment', idToken),
+    ]);
+
+    const mergedGateways = mergeGatewayDefinitions(store.gateways, fsGateways);
+    let dirty = mergedGateways.length !== store.gateways.length;
+    store.gateways = mergedGateways.filter(
+      (item) => !BUILTIN_GATEWAY_DEFINITIONS.some((builtIn) => builtIn.id === item.id) || item.name !== getPaymentGateway(item.id)?.name
+    );
+
+    for (const rawDoc of fsGateways) {
+      const id = typeof rawDoc.id === 'string' ? rawDoc.id : '';
+      const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
+      if (id && validatedAt && !store.validatedAt[id]) {
+        store.validatedAt[id] = validatedAt;
+        dirty = true;
+      }
+    }
+
+    for (const secretDoc of fsSecrets) {
+      const id = typeof secretDoc.id === 'string' ? secretDoc.id : '';
+      if (!id || store.credentials[id]) continue;
+      if (
+        secretDoc.algorithm === 'aes-256-gcm' &&
+        typeof secretDoc.iv === 'string' &&
+        typeof secretDoc.tag === 'string' &&
+        typeof secretDoc.data === 'string'
+      ) {
+        const decrypted = decryptGatewaySecretEnvelope(secretDoc as unknown as EncryptedSecretEnvelope);
+        if (decrypted) {
+          store.credentials[id] = decrypted;
+          store.validatedAt[id] ||= new Date().toISOString();
+          dirty = true;
+        }
+      }
+    }
+
+    const fsActiveId =
+      typeof fsPaymentSettings?.activeGatewayId === 'string'
+        ? fsPaymentSettings.activeGatewayId
+        : '';
+    if (!store.activeGateway && fsActiveId && store.credentials[fsActiveId]) {
+      store.activeGateway = fsActiveId;
+      dirty = true;
+    }
+
+    if (dirty) {
+      await writeGatewayStore(store, 'firestore-sync').catch(() => undefined);
+    }
+
+    return {
+      store,
+      allGateways: mergedGateways,
+    };
+  }
+
+  function toPublicActiveGateway(details: PaymentGatewayDefinition) {
+    return {
+      id: details.id,
+      name: details.name,
+      checkoutMode: details.checkoutMode,
+      phoneRequired: details.phoneRequired,
+      networks:
+        details.networks === 'mtn-airtel'
+          ? [
+              { id: 'mtn' as const, label: 'MTN MoMo' },
+              { id: 'airtel' as const, label: 'Airtel Money' },
+            ]
+          : [],
+    };
+  }
+
   app.get('/api/payments/config', async (_req: Request, res: Response) => {
     try {
       let activeGateway: PaymentGatewayId | null = null;
+      let extraGateways: PaymentGatewayDefinition[] = [];
       try {
         const store = await readGatewayStore();
         activeGateway = store.activeGateway;
+        extraGateways = store.gateways;
       } catch {
-        // Fallback to environment credentials if store read fails (e.g., Supabase not configured)
+        // Fallback to Firestore/environment when local vault is unavailable
+      }
+
+      if (!activeGateway) {
+        const fsSettings = await firestoreGetDoc('settings', 'payment');
+        const fsId = typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId : '';
+        const fsName = typeof fsSettings?.activeGatewayName === 'string' ? fsSettings.activeGatewayName : '';
+        if (fsId && fsName) {
+          const checkoutMode = fsSettings?.activeCheckoutMode === 'push' ? 'push' : 'redirect';
+          const phoneRequired = Boolean(fsSettings?.activePhoneRequired);
+          const networks =
+            fsSettings?.activeNetworks === 'mtn-airtel'
+              ? [
+                  { id: 'mtn' as const, label: 'MTN MoMo' },
+                  { id: 'airtel' as const, label: 'Airtel Money' },
+                ]
+              : [];
+          res.json({
+            gateway: {
+              id: fsId,
+              name: fsName,
+              checkoutMode,
+              phoneRequired,
+              networks,
+            },
+          });
+          return;
+        }
       }
 
       if (!activeGateway) {
@@ -1693,34 +2102,16 @@ export async function createServerApp(withFrontend = false) {
         }
       }
 
-      const details = activeGateway ? getPaymentGateway(activeGateway) : undefined;
+      const details = activeGateway ? resolveGatewayDefinition(activeGateway, extraGateways) : undefined;
       res.json({
-        gateway: details
-          ? {
-              id: details.id,
-              name: details.name,
-              checkoutMode: details.checkoutMode,
-              phoneRequired: details.phoneRequired,
-              networks: details.id === 'pawapay'
-                ? [{ id: 'mtn', label: 'MTN MoMo' }, { id: 'airtel', label: 'Airtel Money' }]
-                : [],
-            }
-          : null,
+        gateway: details ? toPublicActiveGateway(details) : null,
       });
     } catch {
       const pesapalState = await getPesapalCredentialState().catch(() => ({ credentials: null }));
       if (pesapalState.credentials) {
         const details = getPaymentGateway('pesapal');
         res.json({
-          gateway: details
-            ? {
-                id: details.id,
-                name: details.name,
-                checkoutMode: details.checkoutMode,
-                phoneRequired: details.phoneRequired,
-                networks: [],
-              }
-            : null,
+          gateway: details ? toPublicActiveGateway(details) : null,
         });
         return;
       }
@@ -1739,18 +2130,191 @@ export async function createServerApp(withFrontend = false) {
         res.status(403).json({ error: 'Admin access is required.' });
         return;
       }
-      const store = await readGatewayStore();
+      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const configured = Object.fromEntries(
-        PAYMENT_GATEWAYS.map(({ id }) => [id, Boolean(store.credentials[id] && store.validatedAt[id])])
+        allGateways.map(({ id }) => [id, Boolean(store.credentials[id] && store.validatedAt[id])])
       );
       res.json({
         activeGateway: store.activeGateway,
         configured,
         validatedAt: store.validatedAt,
+        gateways: allGateways,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to load payment gateway settings.';
       res.status(503).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/payment-gateways', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const definition = sanitizeGatewayDefinitionInput(req.body);
+      if (allGateways.some((item) => item.id === definition.id)) {
+        res.status(409).json({ error: `A payment gateway with ID "${definition.id}" already exists.` });
+        return;
+      }
+      const nextDef: PaymentGatewayDefinition = { ...definition, isBuiltIn: false };
+      store.gateways = [...store.gateways, nextDef];
+      await writeGatewayStore(store, authResult.user.uid);
+      await syncGatewayDocToFirestore({
+        gateway: nextDef,
+        configured: false,
+        validatedAt: '',
+        adminUid: authResult.user.uid,
+        idToken: authResult.idToken,
+      });
+      res.status(201).json({ gateway: nextDef });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to add payment gateway.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.put('/api/admin/payment-gateways/active', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const provider = String((req.body as { provider?: unknown })?.provider || '');
+      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+      if (!gatewayDef) {
+        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        return;
+      }
+      const credentials = store.credentials[provider];
+      if (!credentials || !store.validatedAt[provider]) {
+        res.status(400).json({ error: 'Save and validate this gateway’s credentials before activating it.' });
+        return;
+      }
+      await testGatewayCredentials(provider, credentials, gatewayDef);
+      const validatedAt = new Date().toISOString();
+      store.activeGateway = provider;
+      store.validatedAt[provider] = validatedAt;
+      await writeGatewayStore(store, authResult.user.uid);
+      await Promise.all([
+        syncGatewayDocToFirestore({
+          gateway: gatewayDef,
+          configured: true,
+          validatedAt,
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        }),
+        syncActiveGatewaySummaryToFirestore({
+          gateway: gatewayDef,
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        }),
+      ]);
+      res.json({ activeGateway: provider });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to activate payment gateway.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.put('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const provider = String(req.params.provider || '').trim();
+      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const existing = allGateways.find((item) => item.id === provider);
+      if (!existing) {
+        res.status(404).json({ error: 'Payment gateway not found.' });
+        return;
+      }
+      if (existing.isBuiltIn) {
+        res.status(400).json({ error: 'Built-in preset definitions cannot be altered. Add a new gateway instead.' });
+        return;
+      }
+      const updated = sanitizeGatewayDefinitionInput(req.body, provider);
+      updated.isBuiltIn = false;
+      store.gateways = [...store.gateways.filter((item) => item.id !== provider), updated];
+      const configured = Boolean(store.credentials[provider] && store.validatedAt[provider]);
+      await writeGatewayStore(store, authResult.user.uid);
+      await syncGatewayDocToFirestore({
+        gateway: updated,
+        configured,
+        validatedAt: store.validatedAt[provider] || '',
+        adminUid: authResult.user.uid,
+        idToken: authResult.idToken,
+      });
+      if (store.activeGateway === provider) {
+        await syncActiveGatewaySummaryToFirestore({
+          gateway: updated,
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        });
+      }
+      res.json({ gateway: updated });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to update payment gateway.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.delete('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const provider = String(req.params.provider || '').trim();
+      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const existing = allGateways.find((item) => item.id === provider);
+      if (!existing) {
+        res.status(404).json({ error: 'Payment gateway not found.' });
+        return;
+      }
+      if (existing.isBuiltIn) {
+        res.status(400).json({ error: 'Built-in preset gateways cannot be deleted.' });
+        return;
+      }
+      if (store.activeGateway === provider) {
+        res.status(400).json({ error: 'Activate another payment gateway before deleting this one.' });
+        return;
+      }
+      store.gateways = store.gateways.filter((item) => item.id !== provider);
+      delete store.credentials[provider];
+      delete store.validatedAt[provider];
+      await writeGatewayStore(store, authResult.user.uid);
+      await Promise.all([
+        firestoreDeleteDoc('payment_gateways', provider, authResult.idToken),
+        firestoreDeleteDoc('payment_gateway_secrets', provider, authResult.idToken),
+      ]);
+      res.json({ deleted: true, id: provider });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to delete payment gateway.';
+      res.status(400).json({ error: message });
     }
   });
 
@@ -1767,7 +2331,9 @@ export async function createServerApp(withFrontend = false) {
       }
       const body = req.body as { provider?: unknown; credentials?: unknown };
       const provider = String(body.provider || '');
-      if (!PAYMENT_GATEWAYS.some((gateway) => gateway.id === provider)) {
+      const { allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+      if (!gatewayDef) {
         res.status(400).json({ error: 'Choose a supported payment gateway.' });
         return;
       }
@@ -1775,7 +2341,7 @@ export async function createServerApp(withFrontend = false) {
         res.status(400).json({ error: 'Enter the gateway credentials to validate.' });
         return;
       }
-      await testGatewayCredentials(provider as PaymentGatewayId, body.credentials as Record<string, string>);
+      await testGatewayCredentials(provider, body.credentials as Record<string, string>, gatewayDef);
       res.json({ valid: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
@@ -1794,8 +2360,10 @@ export async function createServerApp(withFrontend = false) {
         res.status(403).json({ error: 'Admin access is required.' });
         return;
       }
-      const provider = req.params.provider;
-      if (!PAYMENT_GATEWAYS.some((gateway) => gateway.id === provider)) {
+      const provider = String(req.params.provider || '').trim();
+      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+      if (!gatewayDef) {
         res.status(400).json({ error: 'Choose a supported payment gateway.' });
         return;
       }
@@ -1804,48 +2372,29 @@ export async function createServerApp(withFrontend = false) {
         res.status(400).json({ error: 'Gateway credentials are required.' });
         return;
       }
-      await testGatewayCredentials(provider as PaymentGatewayId, credentials as Record<string, string>);
-      const store = await readGatewayStore();
-      store.credentials[provider as PaymentGatewayId] = credentials as Record<string, string>;
-      store.validatedAt[provider as PaymentGatewayId] = new Date().toISOString();
+      await testGatewayCredentials(provider, credentials as Record<string, string>, gatewayDef);
+      const validatedAt = new Date().toISOString();
+      store.credentials[provider] = credentials as Record<string, string>;
+      store.validatedAt[provider] = validatedAt;
       await writeGatewayStore(store, authResult.user.uid);
-      res.json({ saved: true, configured: true, validatedAt: store.validatedAt[provider as PaymentGatewayId] });
+      await Promise.all([
+        syncGatewayDocToFirestore({
+          gateway: gatewayDef,
+          configured: true,
+          validatedAt,
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        }),
+        syncEncryptedSecretToFirestore({
+          gatewayId: provider,
+          credentials: credentials as Record<string, string>,
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        }),
+      ]);
+      res.json({ saved: true, configured: true, validatedAt });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
-      res.status(400).json({ error: message });
-    }
-  });
-
-  app.put('/api/admin/payment-gateways/active', async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
-      const provider = String((req.body as { provider?: unknown })?.provider || '');
-      if (!PAYMENT_GATEWAYS.some((gateway) => gateway.id === provider)) {
-        res.status(400).json({ error: 'Choose a supported payment gateway.' });
-        return;
-      }
-      const gatewayId = provider as PaymentGatewayId;
-      const store = await readGatewayStore();
-      const credentials = store.credentials[gatewayId];
-      if (!credentials || !store.validatedAt[gatewayId]) {
-        res.status(400).json({ error: 'Save and validate this gateway’s credentials before activating it.' });
-        return;
-      }
-      await testGatewayCredentials(gatewayId, credentials);
-      store.activeGateway = gatewayId;
-      store.validatedAt[gatewayId] = new Date().toISOString();
-      await writeGatewayStore(store, authResult.user.uid);
-      res.json({ activeGateway: gatewayId });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to activate payment gateway.';
       res.status(400).json({ error: message });
     }
   });
@@ -1859,9 +2408,11 @@ export async function createServerApp(withFrontend = false) {
       }
       let provider: PaymentGatewayId | null = null;
       let credentials: PaymentGatewayCredentials | null = null;
+      let extraGateways: PaymentGatewayDefinition[] = [];
 
       try {
         const store = await readGatewayStore();
+        extraGateways = store.gateways;
         provider = store.activeGateway;
         if (provider && store.credentials[provider] && store.validatedAt[provider]) {
           credentials = store.credentials[provider] || null;
@@ -1893,12 +2444,14 @@ export async function createServerApp(withFrontend = false) {
         res.status(400).json({ error: 'Invalid Uganda pass selected.' });
         return;
       }
-      const details = getPaymentGateway(provider);
+      const details = resolveGatewayDefinition(provider, extraGateways);
       if (!details) {
         res.status(503).json({ error: 'The active payment gateway is unavailable.' });
         return;
       }
-      const reference = provider === 'pesapal'
+      const isPesapalAdapter =
+        details.kind === 'preset' && details.presetProvider === 'pesapal';
+      const reference = isPesapalAdapter
         ? createPesapalMerchantReference(authResult.user.uid, planId, planCatalog[planId].amountUgx)
         : crypto.randomUUID();
       const origin = resolvePublicOrigin(req);
@@ -1913,9 +2466,10 @@ export async function createServerApp(withFrontend = false) {
         issuedAt: Date.now(),
       };
       const callbackToken = createSignedPaymentOrder(orderClaims);
-      const callbackUrl = `${origin}/?payment_gateway=${provider}&payment_order=${encodeURIComponent(callbackToken)}`;
+      const callbackUrl = `${origin}/?payment_gateway=${encodeURIComponent(provider)}&payment_order=${encodeURIComponent(callbackToken)}`;
       const started = await startGatewayPayment({
         provider,
+        gateway: details,
         credentials,
         amountUgx: planCatalog[planId].amountUgx,
         email: authResult.user.email,
@@ -1954,18 +2508,31 @@ export async function createServerApp(withFrontend = false) {
       const body = req.body as { orderToken?: unknown; providerReference?: unknown };
       const token = typeof body?.orderToken === 'string' ? body.orderToken : '';
       const order = verifySignedPaymentOrder(token, authResult.user.uid);
-      const providerReference = typeof body.providerReference === 'string'
-        ? body.providerReference
-        : order.providerReference || '';
-      if (!providerReference || providerReference.length > 256 || !/^[a-zA-Z0-9_-]+$/.test(providerReference)) {
+      const store = await readGatewayStore();
+      const gatewayDef = resolveGatewayDefinition(order.provider, store.gateways);
+      const rawProviderRef =
+        typeof body.providerReference === 'string' && body.providerReference.trim()
+          ? body.providerReference.trim()
+          : '';
+      const providerReference =
+        rawProviderRef ||
+        order.providerReference ||
+        (gatewayDef?.kind === 'custom' ? order.reference : '');
+      if (
+        !providerReference ||
+        providerReference.length > 256 ||
+        providerReference.includes('..') ||
+        !/^[a-zA-Z0-9._:-]+$/.test(providerReference)
+      ) {
         res.status(400).json({ error: 'A valid payment reference is required.' });
         return;
       }
-      if (order.providerReference && order.provider !== 'flutterwave' && providerReference !== order.providerReference) {
+      const isFlutterwaveAdapter =
+        gatewayDef?.kind === 'preset' && gatewayDef.presetProvider === 'flutterwave';
+      if (order.providerReference && !isFlutterwaveAdapter && providerReference !== order.providerReference) {
         res.status(403).json({ error: 'Payment reference does not match this order.' });
         return;
       }
-      const store = await readGatewayStore();
       let credentials =
         store.credentials[order.provider] && store.validatedAt[order.provider]
           ? store.credentials[order.provider]
@@ -1984,7 +2551,7 @@ export async function createServerApp(withFrontend = false) {
         res.status(503).json({ error: 'Payment gateway credentials are unavailable.' });
         return;
       }
-      const status = await queryGatewayPayment(order.provider, credentials, providerReference);
+      const status = await queryGatewayPayment(order.provider, credentials, providerReference, gatewayDef);
       const verified = isGatewayPaymentVerified(order, status);
       const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
       res.json({

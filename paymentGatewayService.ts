@@ -1,10 +1,33 @@
 import crypto from 'node:crypto';
-import { PAYMENT_GATEWAYS, type PaymentGatewayCredentials, type PaymentGatewayId } from './src/data/paymentGateways.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  BUILTIN_GATEWAY_DEFINITIONS,
+  DEFAULT_CUSTOM_GATEWAY_CONFIG,
+  getPaymentGateway,
+  isPresetProviderId,
+  sanitizeGatewayId,
+  type CustomGatewayConfig,
+  type GatewayFieldDefinition,
+  type PaymentGatewayCredentials,
+  type PaymentGatewayDefinition,
+  type PaymentGatewayId,
+  type PresetProviderId,
+} from './src/data/paymentGateways.ts';
 
 export interface GatewayCredentialStore {
   activeGateway: PaymentGatewayId | null;
-  credentials: Partial<Record<PaymentGatewayId, PaymentGatewayCredentials>>;
-  validatedAt: Partial<Record<PaymentGatewayId, string>>;
+  credentials: Record<string, PaymentGatewayCredentials>;
+  validatedAt: Record<string, string>;
+  gateways: PaymentGatewayDefinition[];
+}
+
+export interface EncryptedSecretEnvelope {
+  id: string;
+  algorithm: 'aes-256-gcm';
+  iv: string;
+  tag: string;
+  data: string;
 }
 
 export interface SignedPaymentOrder {
@@ -21,6 +44,7 @@ export interface SignedPaymentOrder {
 
 export interface GatewayPaymentInput {
   provider: PaymentGatewayId;
+  gateway?: PaymentGatewayDefinition;
   credentials: PaymentGatewayCredentials;
   amountUgx: number;
   email: string;
@@ -49,9 +73,10 @@ export interface GatewayPaymentStatus {
 const GATEWAY_ROW_PROVIDER = 'pesapal';
 const GATEWAY_AAD = Buffer.from('payment-gateway:pesapal:v1');
 const GATEWAY_HKDF_INFO = 'calmaleng-pesapal-credentials-v1';
+const GATEWAY_SECRET_AAD = Buffer.from('payment-gateway-secret:v1');
 let cachedPesapalIpn: { url: string; base: string; id: string } | null = null;
 
-const GATEWAY_FIELDS: Record<PaymentGatewayId, string[]> = {
+const GATEWAY_FIELDS: Record<PresetProviderId, string[]> = {
   pesapal: ['consumerKey', 'consumerSecret'],
   flutterwave: ['secretKey'],
   mtn: ['subscriptionKey', 'apiUserId', 'apiKey'],
@@ -60,12 +85,13 @@ const GATEWAY_FIELDS: Record<PaymentGatewayId, string[]> = {
   pawapay: ['apiToken'],
 };
 
-const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32);
-let inMemoryGatewayStore: GatewayCredentialStore = {
-  activeGateway: null,
-  credentials: {},
-  validatedAt: {},
-};
+const VAULT_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'calmaleng-data')
+  : path.resolve(process.cwd(), '.data');
+const VAULT_FILE = path.join(VAULT_DIR, 'gateway-secrets.enc.json');
+const VAULT_KEY_FILE = path.join(VAULT_DIR, '.gateway-key');
+
+let cachedVaultMasterSecret: Buffer | null = null;
 
 function getSupabaseServiceConfig(): { url: string; key: string } | null {
   const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
@@ -80,16 +106,46 @@ function getSupabaseServiceConfig(): { url: string; key: string } | null {
   }
 }
 
+function getLocalVaultMasterSecret(): Buffer {
+  const envKey = (process.env.GATEWAY_SECRETS_KEY || '').trim();
+  if (envKey) {
+    return Buffer.from(envKey, 'utf8');
+  }
+  if (cachedVaultMasterSecret) {
+    return cachedVaultMasterSecret;
+  }
+  fs.mkdirSync(VAULT_DIR, { recursive: true });
+  try {
+    if (fs.existsSync(VAULT_KEY_FILE)) {
+      const existing = fs.readFileSync(VAULT_KEY_FILE, 'utf8').trim();
+      if (existing.length >= 32) {
+        cachedVaultMasterSecret = Buffer.from(existing, 'utf8');
+        return cachedVaultMasterSecret;
+      }
+    }
+  } catch {
+    // Regenerate below if unreadable
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(VAULT_KEY_FILE, generated, { mode: 0o600 });
+  } catch {
+    // Keep in-memory fallback when filesystem is read-only
+  }
+  cachedVaultMasterSecret = Buffer.from(generated, 'utf8');
+  return cachedVaultMasterSecret;
+}
+
 function getOrderSigningKey(): Buffer {
   const config = getSupabaseServiceConfig();
-  const baseSecret = config ? Buffer.from(config.key) : EPHEMERAL_SIGNING_SECRET;
+  const baseSecret = config ? Buffer.from(config.key) : getLocalVaultMasterSecret();
   return Buffer.from(crypto.hkdfSync('sha256', baseSecret, 'calmaleng-payment-order-v1', 'hmac-sha256', 32));
 }
 
 function encryptionKey(): Buffer {
   const config = getSupabaseServiceConfig();
-  if (!config) throw new Error('Secure payment credential storage is not configured.');
-  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(config.key), GATEWAY_HKDF_INFO, 'aes-256-gcm', 32));
+  const baseSecret = config ? Buffer.from(config.key) : getLocalVaultMasterSecret();
+  return Buffer.from(crypto.hkdfSync('sha256', baseSecret, GATEWAY_HKDF_INFO, 'aes-256-gcm', 32));
 }
 
 function encryptStore(store: GatewayCredentialStore): string {
@@ -97,7 +153,34 @@ function encryptStore(store: GatewayCredentialStore): string {
   const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);
   cipher.setAAD(GATEWAY_AAD);
   const data = Buffer.concat([cipher.update(JSON.stringify(store), 'utf8'), cipher.final()]);
-  return JSON.stringify({ version: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') });
+  return JSON.stringify({
+    version: 1,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+  });
+}
+
+function normalizeStore(parsed: Partial<GatewayCredentialStore> & { consumerKey?: string; consumerSecret?: string }): GatewayCredentialStore {
+  if (parsed.credentials && typeof parsed.credentials === 'object') {
+    return {
+      activeGateway: parsed.activeGateway ?? null,
+      credentials: parsed.credentials,
+      validatedAt: parsed.validatedAt ?? {},
+      gateways: Array.isArray(parsed.gateways) ? parsed.gateways : [],
+    };
+  }
+  if (parsed.consumerKey && parsed.consumerSecret) {
+    return {
+      activeGateway: null,
+      credentials: {
+        pesapal: { consumerKey: parsed.consumerKey, consumerSecret: parsed.consumerSecret, mode: 'live' },
+      },
+      validatedAt: {},
+      gateways: [],
+    };
+  }
+  return { activeGateway: null, credentials: {}, validatedAt: {}, gateways: [] };
 }
 
 function decryptStore(payload: string): GatewayCredentialStore {
@@ -109,33 +192,85 @@ function decryptStore(payload: string): GatewayCredentialStore {
   decipher.setAAD(GATEWAY_AAD);
   decipher.setAuthTag(Buffer.from(wrapped.tag, 'base64'));
   const plain = Buffer.concat([decipher.update(Buffer.from(wrapped.data, 'base64')), decipher.final()]).toString('utf8');
-  const parsed = JSON.parse(plain) as Partial<GatewayCredentialStore> & { consumerKey?: string; consumerSecret?: string };
-  if (parsed.credentials && typeof parsed.credentials === 'object') {
-    return {
-      activeGateway: parsed.activeGateway ?? null,
-      credentials: parsed.credentials,
-      validatedAt: parsed.validatedAt ?? {},
-    };
-  }
-  if (parsed.consumerKey && parsed.consumerSecret) {
-    return {
-      activeGateway: null,
-      credentials: { pesapal: { consumerKey: parsed.consumerKey, consumerSecret: parsed.consumerSecret, mode: 'live' } },
-      validatedAt: {},
-    };
-  }
-  return { activeGateway: null, credentials: {}, validatedAt: {} };
+  return normalizeStore(JSON.parse(plain) as Partial<GatewayCredentialStore> & { consumerKey?: string; consumerSecret?: string });
 }
+
+export function encryptGatewaySecretEnvelope(
+  gatewayId: string,
+  credentials: PaymentGatewayCredentials
+): EncryptedSecretEnvelope {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);
+  cipher.setAAD(GATEWAY_SECRET_AAD);
+  const data = Buffer.concat([cipher.update(JSON.stringify(credentials), 'utf8'), cipher.final()]);
+  return {
+    id: gatewayId,
+    algorithm: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+  };
+}
+
+export function decryptGatewaySecretEnvelope(
+  envelope: EncryptedSecretEnvelope
+): PaymentGatewayCredentials | null {
+  try {
+    if (envelope.algorithm !== 'aes-256-gcm' || !envelope.iv || !envelope.tag || !envelope.data) {
+      return null;
+    }
+    const decipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), Buffer.from(envelope.iv, 'base64'));
+    decipher.setAAD(GATEWAY_SECRET_AAD);
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+    const plain = Buffer.concat([
+      decipher.update(Buffer.from(envelope.data, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+    const parsed = JSON.parse(plain) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, value]) => typeof value === 'string')
+    ) as PaymentGatewayCredentials;
+  } catch {
+    return null;
+  }
+}
+
+let memoryStoreFallback: GatewayCredentialStore = {
+  activeGateway: null,
+  credentials: {},
+  validatedAt: {},
+  gateways: [],
+};
 
 export async function readGatewayStore(): Promise<GatewayCredentialStore> {
   const config = getSupabaseServiceConfig();
   if (!config) {
+    try {
+      if (fs.existsSync(VAULT_FILE)) {
+        const raw = fs.readFileSync(VAULT_FILE, 'utf8');
+        if (raw.trim()) {
+          const decrypted = decryptStore(raw);
+          memoryStoreFallback = decrypted;
+          return {
+            activeGateway: decrypted.activeGateway,
+            credentials: { ...decrypted.credentials },
+            validatedAt: { ...decrypted.validatedAt },
+            gateways: [...decrypted.gateways],
+          };
+        }
+      }
+    } catch {
+      // Fall back to in-memory cache if local vault cannot be decrypted
+    }
     return {
-      activeGateway: inMemoryGatewayStore.activeGateway,
-      credentials: { ...inMemoryGatewayStore.credentials },
-      validatedAt: { ...inMemoryGatewayStore.validatedAt },
+      activeGateway: memoryStoreFallback.activeGateway,
+      credentials: { ...memoryStoreFallback.credentials },
+      validatedAt: { ...memoryStoreFallback.validatedAt },
+      gateways: [...memoryStoreFallback.gateways],
     };
   }
+
   const url = new URL('/rest/v1/payment_gateway_secrets', config.url);
   url.searchParams.set('provider', `eq.${GATEWAY_ROW_PROVIDER}`);
   url.searchParams.set('select', 'encrypted_credentials');
@@ -147,17 +282,25 @@ export async function readGatewayStore(): Promise<GatewayCredentialStore> {
   if (!response.ok) throw new Error('Unable to read secure payment settings.');
   const rows = (await response.json()) as Array<{ encrypted_credentials?: string }>;
   const payload = rows[0]?.encrypted_credentials;
-  return payload ? decryptStore(payload) : { activeGateway: null, credentials: {}, validatedAt: {} };
+  return payload ? decryptStore(payload) : { activeGateway: null, credentials: {}, validatedAt: {}, gateways: [] };
 }
 
 export async function writeGatewayStore(store: GatewayCredentialStore, updatedBy: string): Promise<void> {
+  const normalized: GatewayCredentialStore = {
+    activeGateway: store.activeGateway ?? null,
+    credentials: { ...store.credentials },
+    validatedAt: { ...store.validatedAt },
+    gateways: Array.isArray(store.gateways) ? [...store.gateways] : [],
+  };
   const config = getSupabaseServiceConfig();
   if (!config) {
-    inMemoryGatewayStore = {
-      activeGateway: store.activeGateway ?? null,
-      credentials: { ...store.credentials },
-      validatedAt: { ...store.validatedAt },
-    };
+    memoryStoreFallback = normalized;
+    try {
+      fs.mkdirSync(VAULT_DIR, { recursive: true });
+      fs.writeFileSync(VAULT_FILE, encryptStore(normalized), { mode: 0o600 });
+    } catch {
+      // Memory store stays updated even on read-only serverless filesystems
+    }
     return;
   }
   const url = new URL('/rest/v1/payment_gateway_secrets?on_conflict=provider', config.url);
@@ -171,7 +314,7 @@ export async function writeGatewayStore(store: GatewayCredentialStore, updatedBy
     },
     body: JSON.stringify({
       provider: GATEWAY_ROW_PROVIDER,
-      encrypted_credentials: encryptStore(store),
+      encrypted_credentials: encryptStore(normalized),
       updated_by: updatedBy,
       updated_at: new Date().toISOString(),
     }),
@@ -180,19 +323,227 @@ export async function writeGatewayStore(store: GatewayCredentialStore, updatedBy
   if (!response.ok) throw new Error('Unable to save gateway credentials securely.');
 }
 
-function validateCredentials(provider: PaymentGatewayId, credentials: PaymentGatewayCredentials): void {
+function isBlockedPrivateHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd')
+  ) {
+    return true;
+  }
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    if (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return true;
+    }
+  }
+  return !host.includes('.');
+}
+
+export function validateGatewayHttpsUrl(rawUrl: unknown, label: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error(`${label} is required.`);
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.length > 500) {
+    throw new Error(`${label} must be 500 characters or fewer.`);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`${label} must be a valid https:// URL.`);
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || isBlockedPrivateHostname(parsed.hostname)) {
+    throw new Error(`${label} must be a public https:// URL.`);
+  }
+  return parsed.toString();
+}
+
+export function sanitizeGatewayDefinitionInput(
+  raw: unknown,
+  existingId?: string
+): PaymentGatewayDefinition {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Gateway definition is required.');
+  }
+  const input = raw as Record<string, unknown>;
+  const name = typeof input.name === 'string' ? input.name.trim().slice(0, 80) : '';
+  if (!name) throw new Error('Enter a display name for this payment gateway.');
+  const description = typeof input.description === 'string' ? input.description.trim().slice(0, 240) : '';
+  const kind = input.kind === 'custom' ? 'custom' : 'preset';
+  const id = existingId || sanitizeGatewayId(typeof input.id === 'string' && input.id.trim() ? input.id : name);
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+    throw new Error('Gateway ID may only contain letters, numbers, hyphens, and underscores.');
+  }
+
+  if (kind === 'preset') {
+    const presetRaw = String(input.presetProvider || '').trim();
+    if (!isPresetProviderId(presetRaw)) {
+      throw new Error('Choose a valid preset payment provider.');
+    }
+    const basePreset = getPaymentGateway(presetRaw)!;
+    return {
+      id,
+      name,
+      description: description || basePreset.description,
+      kind: 'preset',
+      presetProvider: presetRaw,
+      checkoutMode: basePreset.checkoutMode,
+      phoneRequired: basePreset.phoneRequired,
+      networks: basePreset.networks,
+      fields: basePreset.fields.map((field) => ({ ...field })),
+      isBuiltIn: BUILTIN_GATEWAY_DEFINITIONS.some((item) => item.id === id),
+    };
+  }
+
+  const checkoutMode = input.checkoutMode === 'push' ? 'push' : 'redirect';
+  const phoneRequired = Boolean(input.phoneRequired);
+  const networks = input.networks === 'mtn-airtel' ? 'mtn-airtel' : 'none';
+
+  const rawFields = Array.isArray(input.fields) ? input.fields : [];
+  const seenFieldIds = new Set<string>();
+  const fields: GatewayFieldDefinition[] = [];
+  for (const item of rawFields.slice(0, 8)) {
+    if (!item || typeof item !== 'object') continue;
+    const f = item as Record<string, unknown>;
+    const rawKey = typeof f.id === 'string' ? f.id.trim() : '';
+    const fieldId = rawKey.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 48);
+    const label = typeof f.label === 'string' ? f.label.trim().slice(0, 64) : '';
+    const type = f.type === 'text' || f.type === 'environment' ? f.type : 'password';
+    if (!fieldId || !label || seenFieldIds.has(fieldId)) continue;
+    seenFieldIds.add(fieldId);
+    fields.push({ id: fieldId, label, type });
+  }
+  if (fields.length === 0) {
+    fields.push({ id: 'apiKey', label: 'API key', type: 'password' });
+  }
+
+  const rawCustom = (input.customConfig && typeof input.customConfig === 'object' ? input.customConfig : {}) as Record<string, unknown>;
+  const initializeUrl = validateGatewayHttpsUrl(rawCustom.initializeUrl, 'Initialize payment endpoint URL');
+  const statusUrl = validateGatewayHttpsUrl(rawCustom.statusUrl, 'Payment status endpoint URL');
+  const healthUrlRaw = typeof rawCustom.healthUrl === 'string' ? rawCustom.healthUrl.trim() : '';
+  const healthUrl = healthUrlRaw ? validateGatewayHttpsUrl(healthUrlRaw, 'Credential check endpoint URL') : '';
+  const statusMethod = rawCustom.statusMethod === 'POST' ? 'POST' : 'GET';
+  const authScheme =
+    rawCustom.authScheme === 'x-api-key' ||
+    rawCustom.authScheme === 'basic' ||
+    rawCustom.authScheme === 'custom-header'
+      ? rawCustom.authScheme
+      : 'bearer';
+  const authHeaderName =
+    typeof rawCustom.authHeaderName === 'string' ? rawCustom.authHeaderName.trim().slice(0, 64) : '';
+  if (authScheme === 'custom-header' && !/^[a-zA-Z0-9-]+$/.test(authHeaderName)) {
+    throw new Error('Enter a valid HTTP header name (letters, numbers, and hyphens only).');
+  }
+  const credentialFieldRaw =
+    typeof rawCustom.credentialField === 'string' ? rawCustom.credentialField.trim() : '';
+  const credentialField = fields.some((field) => field.id === credentialFieldRaw)
+    ? credentialFieldRaw
+    : fields[0].id;
+  const secondaryRaw =
+    typeof rawCustom.secondaryCredentialField === 'string' ? rawCustom.secondaryCredentialField.trim() : '';
+  const secondaryCredentialField = fields.some((field) => field.id === secondaryRaw) ? secondaryRaw : '';
+
+  const strPath = (val: unknown, fallback: string) =>
+    typeof val === 'string' ? val.trim().slice(0, 120) : fallback;
+
+  const customConfig: CustomGatewayConfig = {
+    initializeUrl,
+    statusUrl,
+    healthUrl,
+    statusMethod,
+    authScheme,
+    authHeaderName: authScheme === 'custom-header' ? authHeaderName : '',
+    credentialField,
+    secondaryCredentialField,
+    redirectUrlPath: strPath(rawCustom.redirectUrlPath, DEFAULT_CUSTOM_GATEWAY_CONFIG.redirectUrlPath),
+    referencePath: strPath(rawCustom.referencePath, DEFAULT_CUSTOM_GATEWAY_CONFIG.referencePath),
+    statusPath: strPath(rawCustom.statusPath, DEFAULT_CUSTOM_GATEWAY_CONFIG.statusPath),
+    successValues:
+      strPath(rawCustom.successValues, DEFAULT_CUSTOM_GATEWAY_CONFIG.successValues) ||
+      DEFAULT_CUSTOM_GATEWAY_CONFIG.successValues,
+    amountPath: strPath(rawCustom.amountPath, DEFAULT_CUSTOM_GATEWAY_CONFIG.amountPath),
+    currencyPath: strPath(rawCustom.currencyPath, DEFAULT_CUSTOM_GATEWAY_CONFIG.currencyPath),
+  };
+
+  return {
+    id,
+    name,
+    description: description || `${checkoutMode === 'redirect' ? 'Hosted' : 'Mobile-money'} custom payment API.`,
+    kind: 'custom',
+    presetProvider: 'custom',
+    checkoutMode,
+    phoneRequired,
+    networks,
+    fields,
+    customConfig,
+    isBuiltIn: false,
+  };
+}
+
+function getAllGatewayDefinitions(extraGateways?: PaymentGatewayDefinition[]): PaymentGatewayDefinition[] {
+  const merged = new Map<string, PaymentGatewayDefinition>();
+  for (const gateway of BUILTIN_GATEWAY_DEFINITIONS) {
+    merged.set(gateway.id, gateway);
+  }
+  for (const gateway of extraGateways || []) {
+    merged.set(gateway.id, gateway);
+  }
+  return Array.from(merged.values());
+}
+
+export function resolveGatewayDefinition(
+  providerId: string,
+  extraGateways?: PaymentGatewayDefinition[]
+): PaymentGatewayDefinition | undefined {
+  return getAllGatewayDefinitions(extraGateways).find((gateway) => gateway.id === providerId);
+}
+
+function validateCredentials(
+  provider: PaymentGatewayId,
+  credentials: PaymentGatewayCredentials,
+  gatewayDef?: PaymentGatewayDefinition
+): void {
   for (const [key, value] of Object.entries(credentials)) {
     if (typeof value !== 'string') throw new Error('Credential values must be text.');
     if (value.length > 2048) throw new Error(`Credential field ${key} is too long.`);
   }
-  const missing = GATEWAY_FIELDS[provider].filter((field) => !credentials[field]?.trim());
+  const resolved = gatewayDef || resolveGatewayDefinition(provider);
+  const requiredFields =
+    resolved && resolved.kind === 'custom'
+      ? resolved.fields.filter((field) => field.type !== 'environment').map((field) => field.id)
+      : resolved && resolved.kind === 'preset' && isPresetProviderId(resolved.presetProvider)
+      ? GATEWAY_FIELDS[resolved.presetProvider]
+      : isPresetProviderId(provider)
+      ? GATEWAY_FIELDS[provider]
+      : [];
+
+  const missing = requiredFields.filter((field) => !credentials[field]?.trim());
   if (missing.length) throw new Error('Complete every required credential field.');
   if (credentials.mode && !['live', 'sandbox'].includes(credentials.mode)) {
     throw new Error('Choose either live or sandbox mode.');
   }
 }
 
-function safeCheckoutRedirect(provider: PaymentGatewayId, rawUrl: unknown): string {
+function safeCheckoutRedirect(provider: PaymentGatewayId, rawUrl: unknown, gatewayDef?: PaymentGatewayDefinition): string {
   if (typeof rawUrl !== 'string') throw new Error(`${provider} did not return a checkout URL.`);
   let parsed: URL;
   try {
@@ -201,16 +552,20 @@ function safeCheckoutRedirect(provider: PaymentGatewayId, rawUrl: unknown): stri
     throw new Error(`${provider} returned an invalid checkout URL.`);
   }
   const host = parsed.hostname.toLowerCase();
-  const allowed = provider === 'pesapal'
-    ? host === 'pesapal.com' || host.endsWith('.pesapal.com')
-    : provider === 'flutterwave' && (host === 'flutterwave.com' || host.endsWith('.flutterwave.com'));
+  const preset = gatewayDef?.kind === 'preset' ? gatewayDef.presetProvider : provider;
+  const allowed =
+    preset === 'pesapal'
+      ? host === 'pesapal.com' || host.endsWith('.pesapal.com')
+      : preset === 'flutterwave'
+      ? host === 'flutterwave.com' || host.endsWith('.flutterwave.com')
+      : gatewayDef?.kind === 'custom' && !isBlockedPrivateHostname(host);
   if (parsed.protocol !== 'https:' || !allowed || parsed.username || parsed.password) {
     throw new Error(`${provider} returned an unsafe checkout URL.`);
   }
   return parsed.toString();
 }
 
-function gatewayBase(provider: PaymentGatewayId, mode: string | undefined): string {
+function gatewayBase(provider: PresetProviderId, mode: string | undefined): string {
   const sandbox = mode === 'sandbox';
   if (provider === 'pesapal') return sandbox ? 'https://cybqa.pesapal.com/pesapalv3' : 'https://pay.pesapal.com/v3';
   if (provider === 'flutterwave') return 'https://api.flutterwave.com';
@@ -224,17 +579,57 @@ async function jsonRequest(url: string, init: RequestInit): Promise<{ response: 
   const response = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(12000) });
   const text = await response.text();
   let data: Record<string, any> = {};
-  try { data = JSON.parse(text) as Record<string, any>; } catch { /* response may be empty */ }
+  try {
+    data = JSON.parse(text) as Record<string, any>;
+  } catch {
+    /* response may be empty */
+  }
   return { response, data };
 }
 
-function providerError(provider: PaymentGatewayId, status: number, data: Record<string, any>): Error {
+function readDotPath(obj: unknown, dotPath: string): unknown {
+  if (!dotPath.trim()) return undefined;
+  const parts = dotPath.split('.').map((part) => part.trim()).filter(Boolean);
+  let cur: unknown = obj;
+  for (const part of parts) {
+    if (!cur || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+function buildCustomAuthHeaders(
+  config: CustomGatewayConfig,
+  credentials: PaymentGatewayCredentials
+): Record<string, string> {
+  const primary = credentials[config.credentialField] || '';
+  const secondary = config.secondaryCredentialField ? credentials[config.secondaryCredentialField] || '' : '';
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (config.authScheme === 'bearer') {
+    headers.Authorization = `Bearer ${primary}`;
+  } else if (config.authScheme === 'x-api-key') {
+    headers['X-API-Key'] = primary;
+  } else if (config.authScheme === 'basic') {
+    headers.Authorization = `Basic ${Buffer.from(`${primary}:${secondary}`).toString('base64')}`;
+  } else if (config.authScheme === 'custom-header' && config.authHeaderName) {
+    headers[config.authHeaderName] = primary;
+  }
+  return headers;
+}
+
+function providerError(provider: string, status: number, data: Record<string, any>): Error {
   const code = data.error?.code || data.code || data.error_code;
   if (provider === 'pesapal' && code === 'invalid_consumer_key_or_secret_provided') {
     return new Error('Pesapal rejected the consumer key or secret. Confirm both keys belong to the selected live or sandbox account.');
   }
   const message = data.error?.message || data.message || data.error_description;
-  return new Error(message ? `${provider} request failed: ${String(message).slice(0, 180)}` : `${provider} request failed (HTTP ${status}${code ? `; ${code}` : ''}).`);
+  return new Error(
+    message
+      ? `${provider} request failed: ${String(message).slice(0, 180)}`
+      : `${provider} request failed (HTTP ${status}${code ? `; ${code}` : ''}).`
+  );
 }
 
 async function airtelAccessToken(credentials: PaymentGatewayCredentials): Promise<string> {
@@ -242,7 +637,11 @@ async function airtelAccessToken(credentials: PaymentGatewayCredentials): Promis
   const { response, data } = await jsonRequest(`${base}/auth/oauth2/token`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ client_id: credentials.clientId, client_secret: credentials.clientSecret, grant_type: 'client_credentials' }),
+    body: JSON.stringify({
+      client_id: credentials.clientId,
+      client_secret: credentials.clientSecret,
+      grant_type: 'client_credentials',
+    }),
   });
   if (!response.ok || !data.access_token) throw providerError('airtel', response.status, data);
   return String(data.access_token);
@@ -266,44 +665,96 @@ async function mtnAccessToken(credentials: PaymentGatewayCredentials): Promise<s
 async function pesapalAccessToken(credentials: PaymentGatewayCredentials): Promise<string> {
   const base = gatewayBase('pesapal', credentials.mode);
   const { response, data } = await jsonRequest(`${base}/api/Auth/RequestToken`, {
-    method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ consumer_key: credentials.consumerKey, consumer_secret: credentials.consumerSecret }),
   });
   if (!response.ok || !data.token) throw providerError('pesapal', response.status, data);
   return String(data.token);
 }
 
-export async function testGatewayCredentials(provider: PaymentGatewayId, credentials: PaymentGatewayCredentials): Promise<void> {
-  validateCredentials(provider, credentials);
-  if (provider === 'pesapal') {
+export async function testGatewayCredentials(
+  provider: PaymentGatewayId,
+  credentials: PaymentGatewayCredentials,
+  gatewayDef?: PaymentGatewayDefinition
+): Promise<void> {
+  const resolved = gatewayDef || resolveGatewayDefinition(provider);
+  validateCredentials(provider, credentials, resolved);
+
+  if (resolved?.kind === 'custom' && resolved.customConfig) {
+    const cfg = resolved.customConfig;
+    validateGatewayHttpsUrl(cfg.initializeUrl, 'Initialize payment endpoint URL');
+    validateGatewayHttpsUrl(cfg.statusUrl, 'Payment status endpoint URL');
+    const authHeaders = buildCustomAuthHeaders(cfg, credentials);
+    if (cfg.healthUrl) {
+      const safeHealth = validateGatewayHttpsUrl(cfg.healthUrl, 'Credential check endpoint URL');
+      const { response, data } = await jsonRequest(safeHealth, {
+        method: 'GET',
+        headers: authHeaders,
+      });
+      if (response.status === 401 || response.status === 403 || response.status >= 500 || !response.ok) {
+        throw providerError(resolved.name, response.status, data);
+      }
+      return;
+    }
+
+    if (cfg.statusMethod === 'GET') {
+      const probeRef = `check-${crypto.randomUUID()}`;
+      const probeUrl = validateGatewayHttpsUrl(
+        cfg.statusUrl
+          .replace(/\{reference\}/gi, encodeURIComponent(probeRef))
+          .replace(/\{providerReference\}/gi, encodeURIComponent(probeRef)),
+        'Payment status endpoint URL'
+      );
+      const { response, data } = await jsonRequest(probeUrl, {
+        method: 'GET',
+        headers: authHeaders,
+      });
+      if (response.status === 401 || response.status === 403 || response.status >= 500) {
+        throw providerError(resolved.name, response.status, data);
+      }
+    }
+    return;
+  }
+
+  const preset: PresetProviderId =
+    resolved?.kind === 'preset' && isPresetProviderId(resolved.presetProvider)
+      ? resolved.presetProvider
+      : isPresetProviderId(provider)
+      ? provider
+      : (() => {
+          throw new Error('Choose a supported payment gateway.');
+        })();
+
+  if (preset === 'pesapal') {
     await pesapalAccessToken(credentials);
     return;
   }
-  if (provider === 'mtn') {
+  if (preset === 'mtn') {
     await mtnAccessToken(credentials);
     return;
   }
-  if (provider === 'airtel') {
+  if (preset === 'airtel') {
     await airtelAccessToken(credentials);
     return;
   }
-  if (provider === 'flutterwave') {
-    const base = gatewayBase(provider, credentials.mode);
+  if (preset === 'flutterwave') {
+    const base = gatewayBase(preset, credentials.mode);
     const { response, data } = await jsonRequest(`${base}/v3/balances/UGX`, {
       headers: { Authorization: `Bearer ${credentials.secretKey}`, Accept: 'application/json' },
     });
-    if (!response.ok || data.status !== 'success') throw providerError(provider, response.status, data);
+    if (!response.ok || data.status !== 'success') throw providerError(preset, response.status, data);
     return;
   }
-  if (provider === 'pawapay') {
-    const base = gatewayBase(provider, credentials.mode);
+  if (preset === 'pawapay') {
+    const base = gatewayBase(preset, credentials.mode);
     const { response, data } = await jsonRequest(`${base}/v2/wallet-balances`, {
       headers: { Authorization: `Bearer ${credentials.apiToken}`, Accept: 'application/json' },
     });
-    if (!response.ok) throw providerError(provider, response.status, data);
+    if (!response.ok) throw providerError(preset, response.status, data);
     return;
   }
-  const base = gatewayBase(provider, credentials.mode);
+  const base = gatewayBase(preset, credentials.mode);
   const probeRef = `credential-check-${crypto.randomUUID()}`;
   const url = new URL('/api/mobile-money/check-request-status', base);
   url.searchParams.set('internal_reference', probeRef);
@@ -311,7 +762,7 @@ export async function testGatewayCredentials(provider: PaymentGatewayId, credent
   const { response, data } = await jsonRequest(url.toString(), {
     headers: { Authorization: `Bearer ${credentials.apiKey}`, Accept: 'application/json' },
   });
-  if (response.status === 401 || response.status === 403) throw providerError(provider, response.status, data);
+  if (response.status === 401 || response.status === 403) throw providerError(preset, response.status, data);
 }
 
 function mobileMsisdn(raw?: string): string {
@@ -338,12 +789,61 @@ async function registerPesapalIpn(token: string, ipnUrl: string, base: string): 
 }
 
 export async function startGatewayPayment(input: GatewayPaymentInput): Promise<GatewayPaymentStart> {
-  const { provider, credentials, amountUgx, email, displayName, phone, reference, callbackUrl, ipnUrl } = input;
+  const { provider, gateway, credentials, amountUgx, email, displayName, phone, reference, callbackUrl, ipnUrl } = input;
+  const resolved = gateway || resolveGatewayDefinition(provider);
+
+  if (resolved?.kind === 'custom' && resolved.customConfig) {
+    const cfg = resolved.customConfig;
+    const initUrl = validateGatewayHttpsUrl(cfg.initializeUrl, 'Initialize payment endpoint URL');
+    const authHeaders = buildCustomAuthHeaders(cfg, credentials);
+    const msisdn = resolved.phoneRequired ? mobileMsisdn(phone) : undefined;
+    const { response, data } = await jsonRequest(initUrl, {
+      method: 'POST',
+      headers: {
+        ...authHeaders,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        reference,
+        amount: amountUgx,
+        currency: 'UGX',
+        description: `wanluomovies ${amountUgx} UGX pass`,
+        email,
+        customerName: displayName,
+        phone: msisdn,
+        network: input.network,
+        callbackUrl,
+        ipnUrl,
+      }),
+    });
+    if (!response.ok) throw providerError(resolved.name, response.status, data);
+    const rawRef = readDotPath(data, cfg.referencePath);
+    const providerReference = typeof rawRef === 'string' && rawRef.trim() ? rawRef.trim() : reference;
+    if (resolved.checkoutMode === 'redirect') {
+      const rawRedirect = readDotPath(data, cfg.redirectUrlPath);
+      return {
+        providerReference,
+        redirectUrl: safeCheckoutRedirect(provider, rawRedirect, resolved),
+        mode: 'redirect',
+      };
+    }
+    return { providerReference, mode: 'push' };
+  }
+
+  const preset: PresetProviderId =
+    resolved?.kind === 'preset' && isPresetProviderId(resolved.presetProvider)
+      ? resolved.presetProvider
+      : isPresetProviderId(provider)
+      ? provider
+      : (() => {
+          throw new Error('The active payment gateway is unavailable.');
+        })();
+
   const amount = String(amountUgx);
   const mode = credentials.mode;
 
-  if (provider === 'pesapal') {
-    const base = gatewayBase(provider, mode);
+  if (preset === 'pesapal') {
+    const base = gatewayBase(preset, mode);
     const token = await pesapalAccessToken(credentials);
     const notificationId = await registerPesapalIpn(token, ipnUrl, base);
     const names = displayName.trim().split(/\s+/);
@@ -351,141 +851,319 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        id: reference, currency: 'UGX', amount: amountUgx, description: `Calmaleng ${amountUgx} UGX pass`, callback_url: callbackUrl, notification_id: notificationId,
-        billing_address: { email_address: email, country_code: 'UG', first_name: names[0] || 'Member', last_name: names.slice(1).join(' ') || 'User', city: 'Kampala' },
+        id: reference,
+        currency: 'UGX',
+        amount: amountUgx,
+        description: `Calmaleng ${amountUgx} UGX pass`,
+        callback_url: callbackUrl,
+        notification_id: notificationId,
+        billing_address: {
+          email_address: email,
+          country_code: 'UG',
+          first_name: names[0] || 'Member',
+          last_name: names.slice(1).join(' ') || 'User',
+          city: 'Kampala',
+        },
       }),
     });
-    if (!response.ok || !data.order_tracking_id || !data.redirect_url) throw providerError(provider, response.status, data);
-    return { providerReference: String(data.order_tracking_id), redirectUrl: safeCheckoutRedirect(provider, data.redirect_url), mode: 'redirect' };
+    if (!response.ok || !data.order_tracking_id || !data.redirect_url) throw providerError(preset, response.status, data);
+    return {
+      providerReference: String(data.order_tracking_id),
+      redirectUrl: safeCheckoutRedirect(preset, data.redirect_url, resolved),
+      mode: 'redirect',
+    };
   }
 
-  if (provider === 'flutterwave') {
-    const base = gatewayBase(provider, mode);
+  if (preset === 'flutterwave') {
+    const base = gatewayBase(preset, mode);
     const { response, data } = await jsonRequest(`${base}/v3/payments`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${credentials.secretKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tx_ref: reference, amount, currency: 'UGX', redirect_url: callbackUrl, customer: { email }, payment_options: 'mobilemoneyuganda' }),
+      body: JSON.stringify({
+        tx_ref: reference,
+        amount,
+        currency: 'UGX',
+        redirect_url: callbackUrl,
+        customer: { email },
+        payment_options: 'mobilemoneyuganda',
+      }),
     });
-    if (!response.ok || data.status !== 'success' || !data.data?.link) throw providerError(provider, response.status, data);
-    return { providerReference: reference, redirectUrl: safeCheckoutRedirect(provider, data.data.link), mode: 'redirect' };
+    if (!response.ok || data.status !== 'success' || !data.data?.link) throw providerError(preset, response.status, data);
+    return {
+      providerReference: reference,
+      redirectUrl: safeCheckoutRedirect(preset, data.data.link, resolved),
+      mode: 'redirect',
+    };
   }
 
   const msisdn = mobileMsisdn(phone);
-  if (provider === 'mtn') {
-    const base = gatewayBase(provider, mode);
+  if (preset === 'mtn') {
+    const base = gatewayBase(preset, mode);
     const accessToken = await mtnAccessToken(credentials);
     const referenceId = crypto.randomUUID();
     const { response, data } = await jsonRequest(`${base}/collection/v1_0/requesttopay`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${accessToken}`, 'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
-        'X-Target-Environment': mode === 'sandbox' ? 'sandbox' : 'mtnuganda',         'X-Reference-Id': referenceId,
+        Authorization: `Bearer ${accessToken}`,
+        'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
+        'X-Target-Environment': mode === 'sandbox' ? 'sandbox' : 'mtnuganda',
+        'X-Reference-Id': referenceId,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ amount, currency: 'UGX', externalId: reference, payer: { partyIdType: 'MSISDN', partyId: msisdn }, payerMessage: 'Calmaleng access pass', payeeNote: 'Calmaleng access pass' }),
+      body: JSON.stringify({
+        amount,
+        currency: 'UGX',
+        externalId: reference,
+        payer: { partyIdType: 'MSISDN', partyId: msisdn },
+        payerMessage: 'Calmaleng access pass',
+        payeeNote: 'Calmaleng access pass',
+      }),
     });
-    if (response.status !== 202 && !response.ok) throw providerError(provider, response.status, data);
+    if (response.status !== 202 && !response.ok) throw providerError(preset, response.status, data);
     return { providerReference: referenceId, mode: 'push' };
   }
 
-  if (provider === 'airtel') {
-    const base = gatewayBase(provider, mode);
+  if (preset === 'airtel') {
+    const base = gatewayBase(preset, mode);
     const accessToken = await airtelAccessToken(credentials);
     const transactionId = reference;
     const { response, data } = await jsonRequest(`${base}/merchant/v1/payments/`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'X-Country': 'UG', 'X-Currency': 'UGX', Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'X-Country': 'UG',
+        'X-Currency': 'UGX',
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({
         reference,
         subscriber: { country: 'UG', currency: 'UGX', msisdn: airtelLocalMsisdn(msisdn) },
         transaction: { amount: amountUgx, country: 'UG', currency: 'UGX', id: transactionId },
       }),
     });
-    if (!response.ok || data.status?.success === false) throw providerError(provider, response.status, data);
+    if (!response.ok || data.status?.success === false) throw providerError(preset, response.status, data);
     return { providerReference: transactionId, mode: 'push' };
   }
 
-  if (provider === 'relworx') {
-    const base = gatewayBase(provider, mode);
+  if (preset === 'relworx') {
+    const base = gatewayBase(preset, mode);
     const { response, data } = await jsonRequest(`${base}/api/mobile-money/request-payment`, {
-      method: 'POST', headers: { Authorization: `Bearer ${credentials.apiKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+      method: 'POST',
+      headers: { Authorization: `Bearer ${credentials.apiKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ account_no: credentials.accountNo, reference, msisdn, currency: 'UGX', amount: amountUgx }),
     });
     const providerReference = data.internal_reference || data.internalReference;
-    if (!response.ok || !providerReference) throw providerError(provider, response.status, data);
+    if (!response.ok || !providerReference) throw providerError(preset, response.status, data);
     return { providerReference: String(providerReference), mode: 'push' };
   }
 
-  const base = gatewayBase(provider, mode);
-  if (input.network !== 'mtn' && input.network !== 'airtel') throw new Error('Choose MTN MoMo or Airtel Money for PawaPay.');
+  const base = gatewayBase(preset, mode);
+  if (input.network !== 'mtn' && input.network !== 'airtel') {
+    throw new Error('Choose MTN MoMo or Airtel Money for PawaPay.');
+  }
   const depositId = reference;
   const providerCode = input.network === 'mtn' ? 'MTN_MOMO_UGA' : 'AIRTEL_OAPI_UGA';
   const { response, data } = await jsonRequest(`${base}/v2/deposits`, {
-    method: 'POST', headers: { Authorization: `Bearer ${credentials.apiToken}`, Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ depositId, amount, currency: 'UGX', payer: { type: 'MMO', accountDetails: { phoneNumber: msisdn, provider: providerCode } } }),
+    method: 'POST',
+    headers: { Authorization: `Bearer ${credentials.apiToken}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      depositId,
+      amount,
+      currency: 'UGX',
+      payer: { type: 'MMO', accountDetails: { phoneNumber: msisdn, provider: providerCode } },
+    }),
   });
-  if (!response.ok) throw providerError(provider, response.status, data);
+  if (!response.ok) throw providerError(preset, response.status, data);
   return { providerReference: depositId, mode: 'push' };
 }
 
-function normalizedStatus(provider: PaymentGatewayId, data: Record<string, any>): GatewayPaymentStatus {
+function normalizedStatus(provider: PresetProviderId, data: Record<string, any>): GatewayPaymentStatus {
   if (provider === 'flutterwave') {
     const result = data.data || {};
-    return { verified: result.status === 'successful', status: String(result.status || 'PENDING').toUpperCase(), amount: Number.isFinite(Number(result.amount)) ? Number(result.amount) : null, currency: result.currency || null, reference: result.tx_ref || null };
+    return {
+      verified: result.status === 'successful',
+      status: String(result.status || 'PENDING').toUpperCase(),
+      amount: Number.isFinite(Number(result.amount)) ? Number(result.amount) : null,
+      currency: result.currency || null,
+      reference: result.tx_ref || null,
+    };
   }
   if (provider === 'mtn') {
-    return { verified: data.status === 'SUCCESSFUL', status: String(data.status || 'PENDING').toUpperCase(), amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null, currency: data.currency || null, reference: data.externalId || null };
+    return {
+      verified: data.status === 'SUCCESSFUL',
+      status: String(data.status || 'PENDING').toUpperCase(),
+      amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
+      currency: data.currency || null,
+      reference: data.externalId || null,
+    };
   }
   if (provider === 'airtel') {
     const txn = data.data?.transaction || data.transaction || {};
-    return { verified: txn.status === 'TS', status: String(txn.status || 'TIP').toUpperCase(), amount: Number.isFinite(Number(txn.amount)) ? Number(txn.amount) : null, currency: txn.currency || 'UGX', reference: txn.id || txn.reference || null };
+    return {
+      verified: txn.status === 'TS',
+      status: String(txn.status || 'TIP').toUpperCase(),
+      amount: Number.isFinite(Number(txn.amount)) ? Number(txn.amount) : null,
+      currency: txn.currency || 'UGX',
+      reference: txn.id || txn.reference || null,
+    };
   }
   if (provider === 'relworx') {
     const status = String(data.request_status || data.status || '').toUpperCase();
     const verified = Boolean(data.success) && ['SUCCESS', 'SUCCESSFUL', 'COMPLETED'].includes(status);
-    return { verified, status: status || 'PENDING', amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null, currency: data.currency || null, reference: data.reference || data.customer_reference || null };
+    return {
+      verified,
+      status: status || 'PENDING',
+      amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
+      currency: data.currency || null,
+      reference: data.reference || data.customer_reference || null,
+    };
   }
   if (provider === 'pawapay') {
     const record = data.data || data;
     const status = String(record.status || '').toUpperCase();
-    return { verified: status === 'COMPLETED', status: status || 'PENDING', amount: Number.isFinite(Number(record.amount)) ? Number(record.amount) : null, currency: record.currency || null, reference: record.depositId || record.deposit_id || null };
+    return {
+      verified: status === 'COMPLETED',
+      status: status || 'PENDING',
+      amount: Number.isFinite(Number(record.amount)) ? Number(record.amount) : null,
+      currency: record.currency || null,
+      reference: record.depositId || record.deposit_id || null,
+    };
   }
   const description = String(data.payment_status_description || '').toUpperCase();
-  return { verified: data.status_code === 1 || description === 'COMPLETED', status: description || 'PENDING', amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null, currency: data.currency || null, reference: data.merchant_reference || null };
+  return {
+    verified: data.status_code === 1 || description === 'COMPLETED',
+    status: description || 'PENDING',
+    amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
+    currency: data.currency || null,
+    reference: data.merchant_reference || null,
+  };
 }
 
-export async function queryGatewayPayment(provider: PaymentGatewayId, credentials: PaymentGatewayCredentials, providerReference: string): Promise<GatewayPaymentStatus> {
+export async function queryGatewayPayment(
+  provider: PaymentGatewayId,
+  credentials: PaymentGatewayCredentials,
+  providerReference: string,
+  gatewayDef?: PaymentGatewayDefinition
+): Promise<GatewayPaymentStatus> {
+  const resolved = gatewayDef || resolveGatewayDefinition(provider);
+
+  if (resolved?.kind === 'custom' && resolved.customConfig) {
+    const cfg = resolved.customConfig;
+    const authHeaders = buildCustomAuthHeaders(cfg, credentials);
+    const hasTemplate = /\{(reference|providerReference)\}/i.test(cfg.statusUrl);
+    let targetUrl = cfg.statusUrl
+      .replace(/\{reference\}/gi, encodeURIComponent(providerReference))
+      .replace(/\{providerReference\}/gi, encodeURIComponent(providerReference));
+    if (cfg.statusMethod === 'GET' && !hasTemplate) {
+      const parsed = new URL(targetUrl);
+      parsed.searchParams.set('reference', providerReference);
+      targetUrl = parsed.toString();
+    }
+    const safeStatusUrl = validateGatewayHttpsUrl(targetUrl, 'Payment status endpoint URL');
+    const { response, data } = await jsonRequest(safeStatusUrl, {
+      method: cfg.statusMethod,
+      headers:
+        cfg.statusMethod === 'POST'
+          ? { ...authHeaders, 'Content-Type': 'application/json' }
+          : authHeaders,
+      body:
+        cfg.statusMethod === 'POST'
+          ? JSON.stringify({ providerReference, reference: providerReference })
+          : undefined,
+    });
+    if (!response.ok) {
+      if ([404, 409].includes(response.status)) {
+        return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
+      }
+      throw providerError(resolved.name, response.status, data);
+    }
+    const rawStatus = String(readDotPath(data, cfg.statusPath) ?? 'PENDING').trim().toUpperCase();
+    const successSet = new Set(
+      cfg.successValues
+        .split(',')
+        .map((item) => item.trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const rawAmount = readDotPath(data, cfg.amountPath);
+    const amount = Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : null;
+    const rawCurrency = readDotPath(data, cfg.currencyPath);
+    const currency = typeof rawCurrency === 'string' && rawCurrency.trim() ? rawCurrency.trim().toUpperCase() : null;
+    const rawRef = readDotPath(data, cfg.referencePath);
+    const reference = typeof rawRef === 'string' && rawRef.trim() ? rawRef.trim() : null;
+    return {
+      verified: successSet.has(rawStatus),
+      status: rawStatus || 'PENDING',
+      amount,
+      currency,
+      reference,
+    };
+  }
+
+  const preset: PresetProviderId =
+    resolved?.kind === 'preset' && isPresetProviderId(resolved.presetProvider)
+      ? resolved.presetProvider
+      : isPresetProviderId(provider)
+      ? provider
+      : (() => {
+          throw new Error('The active payment gateway is unavailable.');
+        })();
+
   let response: Response;
   let data: Record<string, any>;
-  if (provider === 'pesapal') {
-    const base = gatewayBase(provider, credentials.mode);
+  if (preset === 'pesapal') {
+    const base = gatewayBase(preset, credentials.mode);
     const token = await pesapalAccessToken(credentials);
-    ({ response, data } = await jsonRequest(`${base}/api/Transactions/GetTransactionStatus?orderTrackingId=${encodeURIComponent(providerReference)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }));
-  } else if (provider === 'flutterwave') {
-    const base = gatewayBase(provider, credentials.mode);
-    ({ response, data } = await jsonRequest(`${base}/v3/transactions/${encodeURIComponent(providerReference)}/verify`, { headers: { Authorization: `Bearer ${credentials.secretKey}`, Accept: 'application/json' } }));
-  } else if (provider === 'mtn') {
-    const base = gatewayBase(provider, credentials.mode);
+    ({ response, data } = await jsonRequest(
+      `${base}/api/Transactions/GetTransactionStatus?orderTrackingId=${encodeURIComponent(providerReference)}`,
+      { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }
+    ));
+  } else if (preset === 'flutterwave') {
+    const base = gatewayBase(preset, credentials.mode);
+    ({ response, data } = await jsonRequest(
+      `${base}/v3/transactions/${encodeURIComponent(providerReference)}/verify`,
+      { headers: { Authorization: `Bearer ${credentials.secretKey}`, Accept: 'application/json' } }
+    ));
+  } else if (preset === 'mtn') {
+    const base = gatewayBase(preset, credentials.mode);
     const token = await mtnAccessToken(credentials);
-    ({ response, data } = await jsonRequest(`${base}/collection/v1_0/requesttopay/${encodeURIComponent(providerReference)}`, { headers: { Authorization: `Bearer ${token}`, 'Ocp-Apim-Subscription-Key': credentials.subscriptionKey, 'X-Target-Environment': credentials.mode === 'sandbox' ? 'sandbox' : 'mtnuganda' } }));
-  } else if (provider === 'airtel') {
-    const base = gatewayBase(provider, credentials.mode);
+    ({ response, data } = await jsonRequest(
+      `${base}/collection/v1_0/requesttopay/${encodeURIComponent(providerReference)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
+          'X-Target-Environment': credentials.mode === 'sandbox' ? 'sandbox' : 'mtnuganda',
+        },
+      }
+    ));
+  } else if (preset === 'airtel') {
+    const base = gatewayBase(preset, credentials.mode);
     const token = await airtelAccessToken(credentials);
-    ({ response, data } = await jsonRequest(`${base}/standard/v1/payments/${encodeURIComponent(providerReference)}`, { headers: { Authorization: `Bearer ${token}`, 'X-Country': 'UG', 'X-Currency': 'UGX', Accept: 'application/json' } }));
-  } else if (provider === 'relworx') {
-    const url = new URL('/api/mobile-money/check-request-status', gatewayBase(provider, credentials.mode));
+    ({ response, data } = await jsonRequest(
+      `${base}/standard/v1/payments/${encodeURIComponent(providerReference)}`,
+      { headers: { Authorization: `Bearer ${token}`, 'X-Country': 'UG', 'X-Currency': 'UGX', Accept: 'application/json' } }
+    ));
+  } else if (preset === 'relworx') {
+    const url = new URL('/api/mobile-money/check-request-status', gatewayBase(preset, credentials.mode));
     url.searchParams.set('internal_reference', providerReference);
     url.searchParams.set('account_no', credentials.accountNo);
-    ({ response, data } = await jsonRequest(url.toString(), { headers: { Authorization: `Bearer ${credentials.apiKey}`, Accept: 'application/json' } }));
+    ({ response, data } = await jsonRequest(url.toString(), {
+      headers: { Authorization: `Bearer ${credentials.apiKey}`, Accept: 'application/json' },
+    }));
   } else {
-    const base = gatewayBase(provider, credentials.mode);
-    ({ response, data } = await jsonRequest(`${base}/v2/deposits/${encodeURIComponent(providerReference)}`, { headers: { Authorization: `Bearer ${credentials.apiToken}`, Accept: 'application/json' } }));
+    const base = gatewayBase(preset, credentials.mode);
+    ({ response, data } = await jsonRequest(`${base}/v2/deposits/${encodeURIComponent(providerReference)}`, {
+      headers: { Authorization: `Bearer ${credentials.apiToken}`, Accept: 'application/json' },
+    }));
   }
   if (!response.ok) {
-    if ([404, 409].includes(response.status)) return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
-    throw providerError(provider, response.status, data);
+    if ([404, 409].includes(response.status)) {
+      return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
+    }
+    throw providerError(preset, response.status, data);
   }
-  return normalizedStatus(provider, data);
+  return normalizedStatus(preset, data);
 }
 
 export function createSignedPaymentOrder(order: SignedPaymentOrder): string {
@@ -501,16 +1179,39 @@ export function verifySignedPaymentOrder(token: string, uid: string): SignedPaym
   const key = getOrderSigningKey();
   const expected = crypto.createHmac('sha256', key).update(payload).digest();
   let received: Buffer;
-  try { received = Buffer.from(signature, 'base64url'); } catch { throw new Error('Invalid payment order token.'); }
-  if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) throw new Error('Invalid payment order token.');
+  try {
+    received = Buffer.from(signature, 'base64url');
+  } catch {
+    throw new Error('Invalid payment order token.');
+  }
+  if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+    throw new Error('Invalid payment order token.');
+  }
   let order: SignedPaymentOrder;
-  try { order = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SignedPaymentOrder; } catch { throw new Error('Invalid payment order token.'); }
-  if (order.version !== 1 || order.uid !== uid || !PAYMENT_GATEWAYS.some((gateway) => gateway.id === order.provider) || !Number.isInteger(order.amountUgx) || order.amountUgx < 100 || Date.now() - order.issuedAt > 3 * 24 * 60 * 60 * 1000) {
+  try {
+    order = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SignedPaymentOrder;
+  } catch {
+    throw new Error('Invalid payment order token.');
+  }
+  if (
+    order.version !== 1 ||
+    order.uid !== uid ||
+    typeof order.provider !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,128}$/.test(order.provider) ||
+    !Number.isInteger(order.amountUgx) ||
+    order.amountUgx < 100 ||
+    Date.now() - order.issuedAt > 3 * 24 * 60 * 60 * 1000
+  ) {
     throw new Error('Payment order is expired or does not belong to this account.');
   }
   return order;
 }
 
 export function isGatewayPaymentVerified(order: SignedPaymentOrder, status: GatewayPaymentStatus): boolean {
-  return status.verified && status.amount === order.amountUgx && status.currency?.toUpperCase() === 'UGX' && status.reference === order.reference;
+  return (
+    status.verified &&
+    status.amount === order.amountUgx &&
+    status.currency?.toUpperCase() === 'UGX' &&
+    status.reference === order.reference
+  );
 }

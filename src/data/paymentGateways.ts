@@ -71,13 +71,90 @@ export const PAYMENT_GATEWAYS = [
   },
 ] as const;
 
-export type PaymentGatewayId = (typeof PAYMENT_GATEWAYS)[number]['id'];
-export type PaymentGatewayFieldId = (typeof PAYMENT_GATEWAYS)[number]['fields'][number]['id'];
+export type PresetProviderId = (typeof PAYMENT_GATEWAYS)[number]['id'];
+export type PaymentGatewayId = string;
+export type PaymentGatewayFieldId = string;
 export type PaymentGatewayCredentials = Record<string, string>;
+
+export interface GatewayFieldDefinition {
+  id: string;
+  label: string;
+  type: 'text' | 'password' | 'environment';
+}
+
+export type CustomGatewayAuthScheme = 'bearer' | 'x-api-key' | 'basic' | 'custom-header';
+
+export interface CustomGatewayConfig {
+  initializeUrl: string;
+  statusUrl: string;
+  healthUrl: string;
+  statusMethod: 'GET' | 'POST';
+  authScheme: CustomGatewayAuthScheme;
+  authHeaderName: string;
+  credentialField: string;
+  secondaryCredentialField: string;
+  redirectUrlPath: string;
+  referencePath: string;
+  statusPath: string;
+  successValues: string;
+  amountPath: string;
+  currencyPath: string;
+}
+
+export interface PaymentGatewayDefinition {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'preset' | 'custom';
+  presetProvider: PresetProviderId | 'custom';
+  checkoutMode: 'redirect' | 'push';
+  phoneRequired: boolean;
+  networks: 'none' | 'mtn-airtel';
+  fields: GatewayFieldDefinition[];
+  customConfig?: CustomGatewayConfig;
+  isBuiltIn?: boolean;
+}
+
+export const DEFAULT_CUSTOM_GATEWAY_CONFIG: CustomGatewayConfig = {
+  initializeUrl: '',
+  statusUrl: '',
+  healthUrl: '',
+  statusMethod: 'GET',
+  authScheme: 'bearer',
+  authHeaderName: '',
+  credentialField: 'apiKey',
+  secondaryCredentialField: '',
+  redirectUrlPath: 'data.link',
+  referencePath: 'data.reference',
+  statusPath: 'data.status',
+  successValues: 'COMPLETED,SUCCESS,SUCCESSFUL,PAID',
+  amountPath: 'data.amount',
+  currencyPath: 'data.currency',
+};
+
+export const BUILTIN_GATEWAY_DEFINITIONS: PaymentGatewayDefinition[] = PAYMENT_GATEWAYS.map(
+  (gateway) => ({
+    id: gateway.id,
+    name: gateway.name,
+    description: gateway.description,
+    kind: 'preset' as const,
+    presetProvider: gateway.id,
+    checkoutMode: gateway.checkoutMode,
+    phoneRequired: gateway.phoneRequired,
+    networks: gateway.id === 'pawapay' ? ('mtn-airtel' as const) : ('none' as const),
+    fields: gateway.fields.map((field) => ({
+      id: field.id,
+      label: field.label,
+      type: field.type,
+    })),
+    isBuiltIn: true,
+  })
+);
 
 export interface PaymentGatewayStatus {
   activeGateway: PaymentGatewayId | null;
-  configured: Partial<Record<PaymentGatewayId, boolean>>;
+  configured: Record<string, boolean>;
+  gateways?: PaymentGatewayDefinition[];
 }
 
 export interface ActivePaymentGateway {
@@ -88,6 +165,27 @@ export interface ActivePaymentGateway {
   networks: Array<{ id: 'mtn' | 'airtel'; label: string }>;
 }
 
-export function getPaymentGateway(id: string) {
-  return PAYMENT_GATEWAYS.find((gateway) => gateway.id === id);
+export function isPresetProviderId(value: string): value is PresetProviderId {
+  return PAYMENT_GATEWAYS.some((gateway) => gateway.id === value);
+}
+
+export function sanitizeGatewayId(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || `gateway-${Date.now().toString(36)}`;
+}
+
+export function getPaymentGateway(
+  id: string,
+  customGateways?: PaymentGatewayDefinition[]
+): PaymentGatewayDefinition | undefined {
+  if (customGateways) {
+    const matched = customGateways.find((gateway) => gateway.id === id);
+    if (matched) return matched;
+  }
+  return BUILTIN_GATEWAY_DEFINITIONS.find((gateway) => gateway.id === id);
 }

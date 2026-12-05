@@ -1,6 +1,6 @@
 export interface SecurityTestCase {
   name: string;
-  collection: 'catalog' | 'users' | 'subscriptions' | 'admins';
+  collection: 'catalog' | 'users' | 'subscriptions' | 'admins' | 'payment_gateways' | 'payment_gateway_secrets';
   operation: 'create' | 'update' | 'get' | 'list' | 'delete';
   expected: 'PERMISSION_DENIED';
   payload?: Record<string, unknown>;
@@ -87,5 +87,12 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     operation: 'update',
     expected: 'PERMISSION_DENIED',
     payload: { watchlistCount: 201 },
+  },
+  {
+    name: 'Non-Admin Payment Gateway Read/Write',
+    collection: 'payment_gateway_secrets',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'evil', algorithm: 'aes-256-gcm' },
   },
 ];

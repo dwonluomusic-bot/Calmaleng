@@ -320,7 +320,10 @@ export default function App() {
         ? params.get('OrderTrackingId') || params.get('orderTrackingId') || undefined
         : gateway === 'flutterwave'
         ? params.get('transaction_id') || undefined
-        : params.get('providerReference') || undefined;
+        : params.get('providerReference') ||
+          params.get('reference') ||
+          params.get('transaction_id') ||
+          undefined;
 
     let active = true;
     const verifyCallback = async () => {

@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
   createSignedPaymentOrder,
+  decryptGatewaySecretEnvelope,
+  encryptGatewaySecretEnvelope,
   isGatewayPaymentVerified,
   queryGatewayPayment,
+  resolveGatewayDefinition,
+  sanitizeGatewayDefinitionInput,
   startGatewayPayment,
   testGatewayCredentials,
   verifySignedPaymentOrder,
@@ -184,3 +188,150 @@ describe('gateway payment verification', () => {
     assert.throws(() => verifySignedPaymentOrder(`${payload}x.${signature}`, 'user-123'), /Invalid payment order token/i);
   });
 });
+
+describe('custom and additional payment gateways', () => {
+  it('blocks non-HTTPS and private network SSRF endpoint URLs', () => {
+    const badUrls = [
+      'http://payments.example.com/init',
+      'https://localhost/init',
+      'https://127.0.0.1/init',
+      'https://169.254.169.254/latest/meta-data',
+      'https://10.0.0.5/init',
+      'https://192.168.1.1/init',
+    ];
+    for (const url of badUrls) {
+      assert.throws(
+        () =>
+          sanitizeGatewayDefinitionInput({
+            name: 'Unsafe Gateway',
+            kind: 'custom',
+            customConfig: {
+              initializeUrl: url,
+              statusUrl: 'https://payments.example.com/status/{reference}',
+            },
+          }),
+        /public https:\/\/ URL/i
+      );
+    }
+  });
+
+  it('sanitizes and resolves preset aliases and custom HTTPS gateways', () => {
+    const presetAlias = sanitizeGatewayDefinitionInput({
+      name: 'Pesapal Backup',
+      kind: 'preset',
+      presetProvider: 'pesapal',
+    });
+    assert.equal(presetAlias.id, 'pesapal-backup');
+    assert.equal(presetAlias.kind, 'preset');
+    assert.equal(presetAlias.presetProvider, 'pesapal');
+    assert.equal(resolveGatewayDefinition('pesapal-backup', [presetAlias])?.name, 'Pesapal Backup');
+
+    const customGateway = sanitizeGatewayDefinitionInput({
+      name: 'Yo Uganda API',
+      kind: 'custom',
+      checkoutMode: 'redirect',
+      phoneRequired: false,
+      fields: [{ id: 'apiKey', label: 'API Key', type: 'password' }],
+      customConfig: {
+        initializeUrl: 'https://payments.example.com/v1/checkout',
+        statusUrl: 'https://payments.example.com/v1/status/{reference}',
+        healthUrl: 'https://payments.example.com/v1/health',
+        statusMethod: 'GET',
+        authScheme: 'x-api-key',
+        credentialField: 'apiKey',
+        redirectUrlPath: 'data.checkoutUrl',
+        referencePath: 'data.ref',
+        statusPath: 'data.state',
+        successValues: 'PAID,COMPLETED',
+        amountPath: 'data.amount',
+        currencyPath: 'data.currency',
+      },
+    });
+    assert.equal(customGateway.id, 'yo-uganda-api');
+    assert.equal(customGateway.customConfig?.authScheme, 'x-api-key');
+  });
+
+  it('validates credentials, initiates redirect checkout, and verifies custom API payments', async () => {
+    const customGateway = sanitizeGatewayDefinitionInput({
+      name: 'EastPay UG',
+      kind: 'custom',
+      checkoutMode: 'redirect',
+      phoneRequired: false,
+      fields: [{ id: 'apiKey', label: 'API Key', type: 'password' }],
+      customConfig: {
+        initializeUrl: 'https://api.eastpay.example/v1/init',
+        statusUrl: 'https://api.eastpay.example/v1/status/{reference}',
+        healthUrl: 'https://api.eastpay.example/v1/ping',
+        statusMethod: 'GET',
+        authScheme: 'bearer',
+        credentialField: 'apiKey',
+        redirectUrlPath: 'data.link',
+        referencePath: 'data.reference',
+        statusPath: 'data.status',
+        successValues: 'PAID,SUCCESS',
+        amountPath: 'data.amount',
+        currencyPath: 'data.currency',
+      },
+    });
+
+    stubFetch([json({ ok: true })]);
+    await assert.doesNotReject(
+      testGatewayCredentials(customGateway.id, { apiKey: 'secret-token' }, customGateway)
+    );
+
+    stubFetch([
+      json({
+        data: {
+          link: 'https://checkout.eastpay.example/pay/123',
+          reference,
+        },
+      }),
+    ]);
+    const started = await startGatewayPayment({
+      provider: customGateway.id,
+      gateway: customGateway,
+      credentials: { apiKey: 'secret-token' },
+      amountUgx: 4000,
+      email: 'member@calmaleng.net',
+      displayName: 'Member User',
+      reference,
+      callbackUrl: 'https://app.example/?payment_gateway=eastpay-ug&payment_order=tok',
+      ipnUrl: 'https://app.example/api/pesapal/ipn',
+    });
+    assert.equal(started.mode, 'redirect');
+    assert.equal(started.redirectUrl, 'https://checkout.eastpay.example/pay/123');
+    assert.equal(started.providerReference, reference);
+
+    stubFetch([
+      json({
+        data: {
+          status: 'PAID',
+          amount: 4000,
+          currency: 'UGX',
+          reference,
+        },
+      }),
+    ]);
+    const queried = await queryGatewayPayment(
+      customGateway.id,
+      { apiKey: 'secret-token' },
+      reference,
+      customGateway
+    );
+    assert.equal(queried.verified, true);
+    assert.equal(isGatewayPaymentVerified(makeOrder(customGateway.id), queried), true);
+  });
+
+  it('encrypts and decrypts gateway secret envelopes with AES-256-GCM', () => {
+    const envelope = encryptGatewaySecretEnvelope('eastpay-ug', { apiKey: 'top-secret-key' });
+    assert.equal(envelope.algorithm, 'aes-256-gcm');
+    assert.equal(envelope.data.includes('top-secret-key'), false);
+
+    const decrypted = decryptGatewaySecretEnvelope(envelope);
+    assert.deepEqual(decrypted, { apiKey: 'top-secret-key' });
+
+    const tampered = { ...envelope, tag: Buffer.from('0000000000000000').toString('base64') };
+    assert.equal(decryptGatewaySecretEnvelope(tampered), null);
+  });
+});
+

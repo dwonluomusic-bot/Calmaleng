@@ -153,11 +153,107 @@ service cloud.firestore {
     }
 
     function isValidPaymentSettings(data) {
-      return data.keys().hasAll(['paymentBackendUrl', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['paymentBackendUrl', 'updatedBy', 'updatedAt'])
-        && data.paymentBackendUrl is string
-        && data.paymentBackendUrl.size() <= 500
-        && (data.paymentBackendUrl == '' || data.paymentBackendUrl.matches('^https://[^\\s]+$'))
+      return data.keys().hasAll(['updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'paymentBackendUrl',
+          'activeGatewayId',
+          'activeGatewayName',
+          'activeCheckoutMode',
+          'activePhoneRequired',
+          'activeNetworks',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && (!('paymentBackendUrl' in data) || (
+          data.paymentBackendUrl is string
+          && data.paymentBackendUrl.size() <= 500
+          && (data.paymentBackendUrl == '' || data.paymentBackendUrl.matches('^https://[^\\s]+$'))
+        ))
+        && (!('activeGatewayId' in data) || (data.activeGatewayId is string && data.activeGatewayId.size() <= 128))
+        && (!('activeGatewayName' in data) || (data.activeGatewayName is string && data.activeGatewayName.size() <= 80))
+        && (!('activeCheckoutMode' in data) || data.activeCheckoutMode in ['redirect', 'push'])
+        && (!('activePhoneRequired' in data) || data.activePhoneRequired is bool)
+        && (!('activeNetworks' in data) || data.activeNetworks in ['none', 'mtn-airtel'])
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomGatewayConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll([
+          'initializeUrl', 'statusUrl', 'healthUrl', 'statusMethod',
+          'authScheme', 'authHeaderName', 'credentialField', 'secondaryCredentialField',
+          'redirectUrlPath', 'referencePath', 'statusPath', 'successValues',
+          'amountPath', 'currencyPath'
+        ])
+        && cfg.keys().hasOnly([
+          'initializeUrl', 'statusUrl', 'healthUrl', 'statusMethod',
+          'authScheme', 'authHeaderName', 'credentialField', 'secondaryCredentialField',
+          'redirectUrlPath', 'referencePath', 'statusPath', 'successValues',
+          'amountPath', 'currencyPath'
+        ])
+        && cfg.initializeUrl is string && cfg.initializeUrl.size() >= 8 && cfg.initializeUrl.size() <= 500
+        && cfg.initializeUrl.matches('^https://[^\\s]+$')
+        && cfg.statusUrl is string && cfg.statusUrl.size() >= 8 && cfg.statusUrl.size() <= 500
+        && cfg.statusUrl.matches('^https://[^\\s]+$')
+        && cfg.healthUrl is string && cfg.healthUrl.size() <= 500
+        && (cfg.healthUrl == '' || cfg.healthUrl.matches('^https://[^\\s]+$'))
+        && cfg.statusMethod in ['GET', 'POST']
+        && cfg.authScheme in ['bearer', 'x-api-key', 'basic', 'custom-header']
+        && cfg.authHeaderName is string && cfg.authHeaderName.size() <= 64
+        && cfg.credentialField is string && cfg.credentialField.size() >= 1 && cfg.credentialField.size() <= 64
+        && cfg.secondaryCredentialField is string && cfg.secondaryCredentialField.size() <= 64
+        && cfg.redirectUrlPath is string && cfg.redirectUrlPath.size() <= 120
+        && cfg.referencePath is string && cfg.referencePath.size() <= 120
+        && cfg.statusPath is string && cfg.statusPath.size() <= 120
+        && cfg.successValues is string && cfg.successValues.size() <= 120
+        && cfg.amountPath is string && cfg.amountPath.size() <= 120
+        && cfg.currencyPath is string && cfg.currencyPath.size() <= 120;
+    }
+
+    function isValidPaymentGateway(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'kind', 'presetProvider',
+          'checkoutMode', 'phoneRequired', 'networks', 'fields',
+          'configured', 'validatedAt', 'createdBy', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'kind', 'presetProvider',
+          'checkoutMode', 'phoneRequired', 'networks', 'fields',
+          'customConfig', 'configured', 'validatedAt', 'createdBy',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 240
+        && data.kind in ['preset', 'custom']
+        && data.presetProvider in ['pesapal', 'flutterwave', 'mtn', 'airtel', 'relworx', 'pawapay', 'custom']
+        && (
+          (data.kind == 'preset' && data.presetProvider != 'custom') ||
+          (data.kind == 'custom' && data.presetProvider == 'custom' && 'customConfig' in data && isValidCustomGatewayConfig(data.customConfig))
+        )
+        && data.checkoutMode in ['redirect', 'push']
+        && data.phoneRequired is bool
+        && data.networks in ['none', 'mtn-airtel']
+        && data.fields is list && data.fields.size() >= 1 && data.fields.size() <= 8
+        && data.fields[0] is map
+        && data.configured is bool
+        && data.validatedAt is string && data.validatedAt.size() <= 64
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentGatewaySecret(data) {
+      return data.keys().hasAll(['id', 'algorithm', 'iv', 'tag', 'data', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'algorithm', 'iv', 'tag', 'data', 'updatedBy', 'updatedAt'])
+        && isValidId(data.id)
+        && data.algorithm == 'aes-256-gcm'
+        && data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 128
+        && data.tag is string && data.tag.size() >= 8 && data.tag.size() <= 128
+        && data.data is string && data.data.size() >= 8 && data.data.size() <= 16000
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
@@ -334,7 +430,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(adminUid);
     }
 
-    // --- Settings Collection (Pricing & Payment Backend Configuration) ---
+    // --- Settings Collection (Pricing, Payment Summary & Appearance) ---
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && (settingId == 'pricing' || settingId == 'payment' || settingId == 'appearance');
 
@@ -361,7 +457,14 @@ service cloud.firestore {
           (settingId == 'payment'
             && isValidPaymentSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'paymentBackendUrl', 'updatedBy', 'updatedAt'
+              'paymentBackendUrl',
+              'activeGatewayId',
+              'activeGatewayName',
+              'activeCheckoutMode',
+              'activePhoneRequired',
+              'activeNetworks',
+              'updatedBy',
+              'updatedAt'
             ])) ||
           (settingId == 'appearance'
             && isValidAppearanceSettings(incoming())
@@ -369,6 +472,62 @@ service cloud.firestore {
               'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
             ]))
         );
+    }
+
+    // --- Payment Gateways Registry (Admin-Only Config, No Plaintext Secrets) ---
+    match /payment_gateways/{gatewayId} {
+      allow get: if isAdmin() && isValidId(gatewayId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(gatewayId)
+        && isValidPaymentGateway(incoming())
+        && incoming().id == gatewayId
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(gatewayId)
+        && isValidPaymentGateway(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'kind', 'presetProvider',
+          'checkoutMode', 'phoneRequired', 'networks', 'fields',
+          'customConfig', 'configured', 'validatedAt', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(gatewayId);
+    }
+
+    // --- Payment Gateway Encrypted Secrets Backup (Admin-Only Ciphertext) ---
+    match /payment_gateway_secrets/{gatewayId} {
+      allow get: if isAdmin() && isValidId(gatewayId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(gatewayId)
+        && isValidPaymentGatewaySecret(incoming())
+        && incoming().id == gatewayId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(gatewayId)
+        && isValidPaymentGatewaySecret(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'algorithm', 'iv', 'tag', 'data', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(gatewayId);
     }
 
     // --- Storage Files Index (Admin-Only Access) ---
