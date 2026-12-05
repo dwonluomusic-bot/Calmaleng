@@ -9,7 +9,6 @@ import {
   Pencil,
   Trash2,
   ArrowLeft,
-  Database,
   Shield,
   ShieldOff,
   Search,
@@ -52,7 +51,6 @@ import {
   R2Status,
   sanitizeHttpsBackendUrl,
   savePesapalCredentials,
-  seedDefaultCatalog,
   StorageAssetRecord,
   SubscriptionRecord,
   UgandaPlanId,
@@ -734,19 +732,19 @@ export function AdminDashboard({
             <div className="p-4 rounded-xl bg-[#182131] border border-[#fb954d]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-white">
-                  Firestore Catalog Not Seeded Yet
+                  Your catalog is ready for its first title
                 </p>
                 <p className="text-xs text-[#9aa5ba] mt-0.5">
-                  Import THE MECHANIC into Firestore to manage streams, downloads, and details live.
+                  There is no bundled demo catalog. Add a title to start managing films and series.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => runAction('Seeding catalog...', seedDefaultCatalog)}
+                onClick={openCreateForm}
                 className="h-10 px-4 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <Database className="w-3.5 h-3.5" />
-                <span>Seed THE MECHANIC</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add first title</span>
               </button>
             </div>
           )}
@@ -802,10 +800,10 @@ export function AdminDashboard({
                   </h2>
                   <button
                     type="button"
-                    onClick={() => runAction('Syncing catalog...', seedDefaultCatalog)}
+                    onClick={openCreateForm}
                     className="text-xs font-medium text-[#8b93f8] hover:text-white transition-colors"
                   >
-                    Sync THE MECHANIC
+                    Add a title
                   </button>
                 </div>
                 <div className="overflow-x-auto">

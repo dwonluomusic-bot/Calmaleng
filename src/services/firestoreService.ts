@@ -548,7 +548,7 @@ export async function upsertCatalogItem(
     genre: item.genre.trim().slice(0, 40),
     duration: item.duration.trim().slice(0, 40),
     rating: item.rating.trim().slice(0, 20),
-    poster: sanitizeMediaUrl(item.poster).slice(0, 500),
+    poster: (sanitizeMediaUrl(item.poster) || '/images/wanluo-movies-logo.png').slice(0, 500),
     cast: item.cast
       .map((c) => c.trim().slice(0, 80))
       .filter(Boolean)
