@@ -18,7 +18,6 @@ import {
   Link2,
   RotateCcw,
   Settings,
-  Globe,
   HardDrive,
   Copy,
   RefreshCw,
@@ -34,13 +33,10 @@ import {
   adminDeleteSubscription,
   adminGrantUserPass,
   adminSetUserRole,
-  adminUpdatePaymentSettings,
   adminUpdatePricing,
   adminUpdateSubscriptionStatus,
   BOOTSTRAPPED_ADMIN_EMAIL,
-  DEFAULT_PAYMENT_BACKEND_URL,
   DEFAULT_UGANDA_PRICES,
-  fetchPesapalCredentialStatus,
   deleteCatalogItem,
   deleteStorageAsset,
   fetchR2Status,
@@ -49,8 +45,6 @@ import {
   leaveOnlyTheMechanicCatalog,
   listFirebaseStorageObjects,
   R2Status,
-  sanitizeHttpsBackendUrl,
-  savePesapalCredentials,
   StorageAssetRecord,
   SubscriptionRecord,
   UgandaPlanId,
@@ -58,6 +52,13 @@ import {
   upsertCatalogItem,
   UserProfile,
 } from '../services/firestoreService';
+import { PAYMENT_GATEWAYS, type PaymentGatewayCredentials, type PaymentGatewayId } from '../data/paymentGateways';
+import {
+  activatePaymentGateway,
+  fetchPaymentGatewayAdminStatus,
+  savePaymentGatewayCredentials,
+  type PaymentGatewayAdminStatus,
+} from '../services/paymentGatewayService';
 
 type AdminSection =
   | 'overview'
@@ -77,7 +78,6 @@ interface AdminDashboardProps {
   subscriptions: SubscriptionRecord[];
   storageAssets: StorageAssetRecord[];
   prices: Record<UgandaPlanId, number>;
-  paymentBackendUrl: string;
   siteAppearance: SiteAppearanceSettings;
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
   syncError?: string | null;
@@ -105,7 +105,6 @@ export function AdminDashboard({
   subscriptions,
   storageAssets,
   prices,
-  paymentBackendUrl,
   siteAppearance,
   onSaveSiteAppearance,
   syncError,
@@ -143,15 +142,10 @@ export function AdminDashboard({
   });
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
 
-  // Payment Backend Settings State
-  const [paymentUrlDraft, setPaymentUrlDraft] = useState(paymentBackendUrl);
-  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
-  const [pesapalKeyDraft, setPesapalKeyDraft] = useState('');
-  const [pesapalSecretDraft, setPesapalSecretDraft] = useState('');
-  const [pesapalCredentialStatus, setPesapalCredentialStatus] = useState<{
-    configured: boolean;
-    source: 'admin' | 'environment' | 'none';
-  } | null>(null);
+  const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
+  const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
+  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesapal');
+  const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({});
 
   useEffect(() => {
     setPriceDrafts({
@@ -161,27 +155,6 @@ export function AdminDashboard({
       '1-month': String(prices['1-month']),
     });
   }, [prices]);
-
-  useEffect(() => {
-    setPaymentUrlDraft(paymentBackendUrl);
-  }, [paymentBackendUrl]);
-
-  useEffect(() => {
-    if (section !== 'settings') return;
-    let active = true;
-    void fetchPesapalCredentialStatus()
-      .then((status) => {
-        if (active) setPesapalCredentialStatus(status);
-      })
-      .catch((err) => {
-        if (active) {
-          setErrorBanner(err instanceof Error ? err.message : 'Unable to check Pesapal credentials.');
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [section]);
 
   // Catalog Create / Edit Form Modal State
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
@@ -512,44 +485,41 @@ export function AdminDashboard({
 
     await runAction('Saving Uganda pass prices...', async () => {
       await adminUpdatePricing(parsed, adminUid);
-      setPricingNotice('Uganda pass prices updated for Subscribe checkout and Pesapal.');
+      setPricingNotice('Uganda pass prices updated for checkout and admin-granted passes.');
     });
   };
 
-  const handleSavePaymentSettings = async (e: FormEvent) => {
-    e.preventDefault();
-    setPaymentNotice(null);
-    const trimmed = paymentUrlDraft.trim();
-    if (trimmed && !sanitizeHttpsBackendUrl(trimmed)) {
-      setErrorBanner('Enter a valid public https:// payment backend URL.');
-      return;
-    }
+  const refreshGatewayStatus = async () => {
+    const status = await fetchPaymentGatewayAdminStatus();
+    setGatewayStatus(status);
+  };
 
-    await runAction('Saving payment backend link...', async () => {
-      await adminUpdatePaymentSettings(trimmed, adminUid);
-      setPaymentNotice(
-        trimmed
-          ? 'Payment backend link updated for Uganda pass checkout and verification.'
-          : 'Payment backend link cleared; server default Pesapal URL will be used.'
-      );
+  const selectSection = (nextSection: AdminSection) => {
+    setSection(nextSection);
+    if (nextSection === 'settings') {
+      void refreshGatewayStatus().catch((err) => {
+        setErrorBanner(err instanceof Error ? err.message : 'Unable to load gateway settings.');
+      });
+    }
+  };
+
+  const handleSaveGatewayCredentials = async (e: FormEvent) => {
+    e.preventDefault();
+    setGatewayNotice(null);
+    await runAction(`Validating and saving ${PAYMENT_GATEWAYS.find((gateway) => gateway.id === selectedGatewayId)?.name} credentials...`, async () => {
+      await savePaymentGatewayCredentials(selectedGatewayId, gatewayCredentialDraft);
+      setGatewayCredentialDraft({});
+      await refreshGatewayStatus();
+      setGatewayNotice('Credentials validated and encrypted. They are never returned to the browser.');
     });
   };
 
-  const handleSavePesapalCredentials = async (e: FormEvent) => {
-    e.preventDefault();
-    setErrorBanner(null);
-    setPaymentNotice(null);
-    if (!pesapalKeyDraft.trim() || !pesapalSecretDraft.trim()) {
-      setErrorBanner('Enter both Pesapal API keys.');
-      return;
-    }
-
-    await runAction('Encrypting and saving Pesapal keys...', async () => {
-      const status = await savePesapalCredentials(pesapalKeyDraft, pesapalSecretDraft);
-      setPesapalCredentialStatus(status);
-      setPesapalKeyDraft('');
-      setPesapalSecretDraft('');
-      setPaymentNotice('Pesapal API keys saved securely. The secret is never shown again.');
+  const handleActivateGateway = async (provider: PaymentGatewayId) => {
+    setGatewayNotice(null);
+    await runAction(`Validating ${PAYMENT_GATEWAYS.find((gateway) => gateway.id === provider)?.name} before activation...`, async () => {
+      await activatePaymentGateway(provider);
+      await refreshGatewayStatus();
+      setGatewayNotice(`${PAYMENT_GATEWAYS.find((gateway) => gateway.id === provider)?.name} is now the active checkout gateway.`);
     });
   };
 
@@ -605,7 +575,7 @@ export function AdminDashboard({
                   key={id}
                   type="button"
                   aria-current={active ? 'page' : undefined}
-                  onClick={() => setSection(id)}
+                  onClick={() => selectSection(id)}
                   className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
                     active
                       ? 'bg-[#1c2538] text-white border border-[#2d3b59]'
@@ -682,7 +652,7 @@ export function AdminDashboard({
                 key={id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setSection(id)}
+                onClick={() => selectSection(id)}
                 className={`flex-none min-w-[76px] px-3 min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#fb954d] ${
                   active
                     ? 'border-[#fb954d] text-white bg-[#172030]'
@@ -1743,184 +1713,134 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* PAYMENT BACKEND SETTINGS SECTION */}
           {section === 'settings' && (
-            <div className="max-w-3xl space-y-8">
-              <SiteAppearancePanel
-                settings={siteAppearance}
-                onSave={onSaveSiteAppearance}
-              />
+            <div className="max-w-4xl space-y-6">
+              <SiteAppearancePanel settings={siteAppearance} onSave={onSaveSiteAppearance} />
 
-              <div className="border-t border-[#1f293b] pt-6">
-                <h2 className="text-base font-semibold text-white">
-                  Payment Backend Link Settings
-                </h2>
-                <p className="text-xs text-[#8e98ad] mt-1">
-                  Configure the live HTTPS gateway endpoint used by checkout and status verification. API consumer secrets remain protected on the server.
-                </p>
-              </div>
-
-              {paymentNotice && (
-                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] text-xs text-[#6ee7b7]">
-                  {paymentNotice}
-                </div>
-              )}
-
-              <form
-                onSubmit={handleSavePaymentSettings}
-                className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
-              >
-                <div className="space-y-2">
-                  <label
-                    htmlFor="payment-backend-url"
-                    className="text-xs font-semibold text-white flex items-center gap-2"
-                  >
-                    <Globe className="w-4 h-4 text-[#fb954d]" />
-                    <span>Payment Backend Link (HTTPS)</span>
-                  </label>
-                  <input
-                    id="payment-backend-url"
-                    type="url"
-                    value={paymentUrlDraft}
-                    onChange={(e) => {
-                      setPaymentNotice(null);
-                      setPaymentUrlDraft(e.target.value);
-                    }}
-                    placeholder={DEFAULT_PAYMENT_BACKEND_URL}
-                    className="w-full h-11 px-3.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
-                  />
-                  <p className="text-[11px] text-[#7c869a]">
-                    Supports Pesapal Live, Pesapal Sandbox, or a custom HTTPS backend exposing /submit-order and /status.
+              <section className="border-t border-[#1f293b] pt-6 space-y-5" aria-labelledby="gateway-heading">
+                <div>
+                  <h2 id="gateway-heading" className="text-base font-semibold text-white">Payment gateway</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
+                    Configure and validate gateway credentials. One configured gateway is active for all customer checkouts. Secrets are encrypted on the server and never shown again.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentNotice(null);
-                      setPaymentUrlDraft('https://pay.pesapal.com/v3');
-                    }}
-                    className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors ${
-                      paymentUrlDraft.trim() === 'https://pay.pesapal.com/v3'
-                        ? 'bg-[#1c2538] border-[#fb954d] text-white'
-                        : 'bg-[#0f1622] border-[#222d40] text-[#9aa5ba] hover:text-white'
-                    }`}
-                  >
-                    Pesapal Live
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentNotice(null);
-                      setPaymentUrlDraft('https://cybqa.pesapal.com/pesapalv3');
-                    }}
-                    className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors ${
-                      paymentUrlDraft.trim() === 'https://cybqa.pesapal.com/pesapalv3'
-                        ? 'bg-[#1c2538] border-[#fb954d] text-white'
-                        : 'bg-[#0f1622] border-[#222d40] text-[#9aa5ba] hover:text-white'
-                    }`}
-                  >
-                    Pesapal Sandbox
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1f293b]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentNotice(null);
-                      setPaymentUrlDraft(DEFAULT_PAYMENT_BACKEND_URL);
-                    }}
-                    className="h-11 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset Default</span>
-                  </button>
-
-                  <button
-                    type="submit"
-                    className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Save Backend Link</span>
-                  </button>
-                </div>
-              </form>
-
-              <form
-                onSubmit={handleSavePesapalCredentials}
-                className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-white">Pesapal API credentials</h3>
-                    <p className="text-[11px] text-[#7c869a] mt-1">
-                      Add or rotate the Pesapal consumer key and secret. Credentials are encrypted before storage and never returned to the browser.
-                    </p>
+                {gatewayNotice && (
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#6ee7b7]">
+                    {gatewayNotice}
                   </div>
-                  <span className="rounded-full border border-[#2a364d] bg-[#0f1622] px-2.5 py-1 text-[10px] text-[#b7c0d1]">
-                    {pesapalCredentialStatus === null
-                      ? 'Checking status'
-                      : pesapalCredentialStatus.source === 'admin'
-                      ? 'Admin keys active'
-                      : pesapalCredentialStatus.source === 'environment'
-                      ? 'Server keys active'
-                      : 'Not configured'}
-                  </span>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {PAYMENT_GATEWAYS.map((gateway) => {
+                    const configured = Boolean(gatewayStatus?.configured[gateway.id]);
+                    const active = gatewayStatus?.activeGateway === gateway.id;
+                    return (
+                      <div key={gateway.id} className={`rounded-xl border p-4 ${active ? 'border-[#fb954d] bg-[#1b2436]' : 'border-[#1f293b] bg-[#131a26]'}`}>
+                        <button
+                          type="button"
+                          aria-pressed={selectedGatewayId === gateway.id}
+                          onClick={() => {
+                            setSelectedGatewayId(gateway.id);
+                            setGatewayCredentialDraft({ mode: 'live' });
+                            setGatewayNotice(null);
+                          }}
+                          className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] rounded-lg"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <h3 className="text-sm font-semibold text-white">{gateway.name}</h3>
+                              <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">{gateway.description}</p>
+                            </div>
+                            <span className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-medium ${active ? 'border-[#fb954d]/60 text-[#ffc18e]' : configured ? 'border-[#2a5440] text-[#6ee7b7]' : 'border-[#2a364d] text-[#8e98ad]'}`}>
+                              {active ? 'Active' : configured ? 'Ready' : 'Not configured'}
+                            </span>
+                          </div>
+                        </button>
+                        {configured && !active && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyMessage)}
+                            onClick={() => void handleActivateGateway(gateway.id)}
+                            className="mt-3 h-9 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs font-medium text-[#d4d9e4] hover:border-[#fb954d] disabled:opacity-60"
+                          >
+                            Make active gateway
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <label htmlFor="pesapal-consumer-key" className="text-xs font-medium text-white">
-                      Consumer key
-                    </label>
-                    <input
-                      id="pesapal-consumer-key"
-                      type="text"
-                      autoComplete="off"
-                      maxLength={512}
-                      required
-                      value={pesapalKeyDraft}
-                      onChange={(e) => setPesapalKeyDraft(e.target.value)}
-                      className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white focus:outline-none focus:border-[#fb954d]"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="pesapal-consumer-secret" className="text-xs font-medium text-white">
-                      Consumer secret
-                    </label>
-                    <input
-                      id="pesapal-consumer-secret"
-                      type="password"
-                      autoComplete="new-password"
-                      maxLength={512}
-                      required
-                      value={pesapalSecretDraft}
-                      onChange={(e) => setPesapalSecretDraft(e.target.value)}
-                      className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white focus:outline-none focus:border-[#fb954d]"
-                    />
-                  </div>
-                </div>
+                {(() => {
+                  const gateway = PAYMENT_GATEWAYS.find((item) => item.id === selectedGatewayId)!;
+                  return (
+                    <form onSubmit={handleSaveGatewayCredentials} className="rounded-xl border border-[#1f293b] bg-[#131a26] p-5 space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-semibold text-white">{gateway.name} credentials</h3>
+                          <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
+                            Saving first makes a read-only credential check. No payment is initiated. A valid check is required before activation.
+                          </p>
+                        </div>
+                        <span className="rounded-full border border-[#2a364d] bg-[#0f1622] px-2.5 py-1 text-[10px] text-[#b7c0d1]">
+                          {gatewayStatus?.validatedAt[gateway.id] ? 'Validated' : 'Validation required'}
+                        </span>
+                      </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f293b] pt-3">
-                  <p className="text-[10px] text-[#7c869a]">
-                    {pesapalCredentialStatus?.configured
-                      ? 'Saving replaces the active credentials.'
-                      : 'Both keys are required to activate Pesapal checkout.'}
-                  </p>
-                  <button
-                    type="submit"
-                    disabled={Boolean(busyMessage)}
-                    className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Save Pesapal keys</span>
-                  </button>
-                </div>
-              </form>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {gateway.fields.map((field) => (
+                          <div key={field.id} className="space-y-1.5">
+                            <label htmlFor={`gateway-${gateway.id}-${field.id}`} className="text-xs font-medium text-white">{field.label}</label>
+                            {field.type === 'environment' ? (
+                              <select
+                                id={`gateway-${gateway.id}-${field.id}`}
+                                value={gatewayCredentialDraft.mode || 'live'}
+                                onChange={(event) => setGatewayCredentialDraft((current) => ({ ...current, mode: event.target.value }))}
+                                className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                              >
+                                <option value="live">Live</option>
+                                <option value="sandbox">Sandbox</option>
+                              </select>
+                            ) : (
+                              <input
+                                id={`gateway-${gateway.id}-${field.id}`}
+                                type={field.type === 'password' ? 'password' : 'text'}
+                                autoComplete="off"
+                                maxLength={512}
+                                required
+                                value={gatewayCredentialDraft[field.id] || ''}
+                                onChange={(event) => setGatewayCredentialDraft((current) => ({ ...current, [field.id]: event.target.value }))}
+                                placeholder={gatewayStatus?.configured[gateway.id] ? 'Enter a new value to rotate this credential' : ''}
+                                className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f293b] pt-3">
+                        <p className="max-w-xl text-[11px] leading-relaxed text-[#7c869a]">
+                          {gatewayStatus?.activeGateway === gateway.id
+                            ? 'This is the active checkout gateway. Saving valid credentials keeps it active.'
+                            : 'After credentials validate, choose “Make active gateway” above to use it for checkout.'}
+                        </p>
+                        <button
+                          type="submit"
+                          disabled={Boolean(busyMessage)}
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] px-4 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          <Check className="h-4 w-4" />
+                          Validate and save
+                        </button>
+                      </div>
+                    </form>
+                  );
+                })()}
+              </section>
             </div>
           )}
+
         </div>
       </div>
 

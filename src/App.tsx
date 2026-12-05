@@ -16,7 +16,6 @@ import {
   adminUpdateSiteAppearance,
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
-  DEFAULT_PAYMENT_BACKEND_URL,
   DEFAULT_UGANDA_PRICES,
   ensureUserProfile,
   StorageAssetRecord,
@@ -26,7 +25,6 @@ import {
   subscribeToAllSubscriptions,
   subscribeToAllUsers,
   subscribeToCatalog,
-  subscribeToPaymentSettings,
   subscribeToPricing,
   subscribeToStorageAssets,
   subscribeToUserProfile,
@@ -42,6 +40,8 @@ import { DetailModal } from './components/DetailModal';
 import { SubscribeModal } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
+import { fetchActivePaymentGateway, verifyPaymentGatewayCheckout } from './services/paymentGatewayService';
+import type { ActivePaymentGateway } from './data/paymentGateways';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -53,6 +53,9 @@ export default function App() {
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [activePaymentGateway, setActivePaymentGateway] = useState<ActivePaymentGateway | null>(null);
+  const [isGatewayLoading, setIsGatewayLoading] = useState(false);
+  const [gatewayLoadError, setGatewayLoadError] = useState<string | null>(null);
 
   // Firebase Auth & Profile State
   const [authReady, setAuthReady] = useState(false);
@@ -67,7 +70,6 @@ export default function App() {
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
   const [pricing, setPricing] = useState<Record<UgandaPlanId, number>>(DEFAULT_UGANDA_PRICES);
-  const [paymentBackendUrl, setPaymentBackendUrl] = useState<string>(DEFAULT_PAYMENT_BACKEND_URL);
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
   // Subscribe to public Firestore catalog & live Uganda pricing
@@ -175,10 +177,6 @@ export default function App() {
       setAllSubscriptions,
       handleAdminListenerError
     );
-    const unsubPaymentSettings = subscribeToPaymentSettings(
-      setPaymentBackendUrl,
-      handleAdminListenerError
-    );
     const unsubStorage = subscribeToStorageAssets(
       setStorageAssets,
       handleAdminListenerError
@@ -186,7 +184,6 @@ export default function App() {
     return () => {
       unsubUsers();
       unsubSubs();
-      unsubPaymentSettings();
       unsubStorage();
     };
   }, [authReady, currentUser, isAdmin, isAdminOpen]);
@@ -220,6 +217,21 @@ export default function App() {
   const activePlanLabel = userProfile?.activePlanLabel || null;
   const watchlist = userProfile?.watchlist ?? [];
   const downloads = userProfile?.downloads ?? [];
+
+  const handleOpenSubscribe = () => {
+    setIsSubscribeOpen(true);
+    setGatewayLoadError(null);
+    setIsGatewayLoading(true);
+    void fetchActivePaymentGateway()
+      .then((gateway) => {
+        setActivePaymentGateway(gateway);
+        if (!gateway) setGatewayLoadError('No payment gateway is active. Contact the site administrator.');
+      })
+      .catch((error) => {
+        setGatewayLoadError(error instanceof Error ? error.message : 'Payment settings are unavailable.');
+      })
+      .finally(() => setIsGatewayLoading(false));
+  };
 
   const handleToggleWatchlist = async (id: string) => {
     if (!currentUser) {
@@ -290,42 +302,48 @@ export default function App() {
     return `${parts.join(' · ')} (${filteredItems.length})`;
   }, [activeTab, selectedGenre, searchQuery, showWatchlistOnly, filteredItems.length]);
 
-  // Verify Pesapal callback URL when returning from redirect
   useEffect(() => {
     if (!authReady || !currentUser) return;
     const params = new URLSearchParams(window.location.search);
-    const trackingId = params.get('OrderTrackingId');
-    const isCallback = params.get('pesapal_callback');
-    if (!trackingId || !isCallback) return;
+    const orderToken = params.get('payment_order');
+    const gateway = params.get('payment_gateway');
+    if (!orderToken || !gateway) return;
 
+    const providerReference =
+      gateway === 'pesapal'
+        ? params.get('OrderTrackingId') || params.get('orderTrackingId') || undefined
+        : gateway === 'flutterwave'
+        ? params.get('transaction_id') || undefined
+        : params.get('providerReference') || undefined;
+
+    let active = true;
     const verifyCallback = async () => {
-      try {
-        const idToken = await currentUser.getIdToken();
-        const res = await fetch(
-          `/api/pesapal/status?orderTrackingId=${encodeURIComponent(trackingId)}`,
-          { headers: { Authorization: `Bearer ${idToken}` } }
-        );
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          verified?: boolean;
-          planId?: UgandaPlanId;
-          planLabel?: string;
-          amount?: number;
-        };
-        if (data.verified && data.planId && data.planLabel) {
-          await activateUgandaSubscription(
-            currentUser,
-            data.planId,
-            data.planLabel,
-            typeof data.amount === 'number' ? data.amount : pricing[data.planId]
-          );
+      for (let attempt = 0; attempt < 60 && active; attempt += 1) {
+        try {
+          const data = await verifyPaymentGatewayCheckout(orderToken, providerReference);
+          if (data.verified && data.planId && data.planLabel && data.paymentId) {
+            await activateUgandaSubscription(
+              currentUser,
+              data.planId,
+              data.planLabel,
+              data.amount ?? pricing[data.planId],
+              data.paymentId
+            );
+            window.history.replaceState({}, document.title, window.location.pathname);
+            return;
+          }
+          if (['FAILED', 'REJECTED', 'CANCELLED', 'TF', 'REVERSED'].includes(data.status.toUpperCase())) return;
+        } catch (error) {
+          console.error('Payment return verification failed:', error);
         }
-      } finally {
-        window.history.replaceState({}, document.title, window.location.pathname);
+        await new Promise((resolve) => window.setTimeout(resolve, 3500));
       }
     };
 
     void verifyCallback();
+    return () => {
+      active = false;
+    };
   }, [authReady, currentUser, pricing]);
 
   return (
@@ -340,7 +358,7 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onLogoClick={handleResetFilters}
-        onSubscribeClick={() => setIsSubscribeOpen(true)}
+        onSubscribeClick={handleOpenSubscribe}
         onLoginClick={() => setIsAuthOpen(true)}
         onAdminClick={() => setIsAdminOpen(true)}
         isSubscribed={isSubscribed}
@@ -373,7 +391,7 @@ export default function App() {
         onToggleWatchlist={handleToggleWatchlist}
         onDownloadComplete={handleDownloadComplete}
         onRemoveDownload={handleRemoveDownload}
-        onRequireSubscribe={() => setIsSubscribeOpen(true)}
+        onRequireSubscribe={handleOpenSubscribe}
         onClose={() => setSelectedItem(null)}
       />
 
@@ -383,9 +401,12 @@ export default function App() {
         user={currentUser}
         activePlanLabel={activePlanLabel}
         prices={pricing}
-        onActivate={async (planId, planLabel) => {
+        activeGateway={activePaymentGateway}
+        isGatewayLoading={isGatewayLoading}
+        gatewayError={gatewayLoadError}
+        onActivate={async (planId, planLabel, amountUgx, paymentId) => {
           if (!currentUser) return;
-          await activateUgandaSubscription(currentUser, planId, planLabel, pricing[planId]);
+          await activateUgandaSubscription(currentUser, planId, planLabel, amountUgx, paymentId);
         }}
         onCancelPlan={async () => {
           if (!currentUser) return;
@@ -413,8 +434,7 @@ export default function App() {
           subscriptions={allSubscriptions}
           storageAssets={storageAssets}
           prices={pricing}
-          paymentBackendUrl={paymentBackendUrl}
-          siteAppearance={siteAppearance}
+              siteAppearance={siteAppearance}
           onSaveSiteAppearance={(settings) =>
             adminUpdateSiteAppearance(settings, currentUser.uid)
           }
