@@ -1,4 +1,5 @@
 import { auth } from '../firebase';
+import type { User } from 'firebase/auth';
 import type {
   ActivePaymentGateway,
   PaymentGatewayCredentials,
@@ -33,8 +34,23 @@ export interface GatewayPaymentStatus {
   paymentId: string | null;
 }
 
-async function adminHeaders(): Promise<HeadersInit> {
+async function getCurrentUser(): Promise<User | null> {
   const user = auth.currentUser;
+  if (user) return user;
+  return new Promise((resolve) => {
+    const unsubscribe = auth.onAuthStateChanged((u) => {
+      unsubscribe();
+      resolve(u);
+    });
+    setTimeout(() => {
+      unsubscribe();
+      resolve(null);
+    }, 1500);
+  });
+}
+
+async function adminHeaders(): Promise<HeadersInit> {
+  const user = await getCurrentUser();
   if (!user) throw new Error('Sign in as an admin to manage payment gateways.');
   return { Authorization: `Bearer ${await user.getIdToken()}` };
 }
@@ -81,7 +97,7 @@ export async function startPaymentGatewayCheckout(
   planId: UgandaPlanId,
   details: { phone?: string; network?: 'mtn' | 'airtel' }
 ): Promise<GatewayPaymentStart> {
-  const user = auth.currentUser;
+  const user = await getCurrentUser();
   if (!user) throw new Error('Sign in before starting checkout.');
   const response = await fetch('/api/payments/initialize', {
     method: 'POST',
@@ -98,7 +114,7 @@ export async function verifyPaymentGatewayCheckout(
   orderToken: string,
   providerReference?: string
 ): Promise<GatewayPaymentStatus> {
-  const user = auth.currentUser;
+  const user = await getCurrentUser();
   if (!user) throw new Error('Sign in to verify this payment.');
   const response = await fetch('/api/payments/status', {
     method: 'POST',
