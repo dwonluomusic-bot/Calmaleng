@@ -42,6 +42,8 @@ interface SubscribeModalProps {
   activeGateway: ActivePaymentGateway | null;
   isGatewayLoading: boolean;
   gatewayError: string | null;
+  isGatewaySetupUnlocked?: boolean;
+  onOpenGatewaySetup?: () => void;
   onActivate: (planId: UgandaPlanId, planLabel: string, amountUgx: number, paymentId: string) => Promise<void>;
   onCancelPlan: () => Promise<void>;
   onRequireAuth: () => void;
@@ -57,6 +59,8 @@ export function SubscribeModal({
   activeGateway,
   isGatewayLoading,
   gatewayError,
+  isGatewaySetupUnlocked,
+  onOpenGatewaySetup,
   onActivate,
   onCancelPlan,
   onRequireAuth,
@@ -379,6 +383,24 @@ export function SubscribeModal({
             </ul>
 
             {(gatewayError || error) && <p className="text-xs text-[#fb7185]" role="alert">{error || gatewayError}</p>}
+
+            {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
+              <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-white">First-time payment setup</p>
+                  <p className="text-[11px] text-[#8e98ad]">
+                    Connect your payment provider’s API keys to enable checkout.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenGatewaySetup}
+                  className="h-10 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
+                >
+                  Set up payment gateway
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

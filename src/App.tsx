@@ -40,7 +40,13 @@ import { DetailModal } from './components/DetailModal';
 import { SubscribeModal } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
-import { fetchActivePaymentGateway, verifyPaymentGatewayCheckout } from './services/paymentGatewayService';
+import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
+import {
+  fetchActivePaymentGateway,
+  fetchPaymentGatewaySetupState,
+  verifyPaymentGatewayCheckout,
+  type PaymentGatewaySetupState,
+} from './services/paymentGatewayService';
 import type { ActivePaymentGateway } from './data/paymentGateways';
 
 export default function App() {
@@ -53,6 +59,8 @@ export default function App() {
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
+  const [gatewaySetupState, setGatewaySetupState] = useState<PaymentGatewaySetupState | null>(null);
   const [activePaymentGateway, setActivePaymentGateway] = useState<ActivePaymentGateway | null>(null);
   const [isGatewayLoading, setIsGatewayLoading] = useState(false);
   const [gatewayLoadError, setGatewayLoadError] = useState<string | null>(null);
@@ -224,19 +232,48 @@ export default function App() {
   const watchlist = userProfile?.watchlist ?? [];
   const downloads = userProfile?.downloads ?? [];
 
+  const refreshGatewaySetupState = async () => {
+    try {
+      const nextState = await fetchPaymentGatewaySetupState();
+      setGatewaySetupState(nextState);
+      return nextState;
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    void refreshGatewaySetupState();
+  }, []);
+
+  useEffect(() => {
+    if (isAuthOpen || isSubscribeOpen) {
+      void refreshGatewaySetupState();
+    }
+  }, [isAuthOpen, isSubscribeOpen]);
+
+  const handleOpenGatewaySetup = () => {
+    setIsAuthOpen(false);
+    setIsSubscribeOpen(false);
+    setIsGatewaySetupOpen(true);
+    void refreshGatewaySetupState();
+  };
+
   const handleOpenSubscribe = () => {
     setIsSubscribeOpen(true);
     setGatewayLoadError(null);
     setIsGatewayLoading(true);
-    void fetchActivePaymentGateway()
-      .then((gateway) => {
-        setActivePaymentGateway(gateway);
-        if (!gateway) setGatewayLoadError('No payment gateway is active. Contact the site administrator.');
-      })
-      .catch((error) => {
-        setGatewayLoadError(error instanceof Error ? error.message : 'Payment settings are unavailable.');
-      })
-      .finally(() => setIsGatewayLoading(false));
+    void Promise.all([
+      fetchActivePaymentGateway()
+        .then((gateway) => {
+          setActivePaymentGateway(gateway);
+          if (!gateway) setGatewayLoadError('No payment gateway is active. Contact the site administrator.');
+        })
+        .catch((error) => {
+          setGatewayLoadError(error instanceof Error ? error.message : 'Payment settings are unavailable.');
+        }),
+      refreshGatewaySetupState(),
+    ]).finally(() => setIsGatewayLoading(false));
   };
 
   const handleToggleWatchlist = async (id: string) => {
@@ -413,6 +450,8 @@ export default function App() {
         activeGateway={activePaymentGateway}
         isGatewayLoading={isGatewayLoading}
         gatewayError={gatewayLoadError}
+        isGatewaySetupUnlocked={Boolean(gatewaySetupState?.unlocked)}
+        onOpenGatewaySetup={handleOpenGatewaySetup}
         onActivate={async (planId, planLabel, amountUgx, paymentId) => {
           if (!currentUser) return;
           await activateUgandaSubscription(currentUser, planId, planLabel, amountUgx, paymentId);
@@ -435,8 +474,25 @@ export default function App() {
         isOpen={isAuthOpen}
         user={currentUser}
         isAdmin={isAdmin}
+        isGatewaySetupUnlocked={Boolean(gatewaySetupState?.unlocked)}
+        onOpenGatewaySetup={handleOpenGatewaySetup}
         onOpenAdmin={() => setIsAdminOpen(true)}
         onClose={() => setIsAuthOpen(false)}
+      />
+
+      <InitialGatewaySetupModal
+        isOpen={isGatewaySetupOpen}
+        isUnlocked={Boolean(gatewaySetupState?.unlocked)}
+        gateways={gatewaySetupState?.gateways}
+        onSetupComplete={async () => {
+          await refreshGatewaySetupState();
+          const gateway = await fetchActivePaymentGateway().catch(() => null);
+          setActivePaymentGateway(gateway);
+          if (gateway) {
+            setGatewayLoadError(null);
+          }
+        }}
+        onClose={() => setIsGatewaySetupOpen(false)}
       />
 
       {isAdmin && isAdminOpen && currentUser && (

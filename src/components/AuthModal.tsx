@@ -18,6 +18,8 @@ interface AuthModalProps {
   isOpen: boolean;
   user: User | null;
   isAdmin: boolean;
+  isGatewaySetupUnlocked?: boolean;
+  onOpenGatewaySetup?: () => void;
   onOpenAdmin: () => void;
   onClose: () => void;
 }
@@ -59,6 +61,8 @@ export function AuthModal({
   isOpen,
   user,
   isAdmin,
+  isGatewaySetupUnlocked,
+  onOpenGatewaySetup,
   onOpenAdmin,
   onClose,
 }: AuthModalProps) {
@@ -251,6 +255,24 @@ export function AuthModal({
               </button>
             )}
 
+            {!user.emailVerified && isGatewaySetupUnlocked && onOpenGatewaySetup && (
+              <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#242e42] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-white">First-time payment setup</p>
+                  <p className="text-[11px] text-[#7c869a]">
+                    Unlocked until the first gateway key is saved.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenGatewaySetup}
+                  className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#131a26] hover:border-[#fb954d] text-xs font-medium text-[#fb954d] whitespace-nowrap shrink-0"
+                >
+                  Set up gateway
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleSignOut}
@@ -406,6 +428,24 @@ export function AuthModal({
                   : 'Create Email Account'}
               </button>
             </form>
+
+            {isGatewaySetupUnlocked && onOpenGatewaySetup && (
+              <div className="pt-3 border-t border-[#1e2738] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-white">First-time payment setup</p>
+                  <p className="text-[11px] text-[#7c869a]">
+                    Add your first gateway API key without signing in.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenGatewaySetup}
+                  className="h-10 px-3.5 rounded-lg border border-[#2a364d] bg-[#0e151f] hover:border-[#fb954d] text-xs font-medium text-[#fb954d] whitespace-nowrap shrink-0"
+                >
+                  Set up payment gateway
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -4,7 +4,9 @@ import {
   createSignedPaymentOrder,
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
+  hasConfiguredGatewayCredentials,
   isGatewayPaymentVerified,
+  isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
   queryGatewayPayment,
   resolveGatewayDefinition,
@@ -12,6 +14,7 @@ import {
   startGatewayPayment,
   testGatewayCredentials,
   verifySignedPaymentOrder,
+  type GatewayCredentialStore,
   type GatewayPaymentStatus,
 } from './paymentGatewayService.ts';
 import type { PaymentGatewayId } from './src/data/paymentGateways.ts';
@@ -368,5 +371,37 @@ describe('custom and additional payment gateways', () => {
     const tampered = { ...envelope, tag: Buffer.from('0000000000000000').toString('base64') };
     assert.equal(decryptGatewaySecretEnvelope(tampered), null);
   });
+
+  it('keeps first-time setup unlocked until validated credentials or Firestore active gateway exist', () => {
+    const emptyStore: GatewayCredentialStore = {
+      activeGateway: null,
+      credentials: {},
+      validatedAt: {},
+      gateways: [],
+    };
+    assert.equal(hasConfiguredGatewayCredentials(emptyStore), false);
+    assert.equal(isInitialGatewaySetupUnlocked(emptyStore, ''), true);
+    assert.equal(isInitialGatewaySetupUnlocked(emptyStore, null), true);
+    assert.equal(isInitialGatewaySetupUnlocked(emptyStore, 'pesapal'), false);
+
+    const unvalidatedStore: GatewayCredentialStore = {
+      activeGateway: null,
+      credentials: { pesapal: { consumerKey: 'k', consumerSecret: 's', mode: 'live' } },
+      validatedAt: {},
+      gateways: [],
+    };
+    assert.equal(hasConfiguredGatewayCredentials(unvalidatedStore), false);
+    assert.equal(isInitialGatewaySetupUnlocked(unvalidatedStore, ''), true);
+
+    const configuredStore: GatewayCredentialStore = {
+      activeGateway: 'pesapal',
+      credentials: { pesapal: { consumerKey: 'k', consumerSecret: 's', mode: 'live' } },
+      validatedAt: { pesapal: '2026-12-05T12:00:00.000Z' },
+      gateways: [],
+    };
+    assert.equal(hasConfiguredGatewayCredentials(configuredStore), true);
+    assert.equal(isInitialGatewaySetupUnlocked(configuredStore, ''), false);
+  });
 });
+
 

@@ -17,6 +17,13 @@ export interface PaymentGatewayAdminStatus extends PaymentGatewayStatus {
   gateways: PaymentGatewayDefinition[];
 }
 
+export interface PaymentGatewaySetupState {
+  unlocked: boolean;
+  hasConfiguredGateway: boolean;
+  activeGateway: PaymentGatewayId | null;
+  gateways: PaymentGatewayDefinition[];
+}
+
 export interface CreateOrUpdateGatewayInput {
   id?: string;
   name: string;
@@ -64,6 +71,33 @@ async function fetchWithAuthRetry(
 ): Promise<Response> {
   const user = await getCurrentUser();
   if (!user) throw new Error(unauthenticatedMessage);
+  const send = async (forceRefresh: boolean) => {
+    const idToken = await user.getIdToken(forceRefresh);
+    return fetch(url, {
+      ...init,
+      headers: {
+        ...(init.headers || {}),
+        Authorization: `Bearer ${idToken}`,
+        'X-Firebase-Id-Token': idToken,
+      },
+    });
+  };
+  const first = await send(false);
+  if (first.status !== 401) return first;
+  return send(true);
+}
+
+async function fetchWithOptionalAuth(
+  url: string,
+  init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> }
+): Promise<Response> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return fetch(url, {
+      ...init,
+      headers: { ...(init.headers || {}) },
+    });
+  }
   const send = async (forceRefresh: boolean) => {
     const idToken = await user.getIdToken(forceRefresh);
     return fetch(url, {
@@ -137,19 +171,27 @@ export async function deletePaymentGateway(provider: PaymentGatewayId): Promise<
   await readJson(response, 'Unable to delete payment gateway.');
 }
 
+export async function fetchPaymentGatewaySetupState(): Promise<PaymentGatewaySetupState> {
+  const response = await fetch('/api/payments/gateway-setup-state');
+  return readJson<PaymentGatewaySetupState>(
+    response,
+    'Unable to check payment gateway setup state.'
+  );
+}
+
 export async function testPaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials
 ): Promise<void> {
-  const response = await fetchWithAuthRetry(
-    '/api/admin/payment-gateways/test',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider, credentials }),
-    },
-    'Sign in as an admin to manage payment gateways.'
-  );
+  const user = await getCurrentUser();
+  const endpoint = user
+    ? '/api/admin/payment-gateways/test'
+    : '/api/payments/gateway-setup/test';
+  const response = await fetchWithOptionalAuth(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, credentials }),
+  });
   await readJson(response, 'Unable to validate gateway credentials.');
 }
 
@@ -162,16 +204,17 @@ export async function savePaymentGatewayCredentials(
   validatedAt: string;
   activeGateway?: PaymentGatewayId | null;
   autoActivated?: boolean;
+  unlocked?: boolean;
 }> {
-  const response = await fetchWithAuthRetry(
-    `/api/admin/payment-gateways/${encodeURIComponent(provider)}/credentials`,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ credentials }),
-    },
-    'Sign in as an admin to manage payment gateways.'
-  );
+  const user = await getCurrentUser();
+  const endpoint = user
+    ? `/api/admin/payment-gateways/${encodeURIComponent(provider)}/credentials`
+    : `/api/payments/gateway-setup/${encodeURIComponent(provider)}/credentials`;
+  const response = await fetchWithOptionalAuth(endpoint, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ credentials }),
+  });
   return readJson(response, 'Unable to save gateway credentials.');
 }
 

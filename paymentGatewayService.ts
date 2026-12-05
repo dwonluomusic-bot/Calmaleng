@@ -510,6 +510,23 @@ function getAllGatewayDefinitions(extraGateways?: PaymentGatewayDefinition[]): P
   return Array.from(merged.values());
 }
 
+export function hasConfiguredGatewayCredentials(store: GatewayCredentialStore): boolean {
+  return Object.keys(store.credentials).some((id) =>
+    Boolean(store.credentials[id] && store.validatedAt[id])
+  );
+}
+
+export function isInitialGatewaySetupUnlocked(
+  store: GatewayCredentialStore,
+  firestoreActiveGatewayId?: string | null
+): boolean {
+  if (hasConfiguredGatewayCredentials(store)) return false;
+  if (typeof firestoreActiveGatewayId === 'string' && firestoreActiveGatewayId.trim()) {
+    return false;
+  }
+  return true;
+}
+
 export function resolveGatewayDefinition(
   providerId: string,
   extraGateways?: PaymentGatewayDefinition[]

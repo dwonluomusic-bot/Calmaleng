@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
   getPaymentGateway,
+  isPresetProviderId,
   type PaymentGatewayCredentials,
   type PaymentGatewayDefinition,
   type PaymentGatewayId,
@@ -18,6 +19,7 @@ import {
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   isGatewayPaymentVerified,
+  isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
   queryGatewayPayment,
   readGatewayStore,
@@ -28,6 +30,7 @@ import {
   verifySignedPaymentOrder,
   writeGatewayStore,
   type EncryptedSecretEnvelope,
+  type GatewayCredentialStore,
 } from './paymentGatewayService.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
@@ -2042,7 +2045,86 @@ export async function createServerApp(withFrontend = false) {
     return {
       store,
       allGateways: mergedGateways,
+      fsGateways,
+      fsSecrets,
+      fsPaymentSettings,
     };
+  }
+
+  async function reconcileVaultGatewaysToFirestore(params: {
+    store: GatewayCredentialStore;
+    allGateways: PaymentGatewayDefinition[];
+    fsGateways: Array<Record<string, unknown>>;
+    fsSecrets: Array<Record<string, unknown>>;
+    fsPaymentSettings: Record<string, unknown> | null;
+    adminUid: string;
+    idToken: string;
+  }): Promise<void> {
+    const fsGatewayById = new Map<string, Record<string, unknown>>();
+    for (const docItem of params.fsGateways) {
+      if (typeof docItem.id === 'string' && docItem.id) {
+        fsGatewayById.set(docItem.id, docItem);
+      }
+    }
+    const fsSecretIds = new Set(
+      params.fsSecrets
+        .map((docItem) => (typeof docItem.id === 'string' ? docItem.id : ''))
+        .filter(Boolean)
+    );
+
+    const tasks: Array<Promise<void>> = [];
+    for (const id of Object.keys(params.store.credentials)) {
+      const creds = params.store.credentials[id];
+      const validatedAt = params.store.validatedAt[id];
+      if (!creds || !validatedAt) continue;
+      const gatewayDef = resolveGatewayDefinition(id, params.allGateways);
+      if (!gatewayDef) continue;
+
+      const fsDoc = fsGatewayById.get(id);
+      if (!fsDoc || fsDoc.configured !== true) {
+        tasks.push(
+          syncGatewayDocToFirestore({
+            gateway: gatewayDef,
+            configured: true,
+            validatedAt,
+            adminUid: params.adminUid,
+            idToken: params.idToken,
+          })
+        );
+      }
+      if (!fsSecretIds.has(id)) {
+        tasks.push(
+          syncEncryptedSecretToFirestore({
+            gatewayId: id,
+            credentials: creds,
+            adminUid: params.adminUid,
+            idToken: params.idToken,
+          })
+        );
+      }
+    }
+
+    const activeId = params.store.activeGateway;
+    const fsActiveId =
+      typeof params.fsPaymentSettings?.activeGatewayId === 'string'
+        ? params.fsPaymentSettings.activeGatewayId
+        : '';
+    if (activeId && activeId !== fsActiveId && params.store.credentials[activeId]) {
+      const activeDef = resolveGatewayDefinition(activeId, params.allGateways);
+      if (activeDef) {
+        tasks.push(
+          syncActiveGatewaySummaryToFirestore({
+            gateway: activeDef,
+            adminUid: params.adminUid,
+            idToken: params.idToken,
+          })
+        );
+      }
+    }
+
+    if (tasks.length > 0) {
+      await Promise.all(tasks).catch(() => undefined);
+    }
   }
 
   function toPublicActiveGateway(details: PaymentGatewayDefinition) {
@@ -2124,6 +2206,85 @@ export async function createServerApp(withFrontend = false) {
     }
   });
 
+  let initialSetupLockQueue: Promise<void> = Promise.resolve();
+  async function runWithInitialSetupLock<T>(task: () => Promise<T>): Promise<T> {
+    const prev = initialSetupLockQueue;
+    let release!: () => void;
+    initialSetupLockQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await prev;
+    try {
+      return await task();
+    } finally {
+      release();
+    }
+  }
+
+  async function getFirstTimeGatewaySetupState() {
+    const [store, fsSettings] = await Promise.all([
+      readGatewayStore(),
+      firestoreGetDoc('settings', 'payment').catch(() => null),
+    ]);
+    const fsActiveId =
+      typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId : '';
+    const unlocked = isInitialGatewaySetupUnlocked(store, fsActiveId);
+    return {
+      unlocked,
+      hasConfiguredGateway: !unlocked,
+      activeGateway: store.activeGateway || (fsActiveId ? fsActiveId : null),
+      store,
+    };
+  }
+
+  app.get('/api/payments/gateway-setup-state', async (_req: Request, res: Response) => {
+    try {
+      const state = await getFirstTimeGatewaySetupState();
+      res.json({
+        unlocked: state.unlocked,
+        hasConfiguredGateway: state.hasConfiguredGateway,
+        activeGateway: state.activeGateway,
+        gateways: BUILTIN_GATEWAY_DEFINITIONS,
+      });
+    } catch {
+      res.status(503).json({ error: 'Unable to check payment gateway setup status.' });
+    }
+  });
+
+  async function resolveGatewayCallerAccess(req: Request) {
+    const authResult = await verifyFirebaseToken(req);
+    if (!authResult) {
+      return { authResult: null, verifiedAdmin: false };
+    }
+    const verifiedAdmin = await isServerAdmin(authResult.user, authResult.idToken);
+    return { authResult, verifiedAdmin };
+  }
+
+  function sendLockedSetupRejection(
+    res: Response,
+    authResult: { user: VerifiedFirebaseUser; idToken: string } | null
+  ) {
+    if (!authResult) {
+      res.status(401).json({
+        error: 'Initial payment gateway setup is locked. Sign in as a verified admin to update keys.',
+      });
+      return;
+    }
+    if (
+      !authResult.user.emailVerified &&
+      BOOTSTRAPPED_ADMIN_EMAILS.has(authResult.user.email.trim().toLowerCase())
+    ) {
+      res.status(403).json({
+        error:
+          'Initial payment gateway setup is locked. Verify your email address (check your inbox or sign in with Google) to update payment gateways.',
+      });
+      return;
+    }
+    res.status(403).json({
+      error: 'Initial payment gateway setup is locked. Verified admin access is required.',
+    });
+  }
+
   async function requireVerifiedGatewayAdmin(req: Request, res: Response) {
     const authResult = await verifyFirebaseToken(req);
     if (!authResult) {
@@ -2147,7 +2308,13 @@ export async function createServerApp(withFrontend = false) {
     try {
       const authResult = await requireVerifiedGatewayAdmin(req, res);
       if (!authResult) return;
-      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const hydrated = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      await reconcileVaultGatewaysToFirestore({
+        ...hydrated,
+        adminUid: authResult.user.uid,
+        idToken: authResult.idToken,
+      });
+      const { store, allGateways } = hydrated;
       const configured = Object.fromEntries(
         allGateways.map(({ id }) => [id, Boolean(store.credentials[id] && store.validatedAt[id])])
       );
@@ -2307,13 +2474,29 @@ export async function createServerApp(withFrontend = false) {
     }
   });
 
-  app.post('/api/admin/payment-gateways/test', async (req: Request, res: Response) => {
+  async function handleGatewayTest(req: Request, res: Response) {
     try {
-      const authResult = await requireVerifiedGatewayAdmin(req, res);
-      if (!authResult) return;
+      const { authResult, verifiedAdmin } = await resolveGatewayCallerAccess(req);
       const body = req.body as { provider?: unknown; credentials?: unknown };
-      const provider = String(body.provider || '');
-      const { allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const provider = String(body.provider || '').trim();
+
+      if (!verifiedAdmin) {
+        const setupState = await getFirstTimeGatewaySetupState();
+        if (!setupState.unlocked) {
+          sendLockedSetupRejection(res, authResult);
+          return;
+        }
+        if (!isPresetProviderId(provider)) {
+          res.status(403).json({
+            error: 'First-time setup without login only supports built-in preset payment providers.',
+          });
+          return;
+        }
+      }
+
+      const allGateways = verifiedAdmin
+        ? (await hydrateGatewayStoreFromFirestore(authResult!.idToken)).allGateways
+        : BUILTIN_GATEWAY_DEFINITIONS;
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
       if (!gatewayDef) {
         res.status(400).json({ error: 'Choose a supported payment gateway.' });
@@ -2328,79 +2511,152 @@ export async function createServerApp(withFrontend = false) {
         gatewayDef
       );
       await testGatewayCredentials(provider, cleanCredentials, gatewayDef);
-      res.json({ valid: true });
+      res.json({ valid: true, initialSetup: !verifiedAdmin });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
       res.status(400).json({ error: message });
     }
-  });
+  }
 
-  app.put('/api/admin/payment-gateways/:provider/credentials', async (req: Request, res: Response) => {
+  async function handleGatewaySaveCredentials(req: Request, res: Response) {
     try {
-      const authResult = await requireVerifiedGatewayAdmin(req, res);
-      if (!authResult) return;
+      const { authResult, verifiedAdmin } = await resolveGatewayCallerAccess(req);
       const provider = String(req.params.provider || '').trim();
-      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-      const gatewayDef = resolveGatewayDefinition(provider, allGateways);
-      if (!gatewayDef) {
-        res.status(400).json({ error: 'Choose a supported payment gateway.' });
-        return;
-      }
       const rawCredentials = (req.body as { credentials?: unknown })?.credentials;
       if (!rawCredentials || typeof rawCredentials !== 'object' || Array.isArray(rawCredentials)) {
         res.status(400).json({ error: 'Gateway credentials are required.' });
         return;
       }
+
+      if (verifiedAdmin && authResult) {
+        const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+        const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+        if (!gatewayDef) {
+          res.status(400).json({ error: 'Choose a supported payment gateway.' });
+          return;
+        }
+        const credentials = normalizeGatewayCredentials(
+          rawCredentials as Record<string, string>,
+          gatewayDef
+        );
+        await testGatewayCredentials(provider, credentials, gatewayDef);
+        const validatedAt = new Date().toISOString();
+        store.credentials[provider] = credentials;
+        store.validatedAt[provider] = validatedAt;
+        const autoActivated = !store.activeGateway;
+        if (autoActivated) {
+          store.activeGateway = provider;
+        }
+        await writeGatewayStore(store, authResult.user.uid);
+        const syncTasks: Array<Promise<void>> = [
+          syncGatewayDocToFirestore({
+            gateway: gatewayDef,
+            configured: true,
+            validatedAt,
+            adminUid: authResult.user.uid,
+            idToken: authResult.idToken,
+          }),
+          syncEncryptedSecretToFirestore({
+            gatewayId: provider,
+            credentials,
+            adminUid: authResult.user.uid,
+            idToken: authResult.idToken,
+          }),
+        ];
+        if (store.activeGateway === provider) {
+          syncTasks.push(
+            syncActiveGatewaySummaryToFirestore({
+              gateway: gatewayDef,
+              adminUid: authResult.user.uid,
+              idToken: authResult.idToken,
+            })
+          );
+        }
+        await Promise.all(syncTasks);
+        res.json({
+          saved: true,
+          configured: true,
+          validatedAt,
+          activeGateway: store.activeGateway,
+          autoActivated,
+          unlocked: false,
+        });
+        return;
+      }
+
+      if (!isPresetProviderId(provider)) {
+        const setupState = await getFirstTimeGatewaySetupState();
+        if (!setupState.unlocked) {
+          sendLockedSetupRejection(res, authResult);
+          return;
+        }
+        res.status(403).json({
+          error: 'First-time setup without login only supports built-in preset payment gateway API keys.',
+        });
+        return;
+      }
+
+      const gatewayDef = resolveGatewayDefinition(provider, BUILTIN_GATEWAY_DEFINITIONS);
+      if (!gatewayDef) {
+        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        return;
+      }
+
+      const fastState = await getFirstTimeGatewaySetupState();
+      if (!fastState.unlocked) {
+        sendLockedSetupRejection(res, authResult);
+        return;
+      }
+
       const credentials = normalizeGatewayCredentials(
         rawCredentials as Record<string, string>,
         gatewayDef
       );
-      await testGatewayCredentials(provider, credentials, gatewayDef);
-      const validatedAt = new Date().toISOString();
-      store.credentials[provider] = credentials;
-      store.validatedAt[provider] = validatedAt;
-      const autoActivated = !store.activeGateway;
-      if (autoActivated) {
-        store.activeGateway = provider;
-      }
-      await writeGatewayStore(store, authResult.user.uid);
-      const syncTasks: Array<Promise<void>> = [
-        syncGatewayDocToFirestore({
-          gateway: gatewayDef,
-          configured: true,
-          validatedAt,
-          adminUid: authResult.user.uid,
-          idToken: authResult.idToken,
-        }),
-        syncEncryptedSecretToFirestore({
-          gatewayId: provider,
-          credentials,
-          adminUid: authResult.user.uid,
-          idToken: authResult.idToken,
-        }),
-      ];
-      if (store.activeGateway === provider) {
-        syncTasks.push(
-          syncActiveGatewaySummaryToFirestore({
-            gateway: gatewayDef,
-            adminUid: authResult.user.uid,
-            idToken: authResult.idToken,
-          })
+
+      const lockOutcome = await runWithInitialSetupLock(async () => {
+        const currentState = await getFirstTimeGatewaySetupState();
+        if (!currentState.unlocked) {
+          return { locked: true as const };
+        }
+        await testGatewayCredentials(provider, credentials, gatewayDef);
+        const validatedAt = new Date().toISOString();
+        currentState.store.credentials[provider] = credentials;
+        currentState.store.validatedAt[provider] = validatedAt;
+        currentState.store.activeGateway = provider;
+        await writeGatewayStore(
+          currentState.store,
+          authResult?.user.uid || 'initial-setup'
         );
+        return {
+          locked: false as const,
+          validatedAt,
+          activeGateway: provider,
+        };
+      });
+
+      if (lockOutcome.locked) {
+        sendLockedSetupRejection(res, authResult);
+        return;
       }
-      await Promise.all(syncTasks);
+
       res.json({
         saved: true,
         configured: true,
-        validatedAt,
-        activeGateway: store.activeGateway,
-        autoActivated,
+        validatedAt: lockOutcome.validatedAt,
+        activeGateway: lockOutcome.activeGateway,
+        autoActivated: true,
+        unlocked: false,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
       res.status(400).json({ error: message });
     }
-  });
+  }
+
+  app.post('/api/payments/gateway-setup/test', handleGatewayTest);
+  app.put('/api/payments/gateway-setup/:provider/credentials', handleGatewaySaveCredentials);
+  app.post('/api/admin/payment-gateways/test', handleGatewayTest);
+  app.put('/api/admin/payment-gateways/:provider/credentials', handleGatewaySaveCredentials);
 
   app.post('/api/payments/initialize', async (req: Request, res: Response) => {
     try {
