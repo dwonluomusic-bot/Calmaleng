@@ -36,7 +36,18 @@ import {
   SiteAppearanceSettings,
 } from '../data/siteAppearance';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'dwonluomusic@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAILS = [
+  'dwonluomusic@gmail.com',
+  'rubangakenerobinson96@gmail.com',
+] as const;
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAILS[0];
+
+function isBootstrappedAdminEmail(email?: string | null): boolean {
+  return BOOTSTRAPPED_ADMIN_EMAILS.includes(
+    (email || '').trim().toLowerCase() as (typeof BOOTSTRAPPED_ADMIN_EMAILS)[number]
+  );
+}
 
 export type UgandaPlanId = '1-day' | '3-days' | '1-week' | '1-month';
 
@@ -222,7 +233,7 @@ export function subscribeToCatalog(
 export async function ensureUserProfile(user: User): Promise<boolean> {
   const userPath = `users/${user.uid}`;
   const isBootstrapped = Boolean(
-    user.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL
+    user.emailVerified && isBootstrappedAdminEmail(user.email)
   );
 
   let isInAdminCollection = false;
@@ -280,7 +291,7 @@ export function subscribeToAdminStatus(
   onStatus: (isAdmin: boolean) => void
 ): () => void {
   const isBootstrapped = Boolean(
-    user.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL
+    user.emailVerified && isBootstrappedAdminEmail(user.email)
   );
   if (isBootstrapped) {
     onStatus(true);
