@@ -1856,7 +1856,7 @@ export function AdminDashboard({
                   <div>
                     <h3 className="text-sm font-semibold text-white">Pesapal API credentials</h3>
                     <p className="text-[11px] text-[#7c869a] mt-1">
-                      Add or rotate the Pesapal consumer key and secret. Credentials are encrypted before storage and never returned to the browser.
+                      Add or rotate the Pesapal consumer key and secret. Keys are checked against the configured live or sandbox account before encrypted storage; they are never returned to the browser.
                     </p>
                   </div>
                   <span className="rounded-full border border-[#2a364d] bg-[#0f1622] px-2.5 py-1 text-[10px] text-[#b7c0d1]">
