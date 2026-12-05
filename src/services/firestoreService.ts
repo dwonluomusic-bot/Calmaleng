@@ -11,6 +11,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
@@ -710,21 +711,37 @@ export async function adminGrantUserPass(
   }
 }
 
+async function findOtherActiveSubscription(
+  userId: string,
+  excludedSubscriptionId: string
+): Promise<SubscriptionRecord | null> {
+  const snapshot = await getDocs(
+    query(collection(db, 'subscriptions'), where('userId', '==', userId))
+  );
+  const active = snapshot.docs
+    .map((entry) => entry.data() as SubscriptionRecord)
+    .find((entry) => entry.id !== excludedSubscriptionId && entry.status === 'active');
+  return active ?? null;
+}
+
 export async function adminUpdateSubscriptionStatus(
   sub: SubscriptionRecord,
   status: 'active' | 'paused' | 'revoked'
 ) {
   const path = `subscriptions/${sub.id}`;
   try {
+    const otherActive = await findOtherActiveSubscription(sub.userId, sub.id);
+    const effectivePlan = status === 'active' ? sub : otherActive;
     const batch = writeBatch(db);
     batch.update(doc(db, 'subscriptions', sub.id), {
       status,
       updatedAt: serverTimestamp(),
     });
     batch.update(doc(db, 'users', sub.userId), {
-      isSubscribed: status === 'active',
-      activePlanId: status === 'active' ? sub.planId : 'none',
-      activePlanLabel: status === 'active' ? sub.planLabel : '',
+      isSubscribed: Boolean(effectivePlan),
+      activePlanId: effectivePlan?.planId ?? 'none',
+      activePlanLabel: effectivePlan?.planLabel ?? '',
+      ...(effectivePlan ? {} : { downloads: [] }),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -733,10 +750,24 @@ export async function adminUpdateSubscriptionStatus(
   }
 }
 
-export async function adminDeleteSubscription(subId: string) {
-  const path = `subscriptions/${subId}`;
+export async function adminDeleteSubscription(sub: SubscriptionRecord) {
+  const path = `subscriptions/${sub.id}`;
   try {
-    await deleteDoc(doc(db, 'subscriptions', subId));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'subscriptions', sub.id));
+
+    if (sub.status === 'active') {
+      const otherActive = await findOtherActiveSubscription(sub.userId, sub.id);
+      batch.update(doc(db, 'users', sub.userId), {
+        isSubscribed: Boolean(otherActive),
+        activePlanId: otherActive?.planId ?? 'none',
+        activePlanLabel: otherActive?.planLabel ?? '',
+        ...(otherActive ? {} : { downloads: [] }),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
