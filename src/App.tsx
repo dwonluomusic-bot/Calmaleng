@@ -126,6 +126,12 @@ export default function App() {
       } catch (err) {
         console.error('Failed to ensure user profile:', err);
       }
+
+      if (typeof window !== 'undefined' && window.sessionStorage.getItem('calmaleng-pending-checkout') === '1') {
+        window.sessionStorage.removeItem('calmaleng-pending-checkout');
+        setIsAuthOpen(false);
+        setIsSubscribeOpen(true);
+      }
     });
     return () => unsub();
   }, []);
@@ -412,7 +418,13 @@ export default function App() {
           if (!currentUser) return;
           await cancelUgandaSubscription(currentUser.uid);
         }}
-        onRequireAuth={() => setIsAuthOpen(true)}
+        onRequireAuth={() => {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem('calmaleng-pending-checkout', '1');
+          }
+          setIsSubscribeOpen(false);
+          setIsAuthOpen(true);
+        }}
         onClose={() => setIsSubscribeOpen(false)}
       />
 
