@@ -157,6 +157,15 @@ export interface R2Status {
   bucket: string | null;
   hasPublicUrl: boolean;
   publicUrl: string | null;
+  source: 'admin' | 'environment' | 'none';
+}
+
+export interface R2CredentialInput {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  publicUrl: string;
 }
 
 function sanitizeId(raw: string): string {
@@ -170,7 +179,7 @@ function sanitizeId(raw: string): string {
 }
 
 export function subscribeToCatalog(
-  onData: (items: CatalogItem[]) => void,
+  onData: (items: CatalogItem[], fromCache: boolean) => void,
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'catalog';
@@ -210,7 +219,7 @@ export function subscribeToCatalog(
             : undefined,
         };
       });
-      onData(items);
+      onData(items, snapshot.metadata.fromCache);
     },
     (error) => {
       if (onError) onError(error);
@@ -941,7 +950,7 @@ export interface PesapalCredentialStatus {
 
 async function getAdminApiHeaders(): Promise<HeadersInit> {
   const user = auth.currentUser;
-  if (!user) throw new Error('Sign in as an admin to manage Pesapal credentials.');
+  if (!user) throw new Error('Sign in as an admin to manage provider credentials.');
   return { Authorization: `Bearer ${await user.getIdToken()}` };
 }
 
@@ -977,6 +986,46 @@ export async function savePesapalCredentials(
   if (!response.ok) throw new Error(data.error || 'Unable to save Pesapal credentials.');
   return {
     configured: Boolean(data.configured),
+    source: data.source === 'admin' || data.source === 'environment' ? data.source : 'none',
+  };
+}
+
+export async function saveR2Credentials(credentials: R2CredentialInput): Promise<R2Status> {
+  const response = await fetch('/api/admin/r2/credentials', {
+    method: 'PUT',
+    headers: {
+      ...(await getAdminApiHeaders()),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(credentials),
+  });
+  const data = (await response.json().catch(() => ({}))) as Partial<R2Status> & {
+    error?: string;
+  };
+  if (!response.ok) throw new Error(data.error || 'Unable to save Cloudflare R2 credentials.');
+  return {
+    configured: Boolean(data.configured),
+    bucket: typeof data.bucket === 'string' ? data.bucket : null,
+    hasPublicUrl: Boolean(data.hasPublicUrl),
+    publicUrl: typeof data.publicUrl === 'string' ? data.publicUrl : null,
+    source: data.source === 'admin' || data.source === 'environment' ? data.source : 'none',
+  };
+}
+
+export async function disconnectR2Credentials(): Promise<R2Status> {
+  const response = await fetch('/api/admin/r2/credentials', {
+    method: 'DELETE',
+    headers: await getAdminApiHeaders(),
+  });
+  const data = (await response.json().catch(() => ({}))) as Partial<R2Status> & {
+    error?: string;
+  };
+  if (!response.ok) throw new Error(data.error || 'Unable to disconnect Cloudflare R2.');
+  return {
+    configured: Boolean(data.configured),
+    bucket: typeof data.bucket === 'string' ? data.bucket : null,
+    hasPublicUrl: Boolean(data.hasPublicUrl),
+    publicUrl: typeof data.publicUrl === 'string' ? data.publicUrl : null,
     source: data.source === 'admin' || data.source === 'environment' ? data.source : 'none',
   };
 }
@@ -1043,21 +1092,32 @@ async function indexStorageAsset(params: {
 }
 
 export async function fetchR2Status(): Promise<R2Status> {
+  const unavailable: R2Status = {
+    configured: false,
+    bucket: null,
+    hasPublicUrl: false,
+    publicUrl: null,
+    source: 'none',
+  };
   const user = auth.currentUser;
-  if (!user) {
-    return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
-  }
+  if (!user) return unavailable;
+
   try {
     const idToken = await user.getIdToken();
     const res = await fetch('/api/admin/r2/status', {
       headers: { Authorization: `Bearer ${idToken}` },
     });
-    if (!res.ok) {
-      return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
-    }
-    return (await res.json()) as R2Status;
+    if (!res.ok) return unavailable;
+    const data = (await res.json()) as Partial<R2Status>;
+    return {
+      configured: Boolean(data.configured),
+      bucket: typeof data.bucket === 'string' ? data.bucket : null,
+      hasPublicUrl: Boolean(data.hasPublicUrl),
+      publicUrl: typeof data.publicUrl === 'string' ? data.publicUrl : null,
+      source: data.source === 'admin' || data.source === 'environment' ? data.source : 'none',
+    };
   } catch {
-    return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
+    return unavailable;
   }
 }
 
@@ -1295,7 +1355,7 @@ export async function uploadAdminMediaFile(
   if (shouldUseR2) {
     if (!r2Status?.configured) {
       throw new Error(
-        'Cloudflare R2 is not configured yet. Add R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Settings -> Secrets.'
+        'Connect Cloudflare R2 in Admin Dashboard > Storage before selecting it as the upload destination.'
       );
     }
     const idToken = await user.getIdToken();

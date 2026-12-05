@@ -12,6 +12,16 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
+const configuredDatabaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim();
+const isValidDatabaseId =
+  configuredDatabaseId === '(default)' ||
+  Boolean(configuredDatabaseId && /^[a-z][a-z0-9-]{2,61}[a-z0-9]$/.test(configuredDatabaseId));
+const firestoreDatabaseId = isValidDatabaseId ? configuredDatabaseId! : '(default)';
+
+if (configuredDatabaseId && !isValidDatabaseId) {
+  console.warn('Invalid VITE_FIREBASE_DATABASE_ID; using the default Firestore database.');
+}
+
 const missingFirebaseConfig = Object.entries(firebaseConfig)
   .filter(([, value]) => !value)
   .map(([key]) => key);
@@ -23,7 +33,7 @@ if (missingFirebaseConfig.length > 0) {
 }
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, import.meta.env.VITE_FIREBASE_DATABASE_ID || '(default)');
+export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
@@ -79,12 +89,34 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+let firestoreConnectionUnavailable = false;
+const firestoreConnectionListeners = new Set<() => void>();
+
+export function subscribeToFirestoreConnectionError(listener: () => void): () => void {
+  firestoreConnectionListeners.add(listener);
+  if (firestoreConnectionUnavailable) listener();
+  return () => firestoreConnectionListeners.delete(listener);
+}
+
+export function clearFirestoreConnectionError(): void {
+  firestoreConnectionUnavailable = false;
+}
+
+function reportFirestoreConnectionError(): void {
+  firestoreConnectionUnavailable = true;
+  for (const listener of firestoreConnectionListeners) listener();
+}
+
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    clearFirestoreConnectionError();
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.error(
+        'Cloud Firestore is unreachable. Check that the Firestore API is enabled for this Firebase project and that its web API key is allowed to call firestore.googleapis.com.'
+      );
+      reportFirestoreConnectionError();
     }
   }
 }

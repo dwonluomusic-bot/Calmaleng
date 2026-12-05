@@ -5,7 +5,11 @@ import {
   CatalogItem,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from './data/catalog';
-import { auth } from './firebase';
+import {
+  auth,
+  clearFirestoreConnectionError,
+  subscribeToFirestoreConnectionError,
+} from './firebase';
 import {
   DEFAULT_SITE_APPEARANCE,
   SITE_FONT_PRESETS,
@@ -62,6 +66,7 @@ export default function App() {
 
   // Firestore Collections State
   const [firestoreCatalog, setFirestoreCatalog] = useState<CatalogItem[] | null>(null);
+  const [catalogLoadError, setCatalogLoadError] = useState(false);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allSubscriptions, setAllSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
@@ -72,13 +77,20 @@ export default function App() {
 
   // Subscribe to public Firestore catalog & live Uganda pricing
   useEffect(() => {
+    const unsubscribeConnectionError = subscribeToFirestoreConnectionError(() =>
+      setCatalogLoadError(true)
+    );
     const unsubCatalog = subscribeToCatalog(
-      (items) => {
+      (items, fromCache) => {
         setFirestoreCatalog(items);
+        if (!fromCache) {
+          clearFirestoreConnectionError();
+          setCatalogLoadError(false);
+        }
       },
       () => {
-        // Keep bundled fallback visible if offline or before rules deploy
         setFirestoreCatalog(null);
+        setCatalogLoadError(true);
       }
     );
     const unsubPricing = subscribeToPricing(
@@ -94,6 +106,7 @@ export default function App() {
       () => setSiteAppearance(DEFAULT_SITE_APPEARANCE)
     );
     return () => {
+      unsubscribeConnectionError();
       unsubCatalog();
       unsubPricing();
       unsubAppearance();
@@ -353,6 +366,7 @@ export default function App() {
         onSelectItem={setSelectedItem}
         onResetFilters={handleResetFilters}
         activeLabel={activeLabel}
+        catalogLoadError={catalogLoadError}
       />
 
       <BottomNav

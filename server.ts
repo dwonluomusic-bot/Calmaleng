@@ -175,7 +175,7 @@ function getSupabaseServiceConfig(): { url: string; key: string } | null {
   }
 }
 
-function getPesapalEncryptionKey(): Buffer {
+function getCredentialEncryptionKey(): Buffer {
   const { key } = getSupabaseServiceConfig() || {};
   if (!key) throw new Error('Secure payment credential storage is not configured.');
   return Buffer.from(
@@ -185,7 +185,7 @@ function getPesapalEncryptionKey(): Buffer {
 
 function encryptPesapalCredentials(credentials: PesapalCredentials): string {
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', getPesapalEncryptionKey(), iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getCredentialEncryptionKey(), iv);
   cipher.setAAD(Buffer.from('payment-gateway:pesapal:v1'));
   const encrypted = Buffer.concat([
     cipher.update(JSON.stringify(credentials), 'utf8'),
@@ -211,7 +211,7 @@ function decryptPesapalCredentials(payload: string): PesapalCredentials {
   }
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
-    getPesapalEncryptionKey(),
+    getCredentialEncryptionKey(),
     Buffer.from(value.iv, 'base64')
   );
   decipher.setAAD(Buffer.from('payment-gateway:pesapal:v1'));
@@ -307,40 +307,206 @@ async function savePesapalCredentials(credentials: PesapalCredentials, updatedBy
   };
 }
 
-interface R2Config {
+interface R2Credentials {
   accountId: string;
   accessKeyId: string;
   secretAccessKey: string;
   bucket: string;
-  host: string;
   publicUrl: string | null;
 }
 
-function getR2Config(): R2Config | null {
-  const accountId = process.env.R2_ACCOUNT_ID?.trim() || '';
-  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim() || '';
-  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim() || '';
-  const bucket = process.env.R2_BUCKET_NAME?.trim() || '';
-  const rawPublicUrl = process.env.R2_PUBLIC_URL?.trim() || '';
+interface R2CredentialState {
+  credentials: R2Credentials | null;
+  source: 'admin' | 'environment' | 'none';
+  expiresAt: number;
+}
 
-  if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
-    return null;
-  }
-  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(accountId)) {
-    return null;
-  }
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
-    return null;
-  }
+let cachedR2CredentialState: R2CredentialState | null = null;
 
-  const publicUrl = rawPublicUrl ? validatePaymentBackendUrl(rawPublicUrl) : null;
+function encryptR2Credentials(credentials: R2Credentials): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getCredentialEncryptionKey(), iv);
+  cipher.setAAD(Buffer.from('payment-gateway:cloudflare-r2:v1'));
+  const encrypted = Buffer.concat([
+    cipher.update(JSON.stringify(credentials), 'utf8'),
+    cipher.final(),
+  ]);
+  return JSON.stringify({
+    version: 1,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64'),
+  });
+}
+
+function decryptR2Credentials(payload: string): R2Credentials {
+  const value = JSON.parse(payload) as {
+    version?: number;
+    iv?: string;
+    tag?: string;
+    data?: string;
+  };
+  if (value.version !== 1 || !value.iv || !value.tag || !value.data) {
+    throw new Error('Stored Cloudflare R2 credentials have an unsupported format.');
+  }
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    getCredentialEncryptionKey(),
+    Buffer.from(value.iv, 'base64')
+  );
+  decipher.setAAD(Buffer.from('payment-gateway:cloudflare-r2:v1'));
+  decipher.setAuthTag(Buffer.from(value.tag, 'base64'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(value.data, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
+  const credentials = JSON.parse(decrypted) as Partial<R2Credentials>;
+  if (
+    !credentials.accountId ||
+    !credentials.accessKeyId ||
+    !credentials.secretAccessKey ||
+    !credentials.bucket
+  ) {
+    throw new Error('Stored Cloudflare R2 credentials are incomplete.');
+  }
   return {
-    accountId,
-    accessKeyId,
-    secretAccessKey,
-    bucket,
-    host: `${accountId}.r2.cloudflarestorage.com`,
-    publicUrl,
+    accountId: credentials.accountId,
+    accessKeyId: credentials.accessKeyId,
+    secretAccessKey: credentials.secretAccessKey,
+    bucket: credentials.bucket,
+    publicUrl: credentials.publicUrl || null,
+  };
+}
+
+async function readStoredR2Credentials(): Promise<R2Credentials | null> {
+  const config = getSupabaseServiceConfig();
+  if (!config) return null;
+  const url = new URL('/rest/v1/payment_gateway_secrets', config.url);
+  url.searchParams.set('provider', 'eq.cloudflare-r2');
+  url.searchParams.set('select', 'encrypted_credentials');
+  url.searchParams.set('limit', '1');
+  const response = await fetch(url, {
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) throw new Error('Unable to read secure Cloudflare settings.');
+  const rows = (await response.json()) as Array<{ encrypted_credentials?: string }>;
+  const payload = rows[0]?.encrypted_credentials;
+  return typeof payload === 'string' ? decryptR2Credentials(payload) : null;
+}
+
+async function getR2CredentialState(): Promise<R2CredentialState> {
+  if (cachedR2CredentialState && cachedR2CredentialState.expiresAt > Date.now()) {
+    return cachedR2CredentialState;
+  }
+
+  const envAccountId = process.env.R2_ACCOUNT_ID?.trim() || '';
+  const envAccessKeyId = process.env.R2_ACCESS_KEY_ID?.trim() || '';
+  const envSecretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim() || '';
+  const envBucket = process.env.R2_BUCKET_NAME?.trim() || '';
+  const rawPublicUrl = process.env.R2_PUBLIC_URL?.trim() || '';
+  const envCredentials = envAccountId && envAccessKeyId && envSecretAccessKey && envBucket
+    ? {
+        accountId: envAccountId,
+        accessKeyId: envAccessKeyId,
+        secretAccessKey: envSecretAccessKey,
+        bucket: envBucket,
+        publicUrl: rawPublicUrl ? validatePaymentBackendUrl(rawPublicUrl) : null,
+      }
+    : null;
+
+  try {
+    const adminCredentials = await readStoredR2Credentials();
+    cachedR2CredentialState = {
+      credentials: adminCredentials || envCredentials,
+      source: adminCredentials ? 'admin' : envCredentials ? 'environment' : 'none',
+      expiresAt: Date.now() + 30_000,
+    };
+  } catch {
+    cachedR2CredentialState = {
+      credentials: envCredentials,
+      source: envCredentials ? 'environment' : 'none',
+      expiresAt: Date.now() + 5_000,
+    };
+  }
+  return cachedR2CredentialState;
+}
+
+async function saveR2Credentials(credentials: R2Credentials, updatedBy: string): Promise<void> {
+  const config = getSupabaseServiceConfig();
+  if (!config) throw new Error('Secure Cloudflare credential storage is not configured.');
+  const url = new URL('/rest/v1/payment_gateway_secrets?on_conflict=provider', config.url);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify({
+      provider: 'cloudflare-r2',
+      encrypted_credentials: encryptR2Credentials(credentials),
+      updated_by: updatedBy,
+      updated_at: new Date().toISOString(),
+    }),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) throw new Error('Unable to save Cloudflare credentials securely.');
+  cachedR2CredentialState = {
+    credentials,
+    source: 'admin',
+    expiresAt: Date.now() + 30_000,
+  };
+}
+
+async function deleteStoredR2Credentials(): Promise<void> {
+  const config = getSupabaseServiceConfig();
+  if (!config) throw new Error('Secure Cloudflare credential storage is not configured.');
+  const url = new URL('/rest/v1/payment_gateway_secrets', config.url);
+  url.searchParams.set('provider', 'eq.cloudflare-r2');
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      Prefer: 'return=minimal',
+    },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) throw new Error('Unable to remove stored Cloudflare credentials.');
+  cachedR2CredentialState = null;
+}
+
+interface R2Config extends R2Credentials {
+  host: string;
+  source: 'admin' | 'environment';
+}
+
+function validateR2Credentials(credentials: R2Credentials): boolean {
+  return Boolean(
+    /^[a-zA-Z0-9_-]{8,64}$/.test(credentials.accountId) &&
+    credentials.accessKeyId.length > 0 &&
+    credentials.accessKeyId.length <= 512 &&
+    credentials.secretAccessKey.length > 0 &&
+    credentials.secretAccessKey.length <= 512 &&
+    /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(credentials.bucket) &&
+    (!credentials.publicUrl || validatePaymentBackendUrl(credentials.publicUrl))
+  );
+}
+
+async function getR2Config(): Promise<R2Config | null> {
+  const state = await getR2CredentialState();
+  const credentials = state.credentials;
+  if (!credentials || !validateR2Credentials(credentials)) return null;
+  return {
+    ...credentials,
+    host: `${credentials.accountId}.r2.cloudflarestorage.com`,
+    source: state.source === 'none' ? 'environment' : state.source,
   };
 }
 
@@ -1028,7 +1194,7 @@ export async function createServerApp(withFrontend = false) {
   // Stream or download Cloudflare R2 objects with byte-range support
   app.get('/api/media/r2/*', async (req: Request, res: Response) => {
     try {
-      const config = getR2Config();
+      const config = await getR2Config();
       if (!config) {
         res.status(503).json({ error: 'Cloudflare R2 storage is not configured.' });
         return;
@@ -1121,11 +1287,11 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const config = getR2Config();
+      const config = await getR2Config();
       if (!config) {
         res.status(503).json({
           error:
-            'Cloudflare R2 is not configured. Add R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Settings -> Secrets.',
+            'Cloudflare R2 is not configured. Connect it from Admin Dashboard > Storage.',
         });
         return;
       }
@@ -1254,6 +1420,83 @@ export async function createServerApp(withFrontend = false) {
 
   app.use(express.json());
 
+  app.put('/api/admin/r2/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : '';
+      const accessKeyId = typeof body.accessKeyId === 'string' ? body.accessKeyId.trim() : '';
+      const secretAccessKey = typeof body.secretAccessKey === 'string' ? body.secretAccessKey.trim() : '';
+      const bucket = typeof body.bucket === 'string' ? body.bucket.trim() : '';
+      const rawPublicUrl = typeof body.publicUrl === 'string' ? body.publicUrl.trim() : '';
+      const publicUrl = rawPublicUrl ? validatePaymentBackendUrl(rawPublicUrl) : null;
+      const credentials: R2Credentials = {
+        accountId,
+        accessKeyId,
+        secretAccessKey,
+        bucket,
+        publicUrl,
+      };
+
+      if (
+        !validateR2Credentials(credentials) ||
+        (rawPublicUrl && !publicUrl)
+      ) {
+        res.status(400).json({
+          error: 'Check the Cloudflare account ID, access key, secret, bucket name, and optional HTTPS public URL.',
+        });
+        return;
+      }
+
+      await saveR2Credentials(credentials, authResult.user.uid);
+      const config = await getR2Config();
+      res.json({
+        configured: Boolean(config),
+        bucket: config?.bucket ?? null,
+        hasPublicUrl: Boolean(config?.publicUrl),
+        publicUrl: config?.publicUrl ?? null,
+        source: config?.source ?? 'none',
+      });
+    } catch {
+      res.status(503).json({ error: 'Unable to securely save Cloudflare R2 credentials.' });
+    }
+  });
+
+  app.delete('/api/admin/r2/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      await deleteStoredR2Credentials();
+      const config = await getR2Config();
+      res.json({
+        configured: Boolean(config),
+        bucket: config?.bucket ?? null,
+        hasPublicUrl: Boolean(config?.publicUrl),
+        publicUrl: config?.publicUrl ?? null,
+        source: config?.source ?? 'none',
+      });
+    } catch {
+      res.status(503).json({ error: 'Unable to remove stored Cloudflare R2 credentials.' });
+    }
+  });
+
   app.get('/api/admin/r2/status', async (req: Request, res: Response) => {
     const authResult = await verifyFirebaseToken(req.headers.authorization);
     if (!authResult) {
@@ -1266,12 +1509,13 @@ export async function createServerApp(withFrontend = false) {
       return;
     }
 
-    const config = getR2Config();
+    const config = await getR2Config();
     res.json({
       configured: Boolean(config),
       bucket: config?.bucket ?? null,
       hasPublicUrl: Boolean(config?.publicUrl),
       publicUrl: config?.publicUrl ?? null,
+      source: config?.source ?? 'none',
     });
   });
 
@@ -1288,11 +1532,11 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const config = getR2Config();
+      const config = await getR2Config();
       if (!config) {
         res.status(503).json({
           error:
-            'Cloudflare R2 is not configured. Add R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Settings -> Secrets.',
+            'Cloudflare R2 is not configured. Connect it from Admin Dashboard > Storage.',
         });
         return;
       }
@@ -1359,7 +1603,7 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const config = getR2Config();
+      const config = await getR2Config();
       if (!config) {
         res.json({ configured: false, files: [] });
         return;
@@ -1447,7 +1691,7 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const config = getR2Config();
+      const config = await getR2Config();
       if (!config) {
         res.status(503).json({ error: 'Cloudflare R2 is not configured.' });
         return;

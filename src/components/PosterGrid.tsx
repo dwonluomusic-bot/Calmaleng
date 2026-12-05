@@ -8,6 +8,7 @@ interface PosterGridProps {
   onSelectItem: (item: CatalogItem) => void;
   onResetFilters: () => void;
   activeLabel?: string;
+  catalogLoadError?: boolean;
 }
 
 export function PosterGrid({
@@ -15,26 +16,34 @@ export function PosterGrid({
   onSelectItem,
   onResetFilters,
   activeLabel,
+  catalogLoadError = false,
 }: PosterGridProps) {
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   if (items.length === 0) {
     return (
-      <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 flex flex-col items-center justify-center text-center pb-24">
+      <div
+        role={catalogLoadError ? 'alert' : undefined}
+        className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 flex flex-col items-center justify-center text-center pb-24"
+      >
         <div className="w-12 h-12 rounded-2xl bg-[#161e2c] border border-[#242e42] flex items-center justify-center text-[#7c869a] mb-4">
           <Film className="w-6 h-6" />
         </div>
-        <h2 className="text-base font-semibold text-white">No titles found</h2>
+        <h2 className="text-base font-semibold text-white">
+          {catalogLoadError ? 'Catalog connection unavailable' : 'No titles found'}
+        </h2>
         <p className="text-xs text-[#6d778a] mt-1 max-w-xs">
-          Try a different title, actor, or genre filter to browse the catalog.
+          {catalogLoadError
+            ? 'Cloud Firestore denied this app access. Enable the Firestore API and allow firestore.googleapis.com for this app’s API key, then retry.'
+            : 'Try a different title, actor, or genre filter to browse the catalog.'}
         </p>
         <button
           type="button"
-          onClick={onResetFilters}
+          onClick={catalogLoadError ? () => window.location.reload() : onResetFilters}
           className="mt-5 h-11 px-4 rounded-full bg-[#1a2232] hover:bg-[#232d42] border border-[#2f3541] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          <span>Show all titles</span>
+          <span>{catalogLoadError ? 'Retry connection' : 'Show all titles'}</span>
         </button>
       </div>
     );

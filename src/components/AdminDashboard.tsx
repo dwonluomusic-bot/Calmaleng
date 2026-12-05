@@ -46,6 +46,9 @@ import {
   fetchR2Status,
   fetchR2StorageObjects,
   fetchServerStorageFiles,
+  type R2CredentialInput,
+  disconnectR2Credentials,
+  saveR2Credentials,
   leaveOnlyTheMechanicCatalog,
   listFirebaseStorageObjects,
   R2Status,
@@ -120,6 +123,15 @@ export function AdminDashboard({
   const [isRefreshingStorage, setIsRefreshingStorage] = useState(false);
   const [storageFallbackNotice, setStorageFallbackNotice] = useState<string | null>(null);
   const [r2Status, setR2Status] = useState<R2Status | null>(null);
+  const [r2CredentialDraft, setR2CredentialDraft] = useState<R2CredentialInput>({
+    accountId: '',
+    accessKeyId: '',
+    secretAccessKey: '',
+    bucket: '',
+    publicUrl: '',
+  });
+  const [r2Notice, setR2Notice] = useState<string | null>(null);
+  const [confirmDisconnectR2, setConfirmDisconnectR2] = useState(false);
   const [uploadBackendChoice, setUploadBackendChoice] = useState<'auto' | 'r2' | 'firebase'>('auto');
   const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
   const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
@@ -268,8 +280,10 @@ export function AdminDashboard({
       ]);
       setR2Status(status);
       setDiscoveredStorage([...r2Items, ...cloudItems, ...serverItems]);
-    } catch {
-      // Non-fatal; Firestore index still renders
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : 'Unable to refresh storage discovery.'
+      );
     } finally {
       setIsRefreshingStorage(false);
     }
@@ -546,6 +560,39 @@ export function AdminDashboard({
       setPesapalKeyDraft('');
       setPesapalSecretDraft('');
       setPaymentNotice('Pesapal API keys saved securely. The secret is never shown again.');
+    });
+  };
+
+  const handleSaveR2Credentials = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorBanner(null);
+    setR2Notice(null);
+    await runAction('Encrypting and saving Cloudflare credentials...', async () => {
+      const status = await saveR2Credentials(r2CredentialDraft);
+      setR2Status(status);
+      setR2CredentialDraft({
+        accountId: '',
+        accessKeyId: '',
+        secretAccessKey: '',
+        bucket: '',
+        publicUrl: '',
+      });
+      setR2Notice('Cloudflare R2 is connected. Credentials are encrypted and never shown again.');
+    });
+  };
+
+  const handleDisconnectR2 = async () => {
+    setErrorBanner(null);
+    setR2Notice(null);
+    await runAction('Disconnecting admin Cloudflare credentials...', async () => {
+      const status = await disconnectR2Credentials();
+      setR2Status(status);
+      setConfirmDisconnectR2(false);
+      setR2Notice(
+        status.source === 'environment'
+          ? 'Saved admin credentials removed. Cloudflare R2 remains connected through environment configuration.'
+          : 'Cloudflare R2 admin connection removed.'
+      );
     });
   };
 
@@ -1056,14 +1103,14 @@ export function AdminDashboard({
                     <p className="text-xs sm:text-sm font-semibold text-white">
                       {r2Status?.configured
                         ? `Cloudflare R2 Object Storage · ${r2Status.bucket}`
-                        : 'Cloudflare R2 Object Storage Ready'}
+                        : 'Cloudflare R2 Not Connected'}
                     </p>
                     <p className="text-[11px] text-[#8e98ad] mt-0.5">
                       {r2Status?.configured
                         ? r2Status.hasPublicUrl
                           ? `Serving direct public CDN links via ${r2Status.publicUrl}`
                           : 'Streaming & downloading via signed R2 byte-range proxy (/api/media/r2)'
-                        : 'Add R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Settings -> Secrets to route uploads to Cloudflare R2 (optional R2_PUBLIC_URL for custom CDN).'}
+                        : 'Connect your Cloudflare R2 account below to use it for durable media uploads.'}
                     </p>
                   </div>
                 </div>
@@ -1091,6 +1138,133 @@ export function AdminDashboard({
                   ))}
                 </div>
               </div>
+
+              {r2Notice && (
+                <p role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#6ee7b7]">
+                  {r2Notice}
+                </p>
+              )}
+
+              <form
+                onSubmit={handleSaveR2Credentials}
+                className="rounded-xl bg-[#131a26] border border-[#1f293b] p-4 sm:p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-white">Connect Cloudflare R2</h2>
+                    <p className="text-[11px] text-[#8e98ad] mt-1">
+                      Add or rotate the bucket credentials used by admin uploads. Values are encrypted server-side and never sent back to the browser.
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-[#2a364d] bg-[#0f1622] px-2.5 py-1 text-[10px] text-[#b7c0d1]">
+                    {r2Status?.source === 'admin'
+                      ? 'Admin connection active'
+                      : r2Status?.source === 'environment'
+                      ? 'Environment connection active'
+                      : 'Not connected'}
+                  </span>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-xs font-medium text-[#b7c0d1]">
+                    <span>Cloudflare account ID</span>
+                    <input
+                      required
+                      maxLength={64}
+                      autoComplete="off"
+                      value={r2CredentialDraft.accountId}
+                      onChange={(event) => setR2CredentialDraft((draft) => ({ ...draft, accountId: event.target.value }))}
+                      className="w-full h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    />
+                  </label>
+                  <label className="space-y-1.5 text-xs font-medium text-[#b7c0d1]">
+                    <span>R2 bucket name</span>
+                    <input
+                      required
+                      maxLength={64}
+                      autoComplete="off"
+                      value={r2CredentialDraft.bucket}
+                      onChange={(event) => setR2CredentialDraft((draft) => ({ ...draft, bucket: event.target.value }))}
+                      className="w-full h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    />
+                  </label>
+                  <label className="space-y-1.5 text-xs font-medium text-[#b7c0d1]">
+                    <span>R2 access key ID</span>
+                    <input
+                      required
+                      type="password"
+                      maxLength={512}
+                      autoComplete="new-password"
+                      value={r2CredentialDraft.accessKeyId}
+                      onChange={(event) => setR2CredentialDraft((draft) => ({ ...draft, accessKeyId: event.target.value }))}
+                      className="w-full h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    />
+                  </label>
+                  <label className="space-y-1.5 text-xs font-medium text-[#b7c0d1]">
+                    <span>R2 secret access key</span>
+                    <input
+                      required
+                      type="password"
+                      maxLength={512}
+                      autoComplete="new-password"
+                      value={r2CredentialDraft.secretAccessKey}
+                      onChange={(event) => setR2CredentialDraft((draft) => ({ ...draft, secretAccessKey: event.target.value }))}
+                      className="w-full h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    />
+                  </label>
+                  <label className="sm:col-span-2 space-y-1.5 text-xs font-medium text-[#b7c0d1]">
+                    <span>Public CDN base URL (optional)</span>
+                    <input
+                      type="url"
+                      maxLength={500}
+                      placeholder="https://media.example.com"
+                      value={r2CredentialDraft.publicUrl}
+                      onChange={(event) => setR2CredentialDraft((draft) => ({ ...draft, publicUrl: event.target.value }))}
+                      className="w-full h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f293b] pt-3">
+                  <div className="flex items-center gap-2">
+                    {r2Status?.source === 'admin' && (
+                      confirmDisconnectR2 ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleDisconnectR2()}
+                            className="h-9 px-3 rounded-lg bg-[#dc2626] text-white text-xs font-semibold"
+                          >
+                            Confirm disconnect
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDisconnectR2(false)}
+                            className="h-9 px-3 rounded-lg bg-[#182131] border border-[#2a364d] text-[#b7c0d1] text-xs"
+                          >
+                            Keep connected
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDisconnectR2(true)}
+                          className="h-9 px-3 rounded-lg bg-[#25171c] border border-[#59262f] text-[#fca5a5] text-xs font-medium"
+                        >
+                          Disconnect
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={Boolean(busyMessage)}
+                    className="h-10 px-4 rounded-full bg-[#fb954d] text-white text-xs font-semibold disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {busyMessage?.includes('Cloudflare') ? 'Saving securely…' : 'Connect / Save R2'}
+                  </button>
+                </div>
+              </form>
 
               {storageFallbackNotice && (
                 <div className="p-3.5 rounded-xl bg-[#241c13] border border-[#fb954d]/40 text-xs text-[#fde68a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
