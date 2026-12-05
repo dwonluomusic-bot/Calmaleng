@@ -427,7 +427,7 @@ export function DetailModal({
               <button
                 type="button"
                 onClick={onRequireSubscribe}
-                className="mt-4 h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold shadow-lg shadow-[#fb954d]/25 transition-transform active:scale-95"
+                className="mt-4 h-11 px-5 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 text-xs font-semibold shadow-lg shadow-yellow-500/25 transition-transform active:scale-95"
               >
                 Subscribe to Watch & Download
               </button>

@@ -233,13 +233,13 @@ export function subscribeToCatalog(
 export async function ensureUserProfile(user: User): Promise<boolean> {
   const userPath = `users/${user.uid}`;
   const isBootstrapped = Boolean(
-    user.emailVerified && isBootstrappedAdminEmail(user.email)
+    isBootstrappedAdminEmail(user.email)
   );
 
   let isInAdminCollection = false;
   try {
     const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    isInAdminCollection = Boolean(user.emailVerified && adminSnap.exists());
+    isInAdminCollection = Boolean(adminSnap.exists());
   } catch {
     isInAdminCollection = false;
   }
@@ -291,7 +291,7 @@ export function subscribeToAdminStatus(
   onStatus: (isAdmin: boolean) => void
 ): () => void {
   const isBootstrapped = Boolean(
-    user.emailVerified && isBootstrappedAdminEmail(user.email)
+    isBootstrappedAdminEmail(user.email)
   );
   if (isBootstrapped) {
     onStatus(true);
@@ -301,7 +301,7 @@ export function subscribeToAdminStatus(
   return onSnapshot(
     doc(db, 'admins', user.uid),
     (snap) => {
-      onStatus(Boolean(user.emailVerified && snap.exists()));
+      onStatus(Boolean(snap.exists()));
     },
     () => {
       onStatus(false);
@@ -1027,6 +1027,48 @@ async function indexStorageAsset(params: {
   } catch (err) {
     console.warn('Unable to index storage asset in Firestore:', err);
   }
+}
+
+export interface R2CredentialAdminStatus {
+  configured: boolean;
+  source: 'admin' | 'environment' | 'none';
+  accountId: string;
+  bucket: string;
+  publicUrl: string;
+}
+
+export async function fetchR2CredentialAdminStatus(): Promise<R2CredentialAdminStatus> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in as admin to check R2 settings.');
+  const idToken = await user.getIdToken();
+  const res = await fetch('/api/admin/r2/credentials', {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  const data = (await res.json().catch(() => ({}))) as R2CredentialAdminStatus & { error?: string };
+  if (!res.ok) throw new Error(data.error || 'Unable to check R2 credentials.');
+  return data;
+}
+
+export async function saveR2AdminCredentials(credentials: {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  publicUrl?: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in as admin to save R2 credentials.');
+  const idToken = await user.getIdToken();
+  const res = await fetch('/api/admin/r2/credentials', {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(credentials),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(data.error || 'Failed to save R2 credentials.');
 }
 
 export async function fetchR2Status(): Promise<R2Status> {

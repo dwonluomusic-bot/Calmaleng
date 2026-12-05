@@ -246,12 +246,29 @@ interface R2Config {
   publicUrl: string | null;
 }
 
+const R2_CREDENTIALS_FILE = path.resolve(UPLOADS_DIR, 'r2-credentials.json');
+
+function loadAdminR2Credentials(): { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string; publicUrl: string } | null {
+  try {
+    if (fs.existsSync(R2_CREDENTIALS_FILE)) {
+      const data = JSON.parse(fs.readFileSync(R2_CREDENTIALS_FILE, 'utf8'));
+      if (data?.accountId && data?.accessKeyId && data?.secretAccessKey && data?.bucket) {
+        return data;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 function getR2Config(): R2Config | null {
-  const accountId = process.env.R2_ACCOUNT_ID?.trim() || '';
-  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim() || '';
-  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim() || '';
-  const bucket = process.env.R2_BUCKET_NAME?.trim() || '';
-  const rawPublicUrl = process.env.R2_PUBLIC_URL?.trim() || '';
+  const adminCreds = loadAdminR2Credentials();
+  const accountId = adminCreds?.accountId || process.env.R2_ACCOUNT_ID?.trim() || '';
+  const accessKeyId = adminCreds?.accessKeyId || process.env.R2_ACCESS_KEY_ID?.trim() || '';
+  const secretAccessKey = adminCreds?.secretAccessKey || process.env.R2_SECRET_ACCESS_KEY?.trim() || '';
+  const bucket = adminCreds?.bucket || process.env.R2_BUCKET_NAME?.trim() || '';
+  const rawPublicUrl = adminCreds?.publicUrl || process.env.R2_PUBLIC_URL?.trim() || '';
 
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
     return null;
@@ -1183,6 +1200,121 @@ export async function createServerApp(withFrontend = false) {
   });
 
   app.use(express.json());
+
+  app.get('/api/admin/r2/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const adminCreds = loadAdminR2Credentials();
+      const hasEnv = Boolean(
+        process.env.R2_ACCOUNT_ID &&
+        process.env.R2_ACCESS_KEY_ID &&
+        process.env.R2_SECRET_ACCESS_KEY &&
+        process.env.R2_BUCKET_NAME
+      );
+
+      res.json({
+        configured: Boolean(adminCreds || hasEnv),
+        source: adminCreds ? 'admin' : hasEnv ? 'environment' : 'none',
+        accountId: adminCreds?.accountId || process.env.R2_ACCOUNT_ID || '',
+        bucket: adminCreds?.bucket || process.env.R2_BUCKET_NAME || '',
+        publicUrl: adminCreds?.publicUrl || process.env.R2_PUBLIC_URL || '',
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to check R2 credentials.' });
+    }
+  });
+
+  app.put('/api/admin/r2/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req.headers.authorization);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        accountId?: unknown;
+        accessKeyId?: unknown;
+        secretAccessKey?: unknown;
+        bucket?: unknown;
+        publicUrl?: unknown;
+      };
+
+      const accountId = String(body.accountId || '').trim();
+      const accessKeyId = String(body.accessKeyId || '').trim();
+      const secretAccessKey = String(body.secretAccessKey || '').trim();
+      const bucket = String(body.bucket || '').trim();
+      const publicUrl = String(body.publicUrl || '').trim();
+
+      if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
+        res.status(400).json({ error: 'Account ID, Access Key ID, Secret Access Key, and Bucket Name are required.' });
+        return;
+      }
+      if (!/^[a-zA-Z0-9_-]{8,64}$/.test(accountId)) {
+        res.status(400).json({ error: 'Invalid Cloudflare Account ID format.' });
+        return;
+      }
+      if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
+        res.status(400).json({ error: 'Invalid R2 bucket name format.' });
+        return;
+      }
+
+      const testConfig: R2Config = {
+        accountId,
+        accessKeyId,
+        secretAccessKey,
+        bucket,
+        host: `${accountId}.r2.cloudflarestorage.com`,
+        publicUrl: publicUrl ? validatePaymentBackendUrl(publicUrl) : null,
+      };
+
+      const signed = buildR2SignedHeaders({
+        config: testConfig,
+        method: 'GET',
+        query: { 'list-type': '2', 'max-keys': '1' },
+      });
+
+      const testRes = await fetch(signed.url, { headers: signed.headers });
+      if (!testRes.ok && testRes.status !== 403) {
+        const errText = await testRes.text().catch(() => '');
+        res.status(400).json({
+          error: `R2 credential test failed (${testRes.status})${errText ? `: ${errText.slice(0, 120)}` : ''}. Verify your Account ID, Access Key, and Secret Key.`,
+        });
+        return;
+      }
+
+      const payload = {
+        accountId,
+        accessKeyId,
+        secretAccessKey,
+        bucket,
+        publicUrl: testConfig.publicUrl,
+        updatedAt: new Date().toISOString(),
+      };
+
+      fs.writeFileSync(R2_CREDENTIALS_FILE, JSON.stringify(payload, null, 2), 'utf8');
+
+      res.json({ saved: true, configured: true, source: 'admin' });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to save R2 credentials.';
+      res.status(500).json({ error: message });
+    }
+  });
 
   app.get('/api/admin/r2/status', async (req: Request, res: Response) => {
     const authResult = await verifyFirebaseToken(req.headers.authorization);

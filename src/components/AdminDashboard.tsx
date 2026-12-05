@@ -39,12 +39,15 @@ import {
   DEFAULT_UGANDA_PRICES,
   deleteCatalogItem,
   deleteStorageAsset,
+  fetchR2CredentialAdminStatus,
   fetchR2Status,
   fetchR2StorageObjects,
   fetchServerStorageFiles,
   leaveOnlyTheMechanicCatalog,
   listFirebaseStorageObjects,
+  R2CredentialAdminStatus,
   R2Status,
+  saveR2AdminCredentials,
   StorageAssetRecord,
   SubscriptionRecord,
   UgandaPlanId,
@@ -146,6 +149,43 @@ export function AdminDashboard({
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
   const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesapal');
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({});
+
+  const [r2AdminStatus, setR2AdminStatus] = useState<R2CredentialAdminStatus | null>(null);
+  const [r2Draft, setR2Draft] = useState({
+    accountId: '',
+    accessKeyId: '',
+    secretAccessKey: '',
+    bucket: '',
+    publicUrl: '',
+  });
+  const [r2Notice, setR2Notice] = useState<string | null>(null);
+
+  const refreshR2Credentials = async () => {
+    try {
+      const status = await fetchR2CredentialAdminStatus();
+      setR2AdminStatus(status);
+      setR2Draft({
+        accountId: status.accountId || '',
+        accessKeyId: '',
+        secretAccessKey: '',
+        bucket: status.bucket || '',
+        publicUrl: status.publicUrl || '',
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveR2Credentials = async (e: FormEvent) => {
+    e.preventDefault();
+    setR2Notice(null);
+    await runAction('Testing and saving Cloudflare R2 credentials...', async () => {
+      await saveR2AdminCredentials(r2Draft);
+      await refreshR2Credentials();
+      await refreshStorageDiscovery();
+      setR2Notice('Cloudflare R2 credentials validated and saved successfully.');
+    });
+  };
 
   useEffect(() => {
     setPriceDrafts({
@@ -500,6 +540,7 @@ export function AdminDashboard({
       void refreshGatewayStatus().catch((err) => {
         setErrorBanner(err instanceof Error ? err.message : 'Unable to load gateway settings.');
       });
+      void refreshR2Credentials().catch(() => {});
     }
   };
 
@@ -557,7 +598,7 @@ export function AdminDashboard({
               }}
               alt="Wanluo Movies logo"
               decoding="async"
-              className="h-12 w-12 shrink-0 rounded-lg object-contain"
+              className="h-12 w-12 shrink-0 object-contain mix-blend-screen bg-transparent"
             />
             <div className="min-w-0">
               <p className="font-display text-base font-black uppercase tracking-tight truncate">
@@ -1718,6 +1759,112 @@ export function AdminDashboard({
           {section === 'settings' && (
             <div className="max-w-4xl space-y-6">
               <SiteAppearancePanel settings={siteAppearance} onSave={onSaveSiteAppearance} />
+
+              <section className="border-t border-[#1f293b] pt-6 space-y-5" aria-labelledby="r2-heading">
+                <div>
+                  <h2 id="r2-heading" className="text-base font-semibold text-white">Cloudflare R2 Storage</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
+                    Configure your Cloudflare R2 bucket credentials to store videos and posters in your own R2 object storage with automatic server proxy routing.
+                  </p>
+                </div>
+
+                {r2Notice && (
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#6ee7b7]">
+                    {r2Notice}
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveR2Credentials} className="rounded-xl border border-[#1f293b] bg-[#131a26] p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-white">R2 Bucket Credentials</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
+                        Saving tests connection against your R2 bucket before saving.
+                      </p>
+                    </div>
+                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${r2AdminStatus?.configured ? 'border-[#2a5440] text-[#6ee7b7]' : 'border-[#2a364d] text-[#8e98ad]'}`}>
+                      {r2AdminStatus?.configured ? `Configured (${r2AdminStatus.source})` : 'Not configured'}
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label htmlFor="r2-account-id" className="text-xs font-medium text-white">Cloudflare Account ID</label>
+                      <input
+                        id="r2-account-id"
+                        type="text"
+                        required
+                        value={r2Draft.accountId}
+                        onChange={(e) => setR2Draft((curr) => ({ ...curr, accountId: e.target.value }))}
+                        placeholder="e.g. 123456789abcdef..."
+                        className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="r2-bucket-name" className="text-xs font-medium text-white">Bucket Name</label>
+                      <input
+                        id="r2-bucket-name"
+                        type="text"
+                        required
+                        value={r2Draft.bucket}
+                        onChange={(e) => setR2Draft((curr) => ({ ...curr, bucket: e.target.value }))}
+                        placeholder="e.g. wanluo-media"
+                        className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="r2-access-key" className="text-xs font-medium text-white">Access Key ID</label>
+                      <input
+                        id="r2-access-key"
+                        type="text"
+                        required
+                        value={r2Draft.accessKeyId}
+                        onChange={(e) => setR2Draft((curr) => ({ ...curr, accessKeyId: e.target.value }))}
+                        placeholder={r2AdminStatus?.configured ? 'Enter new access key to update' : 'R2 Access Key ID'}
+                        className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="r2-secret-key" className="text-xs font-medium text-white">Secret Access Key</label>
+                      <input
+                        id="r2-secret-key"
+                        type="password"
+                        required
+                        value={r2Draft.secretAccessKey}
+                        onChange={(e) => setR2Draft((curr) => ({ ...curr, secretAccessKey: e.target.value }))}
+                        placeholder={r2AdminStatus?.configured ? 'Enter new secret key to update' : 'R2 Secret Access Key'}
+                        className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label htmlFor="r2-public-url" className="text-xs font-medium text-white">Public CDN Domain URL (Optional)</label>
+                      <input
+                        id="r2-public-url"
+                        type="url"
+                        value={r2Draft.publicUrl}
+                        onChange={(e) => setR2Draft((curr) => ({ ...curr, publicUrl: e.target.value }))}
+                        placeholder="e.g. https://cdn.wanluomovies.com"
+                        className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end border-t border-[#1f293b] pt-3">
+                    <button
+                      type="submit"
+                      disabled={Boolean(busyMessage)}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 px-4 text-xs font-semibold text-gray-950 disabled:opacity-60"
+                    >
+                      <Check className="h-4 w-4" />
+                      Test and Save R2 Storage
+                    </button>
+                  </div>
+                </form>
+              </section>
 
               <section className="border-t border-[#1f293b] pt-6 space-y-5" aria-labelledby="gateway-heading">
                 <div>

@@ -41,7 +41,7 @@ export function Header({
             }}
             alt="WANLUOMOVIES logo"
             decoding="async"
-            className="h-16 w-16 shrink-0 rounded-lg object-contain"
+            className="h-16 w-16 shrink-0 object-contain mix-blend-screen bg-transparent"
           />
         </button>
 
@@ -93,10 +93,10 @@ export function Header({
           <button
             type="button"
             onClick={onSubscribeClick}
-            className={`h-9 sm:h-10 px-2.5 sm:px-4 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1] ${
+            className={`h-9 sm:h-10 px-2.5 sm:px-4 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 ${
               isSubscribed
                 ? 'bg-[#1a2b23] text-[#6ee7b7] border border-[#2c5e44]'
-                : 'bg-gradient-to-b from-[#00e2a1] to-[#00c8d7] hover:from-[#00f0b1] hover:to-[#00e2a1] text-white shadow-sm shadow-[#00c8d7]/20'
+                : 'bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 shadow-sm shadow-yellow-500/20'
             }`}
           >
             {isSubscribed && <Check className="w-3 h-3" aria-hidden="true" />}

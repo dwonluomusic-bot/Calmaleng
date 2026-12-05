@@ -384,7 +384,7 @@ export function SubscribeModal({
               type="button"
               disabled={isLoading || isGatewayLoading || !activeGateway}
               onClick={() => void handleStartGatewayCheckout()}
-              className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] disabled:opacity-70 text-white text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
+              className="w-full h-11 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
             >
               {isLoading
                 ? 'Starting secure checkout…'
