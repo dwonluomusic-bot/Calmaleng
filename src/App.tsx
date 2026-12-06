@@ -693,7 +693,7 @@ export default function App() {
       )}
       {showSplashAd && (
         <SplashAdOverlay
-          durationSeconds={10}
+          durationSeconds={6}
           onFinish={() => setShowSplashAd(false)}
         />
       )}
