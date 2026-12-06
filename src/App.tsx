@@ -301,7 +301,10 @@ export default function App() {
   }, [authReady, currentUser, isAdmin, firestoreCatalog]);
 
   const catalogItems = useMemo(() => {
-    const base = firestoreCatalog ?? CATALOG_ITEMS;
+    const retiredSet = new Set(RETIRED_DEFAULT_CATALOG_IDS);
+    const base = (firestoreCatalog ?? CATALOG_ITEMS).filter(
+      (item) => !retiredSet.has(item.id)
+    );
     const existingIds = new Set(base.map((item) => item.id));
     const existingTitles = new Set(base.map((item) => item.title.trim().toUpperCase()));
     const dismissedSongs = new Set(dismissedDefaultSongIds);
@@ -644,11 +647,14 @@ export default function App() {
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
+        isSplashAdOpen={showSplashAd}
       />
 
       {showInstallBanner && (
         <PWAInstallButton
           variant="banner"
+          autoCycle
+          cyclePaused={showSplashAd}
           onDismiss={() => setShowInstallBanner(false)}
         />
       )}

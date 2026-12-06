@@ -14,6 +14,7 @@ interface HeaderProps {
   isSubscribed: boolean;
   isAdmin: boolean;
   userEmail: string | null;
+  isSplashAdOpen?: boolean;
 }
 
 export function Header({
@@ -27,6 +28,7 @@ export function Header({
   isSubscribed,
   isAdmin,
   userEmail,
+  isSplashAdOpen = false,
 }: HeaderProps) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -78,7 +80,11 @@ export function Header({
 
         {/* Primary Action Controls */}
         <div className="order-2 ml-auto flex items-center gap-2 sm:gap-2.5 shrink-0">
-          <PWAInstallButton variant="header" />
+          <PWAInstallButton
+            variant="header"
+            autoCycle
+            cyclePaused={isSplashAdOpen}
+          />
           <button
             type="button"
             onClick={onUploadClick}

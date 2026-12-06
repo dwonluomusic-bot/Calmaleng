@@ -1,25 +1,48 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Share, Smartphone, Tablet, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+
+const GET_APP_VISIBLE_MS = 6000;
+const GET_APP_HIDDEN_MS = 10000;
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'card';
   onDismiss?: () => void;
+  autoCycle?: boolean;
+  cyclePaused?: boolean;
 }
 
 export function PWAInstallButton({
   variant = 'header',
   onDismiss,
+  autoCycle = false,
+  cyclePaused = false,
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [guideTab, setGuideTab] = useState<'android' | 'ios'>(() =>
     isIOS ? 'ios' : 'android'
   );
+  const [isCycleVisible, setIsCycleVisible] = useState(true);
+
+  useEffect(() => {
+    if (!autoCycle || isInstalled || cyclePaused || showGuideModal) {
+      return;
+    }
+
+    const delayMs = isCycleVisible ? GET_APP_VISIBLE_MS : GET_APP_HIDDEN_MS;
+    const timer = window.setTimeout(() => {
+      setIsCycleVisible((prev) => !prev);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [autoCycle, isInstalled, cyclePaused, showGuideModal, isCycleVisible]);
 
   if (isInstalled) {
     return null;
   }
+
+  const isTriggerVisible = !autoCycle || isCycleVisible || showGuideModal;
 
   const handleInstallAction = async () => {
     if (isInstallable) {
@@ -38,7 +61,7 @@ export function PWAInstallButton({
 
   return (
     <>
-      {variant === 'header' && (
+      {isTriggerVisible && variant === 'header' && (
         <button
           type="button"
           onClick={() => void handleInstallAction()}
@@ -51,7 +74,7 @@ export function PWAInstallButton({
         </button>
       )}
 
-      {variant === 'banner' && (
+      {isTriggerVisible && variant === 'banner' && (
         <div className="sm:hidden border-b border-white/10 bg-[#0d141d] px-3 py-2">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -93,7 +116,7 @@ export function PWAInstallButton({
         </div>
       )}
 
-      {variant === 'card' && (
+      {isTriggerVisible && variant === 'card' && (
         <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#00e2a1]/30 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img

@@ -248,7 +248,7 @@ export function AdminDashboard({
   const [isRefreshingStorage, setIsRefreshingStorage] = useState(false);
   const [storageFallbackNotice, setStorageFallbackNotice] = useState<string | null>(null);
   const [r2Status, setR2Status] = useState<R2Status | null>(null);
-  const [uploadBackendChoice, setUploadBackendChoice] = useState<'auto' | 'r2' | 'firebase' | 'drive'>('auto');
+  const [uploadBackendChoice, setUploadBackendChoice] = useState<'auto' | 'r2' | 'firebase' | 'drive'>('r2');
   const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
   const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
   const [confirmDeleteSubscriptionId, setConfirmDeleteSubscriptionId] = useState<string | null>(null);
@@ -528,7 +528,7 @@ export function AdminDashboard({
     setDriveNextPageToken(null);
     setDriveError(null);
     if (uploadBackendChoice === 'drive') {
-      setUploadBackendChoice('auto');
+      setUploadBackendChoice('r2');
     }
   };
 
@@ -1722,8 +1722,8 @@ export function AdminDashboard({
                 <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0d131d] border border-[#1f293b] self-start shrink-0">
                   {(
                     [
-                      { id: 'auto', label: r2Status?.configured ? 'Auto (R2)' : 'Auto' },
                       { id: 'r2', label: 'Cloudflare R2' },
+                      { id: 'auto', label: r2Status?.configured ? 'Auto (R2)' : 'Auto' },
                       { id: 'firebase', label: 'Firebase' },
                       { id: 'drive', label: 'Google Drive' },
                     ] as const
