@@ -8,6 +8,7 @@ import {
   startPaymentGatewayCheckout,
   verifyPaymentGatewayCheckout,
   type CheckoutPlanId,
+  type ClientSplitPaymentProgress,
 } from '../services/paymentGatewayService';
 
 interface PlanOption {
@@ -23,6 +24,7 @@ export interface ConfirmedCustomPaymentReceipt {
   currency: string;
   planLabel: string;
   paymentId: string;
+  completedPaymentIds?: string[];
 }
 
 export interface AutoStartCheckoutDraft {
@@ -204,11 +206,26 @@ export function SubscribeModal({
   const [error, setError] = useState('');
   const [orderToken, setOrderToken] = useState<string | null>(null);
   const [providerReference, setProviderReference] = useState<string | undefined>(undefined);
+  const [splitProgress, setSplitProgress] = useState<ClientSplitPaymentProgress | null>(null);
+  const [isAdvancingSplit, setIsAdvancingSplit] = useState(false);
   const pollControllerRef = useRef<AbortController | null>(null);
+  const pollOrderTokenRef = useRef<string | null>(null);
+  const splitTokenRef = useRef<string | null>(null);
+  const activePlanIdRef = useRef<CheckoutPlanId>('all-movies');
+  const phoneRef = useRef(phone);
+  const networkRef = useRef(network);
+  const activeGatewayRef = useRef(activeGateway);
+  phoneRef.current = phone;
+  networkRef.current = network;
+  activeGatewayRef.current = activeGateway;
 
   const clearPendingCheckoutState = useCallback(() => {
     pollControllerRef.current?.abort();
     pollControllerRef.current = null;
+    pollOrderTokenRef.current = null;
+    splitTokenRef.current = null;
+    setSplitProgress(null);
+    setIsAdvancingSplit(false);
     setCheckoutUrl(null);
     setIsIframeLoaded(false);
     setIsWaitingForPayment(false);
@@ -297,20 +314,86 @@ export function SubscribeModal({
       reference: string | undefined,
       signal: AbortSignal
     ): Promise<boolean> => {
-      const result = await verifyPaymentGatewayCheckout(token, reference);
+      const result = await verifyPaymentGatewayCheckout(
+        token,
+        reference,
+        splitTokenRef.current || undefined
+      );
       if (signal.aborted) return false;
       if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
+        if (result.isSplitPayment && !result.splitComplete && result.nextSplitToken) {
+          pollControllerRef.current?.abort();
+          pollControllerRef.current = null;
+          pollOrderTokenRef.current = null;
+          splitTokenRef.current = result.nextSplitToken;
+          setSplitProgress(result.splitProgress || null);
+          setIsAdvancingSplit(true);
+          setError('');
+
+          try {
+            const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
+              splitToken: result.nextSplitToken,
+              phone: phoneRef.current.trim() || undefined,
+              network: activeGatewayRef.current?.networks.length ? networkRef.current : undefined,
+            });
+            const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
+            splitTokenRef.current = resolvedSplitToken;
+            setSplitProgress(nextPayment.splitProgress || result.splitProgress || null);
+            setProviderReference(nextPayment.providerReference);
+            setOrderToken(nextPayment.orderToken);
+
+            if (nextPayment.mode === 'redirect' && nextPayment.redirectUrl) {
+              setCheckoutUrl(nextPayment.redirectUrl);
+              setIsIframeLoaded(false);
+              setIsWaitingForPayment(false);
+              window.sessionStorage.setItem(
+                'calmaleng-pending-payment',
+                JSON.stringify({
+                  token: nextPayment.orderToken,
+                  providerReference: nextPayment.providerReference,
+                  phone: phoneRef.current.trim(),
+                  redirectUrl: nextPayment.redirectUrl,
+                })
+              );
+            } else {
+              setCheckoutUrl(null);
+              setIsWaitingForPayment(true);
+              window.sessionStorage.setItem(
+                'calmaleng-pending-payment',
+                JSON.stringify({
+                  token: nextPayment.orderToken,
+                  providerReference: nextPayment.providerReference,
+                  phone: phoneRef.current.trim(),
+                })
+              );
+            }
+          } catch (err) {
+            const paidSoFar = result.splitProgress?.paidAmount ?? 0;
+            const totalTarget = result.splitProgress?.totalAmount ?? result.totalAmount ?? 0;
+            const ccy = result.currency || customCurrency || 'UGX';
+            const reason = err instanceof Error ? err.message : 'Unable to start the next installment.';
+            setError(
+              `Paid ${formatAmountText(paidSoFar)} of ${formatAmountText(totalTarget)} ${ccy}. ${reason}`
+            );
+          } finally {
+            setIsAdvancingSplit(false);
+          }
+          return true;
+        }
+
+        const finalAmount = result.totalAmount ?? result.amount;
         if (result.planId === 'custom-amount') {
           clearPendingCheckoutState();
           setConfirmedReceipt({
-            amount: result.amount,
+            amount: finalAmount,
             currency: result.currency || customCurrency || 'UGX',
             planLabel: result.planLabel,
             paymentId: result.paymentId,
+            completedPaymentIds: result.completedPaymentIds,
           });
           return true;
         }
-        await onActivate(result.planId, result.planLabel, result.amount, result.paymentId, {
+        await onActivate(result.planId, result.planLabel, finalAmount, result.paymentId, {
           movieId: result.movieId ?? undefined,
           movieTitle: result.movieTitle ?? undefined,
         });
@@ -333,6 +416,7 @@ export function SubscribeModal({
       const controller = new AbortController();
       pollControllerRef.current?.abort();
       pollControllerRef.current = controller;
+      pollOrderTokenRef.current = token;
       void (async () => {
         while (!controller.signal.aborted) {
           try {
@@ -362,15 +446,17 @@ export function SubscribeModal({
     if (!isOpen) {
       pollControllerRef.current?.abort();
       pollControllerRef.current = null;
+      pollOrderTokenRef.current = null;
       setError('');
       return;
     }
-    if ((checkoutUrl || isWaitingForPayment) && orderToken && !pollControllerRef.current) {
+    if ((checkoutUrl || isWaitingForPayment) && orderToken && pollOrderTokenRef.current !== orderToken) {
       startPollingStatus(orderToken, providerReference);
     }
     return () => {
       pollControllerRef.current?.abort();
       pollControllerRef.current = null;
+      pollOrderTokenRef.current = null;
     };
   }, [isOpen, checkoutUrl, isWaitingForPayment, orderToken, providerReference, startPollingStatus]);
 
@@ -443,6 +529,10 @@ export function SubscribeModal({
         });
       }
 
+      activePlanIdRef.current = planId;
+      splitTokenRef.current = null;
+      setSplitProgress(null);
+      setIsAdvancingSplit(false);
       setConfirmedReceipt(null);
       setError('');
       setIsLoading(true);
@@ -457,6 +547,8 @@ export function SubscribeModal({
           note: planId === 'custom-amount' && customNote.trim() ? customNote.trim() : undefined,
         });
 
+        splitTokenRef.current = payment.splitToken || null;
+        setSplitProgress(payment.splitProgress || null);
         setOrderToken(payment.orderToken);
         setProviderReference(payment.providerReference);
 
@@ -473,7 +565,6 @@ export function SubscribeModal({
               redirectUrl: payment.redirectUrl,
             })
           );
-          startPollingStatus(payment.orderToken, payment.providerReference);
           return;
         }
 
@@ -487,7 +578,6 @@ export function SubscribeModal({
             phone: cleanPhone,
           })
         );
-        startPollingStatus(payment.orderToken, payment.providerReference);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to start this payment.');
       } finally {
@@ -525,6 +615,9 @@ export function SubscribeModal({
     customCurrency === 'UGX' ? [50, 500, 2000, 10000, 50000] : [1, 5, 10, 50, 100];
 
   if (checkoutUrl) {
+    const splitPct = splitProgress
+      ? Math.min(100, Math.round((splitProgress.paidAmount / Math.max(splitProgress.totalAmount, 0.01)) * 100))
+      : 0;
     return (
       <div
         className="fixed inset-0 z-[60] flex flex-col bg-[#0b1018] text-white"
@@ -544,10 +637,14 @@ export function SubscribeModal({
             </button>
             <div className="min-w-0">
               <h2 id="subscribe-modal-title" className="font-display text-sm sm:text-base font-bold text-white truncate">
-                {gatewayDisplayName} Checkout
+                {splitProgress
+                  ? `${gatewayDisplayName} · Payment ${splitProgress.currentPart} of ${splitProgress.totalParts}`
+                  : `${gatewayDisplayName} Checkout`}
               </h2>
               <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
-                {activeCheckoutLabel} · {formattedActivePrice}
+                {splitProgress
+                  ? `${activeCheckoutLabel} · Step ${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} · Total ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency}`
+                  : `${activeCheckoutLabel} · ${formattedActivePrice}`}
               </p>
             </div>
           </div>
@@ -585,14 +682,40 @@ export function SubscribeModal({
           </div>
         </div>
 
+        {splitProgress && (
+          <div className="px-3 sm:px-5 py-2 bg-[#0f1622] border-b border-[#242e42] shrink-0 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
+              <span className="text-[#c7eedb] font-medium">
+                Auto-split to match Pesapal limit · Part {splitProgress.currentPart} of {splitProgress.totalParts} ({formatAmountText(splitProgress.trancheAmount)} {activeCurrency} now)
+              </span>
+              <span className="text-[#8e98ad]">
+                Paid {formatAmountText(splitProgress.paidAmount)} / {formatAmountText(splitProgress.totalAmount)} {activeCurrency}
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-[#1a2232] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#fb954d] to-[#34d399] transition-all duration-300"
+                style={{ width: `${splitPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="relative flex-1 min-h-0 w-full bg-white">
-          {!isIframeLoaded && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0b1018] text-xs text-[#9aa5ba]">
+          {(!isIframeLoaded || isAdvancingSplit) && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0b1018] text-xs text-[#9aa5ba] px-4 text-center">
               <span className="h-6 w-6 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent" />
-              <span>Loading {gatewayDisplayName} checkout…</span>
+              <span>
+                {isAdvancingSplit && splitProgress
+                  ? `Loading next installment (${splitProgress.currentPart + 1} of ${splitProgress.totalParts})…`
+                  : splitProgress
+                  ? `Loading ${gatewayDisplayName} payment ${splitProgress.currentPart} of ${splitProgress.totalParts}…`
+                  : `Loading ${gatewayDisplayName} checkout…`}
+              </span>
             </div>
           )}
           <iframe
+            key={orderToken || checkoutUrl}
             name="calmaleng-checkout-frame"
             src={checkoutUrl}
             title={`${gatewayDisplayName} Checkout`}
@@ -660,7 +783,9 @@ export function SubscribeModal({
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] space-y-2">
               <p className="text-xs font-semibold text-[#6ee7b7]">
-                Verified Transaction
+                {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
+                  ? `Verified across ${confirmedReceipt.completedPaymentIds.length} Installments`
+                  : 'Verified Transaction'}
               </p>
               <p className="text-2xl font-bold text-white tabular-nums">
                 {formatAmountText(confirmedReceipt.amount)} {confirmedReceipt.currency}
@@ -669,7 +794,9 @@ export function SubscribeModal({
                 {confirmedReceipt.planLabel}
               </p>
               <p className="text-[11px] font-mono text-[#94c9b0] break-all pt-1">
-                Reference: {confirmedReceipt.paymentId}
+                {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
+                  ? `References: ${confirmedReceipt.completedPaymentIds.join(', ')}`
+                  : `Reference: ${confirmedReceipt.paymentId}`}
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -699,10 +826,17 @@ export function SubscribeModal({
         ) : isWaitingForPayment ? (
           <div className="space-y-4">
             <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-4 space-y-2">
-              <p className="text-sm font-semibold text-white">Approve the request on your phone</p>
+              <p className="text-sm font-semibold text-white">
+                {splitProgress
+                  ? `Approve payment ${splitProgress.currentPart} of ${splitProgress.totalParts} on your phone`
+                  : 'Approve the request on your phone'}
+              </p>
               <p className="text-xs leading-relaxed text-[#9aa5ba]">
-                {activeGateway?.name} sent a payment prompt for {formattedActivePrice} to {phone}.
-                Keep this window open while we confirm the provider response.
+                {activeGateway?.name} sent a payment prompt for{' '}
+                {splitProgress
+                  ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
+                  : formattedActivePrice}{' '}
+                to {phone}. Keep this window open while we confirm the provider response.
               </p>
             </div>
             {error && <p className="text-xs text-[#fb7185]">{error}</p>}

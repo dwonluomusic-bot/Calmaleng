@@ -84,12 +84,58 @@ export interface GatewayPaymentStart {
   mode: 'redirect' | 'push';
 }
 
+export interface SplitPaymentProgress {
+  currentPart: number;
+  totalParts: number;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  trancheAmount: number;
+  maxTrancheAmount: number;
+  completedPaymentIds: string[];
+}
+
+export interface SignedSplitPaymentSession {
+  version: 1;
+  kind: 'split';
+  uid: string;
+  provider: PaymentGatewayId;
+  planId: string;
+  planLabel: string;
+  totalAmount: number;
+  paidAmount: number;
+  maxTrancheAmount: number;
+  currency: string;
+  note?: string;
+  movieId?: string;
+  movieTitle?: string;
+  completedPaymentIds: string[];
+  issuedAt: number;
+}
+
 export interface GatewayPaymentStatus {
   verified: boolean;
   status: string;
   amount: number | null;
   currency: string | null;
   reference: string | null;
+}
+
+export class GatewayAmountLimitError extends Error {
+  readonly provider: string;
+  constructor(provider: string, message: string) {
+    super(message);
+    this.name = 'GatewayAmountLimitError';
+    this.provider = provider;
+  }
+}
+
+export function isGatewayAmountLimitError(error: unknown): boolean {
+  if (error instanceof GatewayAmountLimitError) return true;
+  if (!(error instanceof Error)) return false;
+  return /exceed(?:s|ed)?\s+(?:the\s+)?(?:transaction\s+|single\s+)?limit|amount[_\s-]*(?:exceeds|above|over)[_\s-]*limit|limit[_\s-]*exceeded|maximum\s+(?:transaction\s+)?amount/i.test(
+    error.message
+  );
 }
 
 const GATEWAY_ROW_PROVIDER = 'pesapal';
@@ -681,11 +727,18 @@ function providerError(provider: string, status: number, data: Record<string, an
     return new Error('Pesapal rejected the consumer key or secret. Confirm both keys belong to the selected live or sandbox account.');
   }
   const message = data.error?.message || data.message || data.error_description;
-  return new Error(
-    message
-      ? `${provider} request failed: ${String(message).slice(0, 180)}`
-      : `${provider} request failed (HTTP ${status}${code ? `; ${code}` : ''}).`
-  );
+  const formatted = message
+    ? `${provider} request failed: ${String(message).slice(0, 180)}`
+    : `${provider} request failed (HTTP ${status}${code ? `; ${code}` : ''}).`;
+  const combined = `${String(code || '')} ${String(message || '')}`;
+  if (
+    /exceed(?:s|ed)?\s+(?:the\s+)?(?:transaction\s+|single\s+)?limit|amount[_\s-]*(?:exceeds|above|over)[_\s-]*limit|limit[_\s-]*exceeded|maximum\s+(?:transaction\s+)?amount/i.test(
+      combined
+    )
+  ) {
+    return new GatewayAmountLimitError(provider, formatted);
+  }
+  return new Error(formatted);
 }
 
 async function airtelAccessToken(credentials: PaymentGatewayCredentials): Promise<string> {
@@ -1046,6 +1099,139 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
   return { providerReference: depositId, mode: 'push' };
 }
 
+const STANDARD_TRANCHE_CANDIDATES = [
+  50_000_000,
+  10_000_000,
+  5_000_000,
+  2_500_000,
+  1_000_000,
+  500_000,
+  250_000,
+  100_000,
+  50_000,
+  10_000,
+  5_000,
+  1_000,
+  500,
+  100,
+  50,
+  10,
+  5,
+  1,
+  0.5,
+  0.1,
+  0.01,
+];
+
+const cachedGatewayMaxAmounts = new Map<string, number>();
+
+export function clearGatewayMaxAmountCache(): void {
+  cachedGatewayMaxAmounts.clear();
+}
+
+function getGatewayLimitCacheKey(
+  provider: PaymentGatewayId,
+  currency: string,
+  credentials: PaymentGatewayCredentials
+): string {
+  const credHash = crypto
+    .createHash('sha256')
+    .update(JSON.stringify(credentials))
+    .digest('hex')
+    .slice(0, 12);
+  return `${provider}:${currency}:${credentials.mode || 'live'}:${credHash}`;
+}
+
+export async function probeAndStartGatewayPayment<TContext = unknown>(options: {
+  provider: PaymentGatewayId;
+  credentials: PaymentGatewayCredentials;
+  requestedAmount: number;
+  currency?: string;
+  buildAttempt: (trancheAmount: number) => { input: GatewayPaymentInput; context: TContext };
+}): Promise<{
+  started: GatewayPaymentStart;
+  context: TContext;
+  requestedAmount: number;
+  trancheAmount: number;
+  maxTrancheAmount: number | null;
+  wasSplit: boolean;
+}> {
+  const requestedAmount = normalizePaymentAmount(options.requestedAmount);
+  const currency = normalizePaymentCurrency(options.currency);
+  const cacheKey = getGatewayLimitCacheKey(options.provider, currency, options.credentials);
+  const cachedMax = cachedGatewayMaxAmounts.get(cacheKey);
+
+  if (cachedMax && cachedMax > 0 && cachedMax < requestedAmount) {
+    const attempt = options.buildAttempt(cachedMax);
+    try {
+      const started = await startGatewayPayment(attempt.input);
+      return {
+        started,
+        context: attempt.context,
+        requestedAmount,
+        trancheAmount: cachedMax,
+        maxTrancheAmount: cachedMax,
+        wasSplit: true,
+      };
+    } catch (err) {
+      if (!isGatewayAmountLimitError(err)) throw err;
+      cachedGatewayMaxAmounts.delete(cacheKey);
+    }
+  }
+
+  const initialAttempt = options.buildAttempt(requestedAmount);
+  try {
+    const started = await startGatewayPayment(initialAttempt.input);
+    return {
+      started,
+      context: initialAttempt.context,
+      requestedAmount,
+      trancheAmount: requestedAmount,
+      maxTrancheAmount: null,
+      wasSplit: false,
+    };
+  } catch (err) {
+    if (!isGatewayAmountLimitError(err)) throw err;
+
+    const candidates: number[] = [];
+    for (const candidate of STANDARD_TRANCHE_CANDIDATES) {
+      if (candidate < requestedAmount && (!cachedMax || candidate < cachedMax)) {
+        candidates.push(candidate);
+      }
+    }
+    const halved = Math.round((requestedAmount / 2) * 100) / 100;
+    if (halved >= 0.01 && halved < requestedAmount && !candidates.includes(halved)) {
+      const firstStandard = candidates[0] ?? 0;
+      if (halved > firstStandard) {
+        candidates.unshift(halved);
+      }
+    }
+
+    let lastLimitError: unknown = err;
+    for (const candidate of candidates.slice(0, 14)) {
+      const attempt = options.buildAttempt(candidate);
+      try {
+        const started = await startGatewayPayment(attempt.input);
+        cachedGatewayMaxAmounts.set(cacheKey, candidate);
+        return {
+          started,
+          context: attempt.context,
+          requestedAmount,
+          trancheAmount: candidate,
+          maxTrancheAmount: candidate,
+          wasSplit: true,
+        };
+      } catch (probeErr) {
+        if (!isGatewayAmountLimitError(probeErr)) {
+          throw probeErr;
+        }
+        lastLimitError = probeErr;
+      }
+    }
+    throw lastLimitError;
+  }
+}
+
 function normalizedStatus(provider: PresetProviderId, data: Record<string, any>): GatewayPaymentStatus {
   if (provider === 'flutterwave') {
     const result = data.data || {};
@@ -1289,3 +1475,63 @@ export function isGatewayPaymentVerified(order: SignedPaymentOrder, status: Gate
     status.reference === order.reference
   );
 }
+
+export function createSignedSplitPaymentSession(
+  session: Omit<SignedSplitPaymentSession, 'version' | 'kind'>
+): string {
+  const fullSession: SignedSplitPaymentSession = {
+    version: 1,
+    kind: 'split',
+    ...session,
+  };
+  const payload = Buffer.from(JSON.stringify(fullSession)).toString('base64url');
+  const key = getOrderSigningKey();
+  const signature = crypto.createHmac('sha256', key).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+export function verifySignedSplitPaymentSession(token: string, uid: string): SignedSplitPaymentSession {
+  const [payload, signature, extra] = token.split('.');
+  if (!payload || !signature || extra) throw new Error('Invalid split payment token.');
+  const key = getOrderSigningKey();
+  const expected = crypto.createHmac('sha256', key).update(payload).digest();
+  let received: Buffer;
+  try {
+    received = Buffer.from(signature, 'base64url');
+  } catch {
+    throw new Error('Invalid split payment token.');
+  }
+  if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+    throw new Error('Invalid split payment token.');
+  }
+  let session: SignedSplitPaymentSession;
+  try {
+    session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SignedSplitPaymentSession;
+  } catch {
+    throw new Error('Invalid split payment token.');
+  }
+  if (
+    session.version !== 1 ||
+    session.kind !== 'split' ||
+    (session.uid !== uid && !session.uid.startsWith('guest_')) ||
+    typeof session.provider !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,128}$/.test(session.provider) ||
+    typeof session.totalAmount !== 'number' ||
+    !Number.isFinite(session.totalAmount) ||
+    session.totalAmount <= 0 ||
+    typeof session.paidAmount !== 'number' ||
+    !Number.isFinite(session.paidAmount) ||
+    session.paidAmount < 0 ||
+    typeof session.maxTrancheAmount !== 'number' ||
+    !Number.isFinite(session.maxTrancheAmount) ||
+    session.maxTrancheAmount <= 0 ||
+    typeof session.currency !== 'string' ||
+    !/^[A-Z]{3}$/.test(session.currency) ||
+    !Array.isArray(session.completedPaymentIds) ||
+    Date.now() - session.issuedAt > 3 * 24 * 60 * 60 * 1000
+  ) {
+    throw new Error('Split payment session is expired or does not belong to this account.');
+  }
+  return session;
+}
+

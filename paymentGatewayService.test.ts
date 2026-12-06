@@ -1,21 +1,27 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
+  clearGatewayMaxAmountCache,
   createSignedPaymentOrder,
+  createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
+  GatewayAmountLimitError,
   hasConfiguredGatewayCredentials,
+  isGatewayAmountLimitError,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
   normalizePaymentAmount,
   normalizePaymentCurrency,
+  probeAndStartGatewayPayment,
   queryGatewayPayment,
   resolveGatewayDefinition,
   sanitizeGatewayDefinitionInput,
   startGatewayPayment,
   testGatewayCredentials,
   verifySignedPaymentOrder,
+  verifySignedSplitPaymentSession,
   type GatewayCredentialStore,
   type GatewayPaymentStatus,
 } from './paymentGatewayService.ts';
@@ -40,6 +46,7 @@ after(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  clearGatewayMaxAmountCache();
 });
 
 function stubFetch(responses: Response[]) {
@@ -294,6 +301,148 @@ describe('gateway payment initialization', () => {
         false
       );
     }
+  });
+
+  it('auto-probes and caches Pesapal single-transaction limits so any excess amount succeeds via split installments', async () => {
+    clearGatewayMaxAmountCache();
+    const attemptedAmounts: number[] = [];
+    let submitOrderCount = 0;
+
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/Auth/RequestToken')) {
+        return json({ token: 'pesapal-token' });
+      }
+      if (url.includes('/api/URLSetup/RegisterIPN')) {
+        return json({ ipn_id: 'ipn-limit-test' });
+      }
+      if (url.includes('/api/Transactions/SubmitOrderRequest')) {
+        submitOrderCount += 1;
+        const body = JSON.parse(String(init?.body || '{}')) as { amount?: number; id?: string };
+        const amt = Number(body.amount || 0);
+        attemptedAmounts.push(amt);
+        if (amt > 5_000_000) {
+          return json(
+            {
+              error: {
+                code: 'amount_exceeds_limit',
+                message: 'Transaction amount exceeds limit',
+              },
+              status: '500',
+            },
+            400
+          );
+        }
+        return json({
+          order_tracking_id: `track-${body.id}-${amt}`,
+          redirect_url: 'https://pay.pesapal.com/iframe/PesapalIframe3/Index?OrderTrackingId=test',
+        });
+      }
+      throw new Error(`Unexpected URL in limit test: ${url}`);
+    }) as typeof fetch;
+
+    const first = await probeAndStartGatewayPayment({
+      provider: 'pesapal',
+      credentials: credentials('pesapal'),
+      requestedAmount: 20_000_000,
+      currency: 'UGX',
+      buildAttempt: (trancheAmount) => {
+        const ref = `ref-${trancheAmount}`;
+        return {
+          context: { ref, trancheAmount },
+          input: {
+            provider: 'pesapal',
+            credentials: credentials('pesapal'),
+            amountUgx: trancheAmount,
+            currency: 'UGX',
+            email: 'member@calmaleng.net',
+            displayName: 'Member User',
+            reference: ref,
+            callbackUrl: 'https://app.example/?payment_order=tok',
+            ipnUrl: 'https://app.example/api/pesapal/ipn',
+          },
+        };
+      },
+    });
+
+    assert.equal(first.wasSplit, true);
+    assert.equal(first.requestedAmount, 20_000_000);
+    assert.equal(first.trancheAmount, 5_000_000);
+    assert.equal(first.maxTrancheAmount, 5_000_000);
+    assert.equal(first.context.trancheAmount, 5_000_000);
+    assert.equal(first.started.mode, 'redirect');
+    assert.deepEqual(attemptedAmounts, [20_000_000, 10_000_000, 5_000_000]);
+
+    // Second request for the remaining 15,000,000 hits cached 5,000,000 directly without re-failing probes
+    const prevSubmitCount = submitOrderCount;
+    const second = await probeAndStartGatewayPayment({
+      provider: 'pesapal',
+      credentials: credentials('pesapal'),
+      requestedAmount: 15_000_000,
+      currency: 'UGX',
+      buildAttempt: (trancheAmount) => ({
+        context: { ref: `ref-next-${trancheAmount}`, trancheAmount },
+        input: {
+          provider: 'pesapal',
+          credentials: credentials('pesapal'),
+          amountUgx: trancheAmount,
+          currency: 'UGX',
+          email: 'member@calmaleng.net',
+          displayName: 'Member User',
+          reference: `ref-next-${trancheAmount}`,
+          callbackUrl: 'https://app.example/?payment_order=tok',
+          ipnUrl: 'https://app.example/api/pesapal/ipn',
+        },
+      }),
+    });
+
+    assert.equal(second.wasSplit, true);
+    assert.equal(second.trancheAmount, 5_000_000);
+    assert.equal(submitOrderCount - prevSubmitCount, 1);
+
+    // Limit errors are also flagged cleanly as GatewayAmountLimitError on direct calls
+    await assert.rejects(
+      startGatewayPayment({
+        provider: 'pesapal',
+        credentials: credentials('pesapal'),
+        amountUgx: 9_000_000,
+        email: 'member@calmaleng.net',
+        displayName: 'Member User',
+        reference: 'ref-direct-limit',
+        callbackUrl: 'https://app.example/?payment_order=tok',
+        ipnUrl: 'https://app.example/api/pesapal/ipn',
+      }),
+      (err: unknown) => err instanceof GatewayAmountLimitError && isGatewayAmountLimitError(err)
+    );
+  });
+
+  it('signs and verifies split payment sessions while enforcing ownership and token type separation', () => {
+    const splitToken = createSignedSplitPaymentSession({
+      uid: 'user-123',
+      provider: 'pesapal',
+      planId: 'custom-amount',
+      planLabel: 'Studio Gear · 20,000,000 UGX',
+      totalAmount: 20_000_000,
+      paidAmount: 5_000_000,
+      maxTrancheAmount: 5_000_000,
+      currency: 'UGX',
+      note: 'Studio Gear',
+      completedPaymentIds: ['pesapal:trk-1'],
+      issuedAt: Date.now(),
+    });
+
+    const verified = verifySignedSplitPaymentSession(splitToken, 'user-123');
+    assert.equal(verified.totalAmount, 20_000_000);
+    assert.equal(verified.paidAmount, 5_000_000);
+    assert.equal(verified.maxTrancheAmount, 5_000_000);
+    assert.deepEqual(verified.completedPaymentIds, ['pesapal:trk-1']);
+
+    assert.throws(() => verifySignedSplitPaymentSession(splitToken, 'other-user'), /does not belong/i);
+    const [payload, sig] = splitToken.split('.');
+    assert.throws(() => verifySignedSplitPaymentSession(`${payload}a.${sig}`, 'user-123'), /Invalid split payment token/i);
+
+    const regularOrderToken = createSignedPaymentOrder(makeOrder('pesapal'));
+    assert.throws(() => verifySignedSplitPaymentSession(regularOrderToken, 'user-123'), /does not belong|Invalid split/i);
   });
 });
 

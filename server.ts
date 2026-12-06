@@ -16,6 +16,7 @@ import {
 } from './src/data/paymentGateways.ts';
 import {
   createSignedPaymentOrder,
+  createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   isGatewayPaymentVerified,
@@ -23,16 +24,18 @@ import {
   normalizeGatewayCredentials,
   normalizePaymentAmount,
   normalizePaymentCurrency,
+  probeAndStartGatewayPayment,
   queryGatewayPayment,
   readGatewayStore,
   resolveGatewayDefinition,
   sanitizeGatewayDefinitionInput,
-  startGatewayPayment,
   testGatewayCredentials,
   verifySignedPaymentOrder,
+  verifySignedSplitPaymentSession,
   writeGatewayStore,
   type EncryptedSecretEnvelope,
   type GatewayCredentialStore,
+  type SplitPaymentProgress,
 } from './paymentGatewayService.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
@@ -2797,6 +2800,7 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
       const body = req.body as {
+        splitToken?: unknown;
         planId?: unknown;
         customAmount?: unknown;
         currency?: unknown;
@@ -2807,51 +2811,6 @@ export async function createServerApp(withFrontend = false) {
         movieId?: unknown;
         movieTitle?: unknown;
       };
-      const rawPlanId = String(body.planId || '') as CheckoutPlanId;
-      const planCatalog = await getLiveUgandaPlanCatalog();
-      const isCustomAmount = rawPlanId === 'custom-amount';
-      if (!isCustomAmount && !Object.hasOwn(planCatalog, rawPlanId)) {
-        res.status(400).json({ error: 'Invalid payment plan selected.' });
-        return;
-      }
-      const planId = rawPlanId;
-      const currency = isCustomAmount ? normalizePaymentCurrency(body.currency) : 'UGX';
-      let amountValue: number;
-      if (isCustomAmount) {
-        try {
-          amountValue = normalizePaymentAmount(body.customAmount);
-        } catch (err) {
-          res.status(400).json({
-            error: err instanceof Error ? err.message : 'Enter a valid positive payment amount.',
-          });
-          return;
-        }
-      } else {
-        amountValue = planCatalog[planId as UgandaPlanId].amountUgx;
-      }
-
-      const rawNote =
-        typeof body.note === 'string'
-          ? body.note
-          : typeof body.description === 'string'
-          ? body.description
-          : '';
-      const cleanNote = rawNote.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48);
-
-      const rawMovieId = typeof body.movieId === 'string' ? body.movieId.trim() : '';
-      const movieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
-      const movieTitle =
-        typeof body.movieTitle === 'string' ? body.movieTitle.trim().slice(0, 120) : '';
-      if (planId === 'per-movie' && !movieId) {
-        res.status(400).json({ error: 'Select a movie or series to unlock for Per Movie checkout.' });
-        return;
-      }
-      const resolvedPlanLabel = isCustomAmount
-        ? `${cleanNote || 'Custom Payment'} · ${formatDisplayAmount(amountValue)} ${currency}`.slice(0, 80)
-        : planId === 'per-movie' && movieTitle
-        ? `Per Movie (${movieTitle.slice(0, 36)}) · ${amountValue.toLocaleString()} UGX`.slice(0, 80)
-        : planCatalog[planId as UgandaPlanId].label;
-
       const details = resolveGatewayDefinition(provider, extraGateways);
       if (!details) {
         res.status(503).json({ error: 'The active payment gateway is unavailable.' });
@@ -2859,57 +2818,212 @@ export async function createServerApp(withFrontend = false) {
       }
       const isPesapalAdapter =
         details.kind === 'preset' && details.presetProvider === 'pesapal';
-      const reference = isPesapalAdapter
-        ? createPesapalMerchantReference(uid, planId, amountValue, currency)
-        : crypto.randomUUID();
       const origin = resolvePublicOrigin(req);
-      const orderClaims = {
-        version: 1 as const,
+
+      const rawSplitToken = typeof body.splitToken === 'string' ? body.splitToken.trim() : '';
+      const existingSplit = rawSplitToken
+        ? verifySignedSplitPaymentSession(rawSplitToken, uid)
+        : null;
+      if (existingSplit && existingSplit.provider !== provider) {
+        res.status(400).json({ error: 'Active payment gateway changed during split payment.' });
+        return;
+      }
+
+      let planId: CheckoutPlanId;
+      let currency: string;
+      let totalAmount: number;
+      let requestedTrancheTarget: number;
+      let cleanNote = '';
+      let movieId = '';
+      let movieTitle = '';
+      let resolvedPlanLabel: string;
+
+      if (existingSplit) {
+        const remainingAmount = Math.max(
+          0,
+          Math.round((existingSplit.totalAmount - existingSplit.paidAmount) * 100) / 100
+        );
+        if (remainingAmount <= 0) {
+          res.status(400).json({ error: 'This split payment has already been fully paid.' });
+          return;
+        }
+        planId = existingSplit.planId as CheckoutPlanId;
+        currency = existingSplit.currency;
+        totalAmount = existingSplit.totalAmount;
+        requestedTrancheTarget = Math.min(remainingAmount, existingSplit.maxTrancheAmount);
+        cleanNote = existingSplit.note || '';
+        movieId = existingSplit.movieId || '';
+        movieTitle = existingSplit.movieTitle || '';
+        resolvedPlanLabel = existingSplit.planLabel;
+      } else {
+        const rawPlanId = String(body.planId || '') as CheckoutPlanId;
+        const planCatalog = await getLiveUgandaPlanCatalog();
+        const isCustomAmount = rawPlanId === 'custom-amount';
+        if (!isCustomAmount && !Object.hasOwn(planCatalog, rawPlanId)) {
+          res.status(400).json({ error: 'Invalid payment plan selected.' });
+          return;
+        }
+        planId = rawPlanId;
+        currency = isCustomAmount ? normalizePaymentCurrency(body.currency) : 'UGX';
+        if (isCustomAmount) {
+          try {
+            totalAmount = normalizePaymentAmount(body.customAmount);
+          } catch (err) {
+            res.status(400).json({
+              error: err instanceof Error ? err.message : 'Enter a valid positive payment amount.',
+            });
+            return;
+          }
+        } else {
+          totalAmount = planCatalog[planId as UgandaPlanId].amountUgx;
+        }
+        requestedTrancheTarget = totalAmount;
+
+        const rawNote =
+          typeof body.note === 'string'
+            ? body.note
+            : typeof body.description === 'string'
+            ? body.description
+            : '';
+        cleanNote = rawNote.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48);
+
+        const rawMovieId = typeof body.movieId === 'string' ? body.movieId.trim() : '';
+        movieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
+        movieTitle =
+          typeof body.movieTitle === 'string' ? body.movieTitle.trim().slice(0, 120) : '';
+        if (planId === 'per-movie' && !movieId) {
+          res.status(400).json({ error: 'Select a movie or series to unlock for Per Movie checkout.' });
+          return;
+        }
+        resolvedPlanLabel = isCustomAmount
+          ? `${cleanNote || 'Custom Payment'} · ${formatDisplayAmount(totalAmount)} ${currency}`.slice(0, 80)
+          : planId === 'per-movie' && movieTitle
+          ? `Per Movie (${movieTitle.slice(0, 36)}) · ${totalAmount.toLocaleString()} UGX`.slice(0, 80)
+          : planCatalog[planId as UgandaPlanId].label;
+      }
+
+      const probeResult = await probeAndStartGatewayPayment({
         provider,
-        uid,
-        planId,
-        planLabel: resolvedPlanLabel,
-        amountUgx: amountValue,
-        currency,
-        ...(movieId ? { movieId } : {}),
-        ...(movieTitle ? { movieTitle } : {}),
-        reference,
-        issuedAt: Date.now(),
-      };
-      const callbackToken = createSignedPaymentOrder(orderClaims);
-      const callbackUrl = `${origin}/?payment_gateway=${encodeURIComponent(provider)}&payment_order=${encodeURIComponent(callbackToken)}`;
-      const gatewayDescription = isCustomAmount
-        ? cleanNote
-          ? `wanluomovies: ${cleanNote}`
-          : `wanluomovies payment (${formatDisplayAmount(amountValue)} ${currency})`
-        : resolvedPlanLabel;
-      const started = await startGatewayPayment({
-        provider,
-        gateway: details,
         credentials,
-        amountUgx: amountValue,
+        requestedAmount: requestedTrancheTarget,
         currency,
-        description: gatewayDescription,
-        email,
-        displayName,
-        phone: typeof body.phone === 'string' ? body.phone : undefined,
-        network: body.network === 'mtn' || body.network === 'airtel' ? body.network : undefined,
-        reference,
-        callbackUrl,
-        ipnUrl: `${origin}/api/pesapal/ipn`,
+        buildAttempt: (trancheAmount) => {
+          const reference = isPesapalAdapter
+            ? createPesapalMerchantReference(uid, planId, trancheAmount, currency)
+            : crypto.randomUUID();
+          const orderClaims = {
+            version: 1 as const,
+            provider,
+            uid,
+            planId,
+            planLabel: resolvedPlanLabel,
+            amountUgx: trancheAmount,
+            currency,
+            ...(movieId ? { movieId } : {}),
+            ...(movieTitle ? { movieTitle } : {}),
+            reference,
+            issuedAt: Date.now(),
+          };
+          const callbackToken = createSignedPaymentOrder(orderClaims);
+          const callbackUrl = `${origin}/?payment_gateway=${encodeURIComponent(provider)}&payment_order=${encodeURIComponent(callbackToken)}`;
+          const isPartial = existingSplit !== null || trancheAmount < totalAmount;
+          const partPrefix = isPartial ? `Part ${existingSplit ? existingSplit.completedPaymentIds.length + 1 : 1}: ` : '';
+          const gatewayDescription =
+            planId === 'custom-amount'
+              ? cleanNote
+                ? `${partPrefix}wanluomovies: ${cleanNote}`
+                : `${partPrefix}wanluomovies payment (${formatDisplayAmount(trancheAmount)} ${currency})`
+              : `${partPrefix}${resolvedPlanLabel}`;
+          return {
+            context: { orderClaims },
+            input: {
+              provider,
+              gateway: details,
+              credentials,
+              amountUgx: trancheAmount,
+              currency,
+              description: gatewayDescription.slice(0, 100),
+              email,
+              displayName,
+              phone: typeof body.phone === 'string' ? body.phone : undefined,
+              network: body.network === 'mtn' || body.network === 'airtel' ? body.network : undefined,
+              reference,
+              callbackUrl,
+              ipnUrl: `${origin}/api/pesapal/ipn`,
+            },
+          };
+        },
       });
-      const orderToken = createSignedPaymentOrder({ ...orderClaims, providerReference: started.providerReference });
+
+      const orderToken = createSignedPaymentOrder({
+        ...probeResult.context.orderClaims,
+        providerReference: probeResult.started.providerReference,
+      });
+
+      const isSplitPayment = Boolean(existingSplit) || probeResult.wasSplit;
+      let nextSplitToken: string | null = null;
+      let splitProgress: SplitPaymentProgress | null = null;
+
+      if (isSplitPayment) {
+        const effectiveMaxTranche = existingSplit
+          ? Math.min(existingSplit.maxTrancheAmount, probeResult.trancheAmount)
+          : probeResult.maxTrancheAmount ?? probeResult.trancheAmount;
+        const paidAmount = existingSplit ? existingSplit.paidAmount : 0;
+        const completedPaymentIds = existingSplit ? existingSplit.completedPaymentIds : [];
+        const remainingAmount = Math.max(
+          0,
+          Math.round((totalAmount - paidAmount) * 100) / 100
+        );
+        const remainingParts = Math.max(
+          1,
+          Math.ceil(Math.round(remainingAmount * 100) / Math.round(effectiveMaxTranche * 100))
+        );
+        const currentPart = completedPaymentIds.length + 1;
+        const totalParts = completedPaymentIds.length + remainingParts;
+
+        nextSplitToken = createSignedSplitPaymentSession({
+          uid,
+          provider,
+          planId,
+          planLabel: resolvedPlanLabel,
+          totalAmount,
+          paidAmount,
+          maxTrancheAmount: effectiveMaxTranche,
+          currency,
+          ...(cleanNote ? { note: cleanNote } : {}),
+          ...(movieId ? { movieId } : {}),
+          ...(movieTitle ? { movieTitle } : {}),
+          completedPaymentIds,
+          issuedAt: existingSplit?.issuedAt ?? Date.now(),
+        });
+
+        splitProgress = {
+          currentPart,
+          totalParts,
+          totalAmount,
+          paidAmount,
+          remainingAmount,
+          trancheAmount: probeResult.trancheAmount,
+          maxTrancheAmount: effectiveMaxTranche,
+          completedPaymentIds,
+        };
+      }
+
       res.json({
         provider,
         providerName: details.name,
-        mode: started.mode,
-        redirectUrl: started.redirectUrl || null,
-        providerReference: started.providerReference,
+        mode: probeResult.started.mode,
+        redirectUrl: probeResult.started.redirectUrl || null,
+        providerReference: probeResult.started.providerReference,
         orderToken,
         planId,
         planLabel: resolvedPlanLabel,
-        amountUgx: amountValue,
+        amountUgx: probeResult.trancheAmount,
+        totalAmount,
         currency,
+        isSplitPayment,
+        splitToken: nextSplitToken,
+        splitProgress,
         movieId: movieId || null,
         movieTitle: movieTitle || null,
       });
@@ -2926,9 +3040,27 @@ export async function createServerApp(withFrontend = false) {
         res.status(401).json({ error: 'Authentication is required to verify a payment.' });
         return;
       }
-      const body = req.body as { orderToken?: unknown; providerReference?: unknown };
+      const body = req.body as {
+        orderToken?: unknown;
+        providerReference?: unknown;
+        splitToken?: unknown;
+      };
       const token = typeof body?.orderToken === 'string' ? body.orderToken : '';
       const order = verifySignedPaymentOrder(token, authResult.user.uid);
+      const rawSplitToken = typeof body?.splitToken === 'string' ? body.splitToken.trim() : '';
+      const splitSession = rawSplitToken
+        ? verifySignedSplitPaymentSession(rawSplitToken, authResult.user.uid)
+        : null;
+      if (
+        splitSession &&
+        (splitSession.provider !== order.provider ||
+          splitSession.planId !== order.planId ||
+          normalizePaymentCurrency(splitSession.currency) !== normalizePaymentCurrency(order.currency))
+      ) {
+        res.status(403).json({ error: 'Split payment session does not match this transaction.' });
+        return;
+      }
+
       const store = await readGatewayStore();
       const gatewayDef = resolveGatewayDefinition(order.provider, store.gateways);
       const rawProviderRef =
@@ -2975,15 +3107,132 @@ export async function createServerApp(withFrontend = false) {
       const status = await queryGatewayPayment(order.provider, credentials, providerReference, gatewayDef);
       const verified = isGatewayPaymentVerified(order, status);
       const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
+
+      if (splitSession) {
+        if (!verified) {
+          const remainingAmount = Math.max(
+            0,
+            Math.round((splitSession.totalAmount - splitSession.paidAmount) * 100) / 100
+          );
+          const remainingParts = remainingAmount > 0
+            ? Math.max(
+                1,
+                Math.ceil(Math.round(remainingAmount * 100) / Math.round(splitSession.maxTrancheAmount * 100))
+              )
+            : 0;
+          res.json({
+            verified: false,
+            status: status.status,
+            amount: status.amount,
+            requestedAmount: order.amountUgx,
+            totalAmount: splitSession.totalAmount,
+            currency: status.currency || normalizePaymentCurrency(splitSession.currency),
+            planId: null,
+            planLabel: null,
+            paymentId: null,
+            isSplitPayment: true,
+            splitComplete: false,
+            nextSplitToken: rawSplitToken,
+            splitProgress: {
+              currentPart: splitSession.completedPaymentIds.length + 1,
+              totalParts: splitSession.completedPaymentIds.length + remainingParts,
+              totalAmount: splitSession.totalAmount,
+              paidAmount: splitSession.paidAmount,
+              remainingAmount,
+              trancheAmount: order.amountUgx,
+              maxTrancheAmount: splitSession.maxTrancheAmount,
+              completedPaymentIds: splitSession.completedPaymentIds,
+            },
+            movieId: null,
+            movieTitle: null,
+          });
+          return;
+        }
+
+        const alreadyRecorded = splitSession.completedPaymentIds.includes(paymentId);
+        const trancheAmount = normalizePaymentAmount(order.amountUgx);
+        const nextCompleted = alreadyRecorded
+          ? splitSession.completedPaymentIds
+          : [...splitSession.completedPaymentIds, paymentId];
+        const nextPaidAmount = alreadyRecorded
+          ? splitSession.paidAmount
+          : Math.min(
+              splitSession.totalAmount,
+              Math.round((splitSession.paidAmount + trancheAmount) * 100) / 100
+            );
+        const remainingAmount = Math.max(
+          0,
+          Math.round((splitSession.totalAmount - nextPaidAmount) * 100) / 100
+        );
+        const splitComplete = remainingAmount === 0;
+        const remainingParts = remainingAmount > 0
+          ? Math.max(
+              1,
+              Math.ceil(Math.round(remainingAmount * 100) / Math.round(splitSession.maxTrancheAmount * 100))
+            )
+          : 0;
+        const totalParts = nextCompleted.length + remainingParts;
+        const nextSplitToken = createSignedSplitPaymentSession({
+          uid: splitSession.uid,
+          provider: splitSession.provider,
+          planId: splitSession.planId,
+          planLabel: splitSession.planLabel,
+          totalAmount: splitSession.totalAmount,
+          paidAmount: nextPaidAmount,
+          maxTrancheAmount: splitSession.maxTrancheAmount,
+          currency: splitSession.currency,
+          ...(splitSession.note ? { note: splitSession.note } : {}),
+          ...(splitSession.movieId ? { movieId: splitSession.movieId } : {}),
+          ...(splitSession.movieTitle ? { movieTitle: splitSession.movieTitle } : {}),
+          completedPaymentIds: nextCompleted,
+          issuedAt: splitSession.issuedAt,
+        });
+
+        res.json({
+          verified: true,
+          status: status.status,
+          amount: splitComplete ? splitSession.totalAmount : trancheAmount,
+          trancheAmount,
+          requestedAmount: order.amountUgx,
+          totalAmount: splitSession.totalAmount,
+          currency: status.currency || normalizePaymentCurrency(splitSession.currency),
+          planId: splitSession.planId,
+          planLabel: splitSession.planLabel,
+          paymentId,
+          completedPaymentIds: nextCompleted,
+          isSplitPayment: true,
+          splitComplete,
+          nextSplitToken,
+          splitProgress: {
+            currentPart: nextCompleted.length,
+            totalParts,
+            totalAmount: splitSession.totalAmount,
+            paidAmount: nextPaidAmount,
+            remainingAmount,
+            trancheAmount,
+            maxTrancheAmount: splitSession.maxTrancheAmount,
+            completedPaymentIds: nextCompleted,
+          },
+          movieId: splitSession.movieId || null,
+          movieTitle: splitSession.movieTitle || null,
+        });
+        return;
+      }
+
       res.json({
         verified,
         status: status.status,
         amount: status.amount,
         requestedAmount: order.amountUgx,
+        totalAmount: order.amountUgx,
         currency: status.currency || normalizePaymentCurrency(order.currency),
         planId: verified ? order.planId : null,
         planLabel: verified ? order.planLabel : null,
         paymentId: verified ? paymentId : null,
+        isSplitPayment: false,
+        splitComplete: verified,
+        nextSplitToken: null,
+        splitProgress: null,
         movieId: verified ? order.movieId || null : null,
         movieTitle: verified ? order.movieTitle || null : null,
       });

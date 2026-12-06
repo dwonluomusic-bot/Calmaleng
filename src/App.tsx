@@ -499,6 +499,7 @@ export default function App() {
         },
         window.location.origin
       );
+      return;
     }
 
     let active = true;

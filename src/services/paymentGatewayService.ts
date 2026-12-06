@@ -39,6 +39,17 @@ export interface CreateOrUpdateGatewayInput {
 
 export type CheckoutPlanId = UgandaPlanId | 'custom-amount';
 
+export interface ClientSplitPaymentProgress {
+  currentPart: number;
+  totalParts: number;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  trancheAmount: number;
+  maxTrancheAmount: number;
+  completedPaymentIds: string[];
+}
+
 export interface GatewayPaymentStart {
   provider: PaymentGatewayId;
   providerName: string;
@@ -49,7 +60,11 @@ export interface GatewayPaymentStart {
   planId: CheckoutPlanId;
   planLabel: string;
   amountUgx: number;
+  totalAmount?: number;
   currency?: string;
+  isSplitPayment?: boolean;
+  splitToken?: string | null;
+  splitProgress?: ClientSplitPaymentProgress | null;
   movieId?: string | null;
   movieTitle?: string | null;
 }
@@ -58,11 +73,18 @@ export interface GatewayPaymentStatus {
   verified: boolean;
   status: string;
   amount: number | null;
+  trancheAmount?: number | null;
   requestedAmount?: number | null;
+  totalAmount?: number | null;
   currency: string | null;
   planId: CheckoutPlanId | null;
   planLabel: string | null;
   paymentId: string | null;
+  completedPaymentIds?: string[];
+  isSplitPayment?: boolean;
+  splitComplete?: boolean;
+  nextSplitToken?: string | null;
+  splitProgress?: ClientSplitPaymentProgress | null;
   movieId?: string | null;
   movieTitle?: string | null;
 }
@@ -255,6 +277,7 @@ export async function startPaymentGatewayCheckout(
     customAmount?: number;
     currency?: string;
     note?: string;
+    splitToken?: string;
   }
 ): Promise<GatewayPaymentStart> {
   const response = await fetchWithOptionalAuth(
@@ -270,14 +293,19 @@ export async function startPaymentGatewayCheckout(
 
 export async function verifyPaymentGatewayCheckout(
   orderToken: string,
-  providerReference?: string
+  providerReference?: string,
+  splitToken?: string
 ): Promise<GatewayPaymentStatus> {
   const response = await fetchWithAuthRetry(
     '/api/payments/status',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderToken, providerReference }),
+      body: JSON.stringify({
+        orderToken,
+        providerReference,
+        ...(splitToken ? { splitToken } : {}),
+      }),
     },
     'Log in to verify this payment.'
   );
