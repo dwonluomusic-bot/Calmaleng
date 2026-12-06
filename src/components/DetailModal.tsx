@@ -76,8 +76,9 @@ function toEmbedUrl(url: string): string {
     }
     if (host.includes('drive.google.com')) {
       const match = /\/file\/d\/([^/]+)/.exec(parsed.pathname);
-      if (match?.[1]) {
-        return `https://drive.google.com/file/d/${encodeURIComponent(match[1])}/preview`;
+      const fileId = match?.[1] || parsed.searchParams.get('id');
+      if (fileId) {
+        return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
       }
     }
   } catch {

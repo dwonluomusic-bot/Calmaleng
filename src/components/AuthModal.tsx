@@ -13,6 +13,8 @@ import {
 } from 'firebase/auth';
 import { auth } from '../firebase';
 import { updateUserDisplayName } from '../services/firestoreService';
+import { clearGoogleDriveToken } from '../services/googleDriveService';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -176,6 +178,7 @@ export function AuthModal({
     setError('');
     setNotice('');
     try {
+      clearGoogleDriveToken();
       await signOut(auth);
       onClose();
     } catch (err) {
@@ -318,17 +321,12 @@ export function AuthModal({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleGoogleAuth()}
+            <GoogleSignInButton
+              fullWidth
               disabled={isLoading}
-              className="w-full h-11 rounded-xl bg-white hover:bg-[#f1f4f8] disabled:opacity-60 text-[#202124] text-sm font-semibold inline-flex items-center justify-center gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] focus-visible:ring-offset-2 focus-visible:ring-offset-[#131a26]"
-            >
-              <span aria-hidden="true" className="font-display text-lg font-bold text-[#4285f4]">
-                G
-              </span>
-              <span>{isLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
-            </button>
+              onClick={() => void handleGoogleAuth()}
+              label={isLoading ? 'Connecting to Google...' : 'Sign in with Google'}
+            />
 
             <div className="flex items-center gap-3" aria-hidden="true">
               <span className="h-px flex-1 bg-[#283247]" />

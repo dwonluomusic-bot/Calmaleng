@@ -26,6 +26,10 @@ import {
   Cloud,
   Eye,
   EyeOff,
+  FolderOpen,
+  Share2,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
@@ -78,6 +82,19 @@ import {
   type PaymentGatewayAdminStatus,
 } from '../services/paymentGatewayService';
 import { PaymentGatewayModal } from './PaymentGatewayModal';
+import { GoogleSignInButton } from './GoogleSignInButton';
+import {
+  clearGoogleDriveToken,
+  deleteGoogleDriveFile,
+  DriveAuthError,
+  getGoogleDriveAccessToken,
+  type GoogleDriveFileItem,
+  initGoogleDriveAuth,
+  listGoogleDriveMediaFiles,
+  shareGoogleDriveFilePublicly,
+  signInWithGoogleDrive,
+  uploadFileToGoogleDrive,
+} from '../services/googleDriveService';
 
 type AdminSection =
   | 'overview'
@@ -142,10 +159,31 @@ export function AdminDashboard({
   const [isRefreshingStorage, setIsRefreshingStorage] = useState(false);
   const [storageFallbackNotice, setStorageFallbackNotice] = useState<string | null>(null);
   const [r2Status, setR2Status] = useState<R2Status | null>(null);
-  const [uploadBackendChoice, setUploadBackendChoice] = useState<'auto' | 'r2' | 'firebase'>('auto');
+  const [uploadBackendChoice, setUploadBackendChoice] = useState<'auto' | 'r2' | 'firebase' | 'drive'>('auto');
   const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
   const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
   const [confirmDeleteSubscriptionId, setConfirmDeleteSubscriptionId] = useState<string | null>(null);
+
+  // Google Drive State
+  const [driveNeedsAuth, setDriveNeedsAuth] = useState<boolean>(() => !getGoogleDriveAccessToken());
+  const [driveConnecting, setDriveConnecting] = useState(false);
+  const [driveFiles, setDriveFiles] = useState<GoogleDriveFileItem[]>([]);
+  const [driveNextPageToken, setDriveNextPageToken] = useState<string | null>(null);
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [driveSearch, setDriveSearch] = useState('');
+  const [driveKindFilter, setDriveKindFilter] = useState<'all' | 'video' | 'image'>('all');
+  const [copiedDriveId, setCopiedDriveId] = useState<string | null>(null);
+  const [driveConfirmAction, setDriveConfirmAction] = useState<{
+    type: 'delete' | 'share';
+    file: GoogleDriveFileItem;
+  } | null>(null);
+  const [drivePickerTarget, setDrivePickerTarget] = useState<{
+    kind: 'video' | 'image';
+    label: string;
+    onSelect: (file: GoogleDriveFileItem) => void;
+  } | null>(null);
+  const [drivePickerSearch, setDrivePickerSearch] = useState('');
 
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -318,8 +356,86 @@ export function AdminDashboard({
   }, []);
 
   useEffect(() => {
+    const unsub = initGoogleDriveAuth(
+      () => {
+        setDriveNeedsAuth(false);
+      },
+      () => {
+        setDriveNeedsAuth(true);
+        setDriveFiles([]);
+        setDriveNextPageToken(null);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const refreshGoogleDriveFiles = async (options?: {
+    append?: boolean;
+    pageToken?: string;
+    query?: string;
+    kind?: 'all' | 'video' | 'image';
+  }) => {
+    if (!getGoogleDriveAccessToken()) {
+      setDriveNeedsAuth(true);
+      return;
+    }
+    setDriveLoading(true);
+    setDriveError(null);
+    try {
+      const result = await listGoogleDriveMediaFiles({
+        query: options?.query ?? driveSearch,
+        kind: options?.kind ?? driveKindFilter,
+        pageToken: options?.pageToken,
+      });
+      setDriveFiles((prev) => (options?.append ? [...prev, ...result.files] : result.files));
+      setDriveNextPageToken(result.nextPageToken);
+      setDriveNeedsAuth(false);
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        setDriveNeedsAuth(true);
+        setDriveFiles([]);
+        setDriveNextPageToken(null);
+      }
+      setDriveError(err instanceof Error ? err.message : 'Unable to load Google Drive files.');
+    } finally {
+      setDriveLoading(false);
+    }
+  };
+
+  const handleConnectGoogleDrive = async () => {
+    setDriveConnecting(true);
+    setDriveError(null);
+    try {
+      await signInWithGoogleDrive();
+      setDriveNeedsAuth(false);
+      await refreshGoogleDriveFiles({
+        query: drivePickerTarget ? drivePickerSearch : driveSearch,
+        kind: drivePickerTarget ? drivePickerTarget.kind : driveKindFilter,
+      });
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Unable to connect Google Drive.');
+    } finally {
+      setDriveConnecting(false);
+    }
+  };
+
+  const handleDisconnectGoogleDrive = () => {
+    clearGoogleDriveToken();
+    setDriveNeedsAuth(true);
+    setDriveFiles([]);
+    setDriveNextPageToken(null);
+    setDriveError(null);
+    if (uploadBackendChoice === 'drive') {
+      setUploadBackendChoice('auto');
+    }
+  };
+
+  useEffect(() => {
     if (section === 'storage') {
       void refreshStorageDiscovery();
+      if (getGoogleDriveAccessToken()) {
+        void refreshGoogleDriveFiles();
+      }
     }
   }, [section]);
 
@@ -424,15 +540,44 @@ export function AdminDashboard({
     e: ChangeEvent<HTMLInputElement>,
     kind: 'video' | 'image',
     target: string,
-    onSuccess: (url: string) => void
+    onSuccess: (url: string, driveFile?: GoogleDriveFileItem) => void,
+    options?: { forceDrive?: boolean }
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
+    const useDrive = Boolean(options?.forceDrive || uploadBackendChoice === 'drive');
+
     setErrorBanner(null);
+    if (useDrive) {
+      setDriveError(null);
+      if (!getGoogleDriveAccessToken()) {
+        setDriveNeedsAuth(true);
+        const msg = 'Sign in with Google Drive first before uploading files to Google Drive.';
+        setDriveError(msg);
+        setErrorBanner(msg);
+        return;
+      }
+    }
+
     setUploadStatus({ target, percent: 0 });
     try {
+      if (useDrive) {
+        const uploaded = await uploadFileToGoogleDrive(file, kind, (percent) => {
+          setUploadStatus({ target, percent });
+        });
+        setDriveFiles((prev) => [uploaded, ...prev.filter((item) => item.id !== uploaded.id)]);
+        const chosenUrl =
+          kind === 'image'
+            ? uploaded.posterUrl
+            : target === 'download' || target.startsWith('ep-dl-')
+            ? uploaded.downloadUrl
+            : uploaded.streamUrl;
+        onSuccess(chosenUrl, uploaded);
+        return;
+      }
+
       const url = await uploadAdminMediaFile(
         file,
         kind,
@@ -440,7 +585,7 @@ export function AdminDashboard({
           setUploadStatus({ target, percent });
         },
         {
-          preferredProvider: uploadBackendChoice,
+          preferredProvider: uploadBackendChoice === 'drive' ? 'auto' : uploadBackendChoice,
           onFallback: (notice) => setStorageFallbackNotice(notice),
         }
       );
@@ -449,10 +594,87 @@ export function AdminDashboard({
         void refreshStorageDiscovery();
       }
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'File upload failed.');
+      if (err instanceof DriveAuthError) {
+        setDriveNeedsAuth(true);
+      }
+      const message = err instanceof Error ? err.message : 'File upload failed.';
+      if (useDrive) setDriveError(message);
+      setErrorBanner(message);
     } finally {
       setUploadStatus(null);
     }
+  };
+
+  const handleCopyDriveUrl = async (file: GoogleDriveFileItem) => {
+    try {
+      const targetUrl = file.kind === 'image' ? file.posterUrl : file.streamUrl;
+      await navigator.clipboard.writeText(targetUrl);
+      setCopiedDriveId(file.id);
+      window.setTimeout(() => {
+        setCopiedDriveId((curr) => (curr === file.id ? null : curr));
+      }, 1800);
+    } catch {
+      setErrorBanner('Unable to copy Google Drive link to clipboard.');
+    }
+  };
+
+  const handleUseDriveFileInTitle = (file: GoogleDriveFileItem) => {
+    if (catalog.length === 1) {
+      openEditForm(catalog[0]);
+    } else {
+      openCreateForm();
+    }
+    if (file.kind === 'image') {
+      setFormPoster(file.posterUrl);
+    } else {
+      setFormStreamUrl(file.streamUrl);
+      setFormDownloadUrl(file.downloadUrl);
+    }
+  };
+
+  const openDrivePicker = (
+    kind: 'video' | 'image',
+    label: string,
+    onSelect: (file: GoogleDriveFileItem) => void
+  ) => {
+    setDrivePickerSearch('');
+    setDriveKindFilter(kind);
+    setDrivePickerTarget({ kind, label, onSelect });
+    if (getGoogleDriveAccessToken()) {
+      void refreshGoogleDriveFiles({ kind, query: '' });
+    } else {
+      setDriveNeedsAuth(true);
+    }
+  };
+
+  const handleExecuteConfirmedDriveAction = async () => {
+    if (!driveConfirmAction) return;
+    const { type, file } = driveConfirmAction;
+    await runAction(
+      type === 'delete'
+        ? `Deleting ${file.name} from Google Drive...`
+        : `Sharing ${file.name} publicly on Google Drive...`,
+      async () => {
+        try {
+          if (type === 'delete') {
+            await deleteGoogleDriveFile(file.id);
+            setDriveFiles((prev) => prev.filter((item) => item.id !== file.id));
+          } else {
+            await shareGoogleDriveFilePublicly(file.id);
+            setDriveFiles((prev) =>
+              prev.map((item) => (item.id === file.id ? { ...item, shared: true } : item))
+            );
+          }
+          setDriveConfirmAction(null);
+        } catch (err) {
+          if (err instanceof DriveAuthError) {
+            setDriveNeedsAuth(true);
+          }
+          setDriveConfirmAction(null);
+          throw err;
+        }
+      }
+    );
   };
 
   const handleCopyAssetUrl = async (asset: StorageAssetRecord) => {
@@ -1292,12 +1514,13 @@ export function AdminDashboard({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0d131d] border border-[#1f293b] self-start shrink-0">
+                <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0d131d] border border-[#1f293b] self-start shrink-0">
                   {(
                     [
                       { id: 'auto', label: r2Status?.configured ? 'Auto (R2)' : 'Auto' },
                       { id: 'r2', label: 'Cloudflare R2' },
                       { id: 'firebase', label: 'Firebase' },
+                      { id: 'drive', label: 'Google Drive' },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -1314,6 +1537,316 @@ export function AdminDashboard({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Google Drive Media Library Panel */}
+              <div className="rounded-xl bg-[#131a26] border border-[#1f293b] overflow-hidden">
+                <div className="p-4 border-b border-[#1f293b] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                        !driveNeedsAuth
+                          ? 'bg-[#13261f] border-[#2a5440] text-[#6ee7b7]'
+                          : 'bg-[#1a2232] border-[#2c384f] text-[#8e98ad]'
+                      }`}
+                    >
+                      <FolderOpen className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs sm:text-sm font-semibold text-white">
+                          Google Drive Media Library
+                        </p>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            !driveNeedsAuth ? 'text-[#6ee7b7]' : 'text-[#8e98ad]'
+                          }`}
+                        >
+                          {!driveNeedsAuth ? 'Connected' : 'Authorization required'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#8e98ad] mt-0.5">
+                        {!driveNeedsAuth
+                          ? 'Browse videos and posters from Google Drive, upload files directly, or link Drive items into catalog titles.'
+                          : 'Sign in with Google to browse, upload, share, and link movies or poster artwork directly from Google Drive.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {driveNeedsAuth ? (
+                      <GoogleSignInButton
+                        disabled={driveConnecting}
+                        onClick={() => void handleConnectGoogleDrive()}
+                        label={driveConnecting ? 'Connecting...' : 'Sign in with Google'}
+                      />
+                    ) : (
+                      <>
+                        <label className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                          <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                          <span>
+                            {uploadStatus?.target === 'drive-video'
+                              ? `Uploading ${uploadStatus.percent}%`
+                              : 'Upload Video'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v,.mkv"
+                            className="sr-only"
+                            disabled={Boolean(uploadStatus)}
+                            onChange={(e) =>
+                              void handleFileUpload(e, 'video', 'drive-video', () => undefined, {
+                                forceDrive: true,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                          <ImageIcon className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                          <span>
+                            {uploadStatus?.target === 'drive-poster'
+                              ? `Uploading ${uploadStatus.percent}%`
+                              : 'Upload Poster'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            disabled={Boolean(uploadStatus)}
+                            onChange={(e) =>
+                              void handleFileUpload(e, 'image', 'drive-poster', () => undefined, {
+                                forceDrive: true,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => void refreshGoogleDriveFiles()}
+                          disabled={driveLoading}
+                          className="h-9 px-3 rounded-lg bg-[#0f1622] hover:bg-[#1a2436] border border-[#242f42] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${driveLoading ? 'animate-spin text-[#fb954d]' : ''}`}
+                          />
+                          <span>Refresh</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleDisconnectGoogleDrive}
+                          className="h-9 px-3 rounded-lg bg-[#0f1622] hover:bg-[#25171c] border border-[#242f42] text-xs font-medium text-[#9aa5ba] hover:text-[#fca5a5]"
+                        >
+                          Disconnect
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {driveError && (
+                  <div className="px-4 py-2.5 bg-[#2a151b] border-b border-[#ef4444]/30 text-xs text-[#fca5a5]">
+                    {driveError}
+                  </div>
+                )}
+
+                {!driveNeedsAuth && (
+                  <>
+                    <div className="px-4 py-3 bg-[#0f1622] border-b border-[#1f293b] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 flex-1 sm:max-w-sm">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="search"
+                            value={driveSearch}
+                            onChange={(e) => setDriveSearch(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void refreshGoogleDriveFiles({ query: driveSearch });
+                              }
+                            }}
+                            placeholder="Search Google Drive files..."
+                            className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#131a26] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void refreshGoogleDriveFiles({ query: driveSearch })}
+                          className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-white shrink-0"
+                        >
+                          Search
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1 p-1 rounded-lg bg-[#131a26] border border-[#1f293b] self-start">
+                        {(['all', 'video', 'image'] as const).map((kindOpt) => (
+                          <button
+                            key={kindOpt}
+                            type="button"
+                            onClick={() => {
+                              setDriveKindFilter(kindOpt);
+                              void refreshGoogleDriveFiles({ kind: kindOpt });
+                            }}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                              driveKindFilter === kindOpt
+                                ? 'bg-[#222d42] text-white'
+                                : 'text-[#8e98ad] hover:text-white'
+                            }`}
+                          >
+                            {kindOpt === 'all' ? 'All' : kindOpt === 'video' ? 'Videos' : 'Images'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-[#1c2536]">
+                      {driveFiles.map((file) => {
+                        const isCopied = copiedDriveId === file.id;
+                        return (
+                          <div
+                            key={file.id}
+                            className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#172030]/60 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {file.kind === 'image' ? (
+                                <img
+                                  src={file.thumbnailLink || file.posterUrl}
+                                  alt={file.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-11 h-14 rounded-lg object-cover bg-[#0d131d] border border-[#222d40] shrink-0"
+                                />
+                              ) : (
+                                <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
+                                  <Film className="w-5 h-5 text-[#6ee7b7]" />
+                                </div>
+                              )}
+
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                                  {file.name}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#8e98ad] mt-1 tabular-nums">
+                                  <span>{formatFileSize(file.sizeBytes)}</span>
+                                  <span>·</span>
+                                  <span className="truncate max-w-[160px]">{file.mimeType}</span>
+                                  <span>·</span>
+                                  {file.shared ? (
+                                    <span className="inline-flex items-center gap-1 text-[#6ee7b7]">
+                                      <Globe className="w-3 h-3" />
+                                      Shared link
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[#fbbf24]">
+                                      <Lock className="w-3 h-3" />
+                                      Private
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {!file.shared && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDriveConfirmAction({ type: 'share', file })}
+                                  className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#29364f] text-xs font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                                >
+                                  <Share2 className="w-3.5 h-3.5" />
+                                  <span>Share Publicly</span>
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyDriveUrl(file)}
+                                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                                  isCopied
+                                    ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
+                                    : 'bg-[#1a2436] hover:bg-[#233048] border-[#29364f] text-white'
+                                }`}
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Copy Link</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleUseDriveFileInTitle(file)}
+                                className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#29364f] text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 whitespace-nowrap"
+                              >
+                                <Link2 className="w-3.5 h-3.5" />
+                                <span>
+                                  {catalog.length === 1
+                                    ? `Use in ${catalog[0].title}`
+                                    : 'Use in Title'}
+                                </span>
+                              </button>
+
+                              {file.canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDriveConfirmAction({ type: 'delete', file })}
+                                  aria-label={`Delete ${file.name} from Google Drive`}
+                                  className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#3a1f26] text-[#fca5a5] inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {!driveLoading && driveFiles.length === 0 && (
+                        <div className="py-10 px-4 text-center space-y-1.5">
+                          <p className="text-xs font-medium text-[#b7c0d1]">
+                            No video or image files found in Google Drive.
+                          </p>
+                          <p className="text-[11px] text-[#7c869a]">
+                            Upload a movie or poster directly to Google Drive above, or adjust your search filter.
+                          </p>
+                        </div>
+                      )}
+
+                      {driveLoading && driveFiles.length === 0 && (
+                        <div className="py-8 text-center text-xs text-[#8e98ad]">
+                          Loading media from Google Drive...
+                        </div>
+                      )}
+                    </div>
+
+                    {driveNextPageToken && (
+                      <div className="p-3 border-t border-[#1f293b] text-center">
+                        <button
+                          type="button"
+                          disabled={driveLoading}
+                          onClick={() =>
+                            void refreshGoogleDriveFiles({
+                              append: true,
+                              pageToken: driveNextPageToken,
+                            })
+                          }
+                          className="h-9 px-4 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-white disabled:opacity-60"
+                        >
+                          {driveLoading ? 'Loading more...' : 'Load more from Google Drive'}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
               {storageFallbackNotice && (
@@ -1428,8 +1961,10 @@ export function AdminDashboard({
                 <div className="p-3.5 rounded-xl bg-[#131a26] border border-[#26334a] space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-white">
-                      {uploadBackendChoice === 'r2' ||
-                      (uploadBackendChoice === 'auto' && r2Status?.configured)
+                      {uploadBackendChoice === 'drive' || uploadStatus.target.startsWith('drive-')
+                        ? 'Uploading media to Google Drive...'
+                        : uploadBackendChoice === 'r2' ||
+                          (uploadBackendChoice === 'auto' && r2Status?.configured)
                         ? 'Uploading media to Cloudflare R2 Object Storage...'
                         : 'Uploading media to Firebase Cloud Storage...'}
                     </span>
@@ -2517,24 +3052,38 @@ export function AdminDashboard({
               </div>
 
               <div className="sm:col-span-2 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs text-[#9aa5ba]">Poster URL or Upload</label>
-                  <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
-                    <span>
-                      {uploadStatus?.target === 'poster'
-                        ? `Uploading ${uploadStatus.percent}%`
-                        : 'Upload Poster'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      className="sr-only"
-                      onChange={(e) =>
-                        void handleFileUpload(e, 'image', 'poster', (url) => setFormPoster(url))
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openDrivePicker('image', 'Select Poster from Google Drive', (file) =>
+                          setFormPoster(file.posterUrl)
+                        )
                       }
-                    />
-                  </label>
+                      className="h-8 px-3 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] border border-[#2a3b57] text-[11px] font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>From Drive</span>
+                    </button>
+                    <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <span>
+                        {uploadStatus?.target === 'poster'
+                          ? `Uploading ${uploadStatus.percent}%`
+                          : 'Upload Poster'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        onChange={(e) =>
+                          void handleFileUpload(e, 'image', 'poster', (url) => setFormPoster(url))
+                        }
+                      />
+                    </label>
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -2562,72 +3111,103 @@ export function AdminDashboard({
               </div>
 
               <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1f293b]">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
                     <Link2 className="w-3.5 h-3.5 text-[#fb954d]" />
-                    <span>Watch / Stream Link (External URL or Upload)</span>
+                    <span>Watch / Stream Link (External URL, Drive, or Upload)</span>
                   </label>
-                  <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
-                    <span>
-                      {uploadStatus?.target === 'stream'
-                        ? `Uploading ${uploadStatus.percent}%`
-                        : 'Upload Video'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
-                      className="sr-only"
-                      onChange={(e) =>
-                        void handleFileUpload(e, 'video', 'stream', (url) => {
-                          setFormStreamUrl(url);
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openDrivePicker('video', 'Select Stream Video from Google Drive', (file) => {
+                          setFormStreamUrl(file.streamUrl);
                           if (!formDownloadUrl.trim()) {
-                            setFormDownloadUrl(url);
+                            setFormDownloadUrl(file.downloadUrl);
                           }
                         })
                       }
-                    />
-                  </label>
+                      className="h-8 px-3 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] border border-[#2a3b57] text-[11px] font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>From Drive</span>
+                    </button>
+                    <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <span>
+                        {uploadStatus?.target === 'stream'
+                          ? `Uploading ${uploadStatus.percent}%`
+                          : 'Upload Video'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                        className="sr-only"
+                        onChange={(e) =>
+                          void handleFileUpload(e, 'video', 'stream', (url, driveFile) => {
+                            setFormStreamUrl(url);
+                            if (!formDownloadUrl.trim()) {
+                              setFormDownloadUrl(driveFile ? driveFile.downloadUrl : url);
+                            }
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
                 </div>
                 <input
                   type="text"
                   value={formStreamUrl}
                   onChange={(e) => setFormStreamUrl(e.target.value)}
-                  placeholder="https://... (YouTube, MP4, stream URL) or /uploads/..."
+                  placeholder="https://... (YouTube, Google Drive, MP4, stream URL) or /uploads/..."
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
               </div>
 
               <div className="sm:col-span-2 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
                     <Link2 className="w-3.5 h-3.5 text-[#6ee7b7]" />
-                    <span>Direct Download Link (File URL or Upload)</span>
+                    <span>Direct Download Link (File URL, Drive, or Upload)</span>
                   </label>
-                  <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <Upload className="w-3.5 h-3.5 text-[#6ee7b7]" />
-                    <span>
-                      {uploadStatus?.target === 'download'
-                        ? `Uploading ${uploadStatus.percent}%`
-                        : 'Upload Direct File'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
-                      className="sr-only"
-                      onChange={(e) =>
-                        void handleFileUpload(e, 'video', 'download', (url) =>
-                          setFormDownloadUrl(url)
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openDrivePicker('video', 'Select Download File from Google Drive', (file) =>
+                          setFormDownloadUrl(file.downloadUrl)
                         )
                       }
-                    />
-                  </label>
+                      className="h-8 px-3 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] border border-[#2a3b57] text-[11px] font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>From Drive</span>
+                    </button>
+                    <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                      <span>
+                        {uploadStatus?.target === 'download'
+                          ? `Uploading ${uploadStatus.percent}%`
+                          : 'Upload Direct File'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                        className="sr-only"
+                        onChange={(e) =>
+                          void handleFileUpload(e, 'video', 'download', (url) =>
+                            setFormDownloadUrl(url)
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
                 </div>
                 <input
                   type="text"
                   value={formDownloadUrl}
                   onChange={(e) => setFormDownloadUrl(e.target.value)}
-                  placeholder="https://.../movie.mp4 or /uploads/..."
+                  placeholder="https://.../movie.mp4 or https://drive.google.com/..."
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
               </div>
@@ -2726,6 +3306,33 @@ export function AdminDashboard({
                             placeholder="Episode stream link"
                             className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-[11px] text-white"
                           />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDrivePicker(
+                                'video',
+                                `Select Episode ${ep.number} Stream from Drive`,
+                                (file) => {
+                                  setFormEpisodes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? {
+                                            ...item,
+                                            streamUrl: file.streamUrl,
+                                            downloadUrl: item.downloadUrl || file.downloadUrl,
+                                          }
+                                        : item
+                                    )
+                                  );
+                                }
+                              )
+                            }
+                            aria-label={`Pick Episode ${ep.number} stream from Google Drive`}
+                            className="h-8 px-2 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] text-[11px] text-[#6ee7b7] inline-flex items-center gap-1 shrink-0"
+                          >
+                            <FolderOpen className="w-3 h-3" />
+                            <span>Drive</span>
+                          </button>
                           <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
                             <Upload className="w-3 h-3 text-[#fb954d]" />
                             <span>
@@ -2738,19 +3345,26 @@ export function AdminDashboard({
                               accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
                               className="sr-only"
                               onChange={(e) =>
-                                void handleFileUpload(e, 'video', `ep-stream-${idx}`, (url) => {
-                                  setFormEpisodes((prev) =>
-                                    prev.map((item, i) =>
-                                      i === idx
-                                        ? {
-                                            ...item,
-                                            streamUrl: url,
-                                            downloadUrl: item.downloadUrl || url,
-                                          }
-                                        : item
-                                    )
-                                  );
-                                })
+                                void handleFileUpload(
+                                  e,
+                                  'video',
+                                  `ep-stream-${idx}`,
+                                  (url, driveFile) => {
+                                    setFormEpisodes((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx
+                                          ? {
+                                              ...item,
+                                              streamUrl: url,
+                                              downloadUrl:
+                                                item.downloadUrl ||
+                                                (driveFile ? driveFile.downloadUrl : url),
+                                            }
+                                          : item
+                                      )
+                                    );
+                                  }
+                                )
                               }
                             />
                           </label>
@@ -2768,6 +3382,27 @@ export function AdminDashboard({
                             placeholder="Episode direct download link"
                             className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-[11px] text-white"
                           />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDrivePicker(
+                                'video',
+                                `Select Episode ${ep.number} Download from Drive`,
+                                (file) => {
+                                  setFormEpisodes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, downloadUrl: file.downloadUrl } : item
+                                    )
+                                  );
+                                }
+                              )
+                            }
+                            aria-label={`Pick Episode ${ep.number} download from Google Drive`}
+                            className="h-8 px-2 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] text-[11px] text-[#6ee7b7] inline-flex items-center gap-1 shrink-0"
+                          >
+                            <FolderOpen className="w-3 h-3" />
+                            <span>Drive</span>
+                          </button>
                           <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
                             <Upload className="w-3 h-3 text-[#6ee7b7]" />
                             <span>
@@ -2818,6 +3453,272 @@ export function AdminDashboard({
           setEditingGateway(null);
         }}
       />
+
+      {/* Pick from Google Drive Modal */}
+      {drivePickerTarget && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setDrivePickerTarget(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={drivePickerTarget.label}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] shadow-2xl overflow-hidden"
+          >
+            <div className="p-4 sm:p-5 border-b border-[#1f293b] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-white">
+                  {drivePickerTarget.label}
+                </h3>
+                <p className="text-[11px] text-[#8e98ad] mt-0.5">
+                  Choose a file from Google Drive or upload a new one directly.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrivePickerTarget(null)}
+                aria-label="Close Google Drive picker"
+                className="w-9 h-9 rounded-full bg-[#1b2333] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {driveNeedsAuth ? (
+              <div className="p-6 text-center space-y-4">
+                <FolderOpen className="w-9 h-9 text-[#6ee7b7] mx-auto" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-white">Connect Google Drive</p>
+                  <p className="text-xs text-[#8e98ad] max-w-xs mx-auto">
+                    Sign in with Google to browse and select your Drive videos or poster images.
+                  </p>
+                </div>
+                <div className="flex justify-center">
+                  <GoogleSignInButton
+                    disabled={driveConnecting}
+                    onClick={() => void handleConnectGoogleDrive()}
+                    label={driveConnecting ? 'Connecting...' : 'Sign in with Google'}
+                  />
+                </div>
+                {driveError && <p className="text-xs text-[#fca5a5]">{driveError}</p>}
+              </div>
+            ) : (
+              <>
+                <div className="p-3.5 border-b border-[#1f293b] bg-[#0f1622] flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[160px]">
+                    <Search className="w-3.5 h-3.5 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={drivePickerSearch}
+                      onChange={(e) => setDrivePickerSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void refreshGoogleDriveFiles({
+                            query: drivePickerSearch,
+                            kind: drivePickerTarget.kind,
+                          });
+                        }
+                      }}
+                      placeholder={`Search Drive ${drivePickerTarget.kind === 'image' ? 'images' : 'videos'}...`}
+                      className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#131a26] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void refreshGoogleDriveFiles({
+                        query: drivePickerSearch,
+                        kind: drivePickerTarget.kind,
+                      })
+                    }
+                    className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-white"
+                  >
+                    Search
+                  </button>
+                  <label className="h-9 px-3 rounded-lg bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {uploadStatus?.target === 'drive-picker-upload'
+                        ? `${uploadStatus.percent}%`
+                        : 'Upload New'}
+                    </span>
+                    <input
+                      type="file"
+                      accept={
+                        drivePickerTarget.kind === 'image'
+                          ? 'image/jpeg,image/png,image/webp'
+                          : 'video/mp4,video/webm,video/quicktime,video/ogg,.m4v,.mkv'
+                      }
+                      className="sr-only"
+                      disabled={Boolean(uploadStatus)}
+                      onChange={(e) =>
+                        void handleFileUpload(
+                          e,
+                          drivePickerTarget.kind,
+                          'drive-picker-upload',
+                          (_url, uploadedFile) => {
+                            if (uploadedFile) {
+                              drivePickerTarget.onSelect(uploadedFile);
+                              setDrivePickerTarget(null);
+                            }
+                          },
+                          { forceDrive: true }
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                {driveError && (
+                  <div className="px-4 py-2 bg-[#2a151b] text-xs text-[#fca5a5]">
+                    {driveError}
+                  </div>
+                )}
+
+                <div className="flex-1 overflow-y-auto divide-y divide-[#1c2536]">
+                  {driveFiles
+                    .filter((f) => f.kind === drivePickerTarget.kind)
+                    .map((file) => (
+                      <div
+                        key={file.id}
+                        className="p-3.5 flex items-center justify-between gap-3 hover:bg-[#172030]/70"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {file.kind === 'image' ? (
+                            <img
+                              src={file.thumbnailLink || file.posterUrl}
+                              alt={file.name}
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-12 rounded-md object-cover bg-[#0d131d] shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-12 rounded-md bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
+                              <Film className="w-4 h-4 text-[#6ee7b7]" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">{file.name}</p>
+                            <p className="text-[11px] text-[#8e98ad] mt-0.5 tabular-nums">
+                              {formatFileSize(file.sizeBytes)} ·{' '}
+                              {file.shared ? 'Shared link' : 'Private'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!file.shared && (
+                            <button
+                              type="button"
+                              onClick={() => setDriveConfirmAction({ type: 'share', file })}
+                              className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] font-medium text-[#6ee7b7]"
+                            >
+                              Share
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              drivePickerTarget.onSelect(file);
+                              setDrivePickerTarget(null);
+                            }}
+                            className="h-8 px-3 rounded-lg bg-[#fb954d] hover:bg-[#fca364] text-[11px] font-semibold text-white"
+                          >
+                            Select
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                  {!driveLoading &&
+                    driveFiles.filter((f) => f.kind === drivePickerTarget.kind).length === 0 && (
+                      <div className="py-10 px-4 text-center text-xs text-[#8e98ad]">
+                        No matching {drivePickerTarget.kind === 'image' ? 'images' : 'videos'} found
+                        in Google Drive.
+                      </div>
+                    )}
+
+                  {driveLoading && (
+                    <div className="py-8 text-center text-xs text-[#8e98ad]">
+                      Loading Google Drive files...
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Confirmation Modal for Destructive/Mutating Google Drive Actions */}
+      {driveConfirmAction && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDriveConfirmAction(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drive-confirm-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-[#131a26] border border-[#2a364d] p-5 sm:p-6 shadow-2xl space-y-4"
+          >
+            <div className="space-y-1.5">
+              <h3 id="drive-confirm-title" className="font-display text-lg font-bold text-white">
+                {driveConfirmAction.type === 'delete'
+                  ? 'Delete file from Google Drive?'
+                  : 'Share Google Drive file publicly?'}
+              </h3>
+              <p className="text-xs leading-relaxed text-[#b7c0d1]">
+                {driveConfirmAction.type === 'delete' ? (
+                  <>
+                    Are you sure you want to permanently delete{' '}
+                    <span className="font-semibold text-white">
+                      {driveConfirmAction.file.name}
+                    </span>{' '}
+                    from your Google Drive? This action cannot be undone.
+                  </>
+                ) : (
+                  <>
+                    Allow anyone with the link to view{' '}
+                    <span className="font-semibold text-white">
+                      {driveConfirmAction.file.name}
+                    </span>{' '}
+                    on Google Drive? This updates the file&apos;s Drive sharing permissions so
+                    catalog viewers can stream or view it.
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDriveConfirmAction(null)}
+                className="h-10 px-4 rounded-xl bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-[#d4d9e4]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyMessage)}
+                onClick={() => void handleExecuteConfirmedDriveAction()}
+                className={`h-10 px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-60 ${
+                  driveConfirmAction.type === 'delete'
+                    ? 'bg-[#dc2626] hover:bg-[#ef4444]'
+                    : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca364] hover:to-[#fb954d]'
+                }`}
+              >
+                {driveConfirmAction.type === 'delete'
+                  ? 'Delete from Drive'
+                  : 'Confirm Public Share'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
