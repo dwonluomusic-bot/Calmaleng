@@ -423,7 +423,9 @@ export function SubscribeModal({
                 : 'wanluomovies Pass'}
             </h2>
             <p className="mt-1 text-xs text-[#8e98ad]">
-              {activeGateway
+              {!user
+                ? `Select a price below, then log in to continue · ${currentPlan.label} (${currentPlan.priceUgx.toLocaleString()} UGX)`
+                : activeGateway
                 ? `${activeGateway.name} · ${currentPlan.label} · ${currentPlan.priceUgx.toLocaleString()} UGX`
                 : 'Pay per movie, unlock a 30-min watch pass, or get unlimited all movies.'}
             </p>
@@ -593,7 +595,7 @@ export function SubscribeModal({
               </div>
             )}
 
-            {activeGateway?.phoneRequired && (
+            {user && activeGateway?.phoneRequired && (
               <div className="space-y-3 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3">
                 <div className="space-y-1.5">
                   <label htmlFor="payment-phone" className="text-xs font-medium text-white">Mobile-money phone number</label>
@@ -665,21 +667,20 @@ export function SubscribeModal({
               type="button"
               disabled={
                 isLoading ||
-                isGatewayLoading ||
-                !activeGateway ||
+                (Boolean(user) && (isGatewayLoading || !activeGateway)) ||
                 (selectedPlan === 'per-movie' && !resolvedSelectedMovie)
               }
               onClick={() => void startCheckoutForPlan(currentPlan.id)}
               className="w-full h-11 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
             >
-              {isLoading
+              {!user
+                ? `Continue to Login · ${currentPlan.priceUgx.toLocaleString()} UGX`
+                : isLoading
                 ? `Starting ${gatewayDisplayName} checkout…`
                 : isGatewayLoading
                 ? 'Loading payment option…'
                 : !activeGateway
                 ? 'Payments unavailable'
-                : !user
-                ? `Pay · ${currentPlan.priceUgx.toLocaleString()} UGX`
                 : `Pay with ${activeGateway.name} · ${currentPlan.priceUgx.toLocaleString()} UGX`}
             </button>
           </div>

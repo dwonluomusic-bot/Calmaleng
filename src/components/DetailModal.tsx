@@ -424,19 +424,17 @@ export function DetailModal({
                 <Lock className="w-5 h-5" aria-hidden="true" />
               </div>
               <p className="text-sm font-semibold text-white">
-                {!user ? 'Login & Pass Required' : 'Unlock to Watch'}
+                Unlock to Watch
               </p>
               <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
-                {!user
-                  ? `Log in and choose 30 Mins (1,000 UGX), Per Movie (15,000 UGX), or All Movies (50,000 UGX) for ${item.title}.`
-                  : `Unlock ${item.title} from 1,000 UGX (30 mins), 15,000 UGX (this title), or 50,000 UGX (all movies).`}
+                {`Unlock ${item.title} from 1,000 UGX (30 mins), 15,000 UGX (this title), or 50,000 UGX (all movies).`}
               </p>
               <button
                 type="button"
                 onClick={() => onRequireSubscribe(item)}
                 className="mt-4 h-11 px-5 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 text-xs font-semibold shadow-lg shadow-yellow-500/25 transition-transform active:scale-95"
               >
-                {!user ? 'Log In / Choose Pass' : 'Choose Pass to Watch'}
+                Choose Pass &amp; Price
               </button>
             </div>
           ) : hasDirectVideo || (hasExternalStream && isPlaying) ? null : (
@@ -617,7 +615,7 @@ export function DetailModal({
                 {gateNotice === 'download-upgrade'
                   ? 'Offline downloads require unlocking this title (Per Movie) or All Movies.'
                   : !user
-                  ? 'Please log in and choose a pass to watch or download titles.'
+                  ? 'Select a price first, then log in to watch or download titles.'
                   : 'Choose 30 Mins Watching, Per Movie, or All Movies to unlock.'}
               </p>
             )}

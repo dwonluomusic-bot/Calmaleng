@@ -73,7 +73,9 @@ export default function App() {
   const [activePaymentGateway, setActivePaymentGateway] = useState<ActivePaymentGateway | null>(null);
   const [isGatewayLoading, setIsGatewayLoading] = useState(false);
   const [gatewayLoadError, setGatewayLoadError] = useState<string | null>(null);
-  const openSubscribeRef = useRef<() => void>(() => {});
+  const openSubscribeRef = useRef<
+    (targetMovie?: CatalogItem | { id: string; title: string } | null, preferredPlan?: UgandaPlanId) => void
+  >(() => {});
 
   // Firebase Auth & Profile State
   const [authReady, setAuthReady] = useState(false);
@@ -173,7 +175,7 @@ export default function App() {
           setCheckoutTargetMovie(targetMovie);
           setPendingAutoStartPlan(planToStart);
           setIsAuthOpen(false);
-          openSubscribeRef.current();
+          openSubscribeRef.current(targetMovie, planToStart);
         }
       }
     });
@@ -336,23 +338,11 @@ export default function App() {
       if (preferredPlan) {
         setPendingAutoStartPlan(preferredPlan);
       }
-    } else if (targetMovie === undefined) {
+    } else {
       setCheckoutTargetMovie(null);
-    }
-    if (!currentUser) {
-      if (typeof window !== 'undefined' && targetMovie && 'id' in targetMovie) {
-        window.sessionStorage.setItem(
-          'calmaleng-pending-checkout',
-          JSON.stringify({
-            planId: preferredPlan || 'per-movie',
-            movieId: targetMovie.id,
-            movieTitle: targetMovie.title,
-            autoStart: false,
-          })
-        );
+      if (preferredPlan) {
+        setPendingAutoStartPlan(preferredPlan);
       }
-      setIsAuthOpen(true);
-      return;
     }
     setIsSubscribeOpen(true);
     setGatewayLoadError(null);
@@ -370,7 +360,8 @@ export default function App() {
     ]).finally(() => setIsGatewayLoading(false));
   };
 
-  openSubscribeRef.current = () => handleOpenSubscribe(checkoutTargetMovie);
+  openSubscribeRef.current = (targetMovie, preferredPlan) =>
+    handleOpenSubscribe(targetMovie, preferredPlan);
 
   const handleToggleWatchlist = async (id: string) => {
     if (!currentUser) {
