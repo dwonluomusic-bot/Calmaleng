@@ -388,6 +388,27 @@ function normalizeR2Jurisdiction(raw?: string | null): 'default' | 'eu' | 'fedra
   return 'default';
 }
 
+function parseR2AccountIdInput(raw?: string | null): {
+  accountId: string;
+  inferredJurisdiction?: 'default' | 'eu' | 'fedramp';
+} {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { accountId: '' };
+  const hostMatch =
+    /^(?:https?:\/\/)?([a-zA-Z0-9_-]{8,64})(?:\.(eu|fedramp))?\.r2\.cloudflarestorage\.com(?:\/.*)?$/i.exec(
+      trimmed
+    );
+  if (hostMatch) {
+    const jur = hostMatch[2]?.toLowerCase();
+    return {
+      accountId: hostMatch[1],
+      inferredJurisdiction:
+        jur === 'eu' ? 'eu' : jur === 'fedramp' ? 'fedramp' : undefined,
+    };
+  }
+  return { accountId: trimmed };
+}
+
 function buildR2Host(accountId: string, jurisdiction: 'default' | 'eu' | 'fedramp'): string {
   if (jurisdiction === 'eu') return `${accountId}.eu.r2.cloudflarestorage.com`;
   if (jurisdiction === 'fedramp') return `${accountId}.fedramp.r2.cloudflarestorage.com`;
@@ -417,12 +438,15 @@ function loadAdminR2Credentials(): {
 
 function getR2Config(): R2Config | null {
   const adminCreds = loadAdminR2Credentials();
-  const accountId = adminCreds?.accountId || process.env.R2_ACCOUNT_ID?.trim() || '';
+  const parsedAccount = parseR2AccountIdInput(
+    adminCreds?.accountId || process.env.R2_ACCOUNT_ID?.trim() || ''
+  );
+  const accountId = parsedAccount.accountId;
   const accessKeyId = adminCreds?.accessKeyId || process.env.R2_ACCESS_KEY_ID?.trim() || '';
   const secretAccessKey = adminCreds?.secretAccessKey || process.env.R2_SECRET_ACCESS_KEY?.trim() || '';
   const bucket = adminCreds?.bucket || process.env.R2_BUCKET_NAME?.trim() || '';
   const jurisdiction = normalizeR2Jurisdiction(
-    adminCreds?.jurisdiction || process.env.R2_JURISDICTION
+    adminCreds?.jurisdiction || process.env.R2_JURISDICTION || parsedAccount.inferredJurisdiction
   );
   const rawPublicUrl = adminCreds?.publicUrl || process.env.R2_PUBLIC_URL?.trim() || '';
 
@@ -2188,11 +2212,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       };
 
       const existingAdminCreds = loadAdminR2Credentials();
-      const accountId =
+      const parsedAccount = parseR2AccountIdInput(
         String(body.accountId || '').trim() ||
-        existingAdminCreds?.accountId ||
-        process.env.R2_ACCOUNT_ID?.trim() ||
-        '';
+          existingAdminCreds?.accountId ||
+          process.env.R2_ACCOUNT_ID?.trim() ||
+          ''
+      );
+      const accountId = parsedAccount.accountId;
       const accessKeyId =
         String(body.accessKeyId || '').trim() ||
         existingAdminCreds?.accessKeyId ||
@@ -2207,7 +2233,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const publicUrl = String(body.publicUrl || '').trim();
       const requestedJurisdiction = body.jurisdiction
         ? normalizeR2Jurisdiction(String(body.jurisdiction))
-        : null;
+        : parsedAccount.inferredJurisdiction ?? null;
 
       if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
         res.status(400).json({ error: 'Account ID, Access Key ID, Secret Access Key, and Bucket Name are required.' });
