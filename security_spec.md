@@ -5,7 +5,7 @@
 2. **PII & Profile Isolation**: `/users/{userId}` documents contain user email and subscription state; reads are strictly limited to the document owner (`request.auth.uid == userId`) or an administrator.
 3. **No Self-Assigned Admin Roles**: Standard users creating `/users/{userId}` MUST set `role == 'user'`, `isSubscribed == false`, and `activePlanId == 'none'`. Only admins may alter `role`.
 4. **Immutable Ownership & Timestamps**: `uid`, `userId`, and `createdAt` cannot be modified after creation; `createdAt` and `updatedAt` must equal `request.time`.
-5. **Strict UGX Tier Integrity**: `/subscriptions/{subId}` documents must match exact Uganda UGX pricing (`1-day`: `4000`, `3-days`: `6000`, `1-week`: `20000`, `1-month`: `50000`) and tie `userId` to `request.auth.uid` (unless written by admin).
+5. **Strict UGX Tier Integrity**: `/subscriptions/{subId}` documents must match valid Uganda UGX plans (`30-mins`: `1000`, `per-movie`: `15000`, `all-movies`: `50000`, plus legacy plans during migration) and tie `userId` to `request.auth.uid` (unless written by admin).
 6. **Verified Email Requirement**: Standard authenticated writes and admin email checks require `request.auth.token.email_verified == true`.
 7. **Admin-Only Payment Gateway Registry & Encrypted Secrets**: `/payment_gateways/{gatewayId}` and `/payment_gateway_secrets/{gatewayId}` are strictly readable and writable only by admins (`isAdmin()`). Custom API URLs must use `https://` and encrypted envelopes must strictly use `aes-256-gcm` ciphertext fields.
 
@@ -18,8 +18,8 @@
 6. **Cross-User PII Read**: `get /users/uid2` authenticated as `uid1` (non-admin).
 7. **Blanket User List Scraping**: `list /users` as standard non-admin user.
 8. **Invalid Document ID Poisoning**: `create /catalog/bad$id!!` or 200-char ID.
-9. **Spoofed Subscription Price**: `create /subscriptions/sub1` with `planId: "1-month", amountUgx: 1`.
+9. **Spoofed Subscription Price**: `create /subscriptions/sub1` with `planId: "all-movies", amountUgx: 1`.
 10. **Cross-User Subscription Forgery**: `create /subscriptions/sub2` with `userId: "victimUid"` by attacker.
 11. **Backdated Timestamp Spoofing**: `create /subscriptions/sub3` with `createdAt: "2020-01-01T00:00:00Z"` instead of `request.time`.
-12. **Unbounded Array Resource Exhaustion**: `update /users/uid1` with `watchlist` containing > 200 items or non-string elements.
+12. **Unbounded Array Resource Exhaustion**: `update /users/uid1` with `watchlist` or `unlockedMovies` containing > 200 items or non-string elements.
 13. **Non-Admin Payment Gateway Read/Write**: `list /payment_gateways` or `create /payment_gateway_secrets/evil` as non-admin user.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, ExternalLink, ArrowLeft } from 'lucide-react';
+import { X, Check, Clock, Film } from 'lucide-react';
 import { User } from 'firebase/auth';
+import { CatalogItem } from '../data/catalog';
 import { UgandaPlanId } from '../services/firestoreService';
 import type { ActivePaymentGateway } from '../data/paymentGateways';
 import { startPaymentGatewayCheckout, verifyPaymentGatewayCheckout } from '../services/paymentGatewayService';
@@ -39,9 +40,22 @@ function readSavedPaymentOrder(): SavedPaymentOrder | null {
   }
 }
 
+function formatCountdown(msRemaining: number): string {
+  const totalSeconds = Math.max(0, Math.floor(msRemaining / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 interface SubscribeModalProps {
   isOpen: boolean;
-  isSubscribed: boolean;
+  hasFullCatalogPass: boolean;
+  is30MinPassActive: boolean;
+  passExpiresAtMs: number;
+  unlockedMovies: string[];
+  nowMs: number;
+  catalogItems: CatalogItem[];
+  targetMovie: { id: string; title: string } | null;
   user: User | null;
   activePlanLabel: string | null;
   prices: Record<UgandaPlanId, number>;
@@ -52,15 +66,27 @@ interface SubscribeModalProps {
   autoStartPlanId?: UgandaPlanId | null;
   onConsumeAutoStart?: () => void;
   onOpenGatewaySetup?: () => void;
-  onActivate: (planId: UgandaPlanId, planLabel: string, amountUgx: number, paymentId: string) => Promise<void>;
+  onActivate: (
+    planId: UgandaPlanId,
+    planLabel: string,
+    amountUgx: number,
+    paymentId: string,
+    movie?: { movieId?: string; movieTitle?: string }
+  ) => Promise<void>;
   onCancelPlan: () => Promise<void>;
-  onRequireAuth: (planId: UgandaPlanId) => void;
+  onRequireAuth: (planId: UgandaPlanId, movie?: { id: string; title: string } | null) => void;
   onClose: () => void;
 }
 
 export function SubscribeModal({
   isOpen,
-  isSubscribed,
+  hasFullCatalogPass,
+  is30MinPassActive,
+  passExpiresAtMs,
+  unlockedMovies,
+  nowMs,
+  catalogItems,
+  targetMovie,
   user,
   activePlanLabel,
   prices,
@@ -79,35 +105,30 @@ export function SubscribeModal({
   const plans = useMemo<PlanOption[]>(
     () => [
       {
-        id: '1-day',
-        label: '1 Day',
-        priceUgx: prices['1-day'],
-        subtitle: '24-hour full access',
+        id: '30-mins',
+        label: '30 Mins Watching',
+        priceUgx: prices['30-mins'],
+        subtitle: 'Watch all titles for 30 mins',
       },
       {
-        id: '3-days',
-        label: '3 Days',
-        priceUgx: prices['3-days'],
-        subtitle: '72-hour weekend pass',
+        id: 'per-movie',
+        label: 'Per Movie',
+        priceUgx: prices['per-movie'],
+        subtitle: 'Watch & download 1 title',
       },
       {
-        id: '1-week',
-        label: '1 Week',
-        priceUgx: prices['1-week'],
-        subtitle: '7 days unlimited',
-      },
-      {
-        id: '1-month',
-        label: '1 Month',
-        priceUgx: prices['1-month'],
-        subtitle: '30 days unlimited',
+        id: 'all-movies',
+        label: 'All Movies',
+        priceUgx: prices['all-movies'],
+        subtitle: 'Unlimited all titles',
         tag: 'Best value',
       },
     ],
     [prices]
   );
 
-  const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>('1-month');
+  const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>('all-movies');
+  const [selectedMovieId, setSelectedMovieId] = useState<string>('');
   const [phone, setPhone] = useState(() => readSavedPaymentOrder()?.phone || '');
   const [network, setNetwork] = useState<'mtn' | 'airtel'>('mtn');
   const [isLoading, setIsLoading] = useState(false);
@@ -121,6 +142,34 @@ export function SubscribeModal({
   const [orderToken, setOrderToken] = useState<string | null>(() => readSavedPaymentOrder()?.token || null);
   const [providerReference, setProviderReference] = useState<string | undefined>(() => readSavedPaymentOrder()?.providerReference);
   const pollControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (autoStartPlanId) {
+      setSelectedPlan(autoStartPlanId);
+    } else if (targetMovie) {
+      setSelectedPlan('per-movie');
+    } else {
+      setSelectedPlan('all-movies');
+    }
+    const nextMovieId =
+      targetMovie?.id ||
+      catalogItems.find((item) => !unlockedMovies.includes(item.id))?.id ||
+      catalogItems[0]?.id ||
+      '';
+    setSelectedMovieId(nextMovieId);
+  }, [isOpen, autoStartPlanId, targetMovie, catalogItems, unlockedMovies]);
+
+  const resolvedSelectedMovie = useMemo(() => {
+    if (selectedMovieId) {
+      const fromCatalog = catalogItems.find((item) => item.id === selectedMovieId);
+      if (fromCatalog) return { id: fromCatalog.id, title: fromCatalog.title };
+      if (targetMovie?.id === selectedMovieId) return targetMovie;
+    }
+    if (targetMovie) return targetMovie;
+    const first = catalogItems[0];
+    return first ? { id: first.id, title: first.title } : null;
+  }, [selectedMovieId, catalogItems, targetMovie]);
 
   const clearPendingCheckoutState = useCallback(() => {
     pollControllerRef.current?.abort();
@@ -145,7 +194,10 @@ export function SubscribeModal({
       const result = await verifyPaymentGatewayCheckout(token, reference);
       if (signal.aborted) return false;
       if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
-        await onActivate(result.planId, result.planLabel, result.amount, result.paymentId);
+        await onActivate(result.planId, result.planLabel, result.amount, result.paymentId, {
+          movieId: result.movieId ?? undefined,
+          movieTitle: result.movieTitle ?? undefined,
+        });
         clearPendingCheckoutState();
         onClose();
         return true;
@@ -227,8 +279,16 @@ export function SubscribeModal({
 
   const startCheckoutForPlan = useCallback(
     async (planId: UgandaPlanId) => {
+      if (!user) {
+        onRequireAuth(planId, planId === 'per-movie' ? resolvedSelectedMovie : null);
+        return;
+      }
       if (!activeGateway) {
         setError(gatewayError || 'No payment gateway is currently available.');
+        return;
+      }
+      if (planId === 'per-movie' && !resolvedSelectedMovie) {
+        setError('Choose a movie or series to unlock for Per Movie checkout.');
         return;
       }
       if (activeGateway.phoneRequired && !phone.trim()) {
@@ -242,6 +302,8 @@ export function SubscribeModal({
         const payment = await startPaymentGatewayCheckout(planId, {
           phone: activeGateway.phoneRequired ? phone : undefined,
           network: activeGateway.networks.length ? network : undefined,
+          movieId: planId === 'per-movie' ? resolvedSelectedMovie?.id : undefined,
+          movieTitle: planId === 'per-movie' ? resolvedSelectedMovie?.title : undefined,
         });
 
         setOrderToken(payment.orderToken);
@@ -281,7 +343,16 @@ export function SubscribeModal({
         setIsLoading(false);
       }
     },
-    [user, activeGateway, gatewayError, phone, network, onClose, onRequireAuth, startPollingStatus]
+    [
+      user,
+      activeGateway,
+      gatewayError,
+      phone,
+      network,
+      resolvedSelectedMovie,
+      onRequireAuth,
+      startPollingStatus,
+    ]
   );
 
   useEffect(() => {
@@ -289,7 +360,7 @@ export function SubscribeModal({
       !isOpen ||
       !autoStartPlanId ||
       !user ||
-      isSubscribed ||
+      hasFullCatalogPass ||
       isGatewayLoading ||
       !activeGateway ||
       isLoading ||
@@ -300,6 +371,9 @@ export function SubscribeModal({
     }
     setSelectedPlan(autoStartPlanId);
     onConsumeAutoStart?.();
+    if (autoStartPlanId === 'per-movie' && !resolvedSelectedMovie) {
+      return;
+    }
     if (!activeGateway.phoneRequired || phone.trim()) {
       void startCheckoutForPlan(autoStartPlanId);
     }
@@ -307,21 +381,23 @@ export function SubscribeModal({
     isOpen,
     autoStartPlanId,
     user,
-    isSubscribed,
+    hasFullCatalogPass,
     isGatewayLoading,
     activeGateway,
     isLoading,
     checkoutUrl,
     isWaitingForPayment,
     phone,
+    resolvedSelectedMovie,
     onConsumeAutoStart,
     startCheckoutForPlan,
   ]);
 
   if (!isOpen) return null;
 
-  const currentPlan = plans.find((p) => p.id === selectedPlan) ?? plans[3];
+  const currentPlan = plans.find((p) => p.id === selectedPlan) ?? plans[2];
   const gatewayDisplayName = activeGateway?.name || 'Pesapal';
+  const remaining30MinText = is30MinPassActive ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
   return (
     <div
@@ -333,7 +409,7 @@ export function SubscribeModal({
     >
       <div
         className={`w-full max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5 ${
-          checkoutUrl ? 'max-w-lg sm:max-w-xl' : 'max-w-md sm:max-w-lg'
+          checkoutUrl ? 'max-w-lg sm:max-w-xl' : 'max-w-md sm:max-w-xl'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -349,7 +425,7 @@ export function SubscribeModal({
             <p className="mt-1 text-xs text-[#8e98ad]">
               {activeGateway
                 ? `${activeGateway.name} · ${currentPlan.label} · ${currentPlan.priceUgx.toLocaleString()} UGX`
-                : 'Choose a pass to unlock HD watching and offline downloads.'}
+                : 'Pay per movie, unlock a 30-min watch pass, or get unlimited all movies.'}
             </p>
           </div>
           <button
@@ -362,17 +438,17 @@ export function SubscribeModal({
           </button>
         </div>
 
-        {isSubscribed ? (
+        {hasFullCatalogPass ? (
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1">
               <p className="text-xs font-semibold text-[#6ee7b7]">
-                Active Uganda Pass
+                Active All Movies Pass
               </p>
               <p className="text-sm font-bold text-white tabular-nums">
-                {activePlanLabel ?? 'Subscribed'}
+                {activePlanLabel ?? 'All Movies · 50,000 UGX'}
               </p>
               <p className="text-[11px] text-[#94c9b0]">
-                1080p HD streaming and offline downloads are unlocked.
+                1080p HD streaming and offline downloads are unlocked across all movies and series.
               </p>
             </div>
             <button
@@ -426,7 +502,31 @@ export function SubscribeModal({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2.5">
+            {(is30MinPassActive || unlockedMovies.length > 0) && (
+              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1.5">
+                {is30MinPassActive && remaining30MinText && (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#6ee7b7] inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                      30 Mins Watching Pass Active
+                    </span>
+                    <span className="font-bold text-white tabular-nums">
+                      {remaining30MinText} left
+                    </span>
+                  </div>
+                )}
+                {unlockedMovies.length > 0 && (
+                  <p className="text-xs text-[#94c9b0] flex items-center gap-1.5">
+                    <Film className="w-3.5 h-3.5 shrink-0 text-[#6ee7b7]" aria-hidden="true" />
+                    <span>
+                      {unlockedMovies.length} {unlockedMovies.length === 1 ? 'title' : 'titles'} unlocked for watching &amp; download. Upgrade to All Movies anytime.
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {plans.map((plan) => {
                 const selected = plan.id === selectedPlan;
                 return (
@@ -434,7 +534,7 @@ export function SubscribeModal({
                     key={plan.id}
                     type="button"
                     onClick={() => setSelectedPlan(plan.id)}
-                    className={`p-3 rounded-xl border text-left transition-colors min-h-[76px] ${
+                    className={`p-3.5 rounded-xl border text-left transition-colors min-h-[84px] flex flex-col justify-between ${
                       selected
                         ? 'bg-[#1b2436] border-[#fb954d]'
                         : 'bg-[#0f1622] border-[#222b3d] hover:border-[#34415a]'
@@ -450,16 +550,48 @@ export function SubscribeModal({
                         </span>
                       )}
                     </div>
-                    <p className="text-base font-bold text-white tabular-nums mt-1">
-                      {plan.priceUgx.toLocaleString()} UGX
-                    </p>
-                    <p className="text-[11px] text-[#6d778a] mt-0.5">
-                      {plan.subtitle}
-                    </p>
+                    <div>
+                      <p className="text-base font-bold text-white tabular-nums mt-1.5">
+                        {plan.priceUgx.toLocaleString()} UGX
+                      </p>
+                      <p className="text-[11px] text-[#6d778a] mt-0.5">
+                        {plan.subtitle}
+                      </p>
+                    </div>
                   </button>
                 );
               })}
             </div>
+
+            {selectedPlan === 'per-movie' && (
+              <div className="space-y-1.5 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3">
+                <label htmlFor="per-movie-select" className="text-xs font-medium text-white">
+                  Movie or series to unlock
+                </label>
+                {catalogItems.length > 0 ? (
+                  <select
+                    id="per-movie-select"
+                    value={resolvedSelectedMovie?.id || ''}
+                    onChange={(event) => setSelectedMovieId(event.target.value)}
+                    className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                  >
+                    {catalogItems.map((item) => {
+                      const alreadyOwned = unlockedMovies.includes(item.id);
+                      return (
+                        <option key={item.id} value={item.id}>
+                          {item.title} ({item.type === 'series' ? 'Series' : 'Movie'})
+                          {alreadyOwned ? ' · Already unlocked' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                ) : (
+                  <p className="text-xs text-[#8e98ad]">
+                    No titles are available to unlock individually right now.
+                  </p>
+                )}
+              </div>
+            )}
 
             {activeGateway?.phoneRequired && (
               <div className="space-y-3 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3">
@@ -499,7 +631,13 @@ export function SubscribeModal({
               </li>
               <li className="flex items-center gap-2">
                 <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
-                <span>Instant unlock for watching & offline downloads</span>
+                <span>
+                  {selectedPlan === '30-mins'
+                    ? 'Instant 30-minute HD streaming access across all titles'
+                    : selectedPlan === 'per-movie'
+                    ? `Full HD watching & offline downloads for ${resolvedSelectedMovie?.title || 'your selected title'}`
+                    : 'Unlimited HD watching & offline downloads across all movies and series'}
+                </span>
               </li>
             </ul>
 
@@ -525,7 +663,12 @@ export function SubscribeModal({
 
             <button
               type="button"
-              disabled={isLoading || isGatewayLoading || !activeGateway}
+              disabled={
+                isLoading ||
+                isGatewayLoading ||
+                !activeGateway ||
+                (selectedPlan === 'per-movie' && !resolvedSelectedMovie)
+              }
               onClick={() => void startCheckoutForPlan(currentPlan.id)}
               className="w-full h-11 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
             >

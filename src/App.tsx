@@ -67,6 +67,8 @@ export default function App() {
     return !(params.get('payment_order') && params.get('payment_gateway'));
   });
   const [pendingAutoStartPlan, setPendingAutoStartPlan] = useState<UgandaPlanId | null>(null);
+  const [checkoutTargetMovie, setCheckoutTargetMovie] = useState<{ id: string; title: string } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [gatewaySetupState, setGatewaySetupState] = useState<PaymentGatewaySetupState | null>(null);
   const [activePaymentGateway, setActivePaymentGateway] = useState<ActivePaymentGateway | null>(null);
   const [isGatewayLoading, setIsGatewayLoading] = useState(false);
@@ -147,20 +149,28 @@ export default function App() {
         const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
-          let planToStart: UgandaPlanId = '1-month';
+          let planToStart: UgandaPlanId = 'all-movies';
+          let targetMovie: { id: string; title: string } | null = null;
           try {
-            const parsed = JSON.parse(rawPending) as { planId?: string };
+            const parsed = JSON.parse(rawPending) as {
+              planId?: string;
+              movieId?: string;
+              movieTitle?: string;
+            };
             if (
-              parsed.planId === '1-day' ||
-              parsed.planId === '3-days' ||
-              parsed.planId === '1-week' ||
-              parsed.planId === '1-month'
+              parsed.planId === '30-mins' ||
+              parsed.planId === 'per-movie' ||
+              parsed.planId === 'all-movies'
             ) {
               planToStart = parsed.planId;
+            }
+            if (parsed.movieId && parsed.movieTitle) {
+              targetMovie = { id: parsed.movieId, title: parsed.movieTitle };
             }
           } catch {
             // Keep default plan when legacy '1' flag is stored
           }
+          setCheckoutTargetMovie(targetMovie);
           setPendingAutoStartPlan(planToStart);
           setIsAuthOpen(false);
           openSubscribeRef.current();
@@ -253,7 +263,39 @@ export default function App() {
     if (!selectedItem) return null;
     return catalogItems.find((c) => c.id === selectedItem.id) ?? selectedItem;
   }, [catalogItems, selectedItem]);
-  const isSubscribed = Boolean(userProfile?.isSubscribed);
+  const passExpiresAtMs = userProfile?.passExpiresAtMs ?? 0;
+
+  useEffect(() => {
+    if (userProfile?.activePlanId !== '30-mins' || passExpiresAtMs <= Date.now()) {
+      return;
+    }
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= passExpiresAtMs) {
+        window.clearInterval(timer);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [userProfile?.activePlanId, passExpiresAtMs]);
+
+  const legacyUnlimitedPlan =
+    userProfile?.activePlanId === '1-day' ||
+    userProfile?.activePlanId === '3-days' ||
+    userProfile?.activePlanId === '1-week' ||
+    userProfile?.activePlanId === '1-month';
+  const hasFullCatalogPass = Boolean(
+    userProfile?.isSubscribed &&
+      (userProfile.activePlanId === 'all-movies' || legacyUnlimitedPlan)
+  );
+  const is30MinPassActive = Boolean(
+    userProfile?.isSubscribed &&
+      userProfile.activePlanId === '30-mins' &&
+      passExpiresAtMs > nowMs
+  );
+  const unlockedMovies = userProfile?.unlockedMovies ?? [];
+  const isSubscribed = hasFullCatalogPass || is30MinPassActive || unlockedMovies.length > 0;
   const activePlanLabel = userProfile?.activePlanLabel || null;
   const watchlist = userProfile?.watchlist ?? [];
   const downloads = userProfile?.downloads ?? [];
@@ -285,8 +327,30 @@ export default function App() {
     void refreshGatewaySetupState();
   };
 
-  const handleOpenSubscribe = () => {
+  const handleOpenSubscribe = (
+    targetMovie?: CatalogItem | { id: string; title: string } | null,
+    preferredPlan?: UgandaPlanId
+  ) => {
+    if (targetMovie && 'id' in targetMovie) {
+      setCheckoutTargetMovie({ id: targetMovie.id, title: targetMovie.title });
+      if (preferredPlan) {
+        setPendingAutoStartPlan(preferredPlan);
+      }
+    } else if (targetMovie === undefined) {
+      setCheckoutTargetMovie(null);
+    }
     if (!currentUser) {
+      if (typeof window !== 'undefined' && targetMovie && 'id' in targetMovie) {
+        window.sessionStorage.setItem(
+          'calmaleng-pending-checkout',
+          JSON.stringify({
+            planId: preferredPlan || 'per-movie',
+            movieId: targetMovie.id,
+            movieTitle: targetMovie.title,
+            autoStart: false,
+          })
+        );
+      }
       setIsAuthOpen(true);
       return;
     }
@@ -306,7 +370,7 @@ export default function App() {
     ]).finally(() => setIsGatewayLoading(false));
   };
 
-  openSubscribeRef.current = handleOpenSubscribe;
+  openSubscribeRef.current = () => handleOpenSubscribe(checkoutTargetMovie);
 
   const handleToggleWatchlist = async (id: string) => {
     if (!currentUser) {
@@ -320,7 +384,7 @@ export default function App() {
   };
 
   const handleDownloadComplete = async (id: string) => {
-    if (!currentUser || !isSubscribed) return;
+    if (!currentUser || (!hasFullCatalogPass && !unlockedMovies.includes(id))) return;
     if (downloads.includes(id)) return;
     await updateUserDownloads(currentUser.uid, [...downloads, id]);
   };
@@ -425,7 +489,11 @@ export default function App() {
               data.planId,
               data.planLabel,
               data.amount ?? pricing[data.planId],
-              data.paymentId
+              data.paymentId,
+              {
+                movieId: data.movieId ?? undefined,
+                movieTitle: data.movieTitle ?? undefined,
+              }
             );
             window.history.replaceState({}, document.title, window.location.pathname);
             return;
@@ -481,7 +549,7 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onLogoClick={handleResetFilters}
-        onSubscribeClick={handleOpenSubscribe}
+        onSubscribeClick={() => handleOpenSubscribe()}
         onLoginClick={() => setIsAuthOpen(true)}
         onAdminClick={() => setIsAdminOpen(true)}
         isSubscribed={isSubscribed}
@@ -507,21 +575,36 @@ export default function App() {
       <DetailModal
         item={activeSelectedItem}
         user={currentUser}
-        isSubscribed={isSubscribed}
+        hasFullCatalogPass={hasFullCatalogPass}
+        is30MinPassActive={is30MinPassActive}
+        passExpiresAtMs={passExpiresAtMs}
+        unlockedMovies={unlockedMovies}
+        nowMs={nowMs}
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={
-          activeSelectedItem ? isSubscribed && downloads.includes(activeSelectedItem.id) : false
+          activeSelectedItem
+            ? (hasFullCatalogPass || unlockedMovies.includes(activeSelectedItem.id)) &&
+              downloads.includes(activeSelectedItem.id)
+            : false
         }
         onToggleWatchlist={handleToggleWatchlist}
         onDownloadComplete={handleDownloadComplete}
         onRemoveDownload={handleRemoveDownload}
-        onRequireSubscribe={handleOpenSubscribe}
+        onRequireSubscribe={(movie, preferredPlan) =>
+          handleOpenSubscribe(movie ?? activeSelectedItem, preferredPlan)
+        }
         onClose={() => setSelectedItem(null)}
       />
 
       <SubscribeModal
         isOpen={isSubscribeOpen}
-        isSubscribed={isSubscribed}
+        hasFullCatalogPass={hasFullCatalogPass}
+        is30MinPassActive={is30MinPassActive}
+        passExpiresAtMs={passExpiresAtMs}
+        unlockedMovies={unlockedMovies}
+        nowMs={nowMs}
+        catalogItems={catalogItems}
+        targetMovie={checkoutTargetMovie}
         user={currentUser}
         activePlanLabel={activePlanLabel}
         prices={pricing}
@@ -532,19 +615,31 @@ export default function App() {
         autoStartPlanId={pendingAutoStartPlan}
         onConsumeAutoStart={() => setPendingAutoStartPlan(null)}
         onOpenGatewaySetup={handleOpenGatewaySetup}
-        onActivate={async (planId, planLabel, amountUgx, paymentId) => {
+        onActivate={async (planId, planLabel, amountUgx, paymentId, movie) => {
           if (!currentUser) return;
-          await activateUgandaSubscription(currentUser, planId, planLabel, amountUgx, paymentId);
+          await activateUgandaSubscription(
+            currentUser,
+            planId,
+            planLabel,
+            amountUgx,
+            paymentId,
+            movie
+          );
         }}
         onCancelPlan={async () => {
           if (!currentUser) return;
           await cancelUgandaSubscription(currentUser.uid);
         }}
-        onRequireAuth={(planId) => {
+        onRequireAuth={(planId, movie) => {
           if (typeof window !== 'undefined') {
             window.sessionStorage.setItem(
               'calmaleng-pending-checkout',
-              JSON.stringify({ planId, autoStart: true })
+              JSON.stringify({
+                planId,
+                movieId: movie?.id,
+                movieTitle: movie?.title,
+                autoStart: true,
+              })
             );
           }
           setIsSubscribeOpen(false);

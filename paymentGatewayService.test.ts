@@ -73,9 +73,9 @@ function makeOrder(provider: PaymentGatewayId) {
     version: 1 as const,
     provider,
     uid: 'user-123',
-    planId: '1-day',
-    planLabel: '1 Day · 4,000 UGX',
-    amountUgx: 4000,
+    planId: '30-mins',
+    planLabel: '30 Mins Watching · 1,000 UGX',
+    amountUgx: 1000,
     reference,
     issuedAt: Date.now(),
   };
@@ -204,23 +204,33 @@ describe('gateway payment verification', () => {
       stubFetch(testCase.responses);
       const result = await queryGatewayPayment(testCase.provider, credentials(testCase.provider), testCase.provider === 'relworx' ? 'provider-ref' : testCase.provider === 'pesapal' ? 'provider-ref' : testCase.provider === 'flutterwave' ? 'tx-id' : testCase.provider === 'pawapay' ? 'deposit-id' : reference);
       assert.equal(result.verified, true, testCase.provider);
-      assert.equal(isGatewayPaymentVerified({ ...makeOrder(testCase.provider) }, result), true, testCase.provider);
+      assert.equal(isGatewayPaymentVerified({ ...makeOrder(testCase.provider), amountUgx: 4000 }, result), true, testCase.provider);
     }
   });
 
   it('rejects unverified, wrong-amount, wrong-currency, and mismatched-reference results', () => {
     const order = makeOrder('mtn');
-    const complete: GatewayPaymentStatus = { verified: true, status: 'SUCCESSFUL', amount: 4000, currency: 'UGX', reference };
+    const complete: GatewayPaymentStatus = { verified: true, status: 'SUCCESSFUL', amount: 1000, currency: 'UGX', reference };
     assert.equal(isGatewayPaymentVerified(order, complete), true);
-    assert.equal(isGatewayPaymentVerified(order, { ...complete, amount: 3999 }), false);
+    assert.equal(isGatewayPaymentVerified(order, { ...complete, amount: 999 }), false);
     assert.equal(isGatewayPaymentVerified(order, { ...complete, currency: 'KES' }), false);
     assert.equal(isGatewayPaymentVerified(order, { ...complete, reference: 'other' }), false);
     assert.equal(isGatewayPaymentVerified(order, { ...complete, verified: false }), false);
   });
 
-  it('signs order context and rejects tampering or another user', () => {
-    const token = createSignedPaymentOrder(makeOrder('mtn'));
-    assert.equal(verifySignedPaymentOrder(token, 'user-123').reference, reference);
+  it('signs order context including per-movie metadata and rejects tampering or another user', () => {
+    const token = createSignedPaymentOrder({
+      ...makeOrder('mtn'),
+      planId: 'per-movie',
+      planLabel: 'Per Movie (Hard Target) · 15,000 UGX',
+      amountUgx: 15000,
+      movieId: 'hard-target',
+      movieTitle: 'Hard Target',
+    });
+    const decoded = verifySignedPaymentOrder(token, 'user-123');
+    assert.equal(decoded.reference, reference);
+    assert.equal(decoded.movieId, 'hard-target');
+    assert.equal(decoded.movieTitle, 'Hard Target');
     assert.throws(() => verifySignedPaymentOrder(token, 'other-user'), /does not belong/i);
     const [payload, signature] = token.split('.');
     assert.throws(() => verifySignedPaymentOrder(`${payload}x.${signature}`, 'user-123'), /Invalid payment order token/i);
@@ -357,7 +367,7 @@ describe('custom and additional payment gateways', () => {
       customGateway
     );
     assert.equal(queried.verified, true);
-    assert.equal(isGatewayPaymentVerified(makeOrder(customGateway.id), queried), true);
+    assert.equal(isGatewayPaymentVerified({ ...makeOrder(customGateway.id), amountUgx: 4000 }, queried), true);
   });
 
   it('encrypts and decrypts gateway secret envelopes with AES-256-GCM', () => {

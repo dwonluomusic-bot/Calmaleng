@@ -47,6 +47,8 @@ export interface GatewayPaymentStart {
   planId: UgandaPlanId;
   planLabel: string;
   amountUgx: number;
+  movieId?: string | null;
+  movieTitle?: string | null;
 }
 
 export interface GatewayPaymentStatus {
@@ -57,6 +59,8 @@ export interface GatewayPaymentStatus {
   planId: UgandaPlanId | null;
   planLabel: string | null;
   paymentId: string | null;
+  movieId?: string | null;
+  movieTitle?: string | null;
 }
 
 async function getCurrentUser(): Promise<User | null> {
@@ -239,7 +243,7 @@ export async function fetchActivePaymentGateway(): Promise<ActivePaymentGateway 
 
 export async function startPaymentGatewayCheckout(
   planId: UgandaPlanId,
-  details: { phone?: string; network?: 'mtn' | 'airtel' }
+  details: { phone?: string; network?: 'mtn' | 'airtel'; movieId?: string; movieTitle?: string }
 ): Promise<GatewayPaymentStart> {
   const response = await fetchWithOptionalAuth(
     '/api/payments/initialize',

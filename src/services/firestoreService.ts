@@ -49,28 +49,30 @@ function isBootstrappedAdminEmail(email?: string | null): boolean {
   );
 }
 
-export type UgandaPlanId = '1-day' | '3-days' | '1-week' | '1-month';
+export type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies';
+export type LegacyUgandaPlanId = '1-day' | '3-days' | '1-week' | '1-month';
 
 export const DEFAULT_UGANDA_PRICES: Record<UgandaPlanId, number> = {
-  '1-day': 4000,
-  '3-days': 6000,
-  '1-week': 20000,
-  '1-month': 50000,
+  '30-mins': 1000,
+  'per-movie': 15000,
+  'all-movies': 50000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
 
 export function formatUgandaPlanLabel(
   planId: UgandaPlanId,
-  prices: Record<UgandaPlanId, number> = DEFAULT_UGANDA_PRICES
+  prices: Record<UgandaPlanId, number> = DEFAULT_UGANDA_PRICES,
+  movieTitle?: string
 ): string {
   const titleMap: Record<UgandaPlanId, string> = {
-    '1-day': '1 Day',
-    '3-days': '3 Days',
-    '1-week': '1 Week',
-    '1-month': '1 Month',
+    '30-mins': '30 Mins Watching',
+    'per-movie': movieTitle?.trim()
+      ? `Per Movie (${movieTitle.trim().slice(0, 36)})`
+      : 'Per Movie',
+    'all-movies': 'All Movies',
   };
-  return `${titleMap[planId]} · ${prices[planId].toLocaleString()} UGX`;
+  return `${titleMap[planId]} · ${prices[planId].toLocaleString()} UGX`.slice(0, 80);
 }
 
 export const DEFAULT_PAYMENT_BACKEND_URL = 'https://pay.pesapal.com/v3';
@@ -128,8 +130,10 @@ export interface UserProfile {
   displayName: string;
   role: 'user' | 'admin';
   isSubscribed: boolean;
-  activePlanId: 'none' | UgandaPlanId;
+  activePlanId: 'none' | UgandaPlanId | LegacyUgandaPlanId;
   activePlanLabel: string;
+  passExpiresAtMs?: number;
+  unlockedMovies?: string[];
   watchlist: string[];
   downloads: string[];
   createdAt?: Timestamp | null;
@@ -140,9 +144,12 @@ export interface SubscriptionRecord {
   id: string;
   userId: string;
   userEmail: string;
-  planId: UgandaPlanId;
+  planId: UgandaPlanId | LegacyUgandaPlanId;
   planLabel: string;
   amountUgx: number;
+  movieId?: string;
+  movieTitle?: string;
+  expiresAtMs?: number;
   status: 'active' | 'paused' | 'revoked';
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -374,7 +381,8 @@ export async function activateUgandaSubscription(
   planId: UgandaPlanId,
   planLabel: string,
   amountUgx?: number,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  options?: { movieId?: string; movieTitle?: string }
 ) {
   const subId = idempotencyKey
     ? sanitizeId(idempotencyKey)
@@ -383,14 +391,26 @@ export async function activateUgandaSubscription(
     typeof amountUgx === 'number' && Number.isInteger(amountUgx) && amountUgx >= 100
       ? amountUgx
       : DEFAULT_UGANDA_PRICES[planId];
+  const rawMovieId = options?.movieId?.trim() || '';
+  const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
+  const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
+  const expiresAtMs = planId === '30-mins' ? Date.now() + 30 * 60 * 1000 : 0;
 
   try {
     const subscriptionRef = doc(db, 'subscriptions', subId);
     const userRef = doc(db, 'users', user.uid);
     await runTransaction(db, async (transaction) => {
       const existingSubscription = await transaction.get(subscriptionRef);
+      const userSnap = await transaction.get(userRef);
+      const userData = userSnap.exists() ? (userSnap.data() as Partial<UserProfile>) : {};
+      const existingUnlocked = Array.isArray(userData.unlockedMovies)
+        ? userData.unlockedMovies.filter(
+            (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
+          )
+        : [];
+
       if (!existingSubscription.exists()) {
-        transaction.set(subscriptionRef, {
+        const subDoc: Record<string, unknown> = {
           id: subId,
           userId: user.uid,
           userEmail: (user.email || 'member@calmaleng.net').slice(0, 200),
@@ -400,12 +420,44 @@ export async function activateUgandaSubscription(
           status: 'active',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (planId === 'per-movie' && safeMovieId) {
+          subDoc.movieId = safeMovieId;
+          if (safeMovieTitle) subDoc.movieTitle = safeMovieTitle;
+        }
+        if (planId === '30-mins') {
+          subDoc.expiresAtMs = expiresAtMs;
+        }
+        transaction.set(subscriptionRef, subDoc);
       }
+
+      const nextUnlocked =
+        planId === 'per-movie' && safeMovieId
+          ? Array.from(new Set([...existingUnlocked, safeMovieId])).slice(0, 200)
+          : existingUnlocked;
+      const nextActivePlanId =
+        planId === 'per-movie' && userData.activePlanId === 'all-movies' && userData.isSubscribed
+          ? 'all-movies'
+          : planId;
+      const nextPlanLabel =
+        nextActivePlanId === 'all-movies' && userData.activePlanId === 'all-movies' && userData.activePlanLabel
+          ? userData.activePlanLabel
+          : planLabel.slice(0, 80);
+      const nextExpiresAtMs =
+        planId === '30-mins'
+          ? expiresAtMs
+          : planId === 'all-movies'
+          ? 0
+          : typeof userData.passExpiresAtMs === 'number' && userData.passExpiresAtMs >= 0
+          ? userData.passExpiresAtMs
+          : 0;
+
       transaction.update(userRef, {
         isSubscribed: true,
-        activePlanId: planId,
-        activePlanLabel: planLabel.slice(0, 80),
+        activePlanId: nextActivePlanId,
+        activePlanLabel: nextPlanLabel,
+        passExpiresAtMs: nextExpiresAtMs,
+        unlockedMovies: nextUnlocked,
         updatedAt: serverTimestamp(),
       });
     });
@@ -421,6 +473,7 @@ export async function cancelUgandaSubscription(uid: string) {
       isSubscribed: false,
       activePlanId: 'none',
       activePlanLabel: '',
+      passExpiresAtMs: 0,
       downloads: [],
       updatedAt: serverTimestamp(),
     });
@@ -685,7 +738,8 @@ export async function adminSetUserRole(
 export async function adminGrantUserPass(
   targetUser: UserProfile,
   planId: UgandaPlanId | 'none',
-  prices: Record<UgandaPlanId, number> = DEFAULT_UGANDA_PRICES
+  prices: Record<UgandaPlanId, number> = DEFAULT_UGANDA_PRICES,
+  options?: { movieId?: string; movieTitle?: string }
 ) {
   const path = `users/${targetUser.uid}`;
   try {
@@ -694,6 +748,8 @@ export async function adminGrantUserPass(
         isSubscribed: false,
         activePlanId: 'none',
         activePlanLabel: '',
+        passExpiresAtMs: 0,
+        unlockedMovies: [],
         downloads: [],
         updatedAt: serverTimestamp(),
       });
@@ -701,11 +757,25 @@ export async function adminGrantUserPass(
     }
 
     const amountUgx = prices[planId];
-    const planLabel = formatUgandaPlanLabel(planId, prices);
+    const safeMovieId =
+      options?.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(options.movieId.trim())
+        ? options.movieId.trim()
+        : '';
+    const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
+    const planLabel = formatUgandaPlanLabel(planId, prices, safeMovieTitle);
     const subId = sanitizeId(`admin-grant-${targetUser.uid.slice(0, 8)}-${Date.now()}`);
+    const expiresAtMs = planId === '30-mins' ? Date.now() + 30 * 60 * 1000 : 0;
+    const existingUnlocked = Array.isArray(targetUser.unlockedMovies)
+      ? targetUser.unlockedMovies.filter(
+          (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
+        )
+      : [];
+    const nextUnlocked =
+      planId === 'per-movie' && safeMovieId
+        ? Array.from(new Set([...existingUnlocked, safeMovieId])).slice(0, 200)
+        : existingUnlocked;
 
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'subscriptions', subId), {
+    const subPayload: Record<string, unknown> = {
       id: subId,
       userId: targetUser.uid,
       userEmail: targetUser.email,
@@ -715,11 +785,23 @@ export async function adminGrantUserPass(
       status: 'active',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (planId === 'per-movie' && safeMovieId) {
+      subPayload.movieId = safeMovieId;
+      if (safeMovieTitle) subPayload.movieTitle = safeMovieTitle;
+    }
+    if (planId === '30-mins') {
+      subPayload.expiresAtMs = expiresAtMs;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'subscriptions', subId), subPayload);
     batch.update(doc(db, 'users', targetUser.uid), {
       isSubscribed: true,
       activePlanId: planId,
       activePlanLabel: planLabel,
+      passExpiresAtMs: expiresAtMs,
+      unlockedMovies: nextUnlocked,
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -739,12 +821,21 @@ export async function adminUpdateSubscriptionStatus(
       status,
       updatedAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'users', sub.userId), {
+    const userPatch: Record<string, unknown> = {
       isSubscribed: status === 'active',
       activePlanId: status === 'active' ? sub.planId : 'none',
       activePlanLabel: status === 'active' ? sub.planLabel : '',
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (status !== 'active') {
+      userPatch.passExpiresAtMs = 0;
+    } else if (sub.planId === '30-mins') {
+      userPatch.passExpiresAtMs =
+        typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
+          ? sub.expiresAtMs
+          : Date.now() + 30 * 60 * 1000;
+    }
+    batch.update(doc(db, 'users', sub.userId), userPatch);
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -764,7 +855,6 @@ export function subscribeToPricing(
   onData: (prices: Record<UgandaPlanId, number>) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const path = 'settings/pricing';
   const parsePrice = (val: unknown, fallback: number): number => {
     const n = Number(val);
     return Number.isInteger(n) && n >= 100 && n <= 100000000 ? n : fallback;
@@ -779,10 +869,9 @@ export function subscribeToPricing(
       }
       const data = snap.data();
       onData({
-        '1-day': parsePrice(data.oneDayUgx, DEFAULT_UGANDA_PRICES['1-day']),
-        '3-days': parsePrice(data.threeDaysUgx, DEFAULT_UGANDA_PRICES['3-days']),
-        '1-week': parsePrice(data.oneWeekUgx, DEFAULT_UGANDA_PRICES['1-week']),
-        '1-month': parsePrice(data.oneMonthUgx, DEFAULT_UGANDA_PRICES['1-month']),
+        '30-mins': parsePrice(data.thirtyMinsUgx, DEFAULT_UGANDA_PRICES['30-mins']),
+        'per-movie': parsePrice(data.perMovieUgx, DEFAULT_UGANDA_PRICES['per-movie']),
+        'all-movies': parsePrice(data.allMoviesUgx, DEFAULT_UGANDA_PRICES['all-movies']),
       });
     },
     (error) => {
@@ -800,22 +889,16 @@ export async function adminUpdatePricing(
   const validate = (n: number) => Math.min(100000000, Math.max(100, Math.round(n)));
 
   const payload = {
-    oneDayUgx: validate(prices['1-day']),
-    threeDaysUgx: validate(prices['3-days']),
-    oneWeekUgx: validate(prices['1-week']),
-    oneMonthUgx: validate(prices['1-month']),
+    thirtyMinsUgx: validate(prices['30-mins']),
+    perMovieUgx: validate(prices['per-movie']),
+    allMoviesUgx: validate(prices['all-movies']),
     updatedBy: adminUid,
     updatedAt: serverTimestamp(),
   };
 
   try {
     const pricingRef = doc(db, 'settings', 'pricing');
-    const snap = await getDoc(pricingRef);
-    if (snap.exists()) {
-      await updateDoc(pricingRef, payload);
-    } else {
-      await setDoc(pricingRef, payload);
-    }
+    await setDoc(pricingRef, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

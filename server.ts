@@ -74,13 +74,12 @@ const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
-type UgandaPlanId = '1-day' | '3-days' | '1-week' | '1-month';
+type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies';
 
 const DEFAULT_PLAN_CATALOG: Record<UgandaPlanId, { title: string; amountUgx: number }> = {
-  '1-day': { title: '1 Day', amountUgx: 4000 },
-  '3-days': { title: '3 Days', amountUgx: 6000 },
-  '1-week': { title: '1 Week', amountUgx: 20000 },
-  '1-month': { title: '1 Month', amountUgx: 50000 },
+  '30-mins': { title: '30 Mins Watching', amountUgx: 1000 },
+  'per-movie': { title: 'Per Movie', amountUgx: 15000 },
+  'all-movies': { title: 'All Movies', amountUgx: 50000 },
 };
 
 interface PendingOrder {
@@ -91,15 +90,16 @@ interface PendingOrder {
   planId: UgandaPlanId;
   planLabel: string;
   amountUgx: number;
+  movieId?: string;
+  movieTitle?: string;
   status: string;
   createdAt: number;
 }
 
 const PESAPAL_PLAN_CODES: Record<string, UgandaPlanId> = {
-  D: '1-day',
-  T: '3-days',
-  W: '1-week',
-  M: '1-month',
+  T: '30-mins',
+  P: 'per-movie',
+  A: 'all-movies',
 };
 
 function createPesapalMerchantReference(
@@ -712,29 +712,24 @@ async function getLiveUgandaPlanCatalog(): Promise<
   Record<UgandaPlanId, { label: string; amountUgx: number }>
 > {
   const buildResult = (amounts: Record<UgandaPlanId, number>) => ({
-    '1-day': {
-      label: `${DEFAULT_PLAN_CATALOG['1-day'].title} · ${amounts['1-day'].toLocaleString()} UGX`,
-      amountUgx: amounts['1-day'],
+    '30-mins': {
+      label: `${DEFAULT_PLAN_CATALOG['30-mins'].title} · ${amounts['30-mins'].toLocaleString()} UGX`,
+      amountUgx: amounts['30-mins'],
     },
-    '3-days': {
-      label: `${DEFAULT_PLAN_CATALOG['3-days'].title} · ${amounts['3-days'].toLocaleString()} UGX`,
-      amountUgx: amounts['3-days'],
+    'per-movie': {
+      label: `${DEFAULT_PLAN_CATALOG['per-movie'].title} · ${amounts['per-movie'].toLocaleString()} UGX`,
+      amountUgx: amounts['per-movie'],
     },
-    '1-week': {
-      label: `${DEFAULT_PLAN_CATALOG['1-week'].title} · ${amounts['1-week'].toLocaleString()} UGX`,
-      amountUgx: amounts['1-week'],
-    },
-    '1-month': {
-      label: `${DEFAULT_PLAN_CATALOG['1-month'].title} · ${amounts['1-month'].toLocaleString()} UGX`,
-      amountUgx: amounts['1-month'],
+    'all-movies': {
+      label: `${DEFAULT_PLAN_CATALOG['all-movies'].title} · ${amounts['all-movies'].toLocaleString()} UGX`,
+      amountUgx: amounts['all-movies'],
     },
   });
 
   const fallbackAmounts: Record<UgandaPlanId, number> = {
-    '1-day': DEFAULT_PLAN_CATALOG['1-day'].amountUgx,
-    '3-days': DEFAULT_PLAN_CATALOG['3-days'].amountUgx,
-    '1-week': DEFAULT_PLAN_CATALOG['1-week'].amountUgx,
-    '1-month': DEFAULT_PLAN_CATALOG['1-month'].amountUgx,
+    '30-mins': DEFAULT_PLAN_CATALOG['30-mins'].amountUgx,
+    'per-movie': DEFAULT_PLAN_CATALOG['per-movie'].amountUgx,
+    'all-movies': DEFAULT_PLAN_CATALOG['all-movies'].amountUgx,
   };
 
   try {
@@ -748,10 +743,9 @@ async function getLiveUgandaPlanCatalog(): Promise<
 
     const docData = (await res.json()) as {
       fields?: {
-        oneDayUgx?: { integerValue?: string };
-        threeDaysUgx?: { integerValue?: string };
-        oneWeekUgx?: { integerValue?: string };
-        oneMonthUgx?: { integerValue?: string };
+        thirtyMinsUgx?: { integerValue?: string };
+        perMovieUgx?: { integerValue?: string };
+        allMoviesUgx?: { integerValue?: string };
       };
     };
 
@@ -761,10 +755,9 @@ async function getLiveUgandaPlanCatalog(): Promise<
     };
 
     return buildResult({
-      '1-day': parseUgx(docData.fields?.oneDayUgx?.integerValue, fallbackAmounts['1-day']),
-      '3-days': parseUgx(docData.fields?.threeDaysUgx?.integerValue, fallbackAmounts['3-days']),
-      '1-week': parseUgx(docData.fields?.oneWeekUgx?.integerValue, fallbackAmounts['1-week']),
-      '1-month': parseUgx(docData.fields?.oneMonthUgx?.integerValue, fallbackAmounts['1-month']),
+      '30-mins': parseUgx(docData.fields?.thirtyMinsUgx?.integerValue, fallbackAmounts['30-mins']),
+      'per-movie': parseUgx(docData.fields?.perMovieUgx?.integerValue, fallbackAmounts['per-movie']),
+      'all-movies': parseUgx(docData.fields?.allMoviesUgx?.integerValue, fallbackAmounts['all-movies']),
     });
   } catch {
     return buildResult(fallbackAmounts);
@@ -2696,13 +2689,32 @@ export async function createServerApp(withFrontend = false) {
         res.status(503).json({ error: 'No payment gateway is active. Ask an admin to configure one.' });
         return;
       }
-      const body = req.body as { planId?: unknown; phone?: unknown; network?: unknown };
+      const body = req.body as {
+        planId?: unknown;
+        phone?: unknown;
+        network?: unknown;
+        movieId?: unknown;
+        movieTitle?: unknown;
+      };
       const planId = String(body.planId || '') as UgandaPlanId;
       const planCatalog = await getLiveUgandaPlanCatalog();
       if (!Object.hasOwn(planCatalog, planId)) {
         res.status(400).json({ error: 'Invalid Uganda pass selected.' });
         return;
       }
+      const rawMovieId = typeof body.movieId === 'string' ? body.movieId.trim() : '';
+      const movieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
+      const movieTitle =
+        typeof body.movieTitle === 'string' ? body.movieTitle.trim().slice(0, 120) : '';
+      if (planId === 'per-movie' && !movieId) {
+        res.status(400).json({ error: 'Select a movie or series to unlock for Per Movie checkout.' });
+        return;
+      }
+      const resolvedPlanLabel =
+        planId === 'per-movie' && movieTitle
+          ? `Per Movie (${movieTitle.slice(0, 36)}) · ${planCatalog[planId].amountUgx.toLocaleString()} UGX`.slice(0, 80)
+          : planCatalog[planId].label;
+
       const details = resolveGatewayDefinition(provider, extraGateways);
       if (!details) {
         res.status(503).json({ error: 'The active payment gateway is unavailable.' });
@@ -2719,8 +2731,10 @@ export async function createServerApp(withFrontend = false) {
         provider,
         uid,
         planId,
-        planLabel: planCatalog[planId].label,
+        planLabel: resolvedPlanLabel,
         amountUgx: planCatalog[planId].amountUgx,
+        ...(movieId ? { movieId } : {}),
+        ...(movieTitle ? { movieTitle } : {}),
         reference,
         issuedAt: Date.now(),
       };
@@ -2748,8 +2762,10 @@ export async function createServerApp(withFrontend = false) {
         providerReference: started.providerReference,
         orderToken,
         planId,
-        planLabel: planCatalog[planId].label,
+        planLabel: resolvedPlanLabel,
         amountUgx: planCatalog[planId].amountUgx,
+        movieId: movieId || null,
+        movieTitle: movieTitle || null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to start payment.';
@@ -2821,6 +2837,8 @@ export async function createServerApp(withFrontend = false) {
         planId: verified ? order.planId : null,
         planLabel: verified ? order.planLabel : null,
         paymentId: verified ? paymentId : null,
+        movieId: verified ? order.movieId || null : null,
+        movieTitle: verified ? order.movieTitle || null : null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to verify payment status.';

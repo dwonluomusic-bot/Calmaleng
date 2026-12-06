@@ -154,10 +154,9 @@ export function AdminDashboard({
 
   // Pricing Editor State
   const [priceDrafts, setPriceDrafts] = useState<Record<UgandaPlanId, string>>({
-    '1-day': String(prices['1-day']),
-    '3-days': String(prices['3-days']),
-    '1-week': String(prices['1-week']),
-    '1-month': String(prices['1-month']),
+    '30-mins': String(prices['30-mins']),
+    'per-movie': String(prices['per-movie']),
+    'all-movies': String(prices['all-movies']),
   });
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
 
@@ -213,10 +212,9 @@ export function AdminDashboard({
 
   useEffect(() => {
     setPriceDrafts({
-      '1-day': String(prices['1-day']),
-      '3-days': String(prices['3-days']),
-      '1-week': String(prices['1-week']),
-      '1-month': String(prices['1-month']),
+      '30-mins': String(prices['30-mins']),
+      'per-movie': String(prices['per-movie']),
+      'all-movies': String(prices['all-movies']),
     });
   }, [prices]);
 
@@ -260,10 +258,9 @@ export function AdminDashboard({
 
   const tierBreakdown = useMemo(() => {
     const tiers: { id: UgandaPlanId; label: string; price: number }[] = [
-      { id: '1-day', label: '1 Day', price: prices['1-day'] },
-      { id: '3-days', label: '3 Days', price: prices['3-days'] },
-      { id: '1-week', label: '1 Week', price: prices['1-week'] },
-      { id: '1-month', label: '1 Month', price: prices['1-month'] },
+      { id: '30-mins', label: '30 Mins Watching', price: prices['30-mins'] },
+      { id: 'per-movie', label: 'Per Movie', price: prices['per-movie'] },
+      { id: 'all-movies', label: 'All Movies', price: prices['all-movies'] },
     ];
     return tiers.map((tier) => {
       const matching = subscriptions.filter(
@@ -533,10 +530,9 @@ export function AdminDashboard({
     setPricingNotice(null);
 
     const parsed: Record<UgandaPlanId, number> = {
-      '1-day': Math.round(Number(priceDrafts['1-day'])),
-      '3-days': Math.round(Number(priceDrafts['3-days'])),
-      '1-week': Math.round(Number(priceDrafts['1-week'])),
-      '1-month': Math.round(Number(priceDrafts['1-month'])),
+      '30-mins': Math.round(Number(priceDrafts['30-mins'])),
+      'per-movie': Math.round(Number(priceDrafts['per-movie'])),
+      'all-movies': Math.round(Number(priceDrafts['all-movies'])),
     };
 
     const invalid = (Object.values(parsed) as number[]).some(
@@ -1649,30 +1645,41 @@ export function AdminDashboard({
                             <td className="py-3 px-4 text-right">
                               <select
                                 aria-label={`Set Uganda pass for ${u.email}`}
-                                value={u.isSubscribed ? u.activePlanId : 'none'}
-                                onChange={(e) =>
-                                  runAction(`Updating ${u.displayName}'s pass...`, () =>
+                                value={
+                                  u.isSubscribed &&
+                                  (u.activePlanId === '30-mins' ||
+                                    u.activePlanId === 'per-movie' ||
+                                    u.activePlanId === 'all-movies')
+                                    ? u.activePlanId
+                                    : u.isSubscribed
+                                    ? 'all-movies'
+                                    : 'none'
+                                }
+                                onChange={(e) => {
+                                  const nextPlan = e.target.value as UgandaPlanId | 'none';
+                                  const firstMovie = catalog[0];
+                                  return runAction(`Updating ${u.displayName}'s pass...`, () =>
                                     adminGrantUserPass(
                                       u,
-                                      e.target.value as UgandaPlanId | 'none',
-                                      prices
+                                      nextPlan,
+                                      prices,
+                                      nextPlan === 'per-movie' && firstMovie
+                                        ? { movieId: firstMovie.id, movieTitle: firstMovie.title }
+                                        : undefined
                                     )
-                                  )
-                                }
+                                  );
+                                }}
                                 className="h-9 px-2.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
                               >
                                 <option value="none">No Pass (Locked)</option>
-                                <option value="1-day">
-                                  1 Day ({prices['1-day'].toLocaleString()} UGX)
+                                <option value="30-mins">
+                                  30 Mins Watching ({prices['30-mins'].toLocaleString()} UGX)
                                 </option>
-                                <option value="3-days">
-                                  3 Days ({prices['3-days'].toLocaleString()} UGX)
+                                <option value="per-movie">
+                                  Per Movie ({prices['per-movie'].toLocaleString()} UGX)
                                 </option>
-                                <option value="1-week">
-                                  1 Week ({prices['1-week'].toLocaleString()} UGX)
-                                </option>
-                                <option value="1-month">
-                                  1 Month ({prices['1-month'].toLocaleString()} UGX)
+                                <option value="all-movies">
+                                  All Movies ({prices['all-movies'].toLocaleString()} UGX)
                                 </option>
                               </select>
                             </td>
@@ -1883,13 +1890,12 @@ export function AdminDashboard({
                 onSubmit={handleSavePricing}
                 className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {(
                     [
-                      { id: '1-day', label: '1 Day Pass', hint: '24-hour full access' },
-                      { id: '3-days', label: '3 Days Pass', hint: '72-hour weekend pass' },
-                      { id: '1-week', label: '1 Week Pass', hint: '7 days unlimited' },
-                      { id: '1-month', label: '1 Month Pass', hint: '30 days unlimited' },
+                      { id: '30-mins', label: '30 Mins Watching', hint: '30-min watch pass' },
+                      { id: 'per-movie', label: 'Per Movie', hint: 'Single title unlock' },
+                      { id: 'all-movies', label: 'All Movies', hint: 'Full catalog unlock' },
                     ] as const
                   ).map((tier) => (
                     <div
@@ -1937,10 +1943,9 @@ export function AdminDashboard({
                     onClick={() => {
                       setPricingNotice(null);
                       setPriceDrafts({
-                        '1-day': String(DEFAULT_UGANDA_PRICES['1-day']),
-                        '3-days': String(DEFAULT_UGANDA_PRICES['3-days']),
-                        '1-week': String(DEFAULT_UGANDA_PRICES['1-week']),
-                        '1-month': String(DEFAULT_UGANDA_PRICES['1-month']),
+                        '30-mins': String(DEFAULT_UGANDA_PRICES['30-mins']),
+                        'per-movie': String(DEFAULT_UGANDA_PRICES['per-movie']),
+                        'all-movies': String(DEFAULT_UGANDA_PRICES['all-movies']),
                       });
                     }}
                     className="h-11 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"

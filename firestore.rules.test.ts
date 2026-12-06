@@ -65,14 +65,14 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     collection: 'subscriptions',
     operation: 'create',
     expected: 'PERMISSION_DENIED',
-    payload: { planId: '1-month', amountUgx: 1 },
+    payload: { planId: 'all-movies', amountUgx: 1 },
   },
   {
     name: 'Cross-User Subscription Forgery',
     collection: 'subscriptions',
     operation: 'create',
     expected: 'PERMISSION_DENIED',
-    payload: { userId: 'victimUid', planId: '1-day', amountUgx: 4000 },
+    payload: { userId: 'victimUid', planId: '30-mins', amountUgx: 1000 },
   },
   {
     name: 'Backdated Timestamp Spoofing',

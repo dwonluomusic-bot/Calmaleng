@@ -90,16 +90,22 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'role', 'isSubscribed',
-          'activePlanId', 'activePlanLabel', 'watchlist', 'downloads',
-          'createdAt', 'updatedAt'
+          'activePlanId', 'activePlanLabel', 'passExpiresAtMs', 'unlockedMovies',
+          'watchlist', 'downloads', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.role in ['user', 'admin']
         && data.isSubscribed is bool
-        && data.activePlanId in ['none', '1-day', '3-days', '1-week', '1-month']
+        && data.activePlanId in ['none', '30-mins', 'per-movie', 'all-movies', '1-day', '3-days', '1-week', '1-month']
         && data.activePlanLabel is string && data.activePlanLabel.size() <= 80
+        && (!('passExpiresAtMs' in data) || (data.passExpiresAtMs is int && data.passExpiresAtMs >= 0))
+        && (!('unlockedMovies' in data) || (
+          data.unlockedMovies is list &&
+          data.unlockedMovies.size() <= 200 &&
+          (data.unlockedMovies.size() == 0 || (data.unlockedMovies[0] is string && data.unlockedMovies[0].size() <= 128))
+        ))
         && data.watchlist is list && data.watchlist.size() <= 200
         && (data.watchlist.size() == 0 || (data.watchlist[0] is string && data.watchlist[0].size() <= 128))
         && data.downloads is list && data.downloads.size() <= 200
@@ -115,14 +121,18 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'userId', 'userEmail', 'planId', 'planLabel',
-          'amountUgx', 'status', 'createdAt', 'updatedAt'
+          'amountUgx', 'movieId', 'movieTitle', 'expiresAtMs',
+          'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.userId)
         && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
-        && data.planId in ['1-day', '3-days', '1-week', '1-month']
+        && data.planId in ['30-mins', 'per-movie', 'all-movies', '1-day', '3-days', '1-week', '1-month']
         && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 80
         && data.amountUgx is int && data.amountUgx >= 100 && data.amountUgx <= 100000000
+        && (!('movieId' in data) || (data.movieId is string && data.movieId.size() <= 128))
+        && (!('movieTitle' in data) || (data.movieTitle is string && data.movieTitle.size() <= 120))
+        && (!('expiresAtMs' in data) || (data.expiresAtMs is int && data.expiresAtMs >= 0))
         && data.status in ['active', 'paused', 'revoked']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -139,15 +149,14 @@ service cloud.firestore {
 
     function isValidPricingSettings(data) {
       return data.keys().hasAll([
-          'oneDayUgx', 'threeDaysUgx', 'oneWeekUgx', 'oneMonthUgx', 'updatedBy', 'updatedAt'
+          'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'oneDayUgx', 'threeDaysUgx', 'oneWeekUgx', 'oneMonthUgx', 'updatedBy', 'updatedAt'
+          'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'updatedBy', 'updatedAt'
         ])
-        && data.oneDayUgx is int && data.oneDayUgx >= 100 && data.oneDayUgx <= 100000000
-        && data.threeDaysUgx is int && data.threeDaysUgx >= 100 && data.threeDaysUgx <= 100000000
-        && data.oneWeekUgx is int && data.oneWeekUgx >= 100 && data.oneWeekUgx <= 100000000
-        && data.oneMonthUgx is int && data.oneMonthUgx >= 100 && data.oneMonthUgx <= 100000000
+        && data.thirtyMinsUgx is int && data.thirtyMinsUgx >= 100 && data.thirtyMinsUgx <= 100000000
+        && data.perMovieUgx is int && data.perMovieUgx >= 100 && data.perMovieUgx <= 100000000
+        && data.allMoviesUgx is int && data.allMoviesUgx >= 100 && data.allMoviesUgx <= 100000000
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
@@ -362,7 +371,7 @@ service cloud.firestore {
           // Tier 1: Admin can manage role, subscription, and profile fields
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'role', 'isSubscribed', 'activePlanId', 'activePlanLabel',
-            'watchlist', 'downloads', 'updatedAt'
+            'passExpiresAtMs', 'unlockedMovies', 'watchlist', 'downloads', 'updatedAt'
           ])) ||
           // Tier 2a: Owner updates their saved watchlist, downloads, or displayName
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -370,7 +379,8 @@ service cloud.firestore {
           ]) && incoming().role == existing().role) ||
           // Tier 2b: Owner activates or pauses their Uganda pass
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
-            'isSubscribed', 'activePlanId', 'activePlanLabel', 'downloads', 'updatedAt'
+            'isSubscribed', 'activePlanId', 'activePlanLabel', 'passExpiresAtMs',
+            'unlockedMovies', 'downloads', 'updatedAt'
           ]) && incoming().role == existing().role)
         );
 
@@ -404,7 +414,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'planId', 'planLabel', 'amountUgx', 'status', 'updatedAt'
+            'planId', 'planLabel', 'amountUgx', 'movieId', 'movieTitle', 'expiresAtMs', 'status', 'updatedAt'
           ])) ||
           (existing().userId == request.auth.uid
             && existing().status != 'revoked'
@@ -452,7 +462,9 @@ service cloud.firestore {
           (settingId == 'pricing'
             && isValidPricingSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'oneDayUgx', 'threeDaysUgx', 'oneWeekUgx', 'oneMonthUgx', 'updatedBy', 'updatedAt'
+              'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx',
+              'oneDayUgx', 'threeDaysUgx', 'oneWeekUgx', 'oneMonthUgx',
+              'updatedBy', 'updatedAt'
             ])) ||
           (settingId == 'payment'
             && isValidPaymentSettings(incoming())

@@ -138,12 +138,20 @@
         "activePlanId": {
           "type": "string",
           "description": "Current pass tier identifier.",
-          "enum": ["none", "1-day", "3-days", "1-week", "1-month"]
+          "enum": ["none", "30-mins", "per-movie", "all-movies", "1-day", "3-days", "1-week", "1-month"]
         },
         "activePlanLabel": {
           "type": "string",
           "description": "Human-readable pass label and UGX price.",
           "maxLength": 80
+        },
+        "passExpiresAtMs": {
+          "type": "integer",
+          "description": "Unix epoch millisecond expiry for timed 30-minute watch passes (0 if none)."
+        },
+        "unlockedMovies": {
+          "type": "array",
+          "description": "Catalog IDs individually unlocked via Per Movie purchases."
         },
         "watchlist": {
           "type": "array",
@@ -206,8 +214,8 @@
         },
         "planId": {
           "type": "string",
-          "description": "Uganda pass duration tier.",
-          "enum": ["1-day", "3-days", "1-week", "1-month"]
+          "description": "Uganda pass tier.",
+          "enum": ["30-mins", "per-movie", "all-movies", "1-day", "3-days", "1-week", "1-month"]
         },
         "planLabel": {
           "type": "string",
@@ -217,7 +225,21 @@
         },
         "amountUgx": {
           "type": "integer",
-          "description": "Payment amount in Ugandan Shillings (4000, 6000, 20000, or 50000)."
+          "description": "Payment amount in Ugandan Shillings (1000, 15000, or 50000)."
+        },
+        "movieId": {
+          "type": "string",
+          "description": "Catalog item ID unlocked for per-movie purchases.",
+          "maxLength": 128
+        },
+        "movieTitle": {
+          "type": "string",
+          "description": "Catalog item title for per-movie purchases.",
+          "maxLength": 120
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Unix epoch millisecond expiry for timed watch passes."
         },
         "status": {
           "type": "string",
@@ -282,24 +304,20 @@
     },
     "PricingSettings": {
       "title": "PricingSettings",
-      "description": "Admin-configurable Uganda UGX pass prices for all four subscription tiers.",
+      "description": "Admin-configurable Uganda UGX pass prices for 30 Mins Watching, Per Movie, and All Movies.",
       "type": "object",
       "properties": {
-        "oneDayUgx": {
+        "thirtyMinsUgx": {
           "type": "integer",
-          "description": "1 Day pass price in Ugandan Shillings."
+          "description": "30 Mins Watching pass price in Ugandan Shillings."
         },
-        "threeDaysUgx": {
+        "perMovieUgx": {
           "type": "integer",
-          "description": "3 Days pass price in Ugandan Shillings."
+          "description": "Per Movie unlock price in Ugandan Shillings."
         },
-        "oneWeekUgx": {
+        "allMoviesUgx": {
           "type": "integer",
-          "description": "1 Week pass price in Ugandan Shillings."
-        },
-        "oneMonthUgx": {
-          "type": "integer",
-          "description": "1 Month pass price in Ugandan Shillings."
+          "description": "All Movies unlimited pass price in Ugandan Shillings."
         },
         "updatedBy": {
           "type": "string",
@@ -315,10 +333,9 @@
         }
       },
       "required": [
-        "oneDayUgx",
-        "threeDaysUgx",
-        "oneWeekUgx",
-        "oneMonthUgx",
+        "thirtyMinsUgx",
+        "perMovieUgx",
+        "allMoviesUgx",
         "updatedBy",
         "updatedAt"
       ]

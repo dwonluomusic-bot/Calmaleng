@@ -37,6 +37,8 @@ export interface SignedPaymentOrder {
   planId: string;
   planLabel: string;
   amountUgx: number;
+  movieId?: string;
+  movieTitle?: string;
   reference: string;
   providerReference?: string;
   issuedAt: number;
