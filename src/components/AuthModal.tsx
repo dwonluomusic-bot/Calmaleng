@@ -13,7 +13,6 @@ import {
 } from 'firebase/auth';
 import { auth } from '../firebase';
 import { updateUserDisplayName } from '../services/firestoreService';
-import { clearGoogleDriveToken } from '../services/googleDriveService';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -179,7 +178,6 @@ export function AuthModal({
     setError('');
     setNotice('');
     try {
-      clearGoogleDriveToken();
       await signOut(auth);
       onClose();
     } catch (err) {

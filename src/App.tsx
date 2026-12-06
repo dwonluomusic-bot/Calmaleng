@@ -15,6 +15,7 @@ import {
 } from './data/siteAppearance';
 import {
   activateUgandaSubscription,
+  adminSavePricingPlans,
   adminUpdateSiteAppearance,
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
@@ -112,12 +113,8 @@ export default function App() {
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(DEFAULT_PRICING_PLANS);
+  const [pricingRequiresMigration, setPricingRequiresMigration] = useState(false);
   const pricing = useMemo(() => pricingPlansToPriceMap(pricingPlans), [pricingPlans]);
-  const musicUploadPlan = useMemo(
-    () => pricingPlans.find((p) => p.accessType === 'music-upload' || p.id === 'music-upload'),
-    [pricingPlans]
-  );
-  const musicUploadPriceUgx = musicUploadPlan?.priceUgx ?? pricing['music-upload'] ?? 5000;
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
   // Subscribe to public Firestore catalog & live Uganda pricing plans
@@ -137,6 +134,9 @@ export default function App() {
       },
       () => {
         setPricingPlans(DEFAULT_PRICING_PLANS);
+      },
+      (requiresMigration) => {
+        setPricingRequiresMigration(requiresMigration);
       }
     );
     const unsubAppearance = subscribeToSiteAppearance(
@@ -187,7 +187,9 @@ export default function App() {
         const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
-          let draftToStart: AutoStartCheckoutDraft = { planId: isAdminUser ? 'custom-amount' : 'all-movies' };
+          let draftToStart: AutoStartCheckoutDraft = {
+            planId: isAdminUser ? 'custom-amount' : '1-month',
+          };
           let targetMovie: { id: string; title: string } | null = null;
           try {
             const parsed = JSON.parse(rawPending) as {
@@ -283,6 +285,7 @@ export default function App() {
   }, [authReady, currentUser, isAdmin, isAdminOpen]);
 
   const legacyCleanupRanRef = useRef(false);
+  const pricingMigrationRanRef = useRef(false);
 
   // Sync live Firestore database when verified admin signs in if any retired default titles exist
   useEffect(() => {
@@ -299,6 +302,22 @@ export default function App() {
       console.error('Failed to remove legacy catalog titles:', err);
     });
   }, [authReady, currentUser, isAdmin, firestoreCatalog]);
+
+  // Automatically overwrite legacy Firestore pricing with the 4 active duration passes when an admin signs in
+  useEffect(() => {
+    if (!authReady || !currentUser || !isAdmin || !pricingRequiresMigration) return;
+    if (pricingMigrationRanRef.current) return;
+
+    pricingMigrationRanRef.current = true;
+    void adminSavePricingPlans(DEFAULT_PRICING_PLANS, currentUser.uid)
+      .then(() => {
+        setPricingRequiresMigration(false);
+      })
+      .catch((err) => {
+        pricingMigrationRanRef.current = false;
+        console.error('Failed to overwrite legacy pricing plans:', err);
+      });
+  }, [authReady, currentUser, isAdmin, pricingRequiresMigration]);
 
   const catalogItems = useMemo(() => {
     const retiredSet = new Set(RETIRED_DEFAULT_CATALOG_IDS);
@@ -355,7 +374,7 @@ export default function App() {
         activePlanObj?.accessType !== 'per-movie' &&
         activePlanObj?.accessType !== 'music-upload')
   );
-  const is30MinPassActive = Boolean(
+  const hasActiveTimedPass = Boolean(
     !isAdmin &&
       userProfile?.isSubscribed &&
       hasActiveTimedExpiry &&
@@ -367,7 +386,7 @@ export default function App() {
     isAdmin || (musicUploadExpiresAtMs > nowMs)
   );
   const isSubscribed =
-    hasFullCatalogPass || is30MinPassActive || unlockedMovies.length > 0 || musicUploadExpiresAtMs > nowMs;
+    hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.length > 0 || musicUploadExpiresAtMs > nowMs;
   const activePlanLabel = isAdmin ? 'Admin · Free Access' : userProfile?.activePlanLabel || null;
   const watchlist = userProfile?.watchlist ?? [];
   const downloads = userProfile?.downloads ?? [];
@@ -451,7 +470,9 @@ export default function App() {
   };
 
   const handleDownloadComplete = async (id: string) => {
-    if (!currentUser || (!hasFullCatalogPass && !unlockedMovies.includes(id))) return;
+    if (!currentUser || (!hasFullCatalogPass && !hasActiveTimedPass && !unlockedMovies.includes(id))) {
+      return;
+    }
     if (downloads.includes(id)) return;
     await updateUserDownloads(currentUser.uid, [...downloads, id]);
   };
@@ -684,7 +705,7 @@ export default function App() {
         user={currentUser}
         isAdmin={isAdmin}
         hasFullCatalogPass={hasFullCatalogPass}
-        is30MinPassActive={is30MinPassActive}
+        hasActiveTimedPass={hasActiveTimedPass}
         passExpiresAtMs={passExpiresAtMs}
         unlockedMovies={unlockedMovies}
         pricingPlans={pricingPlans}
@@ -692,7 +713,7 @@ export default function App() {
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={
           activeSelectedItem
-            ? (hasFullCatalogPass || unlockedMovies.includes(activeSelectedItem.id)) &&
+            ? (hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.includes(activeSelectedItem.id)) &&
               downloads.includes(activeSelectedItem.id)
             : false
         }
@@ -730,7 +751,6 @@ export default function App() {
         isAdmin={isAdmin}
         hasMusicUploadPass={hasMusicUploadPass}
         musicUploadExpiresAtMs={musicUploadExpiresAtMs}
-        uploadPriceUgx={musicUploadPriceUgx}
         nowMs={nowMs}
         onRequireLogin={() => {
           if (typeof window !== 'undefined') {
@@ -738,10 +758,6 @@ export default function App() {
           }
           setIsUploadOpen(false);
           setIsAuthOpen(true);
-        }}
-        onRequireUploadPass={() => {
-          setIsUploadOpen(false);
-          handleOpenSubscribe(null, musicUploadPlan?.id ?? 'music-upload');
         }}
         onUploaded={() => {
           setActiveTab('music');
@@ -753,7 +769,7 @@ export default function App() {
         isOpen={isSubscribeOpen}
         isAdmin={isAdmin}
         hasFullCatalogPass={hasFullCatalogPass}
-        is30MinPassActive={is30MinPassActive}
+        hasActiveTimedPass={hasActiveTimedPass}
         passExpiresAtMs={passExpiresAtMs}
         hasMusicUploadPass={hasMusicUploadPass}
         musicUploadExpiresAtMs={musicUploadExpiresAtMs}

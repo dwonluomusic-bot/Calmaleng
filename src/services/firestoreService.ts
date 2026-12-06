@@ -62,46 +62,56 @@ export interface PricingPlan {
 }
 
 export type UgandaPlanId = string;
-export type LegacyUgandaPlanId = '1-day' | '3-days' | '1-week' | '1-month';
+export type LegacyUgandaPlanId = '30-mins' | 'per-movie' | 'all-movies' | 'music-upload';
+
+export const LEGACY_DEFAULT_PLAN_IDS = new Set<string>([
+  '30-mins',
+  'per-movie',
+  'all-movies',
+  'music-upload',
+]);
 
 export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
   {
-    id: '30-mins',
-    label: '30 Mins Watching',
+    id: '1-day',
+    label: '1 Day',
     priceUgx: 1000,
-    subtitle: 'Watch all titles for 30 mins',
+    subtitle: 'Full movies & series for 24 hours',
     accessType: 'timed',
-    durationMinutes: 30,
+    durationMinutes: 1440,
   },
   {
-    id: 'per-movie',
-    label: 'Per Movie',
+    id: '3-days',
+    label: '3 Days',
+    priceUgx: 4000,
+    subtitle: 'Full movies & series for 3 days',
+    accessType: 'timed',
+    durationMinutes: 4320,
+  },
+  {
+    id: '1-week',
+    label: '1 Week',
     priceUgx: 15000,
-    subtitle: 'Watch & download 1 title',
-    accessType: 'per-movie',
+    subtitle: 'Full movies & series for 7 days',
+    accessType: 'timed',
+    durationMinutes: 10080,
   },
   {
-    id: 'all-movies',
-    label: 'All Movies',
-    priceUgx: 50000,
-    subtitle: 'Unlimited all titles',
-    accessType: 'all-movies',
+    id: '1-month',
+    label: '1 Month',
+    priceUgx: 25000,
+    subtitle: 'Full movies & series for 30 days',
+    accessType: 'timed',
+    durationMinutes: 43200,
     tag: 'Best value',
-  },
-  {
-    id: 'music-upload',
-    label: 'Music Upload (2 Months)',
-    priceUgx: 5000,
-    subtitle: 'Upload songs for 2 months',
-    accessType: 'music-upload',
   },
 ];
 
 export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
-  '30-mins': 1000,
-  'per-movie': 15000,
-  'all-movies': 50000,
-  'music-upload': 5000,
+  '1-day': 1000,
+  '3-days': 4000,
+  '1-week': 15000,
+  '1-month': 25000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
@@ -133,10 +143,27 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
   ) {
     return accessType;
   }
-  if (planId === '30-mins') return 'timed';
+  if (
+    planId === '1-day' ||
+    planId === '3-days' ||
+    planId === '1-week' ||
+    planId === '1-month' ||
+    planId === '30-mins'
+  ) {
+    return 'timed';
+  }
   if (planId === 'per-movie') return 'per-movie';
   if (planId === 'music-upload') return 'music-upload';
-  return 'all-movies';
+  return 'timed';
+}
+
+export function getDefaultDurationMinutesForPlan(planId: string): number {
+  if (planId === '1-day') return 1440;
+  if (planId === '3-days') return 4320;
+  if (planId === '1-week') return 10080;
+  if (planId === '1-month') return 43200;
+  if (planId === '30-mins') return 30;
+  return 1440;
 }
 
 export function calculateTwoMonthExpiryMs(fromMs = Date.now()): number {
@@ -158,12 +185,10 @@ export function formatUgandaPlanLabel(
     return `${cleanTitle} · ${planOrId.priceUgx.toLocaleString()} UGX`.slice(0, 80);
   }
   const titleMap: Record<string, string> = {
-    '30-mins': '30 Mins Watching',
-    'per-movie': movieTitle?.trim()
-      ? `Per Movie (${movieTitle.trim().slice(0, 36)})`
-      : 'Per Movie',
-    'all-movies': 'All Movies',
-    'music-upload': 'Music Upload (2 Months)',
+    '1-day': '1 Day',
+    '3-days': '3 Days',
+    '1-week': '1 Week',
+    '1-month': '1 Month',
   };
   const label = titleMap[planOrId] || planOrId;
   const price = prices[planOrId] ?? DEFAULT_UGANDA_PRICES[planOrId] ?? 0;
@@ -511,8 +536,8 @@ export async function activateUgandaSubscription(
   const durationMinutes =
     typeof options?.durationMinutes === 'number' && options.durationMinutes > 0
       ? Math.round(options.durationMinutes)
-      : safePlanId === '30-mins' || accessType === 'timed'
-      ? 30
+      : accessType === 'timed'
+      ? getDefaultDurationMinutesForPlan(safePlanId)
       : 0;
   const expiresAtMs =
     accessType === 'timed'
@@ -996,7 +1021,7 @@ export async function adminGrantUserPass(
       resolvedPlan?.durationMinutes && resolvedPlan.durationMinutes > 0
         ? resolvedPlan.durationMinutes
         : accessType === 'timed'
-        ? 30
+        ? getDefaultDurationMinutesForPlan(safePlanId)
         : 0;
     const expiresAtMs =
       accessType === 'timed'
@@ -1093,7 +1118,7 @@ export async function adminUpdateSubscriptionStatus(
         userPatch.passExpiresAtMs =
           typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
             ? sub.expiresAtMs
-            : Date.now() + 30 * 60 * 1000;
+            : Date.now() + getDefaultDurationMinutesForPlan(sub.planId) * 60 * 1000;
       }
       batch.update(doc(db, 'users', sub.userId), userPatch);
     }
@@ -1145,7 +1170,22 @@ function normalizePricingPlan(raw: unknown): PricingPlan | null {
   return plan;
 }
 
-function parsePricingPlansFromDoc(data: Record<string, unknown>): PricingPlan[] {
+function isLegacyPricingDocument(data: Record<string, unknown>, parsedPlans?: PricingPlan[]): boolean {
+  const hasLegacyScalarFields = ['thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx'].some(
+    (key) => key in data
+  );
+  if (!Array.isArray(data.plans)) {
+    return true;
+  }
+  const plans = parsedPlans ?? [];
+  const hasLegacyPlanIds = plans.some((p) => LEGACY_DEFAULT_PLAN_IDS.has(p.id));
+  return hasLegacyScalarFields || hasLegacyPlanIds;
+}
+
+function parsePricingPlansFromDoc(data: Record<string, unknown>): {
+  plans: PricingPlan[];
+  requiresMigration: boolean;
+} {
   if (Array.isArray(data.plans)) {
     const seen = new Set<string>();
     const parsed: PricingPlan[] = [];
@@ -1156,44 +1196,43 @@ function parsePricingPlansFromDoc(data: Record<string, unknown>): PricingPlan[] 
         parsed.push(plan);
       }
     }
-    return parsed.slice(0, 20);
+    const requiresMigration = isLegacyPricingDocument(data, parsed);
+    if (requiresMigration) {
+      return {
+        plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
+        requiresMigration: true,
+      };
+    }
+    return { plans: parsed.slice(0, 20), requiresMigration: false };
   }
 
-  const parsePrice = (val: unknown, fallback: number): number => {
-    const n = Number(val);
-    return Number.isInteger(n) && n >= 1 ? n : fallback;
+  return {
+    plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
+    requiresMigration: true,
   };
-  return DEFAULT_PRICING_PLANS.map((plan) => {
-    if (plan.id === '30-mins') {
-      return { ...plan, priceUgx: parsePrice(data.thirtyMinsUgx, plan.priceUgx) };
-    }
-    if (plan.id === 'per-movie') {
-      return { ...plan, priceUgx: parsePrice(data.perMovieUgx, plan.priceUgx) };
-    }
-    if (plan.id === 'all-movies') {
-      return { ...plan, priceUgx: parsePrice(data.allMoviesUgx, plan.priceUgx) };
-    }
-    if (plan.id === 'music-upload') {
-      return { ...plan, priceUgx: parsePrice(data.musicUploadUgx, plan.priceUgx) };
-    }
-    return { ...plan };
-  });
 }
 
 export function subscribeToPricingPlans(
   onData: (plans: PricingPlan[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  onMigrationNeeded?: (requiresMigration: boolean) => void
 ): () => void {
   return onSnapshot(
     doc(db, 'settings', 'pricing'),
     (snap) => {
       if (!snap.exists()) {
+        onMigrationNeeded?.(false);
         onData(DEFAULT_PRICING_PLANS.map((p) => ({ ...p })));
         return;
       }
-      onData(parsePricingPlansFromDoc(snap.data() as Record<string, unknown>));
+      const { plans, requiresMigration } = parsePricingPlansFromDoc(
+        snap.data() as Record<string, unknown>
+      );
+      onMigrationNeeded?.(requiresMigration);
+      onData(plans);
     },
     (error) => {
+      onMigrationNeeded?.(false);
       if (onError) onError(error);
       else onData(DEFAULT_PRICING_PLANS.map((p) => ({ ...p })));
     }
@@ -1288,7 +1327,7 @@ export async function adminUpdatePricing(
   const pricingRef = doc(db, 'settings', 'pricing');
   const existingSnap = await getDoc(pricingRef);
   const currentPlans = existingSnap.exists()
-    ? parsePricingPlansFromDoc(existingSnap.data() as Record<string, unknown>)
+    ? parsePricingPlansFromDoc(existingSnap.data() as Record<string, unknown>).plans
     : DEFAULT_PRICING_PLANS.map((p) => ({ ...p }));
   const nextPlans = currentPlans.map((plan) => ({
     ...plan,

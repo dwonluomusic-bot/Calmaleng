@@ -24,7 +24,7 @@ interface DetailModalProps {
   user: User | null;
   isAdmin?: boolean;
   hasFullCatalogPass: boolean;
-  is30MinPassActive: boolean;
+  hasActiveTimedPass: boolean;
   passExpiresAtMs: number;
   unlockedMovies: string[];
   pricingPlans?: PricingPlan[];
@@ -45,6 +45,17 @@ function formatTime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(s / 60);
   const secs = s % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function formatPassRemaining(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins.toString().padStart(2, '0')}m`;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
@@ -141,7 +152,7 @@ export function DetailModal({
   user,
   isAdmin = false,
   hasFullCatalogPass,
-  is30MinPassActive,
+  hasActiveTimedPass,
   passExpiresAtMs,
   unlockedMovies,
   pricingPlans = [],
@@ -159,13 +170,15 @@ export function DetailModal({
   const isMusic = item?.type === 'music';
   const isMovieUnlocked = item ? unlockedMovies.includes(item.id) : false;
   const canWatch = Boolean(
-    isLiveTv || isMusic || (user && (hasFullCatalogPass || is30MinPassActive || isMovieUnlocked))
+    isLiveTv || isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))
   );
-  const canDownload = Boolean(isMusic || (user && (hasFullCatalogPass || isMovieUnlocked)));
+  const canDownload = Boolean(
+    isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))
+  );
   const canDeleteMusic = Boolean(
     isMusic && user && (isAdmin || item?.uploadedBy === user.uid) && onDeleteMusic
   );
-  const timedRemainingSeconds = is30MinPassActive
+  const timedRemainingSeconds = hasActiveTimedPass
     ? Math.max(0, Math.floor((passExpiresAtMs - nowMs) / 1000))
     : 0;
 
@@ -511,8 +524,8 @@ export function DetailModal({
 
   const handleDownloadAttempt = () => {
     if (!canDownload) {
-      setGateNotice(canWatch ? 'download-upgrade' : 'watch');
-      onRequireSubscribe(item, canWatch ? 'per-movie' : undefined);
+      setGateNotice('watch');
+      onRequireSubscribe(item);
       return;
     }
     if (isMusic) {
@@ -743,11 +756,10 @@ export function DetailModal({
                 Free Live TV
               </div>
             ) : (
-              is30MinPassActive &&
-              !hasFullCatalogPass &&
-              !isMovieUnlocked && (
+              hasActiveTimedPass &&
+              !hasFullCatalogPass && (
                 <div className="absolute top-3 left-3 z-20 px-3 py-1 rounded-full bg-black/75 border border-[#fb954d]/50 text-[11px] font-semibold text-white tabular-nums">
-                  Pass Active · {formatTime(timedRemainingSeconds)} left
+                  Pass Active · {formatPassRemaining(timedRemainingSeconds)} left
                 </div>
               )
             )}
@@ -769,7 +781,7 @@ export function DetailModal({
                   <Lock className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <p className="text-sm font-semibold text-white">
-                  Unlock to Watch
+                  Unlock to Watch &amp; Download
                 </p>
                 <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
                   {(() => {
@@ -778,10 +790,10 @@ export function DetailModal({
                       return `Choose a pass to watch and download ${item.title}.`;
                     }
                     const summary = watchPlans
-                      .slice(0, 3)
-                      .map((p) => `${p.priceUgx.toLocaleString()} UGX (${p.label})`)
-                      .join(', ');
-                    return `Unlock ${item.title} with ${summary}.`;
+                      .slice(0, 4)
+                      .map((p) => `${p.label} (${p.priceUgx.toLocaleString()} UGX)`)
+                      .join(' · ');
+                    return summary;
                   })()}
                 </p>
                 <button

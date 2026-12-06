@@ -86,9 +86,13 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 function formatCountdown(msRemaining: number): string {
   const totalSeconds = Math.max(0, Math.floor(msRemaining / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
   const mins = Math.floor((totalSeconds % 3600) / 60);
   const secs = totalSeconds % 60;
+  if (days > 0) {
+    return `${days}d ${hours}h`;
+  }
   if (hours > 0) {
     return `${hours}h ${mins.toString().padStart(2, '0')}m`;
   }
@@ -99,7 +103,7 @@ interface SubscribeModalProps {
   isOpen: boolean;
   isAdmin?: boolean;
   hasFullCatalogPass: boolean;
-  is30MinPassActive: boolean;
+  hasActiveTimedPass: boolean;
   passExpiresAtMs: number;
   hasMusicUploadPass?: boolean;
   musicUploadExpiresAtMs?: number;
@@ -144,7 +148,7 @@ export function SubscribeModal({
   isOpen,
   isAdmin = false,
   hasFullCatalogPass,
-  is30MinPassActive,
+  hasActiveTimedPass,
   passExpiresAtMs,
   hasMusicUploadPass = false,
   musicUploadExpiresAtMs = 0,
@@ -174,7 +178,9 @@ export function SubscribeModal({
 
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>(() => {
     const defaultPlan =
-      plans.find((p) => p.accessType === 'all-movies') ?? plans[0];
+      plans.find((p) => Boolean(p.tag)) ??
+      plans.find((p) => p.accessType === 'all-movies') ??
+      plans[0];
     return defaultPlan?.id ?? '';
   });
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
@@ -193,7 +199,7 @@ export function SubscribeModal({
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
   const splitTokenRef = useRef<string | null>(null);
-  const activePlanIdRef = useRef<CheckoutPlanId>('all-movies');
+  const activePlanIdRef = useRef<CheckoutPlanId>('1-month');
   const phoneRef = useRef(phone);
   const networkRef = useRef(network);
   const activeGatewayRef = useRef(activeGateway);
@@ -243,7 +249,11 @@ export function SubscribeModal({
         const perMovie = plans.find((p) => p.accessType === 'per-movie');
         if (perMovie) return perMovie.id;
       }
-      return (plans.find((p) => p.accessType === 'all-movies') ?? plans[0])?.id ?? '';
+      return (
+        plans.find((p) => Boolean(p.tag)) ??
+        plans.find((p) => p.accessType === 'all-movies') ??
+        plans[0]
+      )?.id ?? '';
     };
 
     if (autoStartDraft) {
@@ -561,6 +571,7 @@ export function SubscribeModal({
 
   const currentPassPlan =
     plans.find((p) => p.id === selectedPlan) ??
+    plans.find((p) => Boolean(p.tag)) ??
     plans.find((p) => p.accessType === 'all-movies') ??
     plans[0] ??
     null;
@@ -571,7 +582,7 @@ export function SubscribeModal({
     ? `${formatAmountText(activeAmount)} ${activeCurrency}`
     : 'Unavailable';
   const gatewayDisplayName = activeGateway?.name || 'Pesapal';
-  const remaining30MinText = is30MinPassActive ? formatCountdown(passExpiresAtMs - nowMs) : null;
+  const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
   if (checkoutUrl) {
     const splitPct = splitProgress
@@ -863,18 +874,23 @@ export function SubscribeModal({
               </div>
             )}
 
-            {!isAdmin && (is30MinPassActive || unlockedMovies.length > 0) && !hasFullCatalogPass && (
+            {!isAdmin && (hasActiveTimedPass || unlockedMovies.length > 0) && !hasFullCatalogPass && (
               <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1.5">
-                {is30MinPassActive && remaining30MinText && (
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[#6ee7b7] inline-flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                      {activePlanLabel || 'Timed Pass Active'}
-                    </span>
-                    <span className="font-bold text-white tabular-nums">
-                      {remaining30MinText} left
-                    </span>
-                  </div>
+                {hasActiveTimedPass && remainingTimedText && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#6ee7b7] inline-flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                        {activePlanLabel || 'Streaming Pass Active'}
+                      </span>
+                      <span className="font-bold text-white tabular-nums">
+                        {remainingTimedText} left
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#94c9b0]">
+                      Full HD watching and offline downloads are unlocked across all movies and series.
+                    </p>
+                  </>
                 )}
                 {unlockedMovies.length > 0 && (
                   <p className="text-xs text-[#94c9b0] flex items-center gap-1.5">
@@ -996,12 +1012,12 @@ export function SubscribeModal({
                     <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
                     <span>
                       {currentPassPlan?.accessType === 'timed'
-                        ? `Instant HD streaming access across all titles (${currentPassPlan.subtitle})`
+                        ? `Full HD watching & offline downloads for all movies and series (${currentPassPlan.subtitle || currentPassPlan.label})`
                         : currentPassPlan?.accessType === 'per-movie'
                         ? `Full HD watching & offline downloads for ${resolvedSelectedMovie?.title || 'your selected title'}`
                         : currentPassPlan?.accessType === 'music-upload'
                         ? currentPassPlan.subtitle || 'Upload audio songs directly or by link'
-                        : 'Unlimited HD watching & offline downloads across all movies and series'}
+                        : 'Full HD watching & offline downloads across all movies and series'}
                     </span>
                   </li>
                 </ul>
