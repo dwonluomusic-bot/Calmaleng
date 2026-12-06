@@ -1141,6 +1141,7 @@ async function indexStorageAsset(params: {
 export interface R2CredentialAdminStatus {
   configured: boolean;
   source: 'admin' | 'environment' | 'none';
+  hasKeysInEnv?: boolean;
   accountId: string;
   bucket: string;
   publicUrl: string;

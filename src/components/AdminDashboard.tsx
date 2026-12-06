@@ -2029,10 +2029,14 @@ export function AdminDashboard({
                       <input
                         id="r2-access-key"
                         type="text"
-                        required
+                        required={!r2AdminStatus?.hasKeysInEnv && !r2AdminStatus?.configured}
                         value={r2Draft.accessKeyId}
                         onChange={(e) => setR2Draft((curr) => ({ ...curr, accessKeyId: e.target.value }))}
-                        placeholder={r2AdminStatus?.configured ? 'Enter new access key to update' : 'R2 Access Key ID'}
+                        placeholder={
+                          r2AdminStatus?.hasKeysInEnv || r2AdminStatus?.configured
+                            ? 'Saved on server (leave blank to keep)'
+                            : 'R2 Access Key ID'
+                        }
                         className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
                       />
                     </div>
@@ -2042,10 +2046,14 @@ export function AdminDashboard({
                       <input
                         id="r2-secret-key"
                         type="password"
-                        required
+                        required={!r2AdminStatus?.hasKeysInEnv && !r2AdminStatus?.configured}
                         value={r2Draft.secretAccessKey}
                         onChange={(e) => setR2Draft((curr) => ({ ...curr, secretAccessKey: e.target.value }))}
-                        placeholder={r2AdminStatus?.configured ? 'Enter new secret key to update' : 'R2 Secret Access Key'}
+                        placeholder={
+                          r2AdminStatus?.hasKeysInEnv || r2AdminStatus?.configured
+                            ? 'Saved on server (leave blank to keep)'
+                            : 'R2 Secret Access Key'
+                        }
                         className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
                       />
                     </div>

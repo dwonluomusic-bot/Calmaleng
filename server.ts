@@ -276,13 +276,34 @@ interface R2Config {
   accessKeyId: string;
   secretAccessKey: string;
   bucket: string;
+  jurisdiction: 'default' | 'eu' | 'fedramp';
   host: string;
   publicUrl: string | null;
 }
 
 const R2_CREDENTIALS_FILE = path.resolve(UPLOADS_DIR, 'r2-credentials.json');
 
-function loadAdminR2Credentials(): { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string; publicUrl: string } | null {
+function normalizeR2Jurisdiction(raw?: string | null): 'default' | 'eu' | 'fedramp' {
+  const val = (raw || '').trim().toLowerCase();
+  if (val === 'eu') return 'eu';
+  if (val === 'fedramp') return 'fedramp';
+  return 'default';
+}
+
+function buildR2Host(accountId: string, jurisdiction: 'default' | 'eu' | 'fedramp'): string {
+  if (jurisdiction === 'eu') return `${accountId}.eu.r2.cloudflarestorage.com`;
+  if (jurisdiction === 'fedramp') return `${accountId}.fedramp.r2.cloudflarestorage.com`;
+  return `${accountId}.r2.cloudflarestorage.com`;
+}
+
+function loadAdminR2Credentials(): {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  jurisdiction?: string;
+  publicUrl: string;
+} | null {
   try {
     if (fs.existsSync(R2_CREDENTIALS_FILE)) {
       const data = JSON.parse(fs.readFileSync(R2_CREDENTIALS_FILE, 'utf8'));
@@ -302,6 +323,9 @@ function getR2Config(): R2Config | null {
   const accessKeyId = adminCreds?.accessKeyId || process.env.R2_ACCESS_KEY_ID?.trim() || '';
   const secretAccessKey = adminCreds?.secretAccessKey || process.env.R2_SECRET_ACCESS_KEY?.trim() || '';
   const bucket = adminCreds?.bucket || process.env.R2_BUCKET_NAME?.trim() || '';
+  const jurisdiction = normalizeR2Jurisdiction(
+    adminCreds?.jurisdiction || process.env.R2_JURISDICTION
+  );
   const rawPublicUrl = adminCreds?.publicUrl || process.env.R2_PUBLIC_URL?.trim() || '';
 
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
@@ -320,7 +344,8 @@ function getR2Config(): R2Config | null {
     accessKeyId,
     secretAccessKey,
     bucket,
-    host: `${accountId}.r2.cloudflarestorage.com`,
+    jurisdiction,
+    host: buildR2Host(accountId, jurisdiction),
     publicUrl,
   };
 }
@@ -331,14 +356,16 @@ function validateR2ObjectKey(rawKey: string): string | null {
   if (cleaned.includes('..') || cleaned.includes('\\') || /[\x00-\x1f]/.test(cleaned)) {
     return null;
   }
-  if (!cleaned.startsWith('media/videos/') && !cleaned.startsWith('media/posters/')) {
+  const segments = cleaned.split('/').filter(Boolean);
+  if (segments.length === 0) return null;
+  if (segments.some((seg) => !/^[a-zA-Z0-9._ ()-]+$/.test(seg))) {
     return null;
   }
-  const filename = cleaned.split('/').pop() || '';
-  if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
+  const ext = path.extname(segments[segments.length - 1]).toLowerCase();
+  if (!ALLOWED_VIDEO_EXTS.has(ext) && !ALLOWED_IMAGE_EXTS.has(ext)) {
     return null;
   }
-  return cleaned;
+  return segments.join('/');
 }
 
 function encodeRfc3986(str: string): string {
@@ -1360,10 +1387,15 @@ export async function createServerApp(withFrontend = false) {
         process.env.R2_SECRET_ACCESS_KEY &&
         process.env.R2_BUCKET_NAME
       );
+      const hasKeysInEnv = Boolean(
+        (adminCreds?.accessKeyId || process.env.R2_ACCESS_KEY_ID?.trim()) &&
+        (adminCreds?.secretAccessKey || process.env.R2_SECRET_ACCESS_KEY?.trim())
+      );
 
       res.json({
         configured: Boolean(adminCreds || hasEnv),
         source: adminCreds ? 'admin' : hasEnv ? 'environment' : 'none',
+        hasKeysInEnv,
         accountId: adminCreds?.accountId || process.env.R2_ACCOUNT_ID || '',
         bucket: adminCreds?.bucket || process.env.R2_BUCKET_NAME || '',
         publicUrl: adminCreds?.publicUrl || process.env.R2_PUBLIC_URL || '',
@@ -1391,14 +1423,31 @@ export async function createServerApp(withFrontend = false) {
         accessKeyId?: unknown;
         secretAccessKey?: unknown;
         bucket?: unknown;
+        jurisdiction?: unknown;
         publicUrl?: unknown;
       };
 
-      const accountId = String(body.accountId || '').trim();
-      const accessKeyId = String(body.accessKeyId || '').trim();
-      const secretAccessKey = String(body.secretAccessKey || '').trim();
+      const existingAdminCreds = loadAdminR2Credentials();
+      const accountId =
+        String(body.accountId || '').trim() ||
+        existingAdminCreds?.accountId ||
+        process.env.R2_ACCOUNT_ID?.trim() ||
+        '';
+      const accessKeyId =
+        String(body.accessKeyId || '').trim() ||
+        existingAdminCreds?.accessKeyId ||
+        process.env.R2_ACCESS_KEY_ID?.trim() ||
+        '';
+      const secretAccessKey =
+        String(body.secretAccessKey || '').trim() ||
+        existingAdminCreds?.secretAccessKey ||
+        process.env.R2_SECRET_ACCESS_KEY?.trim() ||
+        '';
       const bucket = String(body.bucket || '').trim();
       const publicUrl = String(body.publicUrl || '').trim();
+      const requestedJurisdiction = body.jurisdiction
+        ? normalizeR2Jurisdiction(String(body.jurisdiction))
+        : null;
 
       if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
         res.status(400).json({ error: 'Account ID, Access Key ID, Secret Access Key, and Bucket Name are required.' });
@@ -1413,26 +1462,49 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const testConfig: R2Config = {
-        accountId,
-        accessKeyId,
-        secretAccessKey,
-        bucket,
-        host: `${accountId}.r2.cloudflarestorage.com`,
-        publicUrl: publicUrl ? validatePaymentBackendUrl(publicUrl) : null,
-      };
+      const candidates: Array<'default' | 'eu' | 'fedramp'> = requestedJurisdiction
+        ? [requestedJurisdiction]
+        : ['default', 'eu'];
 
-      const signed = buildR2SignedHeaders({
-        config: testConfig,
-        method: 'GET',
-        query: { 'list-type': '2', 'max-keys': '1' },
-      });
+      let matchedJurisdiction: 'default' | 'eu' | 'fedramp' = candidates[0];
+      let matchedConfig: R2Config | null = null;
+      let lastStatus = 0;
+      let lastErrText = '';
 
-      const testRes = await fetch(signed.url, { headers: signed.headers });
-      if (!testRes.ok && testRes.status !== 403) {
-        const errText = await testRes.text().catch(() => '');
+      for (const jurisdiction of candidates) {
+        const testConfig: R2Config = {
+          accountId,
+          accessKeyId,
+          secretAccessKey,
+          bucket,
+          jurisdiction,
+          host: buildR2Host(accountId, jurisdiction),
+          publicUrl: publicUrl ? validatePaymentBackendUrl(publicUrl) : null,
+        };
+        const signed = buildR2SignedHeaders({
+          config: testConfig,
+          method: 'GET',
+          query: { 'list-type': '2', 'max-keys': '1' },
+        });
+        const testRes = await fetch(signed.url, { headers: signed.headers });
+        lastStatus = testRes.status;
+        if (testRes.ok) {
+          matchedJurisdiction = jurisdiction;
+          matchedConfig = testConfig;
+          break;
+        }
+        lastErrText = await testRes.text().catch(() => '');
+        if (testRes.status !== 404) {
+          break;
+        }
+      }
+
+      if (!matchedConfig) {
         res.status(400).json({
-          error: `R2 credential test failed (${testRes.status})${errText ? `: ${errText.slice(0, 120)}` : ''}. Verify your Account ID, Access Key, and Secret Key.`,
+          error:
+            lastStatus === 404
+              ? `R2 bucket "${bucket}" was not found. Enter the exact bucket name from your Cloudflare R2 dashboard.`
+              : `R2 credential test failed (${lastStatus})${lastErrText ? `: ${lastErrText.slice(0, 120)}` : ''}. Verify your Account ID, Access Key, and Secret Key.`,
         });
         return;
       }
@@ -1442,13 +1514,14 @@ export async function createServerApp(withFrontend = false) {
         accessKeyId,
         secretAccessKey,
         bucket,
-        publicUrl: testConfig.publicUrl,
+        jurisdiction: matchedJurisdiction,
+        publicUrl: matchedConfig.publicUrl,
         updatedAt: new Date().toISOString(),
       };
 
       fs.writeFileSync(R2_CREDENTIALS_FILE, JSON.stringify(payload, null, 2), 'utf8');
 
-      res.json({ saved: true, configured: true, source: 'admin' });
+      res.json({ saved: true, configured: true, source: 'admin', jurisdiction: matchedJurisdiction });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save R2 credentials.';
       res.status(500).json({ error: message });
@@ -1571,7 +1644,6 @@ export async function createServerApp(withFrontend = false) {
         method: 'GET',
         query: {
           'list-type': '2',
-          prefix: 'media/',
         },
       });
 
