@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Copy, Banknote } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Copy } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import { UgandaPlanId } from '../services/firestoreService';
@@ -33,8 +33,6 @@ export interface AutoStartCheckoutDraft {
   currency?: string;
   note?: string;
 }
-
-const SUPPORTED_CURRENCIES = ['UGX', 'USD', 'KES', 'TZS', 'RWF', 'EUR', 'GBP'] as const;
 
 function formatAmountText(amount: number): string {
   if (!Number.isFinite(amount) || amount <= 0) return '0';
@@ -190,10 +188,7 @@ export function SubscribeModal({
     [prices]
   );
 
-  const [selectedPlan, setSelectedPlan] = useState<CheckoutPlanId>('all-movies');
-  const [customAmountInput, setCustomAmountInput] = useState<string>('1000');
-  const [customCurrency, setCustomCurrency] = useState<string>('UGX');
-  const [customNote, setCustomNote] = useState<string>('');
+  const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>('all-movies');
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [selectedMovieId, setSelectedMovieId] = useState<string>('');
   const [phone, setPhone] = useState(() => readSavedPhone());
@@ -248,21 +243,8 @@ export function SubscribeModal({
       setConfirmedReceipt(externalReceipt);
     }
     if (autoStartDraft) {
-      setSelectedPlan(autoStartDraft.planId);
-      if (autoStartDraft.planId === 'custom-amount') {
-        if (typeof autoStartDraft.customAmount === 'number' && autoStartDraft.customAmount > 0) {
-          setCustomAmountInput(String(autoStartDraft.customAmount));
-        }
-        if (autoStartDraft.currency) {
-          setCustomCurrency(autoStartDraft.currency);
-        }
-        if (typeof autoStartDraft.note === 'string') {
-          setCustomNote(autoStartDraft.note);
-        }
-      }
+      setSelectedPlan(autoStartDraft.planId === 'custom-amount' ? 'all-movies' : autoStartDraft.planId);
       onConsumeAutoStart?.();
-    } else if (isAdmin) {
-      setSelectedPlan('custom-amount');
     } else if (targetMovie) {
       setSelectedPlan('per-movie');
     } else {
@@ -276,7 +258,6 @@ export function SubscribeModal({
     setSelectedMovieId(nextMovieId);
   }, [
     isOpen,
-    isAdmin,
     autoStartDraft,
     externalReceipt,
     targetMovie,
@@ -289,13 +270,6 @@ export function SubscribeModal({
   useEffect(() => {
     clearPendingCheckoutState();
   }, [user?.uid, clearPendingCheckoutState]);
-
-  const parsedCustomAmount = useMemo(() => {
-    const raw = Number(customAmountInput);
-    if (!Number.isFinite(raw) || raw <= 0) return 0;
-    const rounded = Math.round(raw * 100) / 100;
-    return rounded >= 0.01 ? rounded : 0;
-  }, [customAmountInput]);
 
   const resolvedSelectedMovie = useMemo(() => {
     if (selectedMovieId) {
@@ -370,7 +344,7 @@ export function SubscribeModal({
           } catch (err) {
             const paidSoFar = result.splitProgress?.paidAmount ?? 0;
             const totalTarget = result.splitProgress?.totalAmount ?? result.totalAmount ?? 0;
-            const ccy = result.currency || customCurrency || 'UGX';
+            const ccy = result.currency || 'UGX';
             const reason = err instanceof Error ? err.message : 'Unable to start the next installment.';
             setError(
               `Paid ${formatAmountText(paidSoFar)} of ${formatAmountText(totalTarget)} ${ccy}. ${reason}`
@@ -386,7 +360,7 @@ export function SubscribeModal({
           clearPendingCheckoutState();
           setConfirmedReceipt({
             amount: finalAmount,
-            currency: result.currency || customCurrency || 'UGX',
+            currency: result.currency || 'UGX',
             planLabel: result.planLabel,
             paymentId: result.paymentId,
             completedPaymentIds: result.completedPaymentIds,
@@ -408,7 +382,7 @@ export function SubscribeModal({
       }
       return false;
     },
-    [clearPendingCheckoutState, customCurrency, onActivate, onClose]
+    [clearPendingCheckoutState, onActivate, onClose]
   );
 
   const startPollingStatus = useCallback(
@@ -489,21 +463,10 @@ export function SubscribeModal({
   }, []);
 
   const startCheckoutForPlan = useCallback(
-    async (planId: CheckoutPlanId) => {
-      if (planId === 'custom-amount' && parsedCustomAmount <= 0) {
-        setError('Enter any payment amount greater than zero (minimum 0.01).');
-        return;
-      }
+    async (planId: UgandaPlanId) => {
       if (!user) {
         onRequireAuth(
-          planId === 'custom-amount'
-            ? {
-                planId,
-                customAmount: parsedCustomAmount,
-                currency: customCurrency,
-                note: customNote.trim() || undefined,
-              }
-            : { planId },
+          { planId },
           planId === 'per-movie' ? resolvedSelectedMovie : null
         );
         return;
@@ -542,9 +505,6 @@ export function SubscribeModal({
           network: activeGateway.networks.length ? network : undefined,
           movieId: planId === 'per-movie' ? resolvedSelectedMovie?.id : undefined,
           movieTitle: planId === 'per-movie' ? resolvedSelectedMovie?.title : undefined,
-          customAmount: planId === 'custom-amount' ? parsedCustomAmount : undefined,
-          currency: planId === 'custom-amount' ? customCurrency : undefined,
-          note: planId === 'custom-amount' && customNote.trim() ? customNote.trim() : undefined,
         });
 
         splitTokenRef.current = payment.splitToken || null;
@@ -591,28 +551,19 @@ export function SubscribeModal({
       phone,
       network,
       resolvedSelectedMovie,
-      parsedCustomAmount,
-      customCurrency,
-      customNote,
       onRequireAuth,
-      startPollingStatus,
     ]
   );
 
   if (!isOpen) return null;
 
-  const isCustomMode = isAdmin || selectedPlan === 'custom-amount';
   const currentPassPlan = plans.find((p) => p.id === selectedPlan) ?? plans[2];
-  const activeCurrency = isCustomMode ? customCurrency : 'UGX';
-  const activeAmount = isCustomMode ? parsedCustomAmount : currentPassPlan.priceUgx;
-  const activeCheckoutLabel = isCustomMode
-    ? customNote.trim() || 'Custom Payment'
-    : currentPassPlan.label;
+  const activeCurrency = 'UGX';
+  const activeAmount = currentPassPlan.priceUgx;
+  const activeCheckoutLabel = currentPassPlan.label;
   const formattedActivePrice = `${formatAmountText(activeAmount)} ${activeCurrency}`;
   const gatewayDisplayName = activeGateway?.name || 'Pesapal';
   const remaining30MinText = is30MinPassActive ? formatCountdown(passExpiresAtMs - nowMs) : null;
-  const presetAmounts =
-    customCurrency === 'UGX' ? [50, 500, 2000, 10000, 50000] : [1, 5, 10, 50, 100];
 
   if (checkoutUrl) {
     const splitPct = splitProgress
@@ -753,16 +704,18 @@ export function SubscribeModal({
                 ? 'Payment Confirmed'
                 : isWaitingForPayment
                 ? 'Waiting for payment'
-                : 'wanluomovies Pass & Payments'}
+                : 'wanluomovies Pass'}
             </h2>
             <p className="mt-1 text-xs text-[#8e98ad]">
               {confirmedReceipt
                 ? 'Your transaction has been verified with Pesapal.'
+                : isAdmin
+                ? 'Admin account · All titles are unlocked.'
                 : !user
-                ? `Select a pass or enter any custom amount, then log in · ${activeCheckoutLabel} (${formattedActivePrice})`
+                ? `Select a pass and log in · ${activeCheckoutLabel} (${formattedActivePrice})`
                 : activeGateway
                 ? `${activeGateway.name} · ${activeCheckoutLabel} · ${formattedActivePrice}`
-                : 'Choose a streaming pass or transact any custom amount.'}
+                : 'Choose a streaming pass to watch and download.'}
             </p>
           </div>
           <button
@@ -851,13 +804,22 @@ export function SubscribeModal({
         ) : (
           <div className="space-y-4">
             {isAdmin && (
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1">
-                <p className="text-xs font-semibold text-[#6ee7b7]">
-                  Admin Free Access Active
-                </p>
-                <p className="text-[11px] leading-relaxed text-[#94c9b0]">
-                  All movies, series episodes, and downloads are free on your admin account. You can still send or test any custom amount below.
-                </p>
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1">
+                  <p className="text-xs font-semibold text-[#6ee7b7]">
+                    Admin Free Access Active
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-[#94c9b0]">
+                    All movies, series episodes, and downloads are free on your admin account.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-sm font-semibold transition-all active:scale-[0.98]"
+                >
+                  Done
+                </button>
               </div>
             )}
 
@@ -955,102 +917,7 @@ export function SubscribeModal({
                     );
                   })}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedPlan('custom-amount')}
-                  className={`w-full p-3.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-3 ${
-                    selectedPlan === 'custom-amount'
-                      ? 'bg-[#1b2436] border-[#fb954d]'
-                      : 'bg-[#0f1622] border-[#222b3d] hover:border-[#34415a]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-[#162033] border border-[#2a364d] flex items-center justify-center shrink-0">
-                      <Banknote className="w-4 h-4 text-[#fb954d]" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white">Custom Amount</p>
-                      <p className="text-[11px] text-[#8e98ad] truncate">
-                        Request or transact any amount with {gatewayDisplayName}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-sm font-bold text-white tabular-nums shrink-0">
-                    {parsedCustomAmount > 0
-                      ? `${formatAmountText(parsedCustomAmount)} ${customCurrency}`
-                      : `Any ${customCurrency}`}
-                  </span>
-                </button>
               </>
-            )}
-
-            {isCustomMode && (
-              <div className="space-y-3 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="custom-amount-input" className="text-xs font-semibold text-white">
-                    Amount to request &amp; transact
-                  </label>
-                  <span className="text-[11px] text-[#8e98ad]">Any positive amount</span>
-                </div>
-                <div className="grid grid-cols-[104px_1fr] gap-2.5">
-                  <select
-                    id="custom-currency"
-                    aria-label="Payment currency"
-                    value={customCurrency}
-                    onChange={(event) => setCustomCurrency(event.target.value)}
-                    className="h-11 rounded-lg border border-[#2a364d] bg-[#131a26] px-2.5 text-sm font-semibold text-white focus:outline-none focus:border-[#fb954d]"
-                  >
-                    {SUPPORTED_CURRENCIES.map((code) => (
-                      <option key={code} value={code}>
-                        {code}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    id="custom-amount-input"
-                    type="number"
-                    inputMode="decimal"
-                    min="0.01"
-                    step="any"
-                    value={customAmountInput}
-                    onChange={(event) => {
-                      setError('');
-                      setCustomAmountInput(event.target.value);
-                    }}
-                    placeholder="e.g. 500 or 250000"
-                    className="h-11 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm font-semibold text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {presetAmounts.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setError('');
-                        setCustomAmountInput(String(preset));
-                      }}
-                      className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold tabular-nums transition-colors ${
-                        Number(customAmountInput) === preset
-                          ? 'bg-[#1b2436] border-[#fb954d] text-[#fb954d]'
-                          : 'bg-[#131a26] border-[#263248] text-[#cbd5e1] hover:border-[#3b4b6b]'
-                      }`}
-                    >
-                      {preset.toLocaleString()} {customCurrency}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  id="custom-payment-note"
-                  type="text"
-                  maxLength={60}
-                  value={customNote}
-                  onChange={(event) => setCustomNote(event.target.value)}
-                  placeholder="Payment note or reference (optional)"
-                  className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
-                />
-              </div>
             )}
 
             {!isAdmin && selectedPlan === 'per-movie' && (
@@ -1083,7 +950,7 @@ export function SubscribeModal({
               </div>
             )}
 
-            {user && activeGateway && (
+            {!isAdmin && user && activeGateway && (
               <div className="space-y-3 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3">
                 <div className="space-y-1.5">
                   <label htmlFor="payment-phone" className="text-xs font-medium text-white">
@@ -1125,68 +992,67 @@ export function SubscribeModal({
               </div>
             )}
 
-            <ul className="space-y-1.5 text-xs text-[#b7c0d1]">
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
-                <span>Secured by {activeGateway?.name || 'your payment provider'} · {activeCurrency}</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
-                <span>
-                  {isCustomMode
-                    ? `Instant ${gatewayDisplayName} order request for any positive amount you enter`
-                    : selectedPlan === '30-mins'
-                    ? 'Instant 30-minute HD streaming access across all titles'
-                    : selectedPlan === 'per-movie'
-                    ? `Full HD watching & offline downloads for ${resolvedSelectedMovie?.title || 'your selected title'}`
-                    : 'Unlimited HD watching & offline downloads across all movies and series'}
-                </span>
-              </li>
-            </ul>
+            {!isAdmin && (
+              <>
+                <ul className="space-y-1.5 text-xs text-[#b7c0d1]">
+                  <li className="flex items-center gap-2">
+                    <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
+                    <span>Secured by {activeGateway?.name || 'your payment provider'} · {activeCurrency}</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
+                    <span>
+                      {selectedPlan === '30-mins'
+                        ? 'Instant 30-minute HD streaming access across all titles'
+                        : selectedPlan === 'per-movie'
+                        ? `Full HD watching & offline downloads for ${resolvedSelectedMovie?.title || 'your selected title'}`
+                        : 'Unlimited HD watching & offline downloads across all movies and series'}
+                    </span>
+                  </li>
+                </ul>
 
-            {(gatewayError || error) && <p className="text-xs text-[#fb7185]" role="alert">{error || gatewayError}</p>}
+                {(gatewayError || error) && <p className="text-xs text-[#fb7185]" role="alert">{error || gatewayError}</p>}
 
-            {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
-              <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-3.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-white">First-time payment setup</p>
-                  <p className="text-[11px] text-[#8e98ad]">
-                    Connect your payment provider’s API keys to enable checkout.
-                  </p>
-                </div>
+                {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
+                  <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-white">First-time payment setup</p>
+                      <p className="text-[11px] text-[#8e98ad]">
+                        Connect your payment provider’s API keys to enable checkout.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenGatewaySetup}
+                      className="h-10 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
+                    >
+                      Set up payment gateway
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="button"
-                  onClick={onOpenGatewaySetup}
-                  className="h-10 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
+                  disabled={
+                    isLoading ||
+                    (Boolean(user) && (isGatewayLoading || !activeGateway)) ||
+                    (selectedPlan === 'per-movie' && !resolvedSelectedMovie)
+                  }
+                  onClick={() => void startCheckoutForPlan(selectedPlan)}
+                  className="w-full h-11 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
                 >
-                  Set up payment gateway
+                  {!user
+                    ? `Continue to Login · ${formattedActivePrice}`
+                    : isLoading
+                    ? `Starting ${gatewayDisplayName} checkout…`
+                    : isGatewayLoading
+                    ? 'Loading payment option…'
+                    : !activeGateway
+                    ? 'Payments unavailable'
+                    : `Pay with ${activeGateway.name} · ${formattedActivePrice}`}
                 </button>
-              </div>
+              </>
             )}
-
-            <button
-              type="button"
-              disabled={
-                isLoading ||
-                (Boolean(user) && (isGatewayLoading || !activeGateway)) ||
-                (!isCustomMode && selectedPlan === 'per-movie' && !resolvedSelectedMovie) ||
-                (isCustomMode && parsedCustomAmount <= 0)
-              }
-              onClick={() => void startCheckoutForPlan(isAdmin ? 'custom-amount' : selectedPlan)}
-              className="w-full h-11 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
-            >
-              {!user
-                ? `Continue to Login · ${formattedActivePrice}`
-                : isLoading
-                ? `Starting ${gatewayDisplayName} checkout…`
-                : isGatewayLoading
-                ? 'Loading payment option…'
-                : !activeGateway
-                ? 'Payments unavailable'
-                : isCustomMode && parsedCustomAmount <= 0
-                ? 'Enter a valid amount'
-                : `Pay with ${activeGateway.name} · ${formattedActivePrice}`}
-            </button>
           </div>
         )}
       </div>

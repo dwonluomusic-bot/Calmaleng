@@ -1,12 +1,9 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Check, Type } from 'lucide-react';
+import { Check } from 'lucide-react';
 import {
   DEFAULT_SITE_APPEARANCE,
   PublicNavigationId,
-  PublicNavigationStyle,
-  SITE_FONT_PRESETS,
   SiteAppearanceSettings as AppearanceSettings,
-  SiteFontStyle,
 } from '../data/siteAppearance';
 
 interface SiteAppearanceSettingsProps {
@@ -48,9 +45,9 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
           login: draft.navigationLabels.login.trim(),
         },
       });
-      setNotice('Navigation and typography settings saved for everyone.');
+      setNotice('Navigation settings saved for everyone.');
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Unable to save appearance settings.');
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save navigation settings.');
     } finally {
       setIsSaving(false);
     }
@@ -65,7 +62,7 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
   return (
     <form onSubmit={handleSave} className="max-w-3xl space-y-5">
       <div>
-        <h2 className="text-base font-semibold text-white">Site appearance & navigation</h2>
+        <h2 className="text-base font-semibold text-white">Site navigation</h2>
         <p className="mt-1 text-sm leading-relaxed text-[#8e98ad]">
           Changes apply to the public catalog for every visitor and are saved to the shared site settings.
         </p>
@@ -100,77 +97,6 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
                 }}
                 className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none transition-colors focus:border-[#fb954d]"
               />
-            </label>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5">
-        <div className="mb-4">
-          <h3 className="text-sm font-semibold text-white">Navigation style</h3>
-          <p className="mt-1 text-sm text-[#7c869a]">Choose how the public navigation bar is presented.</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {([
-            { id: 'bar', title: 'Full-width bar', description: 'Pinned bar spanning the bottom edge.' },
-            { id: 'floating', title: 'Floating capsule', description: 'Compact rounded navigation with breathing room.' },
-          ] as { id: PublicNavigationStyle; title: string; description: string }[]).map((style) => (
-            <label
-              key={style.id}
-              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors ${
-                draft.navigationStyle === style.id
-                  ? 'border-[#00e2a1]/70 bg-[#10231d]'
-                  : 'border-[#29364f] bg-[#0f1622] hover:border-[#40516e]'
-              }`}
-            >
-              <input
-                type="radio"
-                name="navigation-style"
-                value={style.id}
-                checked={draft.navigationStyle === style.id}
-                onChange={() => setDraft((current) => ({ ...current, navigationStyle: style.id }))}
-                className="mt-0.5 accent-[#00e2a1]"
-              />
-              <span>
-                <span className="block text-sm font-semibold text-white">{style.title}</span>
-                <span className="mt-1 block text-sm leading-relaxed text-[#8e98ad]">{style.description}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5">
-        <div className="mb-4 flex items-start gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[#fb954d]/30 bg-[#221a16] text-[#fb954d]">
-            <Type className="size-4" aria-hidden="true" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-white">Typography</h3>
-            <p className="mt-1 text-sm text-[#7c869a]">Set the heading and body font pairing across the site.</p>
-          </div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {(Object.entries(SITE_FONT_PRESETS) as [SiteFontStyle, (typeof SITE_FONT_PRESETS)[SiteFontStyle]][]).map(([id, preset]) => (
-            <label
-              key={id}
-              className={`cursor-pointer rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-[#00e2a1] ${
-                draft.fontStyle === id
-                  ? 'border-[#00e2a1]/70 bg-[#10231d]'
-                  : 'border-[#29364f] bg-[#0f1622] hover:border-[#40516e]'
-              }`}
-            >
-              <input
-                type="radio"
-                name="font-style"
-                value={id}
-                checked={draft.fontStyle === id}
-                onChange={() => setDraft((current) => ({ ...current, fontStyle: id }))}
-                className="sr-only"
-              />
-              <span className="block text-sm font-semibold text-white">{preset.label}</span>
-              <span className="mt-2 block text-lg text-white" style={{ fontFamily: preset.display }}>Aa 123</span>
-              <span className="mt-1 block text-sm text-[#8e98ad]" style={{ fontFamily: preset.body }}>Headings + reading text</span>
             </label>
           ))}
         </div>
