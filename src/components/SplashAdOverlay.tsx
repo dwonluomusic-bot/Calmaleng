@@ -52,57 +52,59 @@ export function SplashAdOverlay({
       aria-modal="true"
       aria-label="Wanluomovies welcome promotion"
       onClick={handleDismiss}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 sm:p-6 transition-opacity duration-200 motion-reduce:transition-none ${
+      className={`fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-b from-[#006bff] via-[#0059ea] to-[#0045c4] text-white transition-opacity duration-200 motion-reduce:transition-none ${
         isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-white/20 bg-[#0059ea] text-white shadow-2xl"
+        className="relative flex h-full w-full flex-1 items-center justify-center overflow-hidden"
       >
         {/* Top Overlay Bar: Countdown + Skip control */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 bg-gradient-to-b from-black/55 to-transparent p-2.5 sm:p-3">
-          <span className="rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white/95 tabular-nums backdrop-blur-sm">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 bg-gradient-to-b from-black/55 to-transparent px-4 pb-6 pt-[calc(14px+env(safe-area-inset-top))] sm:px-6">
+          <span className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold tracking-wide text-white/95 tabular-nums backdrop-blur-sm">
             Ad · {secondsLeft}s
           </span>
 
           <button
             type="button"
             onClick={handleDismiss}
-            className="pointer-events-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
+            className="pointer-events-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-black/60 px-4 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
             aria-label={`Skip ad (${secondsLeft} seconds remaining)`}
           >
             <span>Skip</span>
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Natural Banner-Sized Media */}
+        {/* Full-Screen Media */}
         {!imageError ? (
           <img
             src={BANNER_SRC}
             alt="Wanluomovies — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact us: +256783018655 / 0748791234."
             referrerPolicy="no-referrer"
             onError={() => setImageError(true)}
-            className="block w-full h-auto object-cover select-none"
+            className="block h-full w-full object-contain select-none"
           />
         ) : (
-          <div className="flex aspect-video w-full flex-col items-center justify-center bg-gradient-to-br from-[#006bff] to-[#0040b8] p-6 text-center">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-white">
+          <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
               Wanluomovies
             </h2>
-            <p className="mt-1.5 text-sm font-medium text-white/90">
+            <p className="mt-2 text-base sm:text-lg font-medium text-white/90">
               Your Home of Great Entertainment
             </p>
-            <p className="mt-2 text-xs font-semibold text-yellow-300">
+            <p className="mt-3 text-sm font-semibold text-yellow-300">
               Contact us: +256783018655 / 0748791234
             </p>
           </div>
         )}
 
         {/* Bottom 6s Progress Bar */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-1 bg-white/25">
-          <div className="h-full w-full origin-left bg-yellow-300 animate-splash-ad-progress" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 pb-[env(safe-area-inset-bottom)]">
+          <div className="h-1.5 w-full bg-white/25">
+            <div className="h-full w-full origin-left bg-yellow-300 animate-splash-ad-progress" />
+          </div>
         </div>
       </div>
     </div>

@@ -42,6 +42,7 @@ import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
 import { SplashAdOverlay } from './components/SplashAdOverlay';
+import { FooterBanner } from './components/FooterBanner';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewaySetupState,
@@ -559,6 +560,8 @@ export default function App() {
         onResetFilters={handleResetFilters}
         activeLabel={activeLabel}
       />
+
+      <FooterBanner />
 
       <BottomNav
         activeTab={activeTab}

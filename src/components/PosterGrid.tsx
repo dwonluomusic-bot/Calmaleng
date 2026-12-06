@@ -20,7 +20,7 @@ export function PosterGrid({
 
   if (items.length === 0) {
     return (
-      <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 flex flex-col items-center justify-center text-center pb-24">
+      <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 flex flex-col items-center justify-center text-center">
         <div className="w-12 h-12 rounded-2xl bg-[#161e2c] border border-[#242e42] flex items-center justify-center text-[#7c869a] mb-4">
           <Film className="w-6 h-6" />
         </div>
@@ -41,7 +41,7 @@ export function PosterGrid({
   }
 
   return (
-    <main className="flex-1 w-full max-w-[1600px] mx-auto pb-[calc(76px+env(safe-area-inset-bottom))]">
+    <main className="flex-1 w-full max-w-[1600px] mx-auto pb-8 sm:pb-10">
       {!activeLabel && (
         <>
           <FeaturedHero items={items.slice(0, 5)} onSelectItem={onSelectItem} />
