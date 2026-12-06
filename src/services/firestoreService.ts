@@ -1476,9 +1476,11 @@ const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const DISALLOWED_VIDEO_FOR_MUSIC = ['.mp4', '.webm', '.mov', '.m4v', '.avi', '.mkv', '.wmv', '.flv', '.m3u8'];
 const MAX_CLOUD_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB
-const MAX_SERVER_VIDEO_BYTES = 250 * 1024 * 1024; // 250 MB
+const MAX_SERVER_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB
+const MAX_R2_PROXY_VIDEO_BYTES = 250 * 1024 * 1024; // 250 MB
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
+const CHUNK_UPLOAD_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB per chunk (below Cloud Run 32 MB and Vercel 4.5 MB proxy limits)
 
 export function validateAudioUrlInput(rawUrl: string): string {
   const safe = sanitizeMediaUrl(rawUrl);
@@ -1628,25 +1630,39 @@ export async function fetchR2Status(): Promise<R2Status> {
 
 function sendUploadXhrOnce(params: {
   endpoint: string;
-  file: File;
+  body: Blob;
+  fileName: string;
+  contentType: string;
   kind: 'video' | 'image' | 'audio';
   idToken: string;
   objectKey?: string;
+  chunkMeta?: {
+    uploadId: string;
+    chunkIndex: number;
+    totalChunks: number;
+    totalSize: number;
+  };
   onProgress?: (percent: number) => void;
 }): Promise<{ status: number; body: Record<string, unknown> }> {
-  const { endpoint, file, kind, idToken, objectKey, onProgress } = params;
+  const { endpoint, body, fileName, contentType, kind, idToken, objectKey, chunkMeta, onProgress } = params;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', endpoint, true);
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     xhr.setRequestHeader('X-Firebase-Id-Token', idToken);
-    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(fileName));
     xhr.setRequestHeader('X-File-Name-Encoded', '1');
     xhr.setRequestHeader('X-Media-Kind', kind);
     if (objectKey) {
       xhr.setRequestHeader('X-R2-Key', objectKey);
     }
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    if (chunkMeta) {
+      xhr.setRequestHeader('X-Upload-Id', chunkMeta.uploadId);
+      xhr.setRequestHeader('X-Chunk-Index', String(chunkMeta.chunkIndex));
+      xhr.setRequestHeader('X-Total-Chunks', String(chunkMeta.totalChunks));
+      xhr.setRequestHeader('X-Total-Size', String(chunkMeta.totalSize));
+    }
+    xhr.setRequestHeader('Content-Type', contentType || 'application/octet-stream');
 
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable && onProgress) {
@@ -1656,8 +1672,8 @@ function sendUploadXhrOnce(params: {
 
     xhr.onload = () => {
       try {
-        const body = JSON.parse(xhr.responseText || '{}') as Record<string, unknown>;
-        resolve({ status: xhr.status, body });
+        const resBody = JSON.parse(xhr.responseText || '{}') as Record<string, unknown>;
+        resolve({ status: xhr.status, body: resBody });
       } catch {
         resolve({ status: xhr.status, body: {} });
       }
@@ -1667,8 +1683,120 @@ function sendUploadXhrOnce(params: {
       reject(new Error('Network error while uploading media file.'));
     };
 
-    xhr.send(file);
+    xhr.send(body);
   });
+}
+
+async function sendChunkedOrSingleUpload(params: {
+  endpoint: string;
+  file: File;
+  kind: 'video' | 'image' | 'audio';
+  user: User;
+  objectKey?: string;
+  onProgress?: (percent: number) => void;
+  chunkSizeBytes?: number;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { endpoint, file, kind, user, objectKey, onProgress } = params;
+  const chunkSize = params.chunkSizeBytes ?? CHUNK_UPLOAD_SIZE_BYTES;
+  const contentType = file.type || 'application/octet-stream';
+  let token = await user.getIdToken(false);
+
+  if (file.size <= chunkSize) {
+    let res = await sendUploadXhrOnce({
+      endpoint,
+      body: file,
+      fileName: file.name,
+      contentType,
+      kind,
+      idToken: token,
+      objectKey,
+      onProgress,
+    });
+    if (res.status === 401) {
+      token = await user.getIdToken(true);
+      res = await sendUploadXhrOnce({
+        endpoint,
+        body: file,
+        fileName: file.name,
+        contentType,
+        kind,
+        idToken: token,
+        objectKey,
+        onProgress,
+      });
+    }
+    if (res.status === 413 && !res.body.error && file.size > 1024 * 1024) {
+      return sendChunkedOrSingleUpload({
+        ...params,
+        chunkSizeBytes: 1024 * 1024,
+      });
+    }
+    return res;
+  }
+
+  const totalChunks = Math.ceil(file.size / chunkSize);
+  const uploadId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  let lastRes: { status: number; body: Record<string, unknown> } = { status: 500, body: {} };
+
+  for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+    const start = chunkIndex * chunkSize;
+    const end = Math.min(file.size, start + chunkSize);
+    const chunkBlob = file.slice(start, end);
+    const reportChunkProgress = (chunkPct: number) => {
+      if (!onProgress) return;
+      const uploadedBytes = start + (chunkPct / 100) * (end - start);
+      onProgress(Math.min(99, Math.round((uploadedBytes / file.size) * 100)));
+    };
+
+    lastRes = await sendUploadXhrOnce({
+      endpoint,
+      body: chunkBlob,
+      fileName: file.name,
+      contentType,
+      kind,
+      idToken: token,
+      objectKey,
+      chunkMeta: {
+        uploadId,
+        chunkIndex,
+        totalChunks,
+        totalSize: file.size,
+      },
+      onProgress: reportChunkProgress,
+    });
+
+    if (lastRes.status === 401) {
+      token = await user.getIdToken(true);
+      lastRes = await sendUploadXhrOnce({
+        endpoint,
+        body: chunkBlob,
+        fileName: file.name,
+        contentType,
+        kind,
+        idToken: token,
+        objectKey,
+        chunkMeta: {
+          uploadId,
+          chunkIndex,
+          totalChunks,
+          totalSize: file.size,
+        },
+        onProgress: reportChunkProgress,
+      });
+    }
+
+    if (lastRes.status < 200 || lastRes.status >= 300) {
+      if (lastRes.status === 413 && !lastRes.body.error && chunkSize > 1024 * 1024) {
+        return sendChunkedOrSingleUpload({
+          ...params,
+          chunkSizeBytes: 1024 * 1024,
+        });
+      }
+      return lastRes;
+    }
+  }
+
+  return lastRes;
 }
 
 async function uploadViaR2Proxy(
@@ -1679,26 +1807,14 @@ async function uploadViaR2Proxy(
   onProgress?: (percent: number) => void,
   endpoint = '/api/admin/r2/upload'
 ): Promise<{ url: string; key: string; size: number }> {
-  let token = await user.getIdToken(false);
-  let res = await sendUploadXhrOnce({
+  const res = await sendChunkedOrSingleUpload({
     endpoint,
     file,
     kind,
-    idToken: token,
+    user,
     objectKey,
     onProgress,
   });
-  if (res.status === 401) {
-    token = await user.getIdToken(true);
-    res = await sendUploadXhrOnce({
-      endpoint,
-      file,
-      kind,
-      idToken: token,
-      objectKey,
-      onProgress,
-    });
-  }
 
   const url = typeof res.body.url === 'string' ? res.body.url : '';
   const key = typeof res.body.key === 'string' ? res.body.key : '';
@@ -1785,13 +1901,13 @@ async function uploadToR2(
   } catch (directErr) {
     const msg = directErr instanceof Error ? directErr.message : '';
     const maxProxy =
-      kind === 'video' ? MAX_SERVER_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+      kind === 'video' ? MAX_R2_PROXY_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
     if (msg === 'CORS_OR_NETWORK' && file.size <= maxProxy) {
       return uploadViaR2Proxy(file, kind, presignData.objectKey, user, onProgress, endpoints.proxy);
     }
     if (msg === 'CORS_OR_NETWORK') {
       throw new Error(
-        'Direct browser upload to Cloudflare R2 was blocked by bucket CORS policy, and the file exceeds the proxy upload limit.'
+        'Direct browser upload to Cloudflare R2 was blocked by bucket CORS policy, and the file exceeds the 250 MB proxy upload limit.'
       );
     }
     throw directErr;
@@ -1805,24 +1921,13 @@ async function uploadViaServerEndpoint(
   onProgress?: (percent: number) => void,
   endpoint = '/api/admin/upload'
 ): Promise<{ url: string; filename: string; size: number }> {
-  let token = await user.getIdToken(false);
-  let res = await sendUploadXhrOnce({
+  const res = await sendChunkedOrSingleUpload({
     endpoint,
     file,
     kind,
-    idToken: token,
+    user,
     onProgress,
   });
-  if (res.status === 401) {
-    token = await user.getIdToken(true);
-    res = await sendUploadXhrOnce({
-      endpoint,
-      file,
-      kind,
-      idToken: token,
-      onProgress,
-    });
-  }
 
   const url = typeof res.body.url === 'string' ? res.body.url : '';
   const filename = typeof res.body.filename === 'string' ? res.body.filename : file.name;
@@ -1957,12 +2062,16 @@ export async function uploadAdminMediaFile(
     const isBucketOrPermError =
       code.includes('storage/unauthorized') ||
       code.includes('storage/bucket-not-found') ||
+      code.includes('storage/project-not-found') ||
+      code.includes('storage/object-not-found') ||
       code.includes('storage/unauthenticated') ||
       code.includes('storage/unknown') ||
       code.includes('storage/retry-limit-exceeded') ||
       message.toLowerCase().includes('permission') ||
       message.toLowerCase().includes('cors') ||
-      message.toLowerCase().includes('network');
+      message.toLowerCase().includes('network') ||
+      message.toLowerCase().includes('404') ||
+      message.toLowerCase().includes('not found');
 
     const maxFallbackBytes =
       kind === 'video' ? MAX_SERVER_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;

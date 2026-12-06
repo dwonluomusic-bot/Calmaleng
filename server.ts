@@ -2,6 +2,8 @@ import dotenv from 'dotenv';
 import crypto from 'crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import fs from 'fs';
+import http from 'http';
+import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
@@ -92,7 +94,11 @@ const allowedFirebaseProjectIds = new Set<string>(
 const UPLOADS_DIR = process.env.VERCEL
   ? path.join('/tmp', 'calmaleng-uploads')
   : path.resolve(__dirname, 'uploads');
+const CHUNK_STAGING_ROOT = path.join(UPLOADS_DIR, '.chunks');
+const R2_CHUNK_STAGING_ROOT = path.join(os.tmpdir(), 'calmaleng-r2-chunks');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+fs.mkdirSync(CHUNK_STAGING_ROOT, { recursive: true });
+fs.mkdirSync(R2_CHUNK_STAGING_ROOT, { recursive: true });
 
 const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'dwonluomusic@gmail.com',
@@ -101,9 +107,11 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+const MAX_R2_PROXY_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_SINGLE_CHUNK_BYTES = 20 * 1024 * 1024;
 
 type PlanAccessType = 'all-movies' | 'per-movie' | 'timed' | 'music-upload';
 type UgandaPlanId = string;
@@ -1119,7 +1127,7 @@ function resolvePublicOrigin(req: Request): string {
   return `${proto}://${host}`;
 }
 
-export async function createServerApp(withFrontend = false) {
+export async function createServerApp(withFrontend = false, httpServer?: http.Server) {
   const app = express();
   app.set('trust proxy', true);
 
@@ -1141,6 +1149,236 @@ export async function createServerApp(withFrontend = false) {
     const downloadName = sanitizeDownloadFilename(String(req.query.name || ''), rawName, ext);
     res.download(resolved, downloadName);
   });
+
+  interface ChunkUploadHeaders {
+    uploadId: string;
+    chunkIndex: number;
+    totalChunks: number;
+    totalSize: number;
+  }
+
+  function parseChunkUploadHeaders(
+    req: Request,
+    maxBytes: number,
+    mediaKind: string,
+    isR2Proxy = false
+  ): { chunkMeta: ChunkUploadHeaders | null; error?: { status: number; message: string } } {
+    const rawUploadId = String(req.headers['x-upload-id'] || '').trim();
+    if (!rawUploadId) {
+      return { chunkMeta: null };
+    }
+    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(rawUploadId)) {
+      return { chunkMeta: null, error: { status: 400, message: 'Invalid chunk upload session ID.' } };
+    }
+    const chunkIndex = Number(req.headers['x-chunk-index']);
+    const totalChunks = Number(req.headers['x-total-chunks']);
+    const totalSize = Number(req.headers['x-total-size']);
+    if (
+      !Number.isInteger(totalChunks) ||
+      totalChunks < 1 ||
+      totalChunks > 1000 ||
+      !Number.isInteger(chunkIndex) ||
+      chunkIndex < 0 ||
+      chunkIndex >= totalChunks ||
+      !Number.isInteger(totalSize) ||
+      totalSize < 1
+    ) {
+      return { chunkMeta: null, error: { status: 400, message: 'Invalid chunk upload metadata.' } };
+    }
+    if (totalSize > maxBytes) {
+      return {
+        chunkMeta: null,
+        error: {
+          status: 413,
+          message:
+            mediaKind === 'video'
+              ? isR2Proxy
+                ? 'Video exceeds the 250 MB proxy upload limit. Enable CORS on your R2 bucket for direct multi-gigabyte uploads.'
+                : 'Video exceeds the 500 MB server upload limit.'
+              : mediaKind === 'audio'
+              ? 'Audio file exceeds the 100 MB upload limit.'
+              : 'Image exceeds the 15 MB upload limit.',
+        },
+      };
+    }
+    return {
+      chunkMeta: {
+        uploadId: rawUploadId,
+        chunkIndex,
+        totalChunks,
+        totalSize,
+      },
+    };
+  }
+
+  function cleanupExpiredChunkDirs(rootDir: string) {
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    void fs.promises
+      .readdir(rootDir, { withFileTypes: true })
+      .then(async (entries) => {
+        for (const entry of entries) {
+          if (!entry.isDirectory()) continue;
+          const full = path.resolve(rootDir, entry.name);
+          if (!full.startsWith(rootDir + path.sep)) continue;
+          const st = await fs.promises.stat(full).catch(() => null);
+          if (st && st.mtimeMs < cutoff) {
+            await fs.promises.rm(full, { recursive: true, force: true }).catch(() => undefined);
+          }
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  function resolveScopedChunkDir(
+    rootDir: string,
+    uid: string,
+    scope: string,
+    uploadId: string
+  ): string | null {
+    const scopeHash = crypto
+      .createHash('sha256')
+      .update(`${uid}:${scope}:${uploadId}`)
+      .digest('hex')
+      .slice(0, 32);
+    const dir = path.resolve(rootDir, scopeHash);
+    if (!dir.startsWith(rootDir + path.sep)) return null;
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  function streamRequestToFile(
+    req: Request,
+    destPath: string,
+    maxBytes: number
+  ): Promise<{ bytes: number }> {
+    return new Promise((resolve, reject) => {
+      const writeStream = fs.createWriteStream(destPath);
+      let totalBytes = 0;
+      let settled = false;
+
+      const fail = (err: Error & { status?: number }) => {
+        if (settled) return;
+        settled = true;
+        writeStream.destroy();
+        fs.unlink(destPath, () => undefined);
+        reject(err);
+      };
+
+      req.on('data', (chunk: Buffer) => {
+        if (settled) return;
+        totalBytes += chunk.length;
+        if (totalBytes > maxBytes) {
+          req.destroy();
+          const err = new Error('Chunk exceeds upload limit.') as Error & { status?: number };
+          err.status = 413;
+          fail(err);
+          return;
+        }
+        if (!writeStream.write(chunk)) {
+          req.pause();
+        }
+      });
+
+      writeStream.on('drain', () => {
+        if (!settled) req.resume();
+      });
+
+      req.on('aborted', () => {
+        const err = new Error('Upload request was aborted.') as Error & { status?: number };
+        err.status = 499;
+        fail(err);
+      });
+
+      req.on('end', () => {
+        if (!settled) writeStream.end();
+      });
+
+      writeStream.on('finish', () => {
+        if (settled) return;
+        settled = true;
+        resolve({ bytes: totalBytes });
+      });
+
+      writeStream.on('error', () => {
+        const err = new Error('Failed to write upload chunk.') as Error & { status?: number };
+        err.status = 500;
+        fail(err);
+      });
+
+      req.resume();
+    });
+  }
+
+  async function concatenateChunkPartsToFile(
+    stageDir: string,
+    totalChunks: number,
+    expectedTotalSize: number,
+    destPath: string
+  ): Promise<number> {
+    let totalWritten = 0;
+    const partPaths: string[] = [];
+    for (let i = 0; i < totalChunks; i += 1) {
+      const partPath = path.resolve(stageDir, `part-${i}.bin`);
+      if (!partPath.startsWith(stageDir + path.sep) || !fs.existsSync(partPath)) {
+        throw new Error('Missing upload chunk; please retry the upload.');
+      }
+      const stat = await fs.promises.stat(partPath);
+      totalWritten += stat.size;
+      partPaths.push(partPath);
+    }
+    if (totalWritten !== expectedTotalSize || totalWritten <= 0) {
+      throw new Error('Uploaded chunks do not match expected file size; please retry.');
+    }
+
+    const outStream = fs.createWriteStream(destPath);
+    try {
+      for (const partPath of partPaths) {
+        await new Promise<void>((resolve, reject) => {
+          const inStream = fs.createReadStream(partPath);
+          inStream.on('error', reject);
+          outStream.on('error', reject);
+          inStream.on('data', (chunk) => {
+            if (!outStream.write(chunk)) {
+              inStream.pause();
+              outStream.once('drain', () => inStream.resume());
+            }
+          });
+          inStream.on('end', () => resolve());
+        });
+      }
+      await new Promise<void>((resolve, reject) => {
+        outStream.on('error', reject);
+        outStream.end(() => resolve());
+      });
+      return totalWritten;
+    } catch (err) {
+      outStream.destroy();
+      fs.unlink(destPath, () => undefined);
+      throw err;
+    }
+  }
+
+  async function readChunkPartsBuffer(
+    stageDir: string,
+    totalChunks: number,
+    expectedTotalSize: number
+  ): Promise<Buffer> {
+    const buffers: Buffer[] = [];
+    let totalSize = 0;
+    for (let i = 0; i < totalChunks; i += 1) {
+      const partPath = path.resolve(stageDir, `part-${i}.bin`);
+      if (!partPath.startsWith(stageDir + path.sep) || !fs.existsSync(partPath)) {
+        throw new Error('Missing upload chunk; please retry the upload.');
+      }
+      const partBuf = await fs.promises.readFile(partPath);
+      totalSize += partBuf.length;
+      buffers.push(partBuf);
+    }
+    if (totalSize !== expectedTotalSize || totalSize <= 0) {
+      throw new Error('Uploaded chunks do not match expected file size; please retry.');
+    }
+    return Buffer.concat(buffers);
+  }
 
   async function handleLocalServerUpload(
     req: Request,
@@ -1214,6 +1452,12 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
+      const { chunkMeta, error: chunkHeaderError } = parseChunkUploadHeaders(req, maxBytes, mediaKind, false);
+      if (chunkHeaderError) {
+        res.status(chunkHeaderError.status).json({ error: chunkHeaderError.message });
+        return;
+      }
+
       const uniqueName = `${mediaKind}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
       const tempPath = path.resolve(UPLOADS_DIR, `.tmp-${uniqueName}`);
       const finalPath = path.resolve(UPLOADS_DIR, uniqueName);
@@ -1223,6 +1467,67 @@ export async function createServerApp(withFrontend = false) {
       ) {
         res.status(400).json({ error: 'Invalid upload path.' });
         return;
+      }
+
+      if (chunkMeta) {
+        if (chunkMeta.chunkIndex === 0) cleanupExpiredChunkDirs(CHUNK_STAGING_ROOT);
+        const stageDir = resolveScopedChunkDir(
+          CHUNK_STAGING_ROOT,
+          authResult.user.uid,
+          options.allowMusicUser ? 'music' : 'admin',
+          chunkMeta.uploadId
+        );
+        if (!stageDir) {
+          res.status(400).json({ error: 'Invalid chunk staging path.' });
+          return;
+        }
+
+        const chunkTmp = path.resolve(
+          stageDir,
+          `.tmp-${chunkMeta.chunkIndex}-${crypto.randomBytes(4).toString('hex')}`
+        );
+        const partPath = path.resolve(stageDir, `part-${chunkMeta.chunkIndex}.bin`);
+        const { bytes: chunkBytes } = await streamRequestToFile(req, chunkTmp, MAX_SINGLE_CHUNK_BYTES);
+        if (chunkBytes <= 0) {
+          fs.unlink(chunkTmp, () => undefined);
+          res.status(400).json({ error: 'Uploaded chunk was empty.' });
+          return;
+        }
+        await fs.promises.rename(chunkTmp, partPath);
+
+        if (chunkMeta.chunkIndex < chunkMeta.totalChunks - 1) {
+          res.json({
+            chunked: true,
+            partial: true,
+            chunkIndex: chunkMeta.chunkIndex,
+            receivedBytes: chunkBytes,
+          });
+          return;
+        }
+
+        try {
+          const assembledSize = await concatenateChunkPartsToFile(
+            stageDir,
+            chunkMeta.totalChunks,
+            chunkMeta.totalSize,
+            tempPath
+          );
+          await fs.promises.rename(tempPath, finalPath);
+          await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
+          res.json({
+            url: `/uploads/${uniqueName}`,
+            filename: uniqueName,
+            size: assembledSize,
+          });
+          return;
+        } catch (assembleErr) {
+          await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
+          fs.unlink(tempPath, () => undefined);
+          const message =
+            assembleErr instanceof Error ? assembleErr.message : 'Failed to assemble uploaded chunks.';
+          res.status(400).json({ error: message });
+          return;
+        }
       }
 
       const writeStream = fs.createWriteStream(tempPath);
@@ -1245,7 +1550,7 @@ export async function createServerApp(withFrontend = false) {
             res.status(413).json({
               error:
                 mediaKind === 'video'
-                  ? 'Video exceeds the 250 MB upload limit.'
+                  ? 'Video exceeds the 500 MB server upload limit.'
                   : mediaKind === 'audio'
                   ? 'Audio file exceeds the 100 MB upload limit.'
                   : 'Image exceeds the 15 MB upload limit.',
@@ -1309,8 +1614,12 @@ export async function createServerApp(withFrontend = false) {
       });
     } catch (err) {
       if (!res.headersSent) {
+        const status =
+          typeof err === 'object' && err !== null && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
+            ? (err as { status: number }).status
+            : 500;
         const message = err instanceof Error ? err.message : 'Upload failed.';
-        res.status(500).json({ error: message });
+        res.status(status === 499 ? 400 : status).json({ error: message });
       }
     }
   }
@@ -1554,7 +1863,7 @@ export async function createServerApp(withFrontend = false) {
           : ALLOWED_IMAGE_EXTS;
       const maxBytes =
         mediaKind === 'video'
-          ? MAX_VIDEO_BYTES
+          ? MAX_R2_PROXY_VIDEO_BYTES
           : mediaKind === 'audio'
           ? MAX_AUDIO_BYTES
           : MAX_IMAGE_BYTES;
@@ -1568,6 +1877,12 @@ export async function createServerApp(withFrontend = false) {
               ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
               : 'Unsupported image format. Use JPG, PNG, or WebP.',
         });
+        return;
+      }
+
+      const { chunkMeta, error: chunkHeaderError } = parseChunkUploadHeaders(req, maxBytes, mediaKind, true);
+      if (chunkHeaderError) {
+        res.status(chunkHeaderError.status).json({ error: chunkHeaderError.message });
         return;
       }
 
@@ -1590,6 +1905,95 @@ export async function createServerApp(withFrontend = false) {
       if (!objectKey) {
         res.status(400).json({ error: 'Invalid R2 object key.' });
         return;
+      }
+
+      if (chunkMeta) {
+        if (chunkMeta.chunkIndex === 0) cleanupExpiredChunkDirs(R2_CHUNK_STAGING_ROOT);
+        const stageDir = resolveScopedChunkDir(
+          R2_CHUNK_STAGING_ROOT,
+          authResult.user.uid,
+          options.allowMusicUser ? 'music-r2' : 'admin-r2',
+          chunkMeta.uploadId
+        );
+        if (!stageDir) {
+          res.status(400).json({ error: 'Invalid R2 chunk staging path.' });
+          return;
+        }
+
+        const chunkTmp = path.resolve(
+          stageDir,
+          `.tmp-${chunkMeta.chunkIndex}-${crypto.randomBytes(4).toString('hex')}`
+        );
+        const partPath = path.resolve(stageDir, `part-${chunkMeta.chunkIndex}.bin`);
+        const { bytes: chunkBytes } = await streamRequestToFile(req, chunkTmp, MAX_SINGLE_CHUNK_BYTES);
+        if (chunkBytes <= 0) {
+          fs.unlink(chunkTmp, () => undefined);
+          res.status(400).json({ error: 'Uploaded R2 chunk was empty.' });
+          return;
+        }
+        await fs.promises.rename(chunkTmp, partPath);
+
+        if (chunkMeta.chunkIndex < chunkMeta.totalChunks - 1) {
+          res.json({
+            chunked: true,
+            partial: true,
+            chunkIndex: chunkMeta.chunkIndex,
+            receivedBytes: chunkBytes,
+          });
+          return;
+        }
+
+        try {
+          const bodyBuffer = await readChunkPartsBuffer(
+            stageDir,
+            chunkMeta.totalChunks,
+            chunkMeta.totalSize
+          );
+          await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
+
+          const typedKind = mediaKind as 'video' | 'image' | 'audio';
+          const contentType =
+            String(req.headers['content-type'] || '').trim() || inferContentTypeFromExt(ext, typedKind);
+          const payloadHash = sha256Hex(bodyBuffer);
+
+          const signed = buildR2SignedHeaders({
+            config,
+            method: 'PUT',
+            objectKey,
+            payloadHash,
+            extraHeaders: {
+              'content-type': contentType,
+            },
+          });
+
+          const r2Res = await fetch(signed.url, {
+            method: 'PUT',
+            headers: signed.headers,
+            body: new Uint8Array(bodyBuffer),
+          });
+
+          if (!r2Res.ok) {
+            const errText = await r2Res.text().catch(() => '');
+            res.status(502).json({
+              error: `Cloudflare R2 upload failed (${r2Res.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`,
+            });
+            return;
+          }
+
+          res.json({
+            url: resolveR2AssetUrl(config, objectKey),
+            key: objectKey,
+            size: bodyBuffer.length,
+            contentType,
+          });
+          return;
+        } catch (assembleErr) {
+          await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
+          const message =
+            assembleErr instanceof Error ? assembleErr.message : 'R2 chunk assembly failed.';
+          res.status(400).json({ error: message });
+          return;
+        }
       }
 
       const chunks: Buffer[] = [];
@@ -1648,7 +2052,7 @@ export async function createServerApp(withFrontend = false) {
           const r2Res = await fetch(signed.url, {
             method: 'PUT',
             headers: signed.headers,
-            body: bodyBuffer,
+            body: new Uint8Array(bodyBuffer),
           });
 
           if (!r2Res.ok) {
@@ -1676,8 +2080,12 @@ export async function createServerApp(withFrontend = false) {
       req.resume();
     } catch (err) {
       if (!res.headersSent) {
+        const status =
+          typeof err === 'object' && err !== null && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
+            ? (err as { status: number }).status
+            : 500;
         const message = err instanceof Error ? err.message : 'R2 upload failed.';
-        res.status(500).json({ error: message });
+        res.status(status === 499 ? 400 : status).json({ error: message });
       }
     }
   }
@@ -4267,7 +4675,11 @@ export async function createServerApp(withFrontend = false) {
     } else {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          ws: httpServer ? { server: httpServer } : false,
+        },
         appType: 'spa',
       });
       app.use(vite.middlewares);
@@ -4298,9 +4710,11 @@ function resolveListenPort(): number {
 }
 
 async function startServer() {
-  const app = await createServerApp(true);
+  const httpServer = http.createServer();
+  const app = await createServerApp(true, httpServer);
+  httpServer.on('request', app);
   const port = resolveListenPort();
-  app.listen(port, '0.0.0.0', () => {
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 }
