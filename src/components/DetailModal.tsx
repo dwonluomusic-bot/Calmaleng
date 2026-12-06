@@ -435,12 +435,20 @@ export function DetailModal({
           .replace(/^-+|-+$/g, '');
 
     let href = rawUrl;
-    const isLocalServed = rawUrl.startsWith('/uploads/') || rawUrl.startsWith('/api/media/r2/');
+    const isLocalServed =
+      rawUrl.startsWith('/uploads/') ||
+      rawUrl.startsWith('/api/media/r2/') ||
+      rawUrl.startsWith('/audio/');
     let downloadExt = isMusic ? '.mp3' : '';
 
     if (rawUrl.startsWith('/uploads/')) {
       const filename = rawUrl.slice('/uploads/'.length);
       href = `/api/media/download/${encodeURIComponent(filename)}?name=${encodeURIComponent(
+        safeTitle || filename
+      )}`;
+    } else if (rawUrl.startsWith('/audio/')) {
+      const filename = rawUrl.slice('/audio/'.length);
+      href = `/api/audio/download/${encodeURIComponent(filename)}?name=${encodeURIComponent(
         safeTitle || filename
       )}`;
     } else if (rawUrl.startsWith('/api/media/r2/')) {

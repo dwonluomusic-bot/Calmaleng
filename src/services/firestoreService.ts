@@ -203,7 +203,9 @@ export function sanitizeMediaUrl(raw?: string | null): string {
   if (!trimmed) return '';
   if (
     trimmed.startsWith('/uploads/') ||
+    trimmed.startsWith('/audio/') ||
     trimmed.startsWith('/images/') ||
+    trimmed.startsWith('/src/assets/') ||
     trimmed.startsWith('/api/media/r2/')
   ) {
     return trimmed.slice(0, 1000);

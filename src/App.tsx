@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   CATALOG_ITEMS,
   CatalogItem,
+  DEFAULT_KAMPALA_SONGS,
   DEFAULT_LIVE_TV_CHANNELS,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from './data/catalog';
@@ -70,6 +71,16 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
   const [showInstallBanner, setShowInstallBanner] = useState(true);
+  const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('wanluomovies-dismissed-default-songs');
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const [showSplashAd, setShowSplashAd] = useState(() => {
     if (typeof window === 'undefined') return true;
     const params = new URLSearchParams(window.location.search);
@@ -293,11 +304,18 @@ export default function App() {
     const base = firestoreCatalog ?? CATALOG_ITEMS;
     const existingIds = new Set(base.map((item) => item.id));
     const existingTitles = new Set(base.map((item) => item.title.trim().toUpperCase()));
+    const dismissedSongs = new Set(dismissedDefaultSongIds);
     const fallbackChannels = DEFAULT_LIVE_TV_CHANNELS.filter(
       (ch) => !existingIds.has(ch.id) && !existingTitles.has(ch.title.trim().toUpperCase())
     );
-    return [...base, ...fallbackChannels];
-  }, [firestoreCatalog]);
+    const fallbackKampalaSongs = DEFAULT_KAMPALA_SONGS.filter(
+      (song) =>
+        !dismissedSongs.has(song.id) &&
+        !existingIds.has(song.id) &&
+        !existingTitles.has(song.title.trim().toUpperCase())
+    );
+    return [...base, ...fallbackChannels, ...fallbackKampalaSongs];
+  }, [firestoreCatalog, dismissedDefaultSongIds]);
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
   const activeSelectedItem = useMemo(() => {
@@ -676,7 +694,23 @@ export default function App() {
         onDownloadComplete={handleDownloadComplete}
         onRemoveDownload={handleRemoveDownload}
         onDeleteMusic={async (song) => {
-          await deleteCatalogItem(song.id);
+          if (DEFAULT_KAMPALA_SONGS.some((d) => d.id === song.id)) {
+            setDismissedDefaultSongIds((prev) => {
+              const next = prev.includes(song.id) ? prev : [...prev, song.id];
+              try {
+                window.localStorage.setItem(
+                  'wanluomovies-dismissed-default-songs',
+                  JSON.stringify(next)
+                );
+              } catch {
+                // Ignore storage write errors
+              }
+              return next;
+            });
+          }
+          if (firestoreCatalog?.some((c) => c.id === song.id)) {
+            await deleteCatalogItem(song.id);
+          }
         }}
         onRequireSubscribe={(movie, preferredPlan) =>
           handleOpenSubscribe(movie ?? activeSelectedItem, preferredPlan)

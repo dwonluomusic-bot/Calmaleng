@@ -1150,6 +1150,33 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     res.download(resolved, downloadName);
   });
 
+  app.get('/api/audio/download/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!rawName || !/^[a-zA-Z0-9._-]+\.(mp3|wav|aac|m4a|flac|ogg)$/i.test(rawName)) {
+      res.status(400).json({ error: 'Invalid audio filename.' });
+      return;
+    }
+    const candidateDirs = [
+      path.join(__dirname, 'public', 'audio'),
+      path.join(__dirname, 'dist', 'audio'),
+    ];
+    let resolvedFile: string | null = null;
+    for (const dir of candidateDirs) {
+      const candidate = path.resolve(dir, rawName);
+      if (candidate.startsWith(dir + path.sep) && fs.existsSync(candidate)) {
+        resolvedFile = candidate;
+        break;
+      }
+    }
+    if (!resolvedFile) {
+      res.status(404).json({ error: 'Audio file not found.' });
+      return;
+    }
+    const ext = path.extname(rawName);
+    const downloadName = sanitizeDownloadFilename(String(req.query.name || ''), rawName, ext);
+    res.download(resolvedFile, downloadName);
+  });
+
   interface ChunkUploadHeaders {
     uploadId: string;
     chunkIndex: number;
