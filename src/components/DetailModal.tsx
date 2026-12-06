@@ -124,6 +124,18 @@ function toEmbedUrl(url: string): string {
   return url;
 }
 
+function getGoogleDriveFileId(url: string): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (!parsed.hostname.toLowerCase().includes('drive.google.com')) return null;
+    const match = /\/file\/d\/([^/]+)/.exec(parsed.pathname);
+    return match?.[1] || parsed.searchParams.get('id') || null;
+  } catch {
+    return null;
+  }
+}
+
 export function DetailModal({
   item,
   user,
@@ -168,6 +180,7 @@ export function DetailModal({
   const [isResolvingLive, setIsResolvingLive] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamRetryNonce, setStreamRetryNonce] = useState(0);
+  const [useDriveAudioFallback, setUseDriveAudioFallback] = useState(false);
   const [confirmDeleteMusic, setConfirmDeleteMusic] = useState(false);
   const [isDeletingMusic, setIsDeletingMusic] = useState(false);
 
@@ -186,6 +199,7 @@ export function DetailModal({
     setResolvedLiveEmbedUrl(null);
     setIsResolvingLive(false);
     setStreamError(null);
+    setUseDriveAudioFallback(false);
     setConfirmDeleteMusic(false);
     setIsDeletingMusic(false);
     if (!item) return;
@@ -217,9 +231,13 @@ export function DetailModal({
   }, [canDownload, gateNotice]);
 
   const currentEpForStream = item?.episodes?.find((ep) => ep.number === activeEpisode);
-  const resolvedAudioUrl = isMusic
+  const rawAudioUrl = isMusic
     ? sanitizeMediaUrl(item?.streamUrl) || sanitizeMediaUrl(item?.downloadUrl)
     : '';
+  const driveAudioId = isMusic ? getGoogleDriveFileId(rawAudioUrl) : null;
+  const resolvedAudioUrl = driveAudioId
+    ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveAudioId)}`
+    : rawAudioUrl;
   const resolvedStreamUrl = isMusic
     ? ''
     : sanitizeMediaUrl(currentEpForStream?.streamUrl) ||
@@ -595,19 +613,34 @@ export function DetailModal({
 
               {resolvedAudioUrl ? (
                 <div className="rounded-xl bg-[#0b1018]/85 border border-[#242e42] p-3">
-                  <audio
-                    ref={audioRef}
-                    src={resolvedAudioUrl}
-                    controls
-                    preload="metadata"
-                    onPlay={() => {
-                      setStreamError(null);
-                      setIsPlaying(true);
-                    }}
-                    onPause={() => setIsPlaying(false)}
-                    onError={() => setStreamError('Unable to load audio file.')}
-                    className="w-full h-10"
-                  />
+                  {driveAudioId && useDriveAudioFallback ? (
+                    <iframe
+                      src={`https://drive.google.com/file/d/${encodeURIComponent(driveAudioId)}/preview`}
+                      title={item.title}
+                      allow="autoplay"
+                      className="w-full h-20 border-0 rounded-lg bg-[#0b1018]"
+                    />
+                  ) : (
+                    <audio
+                      ref={audioRef}
+                      src={resolvedAudioUrl}
+                      controls
+                      preload="metadata"
+                      onPlay={() => {
+                        setStreamError(null);
+                        setIsPlaying(true);
+                      }}
+                      onPause={() => setIsPlaying(false)}
+                      onError={() => {
+                        if (driveAudioId) {
+                          setUseDriveAudioFallback(true);
+                        } else {
+                          setStreamError('Unable to load audio file.');
+                        }
+                      }}
+                      className="w-full h-10"
+                    />
+                  )}
                   {streamError && (
                     <p className="mt-2 text-xs text-[#fb7185]">{streamError}</p>
                   )}

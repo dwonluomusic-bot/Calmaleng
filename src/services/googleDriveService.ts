@@ -1,19 +1,41 @@
+import { getApps, initializeApp } from 'firebase/app';
 import {
+  getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
   type User,
 } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth as primaryAuth } from '../firebase';
 
 export const SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.file',
 ] as const;
 
+// Dedicated Firebase Auth app configured with the AI Studio Google Drive OAuth project
+// so Drive authorization uses the enabled Workspace OAuth client without displacing
+// the primary wanluo-movies app/database login session.
+const DRIVE_OAUTH_APP_NAME = 'google-drive-oauth';
+const DRIVE_OAUTH_CONFIG = {
+  projectId: 'gen-lang-client-0149986055',
+  appId: '1:44109063582:web:ba8095a6a28750630ba28f',
+  apiKey: 'AIzaSyDCKqANrUFsazXGq8JLBCt-5YSR9m6w3FQ',
+  authDomain: 'gen-lang-client-0149986055.firebaseapp.com',
+  storageBucket: 'gen-lang-client-0149986055.firebasestorage.app',
+  messagingSenderId: '44109063582',
+  oAuthClientId: '44109063582-4hk22buk2tgad8sn53craih6n0v5edgh.apps.googleusercontent.com',
+};
+
+const existingDriveApp = getApps().find((app) => app.name === DRIVE_OAUTH_APP_NAME);
+const driveApp = existingDriveApp ?? initializeApp(DRIVE_OAUTH_CONFIG, DRIVE_OAUTH_APP_NAME);
+const driveAuth = getAuth(driveApp);
+
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg', '.mkv']);
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const MAX_DRIVE_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB
+const MAX_DRIVE_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB
 const MAX_DRIVE_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
 
 // In-memory OAuth access token cache only — never persisted to localStorage/sessionStorage.
@@ -22,17 +44,21 @@ let isSigningIn = false;
 
 export class DriveAuthError extends Error {
   readonly needsAuth = true;
-  constructor(message = 'Google Drive authorization expired or is missing. Sign in with Google to continue.') {
+  constructor(
+    message = 'Google Drive authorization expired or is missing. Sign in with Google to continue.'
+  ) {
     super(message);
     this.name = 'DriveAuthError';
   }
 }
 
+export type DriveMediaKind = 'video' | 'image' | 'audio';
+
 export interface GoogleDriveFileItem {
   id: string;
   name: string;
   mimeType: string;
-  kind: 'video' | 'image';
+  kind: DriveMediaKind;
   sizeBytes: number;
   modifiedTime?: string;
   thumbnailLink?: string;
@@ -42,6 +68,7 @@ export interface GoogleDriveFileItem {
   canDelete: boolean;
   streamUrl: string;
   downloadUrl: string;
+  previewUrl: string;
   posterUrl: string;
 }
 
@@ -66,7 +93,7 @@ export function initGoogleDriveAuth(
   onAuthSuccess?: (user: User, accessToken: string) => void,
   onAuthFailure?: () => void
 ): () => void {
-  return onAuthStateChanged(auth, (user) => {
+  const unsubDrive = onAuthStateChanged(driveAuth, (user) => {
     if (user) {
       if (cachedAccessToken) {
         onAuthSuccess?.(user, cachedAccessToken);
@@ -79,6 +106,18 @@ export function initGoogleDriveAuth(
       onAuthFailure?.();
     }
   });
+
+  const unsubPrimary = onAuthStateChanged(primaryAuth, (user) => {
+    if (!user) {
+      cachedAccessToken = null;
+      onAuthFailure?.();
+    }
+  });
+
+  return () => {
+    unsubDrive();
+    unsubPrimary();
+  };
 }
 
 export function getGoogleDriveAccessToken(): string | null {
@@ -87,6 +126,7 @@ export function getGoogleDriveAccessToken(): string | null {
 
 export function clearGoogleDriveToken(): void {
   cachedAccessToken = null;
+  void driveAuth.signOut().catch(() => undefined);
 }
 
 export async function signInWithGoogleDrive(): Promise<{ user: User; accessToken: string }> {
@@ -100,7 +140,7 @@ export async function signInWithGoogleDrive(): Promise<{ user: User; accessToken
 
   isSigningIn = true;
   try {
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(driveAuth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Failed to obtain Google Drive access token from Google sign-in.');
@@ -130,10 +170,23 @@ interface RawDriveFile {
   };
 }
 
+function getExtension(filename: string): string {
+  const idx = filename.lastIndexOf('.');
+  return idx >= 0 ? filename.slice(idx).toLowerCase() : '';
+}
+
 function mapDriveFile(raw: RawDriveFile): GoogleDriveFileItem | null {
   if (!raw.id || !raw.name) return null;
   const mimeType = raw.mimeType || 'application/octet-stream';
-  const kind: 'video' | 'image' = mimeType.startsWith('image/') ? 'image' : 'video';
+  const ext = getExtension(raw.name);
+  const kind: DriveMediaKind =
+    mimeType.startsWith('image/') || IMAGE_EXTENSIONS.has(ext)
+      ? 'image'
+      : mimeType.startsWith('audio/') || (AUDIO_EXTENSIONS.has(ext) && !mimeType.startsWith('video/'))
+      ? 'audio'
+      : 'video';
+  const previewUrl = buildDrivePreviewUrl(raw.id);
+  const downloadUrl = buildDriveDownloadUrl(raw.id);
   return {
     id: raw.id,
     name: raw.name,
@@ -146,8 +199,9 @@ function mapDriveFile(raw: RawDriveFile): GoogleDriveFileItem | null {
     webContentLink: raw.webContentLink,
     shared: Boolean(raw.shared),
     canDelete: Boolean(raw.capabilities?.canDelete),
-    streamUrl: buildDrivePreviewUrl(raw.id),
-    downloadUrl: buildDriveDownloadUrl(raw.id),
+    streamUrl: kind === 'audio' ? downloadUrl : previewUrl,
+    downloadUrl,
+    previewUrl,
     posterUrl: buildDriveImageUrl(raw.id),
   };
 }
@@ -173,7 +227,7 @@ async function parseDriveErrorMessage(response: Response, fallback: string): Pro
 
 export async function listGoogleDriveMediaFiles(options?: {
   query?: string;
-  kind?: 'all' | 'video' | 'image';
+  kind?: 'all' | DriveMediaKind;
   pageToken?: string;
 }): Promise<ListDriveFilesResult> {
   const token = requireAccessToken();
@@ -185,8 +239,12 @@ export async function listGoogleDriveMediaFiles(options?: {
     clauses.push("mimeType contains 'video/'");
   } else if (kind === 'image') {
     clauses.push("mimeType contains 'image/'");
+  } else if (kind === 'audio') {
+    clauses.push("mimeType contains 'audio/'");
   } else {
-    clauses.push("(mimeType contains 'video/' or mimeType contains 'image/')");
+    clauses.push(
+      "(mimeType contains 'video/' or mimeType contains 'image/' or mimeType contains 'audio/')"
+    );
   }
 
   if (searchTerm) {
@@ -241,12 +299,7 @@ export async function listGoogleDriveMediaFiles(options?: {
   };
 }
 
-function getExtension(filename: string): string {
-  const idx = filename.lastIndexOf('.');
-  return idx >= 0 ? filename.slice(idx).toLowerCase() : '';
-}
-
-function inferDriveMimeType(file: File, kind: 'video' | 'image'): string {
+function inferDriveMimeType(file: File, kind: DriveMediaKind): string {
   if (file.type) return file.type;
   const ext = getExtension(file.name);
   if (kind === 'video') {
@@ -260,6 +313,17 @@ function inferDriveMimeType(file: File, kind: 'video' | 'image'): string {
     };
     return map[ext] || 'video/mp4';
   }
+  if (kind === 'audio') {
+    const map: Record<string, string> = {
+      '.mp3': 'audio/mpeg',
+      '.wav': 'audio/wav',
+      '.aac': 'audio/aac',
+      '.m4a': 'audio/mp4',
+      '.ogg': 'audio/ogg',
+      '.flac': 'audio/flac',
+    };
+    return map[ext] || 'audio/mpeg';
+  }
   const map: Record<string, string> = {
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
@@ -271,17 +335,24 @@ function inferDriveMimeType(file: File, kind: 'video' | 'image'): string {
 
 export async function uploadFileToGoogleDrive(
   file: File,
-  kind: 'video' | 'image',
+  kind: DriveMediaKind,
   onProgress?: (percent: number) => void
 ): Promise<GoogleDriveFileItem> {
   const token = requireAccessToken();
 
   const ext = getExtension(file.name);
-  const allowedExts = kind === 'video' ? VIDEO_EXTENSIONS : IMAGE_EXTENSIONS;
+  if (kind === 'audio' && file.type.startsWith('video/') && !AUDIO_EXTENSIONS.has(ext)) {
+    throw new Error('Music is audio-only. Video files are not allowed.');
+  }
+
+  const allowedExts =
+    kind === 'video' ? VIDEO_EXTENSIONS : kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
   if (!allowedExts.has(ext)) {
     throw new Error(
       kind === 'video'
         ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, OGG, or MKV.'
+        : kind === 'audio'
+        ? 'Unsupported audio format. Music is audio-only (MP3, WAV, AAC, M4A, OGG, or FLAC).'
         : 'Unsupported image format. Use JPG, PNG, or WebP.'
     );
   }
@@ -290,11 +361,18 @@ export async function uploadFileToGoogleDrive(
     throw new Error('Selected file is empty.');
   }
 
-  const maxBytes = kind === 'video' ? MAX_DRIVE_VIDEO_BYTES : MAX_DRIVE_IMAGE_BYTES;
+  const maxBytes =
+    kind === 'video'
+      ? MAX_DRIVE_VIDEO_BYTES
+      : kind === 'audio'
+      ? MAX_DRIVE_AUDIO_BYTES
+      : MAX_DRIVE_IMAGE_BYTES;
   if (file.size > maxBytes) {
     throw new Error(
       kind === 'video'
         ? 'Video exceeds the 1 GB upload limit.'
+        : kind === 'audio'
+        ? 'Audio file exceeds the 100 MB upload limit.'
         : 'Poster image exceeds the 15 MB upload limit.'
     );
   }

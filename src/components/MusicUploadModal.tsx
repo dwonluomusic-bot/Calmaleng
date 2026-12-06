@@ -9,6 +9,8 @@ import {
   Check,
   Image as ImageIcon,
   LogIn,
+  FolderOpen,
+  Share2,
 } from 'lucide-react';
 import {
   createMusicCatalogItem,
@@ -16,6 +18,16 @@ import {
   uploadMusicMediaFile,
   validateAudioUrlInput,
 } from '../services/firestoreService';
+import {
+  DriveAuthError,
+  getGoogleDriveAccessToken,
+  type GoogleDriveFileItem,
+  initGoogleDriveAuth,
+  shareGoogleDriveFilePublicly,
+  signInWithGoogleDrive,
+  uploadFileToGoogleDrive,
+} from '../services/googleDriveService';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface MusicUploadModalProps {
   isOpen: boolean;
@@ -53,6 +65,12 @@ export function MusicUploadModal({
   const [artworkUrl, setArtworkUrl] = useState('');
   const [audioFileName, setAudioFileName] = useState('');
   const [artworkFileName, setArtworkFileName] = useState('');
+  const [driveNeedsAuth, setDriveNeedsAuth] = useState<boolean>(() => !getGoogleDriveAccessToken());
+  const [driveConnecting, setDriveConnecting] = useState(false);
+  const [uploadedDriveAudio, setUploadedDriveAudio] = useState<GoogleDriveFileItem | null>(null);
+  const [uploadedDriveArtwork, setUploadedDriveArtwork] = useState<GoogleDriveFileItem | null>(null);
+  const [confirmSharePublic, setConfirmSharePublic] = useState(false);
+  const [isSharingPublic, setIsSharingPublic] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     target: 'audio' | 'artwork';
     percent: number;
@@ -61,16 +79,28 @@ export function MusicUploadModal({
   const [error, setError] = useState('');
 
   useEffect(() => {
+    const unsub = initGoogleDriveAuth(
+      () => setDriveNeedsAuth(false),
+      () => setDriveNeedsAuth(true)
+    );
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
     if (!isOpen) {
       setError('');
       setUploadProgress(null);
       setIsSubmitting(false);
+      setConfirmSharePublic(false);
+    } else {
+      setDriveNeedsAuth(!getGoogleDriveAccessToken());
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
 
   const canUpload = Boolean(user && (isAdmin || hasMusicUploadPass));
+  const useGoogleDriveForUpload = isAdmin;
   const expiryLabel =
     hasMusicUploadPass && musicUploadExpiresAtMs > nowMs
       ? new Date(musicUploadExpiresAtMs).toLocaleDateString()
@@ -84,7 +114,43 @@ export function MusicUploadModal({
     setArtworkUrl('');
     setAudioFileName('');
     setArtworkFileName('');
+    setUploadedDriveAudio(null);
+    setUploadedDriveArtwork(null);
+    setConfirmSharePublic(false);
     setError('');
+  };
+
+  const handleConnectDrive = async () => {
+    setError('');
+    setDriveConnecting(true);
+    try {
+      await signInWithGoogleDrive();
+      setDriveNeedsAuth(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to connect Google Drive.');
+    } finally {
+      setDriveConnecting(false);
+    }
+  };
+
+  const ensureAdminDriveAuth = async (): Promise<boolean> => {
+    if (!useGoogleDriveForUpload || getGoogleDriveAccessToken()) return true;
+    setDriveConnecting(true);
+    try {
+      await signInWithGoogleDrive();
+      setDriveNeedsAuth(false);
+      return true;
+    } catch (err) {
+      setDriveNeedsAuth(true);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Sign in with Google above first to upload songs directly to Google Drive.'
+      );
+      return false;
+    } finally {
+      setDriveConnecting(false);
+    }
   };
 
   const handleAudioFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -93,21 +159,37 @@ export function MusicUploadModal({
     if (!file || !canUpload) return;
 
     setError('');
+    if (!(await ensureAdminDriveAuth())) {
+      return;
+    }
+
     setUploadProgress({ target: 'audio', percent: 0 });
     try {
-      const uploadedUrl = await uploadMusicMediaFile(
-        file,
-        'audio',
-        (percent) => setUploadProgress({ target: 'audio', percent }),
-        { isAdmin }
-      );
-      setAudioUrl(uploadedUrl);
+      if (useGoogleDriveForUpload) {
+        const uploaded = await uploadFileToGoogleDrive(file, 'audio', (percent) =>
+          setUploadProgress({ target: 'audio', percent })
+        );
+        setUploadedDriveAudio(uploaded);
+        setAudioUrl(uploaded.downloadUrl);
+      } else {
+        const uploadedUrl = await uploadMusicMediaFile(
+          file,
+          'audio',
+          (percent) => setUploadProgress({ target: 'audio', percent }),
+          { isAdmin }
+        );
+        setUploadedDriveAudio(null);
+        setAudioUrl(uploadedUrl);
+      }
       setAudioFileName(file.name);
       if (!title.trim()) {
         const cleanName = file.name.replace(/\.[^.]+$/, '').trim();
         if (cleanName) setTitle(cleanName);
       }
     } catch (err) {
+      if (err instanceof DriveAuthError) {
+        setDriveNeedsAuth(true);
+      }
       setError(err instanceof Error ? err.message : 'Unable to upload song file.');
     } finally {
       setUploadProgress(null);
@@ -120,20 +202,65 @@ export function MusicUploadModal({
     if (!file || !canUpload) return;
 
     setError('');
+    if (!(await ensureAdminDriveAuth())) {
+      return;
+    }
+
     setUploadProgress({ target: 'artwork', percent: 0 });
     try {
-      const uploadedUrl = await uploadMusicMediaFile(
-        file,
-        'image',
-        (percent) => setUploadProgress({ target: 'artwork', percent }),
-        { isAdmin }
-      );
-      setArtworkUrl(uploadedUrl);
+      if (useGoogleDriveForUpload) {
+        const uploaded = await uploadFileToGoogleDrive(file, 'image', (percent) =>
+          setUploadProgress({ target: 'artwork', percent })
+        );
+        setUploadedDriveArtwork(uploaded);
+        setArtworkUrl(uploaded.posterUrl);
+      } else {
+        const uploadedUrl = await uploadMusicMediaFile(
+          file,
+          'image',
+          (percent) => setUploadProgress({ target: 'artwork', percent }),
+          { isAdmin }
+        );
+        setUploadedDriveArtwork(null);
+        setArtworkUrl(uploadedUrl);
+      }
       setArtworkFileName(file.name);
     } catch (err) {
+      if (err instanceof DriveAuthError) {
+        setDriveNeedsAuth(true);
+      }
       setError(err instanceof Error ? err.message : 'Unable to upload artwork.');
     } finally {
       setUploadProgress(null);
+    }
+  };
+
+  const unsharedDriveFiles = [uploadedDriveAudio, uploadedDriveArtwork].filter(
+    (f): f is GoogleDriveFileItem => Boolean(f && !f.shared)
+  );
+
+  const handleConfirmShareDriveFiles = async () => {
+    if (unsharedDriveFiles.length === 0) return;
+    setError('');
+    setIsSharingPublic(true);
+    try {
+      for (const file of unsharedDriveFiles) {
+        await shareGoogleDriveFilePublicly(file.id);
+      }
+      if (uploadedDriveAudio) {
+        setUploadedDriveAudio({ ...uploadedDriveAudio, shared: true });
+      }
+      if (uploadedDriveArtwork) {
+        setUploadedDriveArtwork({ ...uploadedDriveArtwork, shared: true });
+      }
+      setConfirmSharePublic(false);
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        setDriveNeedsAuth(true);
+      }
+      setError(err instanceof Error ? err.message : 'Unable to share Google Drive files publicly.');
+    } finally {
+      setIsSharingPublic(false);
     }
   };
 
@@ -251,9 +378,37 @@ export function MusicUploadModal({
         ) : (
           <>
             {isAdmin ? (
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#6ee7b7]">Admin Account · Free Unlimited Song Uploads</span>
-                <Check className="w-4 h-4 text-[#6ee7b7] shrink-0" aria-hidden="true" />
+              <div className="space-y-2.5">
+                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#6ee7b7]">
+                    Admin Account · Google Drive Storage Default
+                  </span>
+                  <Check className="w-4 h-4 text-[#6ee7b7] shrink-0" aria-hidden="true" />
+                </div>
+
+                {driveNeedsAuth ? (
+                  <div className="p-3.5 rounded-xl bg-[#0f1622] border border-[#2a3b57] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <FolderOpen className="w-4 h-4 text-[#6ee7b7] shrink-0 mt-0.5" aria-hidden="true" />
+                      <p className="text-xs text-[#b7c0d1]">
+                        Sign in with Google to save uploaded songs and artwork directly to your Google Drive.
+                      </p>
+                    </div>
+                    <GoogleSignInButton
+                      disabled={driveConnecting}
+                      onClick={() => void handleConnectDrive()}
+                      label={driveConnecting ? 'Connecting...' : 'Sign in with Google'}
+                      className="shrink-0"
+                    />
+                  </div>
+                ) : (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-[#0f1622] border border-[#22344d] flex items-center justify-between gap-2 text-xs text-[#9aa5ba]">
+                    <span className="inline-flex items-center gap-1.5 text-[#6ee7b7] font-medium">
+                      <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                      Google Drive connected for uploads
+                    </span>
+                  </div>
+                )}
               </div>
             ) : hasMusicUploadPass ? (
               <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
@@ -482,6 +637,48 @@ export function MusicUploadModal({
                   </div>
                 </div>
               </div>
+
+              {unsharedDriveFiles.length > 0 && (
+                <div className="p-3 rounded-xl bg-[#241c13] border border-[#fb954d]/40 space-y-2 text-xs">
+                  <p className="text-[#fde68a]">
+                    {unsharedDriveFiles.length === 1
+                      ? 'Your newly uploaded Google Drive file is currently private.'
+                      : `Your ${unsharedDriveFiles.length} newly uploaded Google Drive files are currently private.`}{' '}
+                    Share publicly so all listeners can stream and see artwork.
+                  </p>
+                  {confirmSharePublic ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSharingPublic}
+                        onClick={() => void handleConfirmShareDriveFiles()}
+                        className="h-8 px-3 rounded-lg bg-[#fb954d] hover:bg-[#fca364] text-white text-[11px] font-semibold"
+                      >
+                        {isSharingPublic
+                          ? 'Sharing...'
+                          : `Confirm Public Share (${unsharedDriveFiles.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSharingPublic}
+                        onClick={() => setConfirmSharePublic(false)}
+                        className="h-8 px-3 rounded-lg bg-[#1a2436] text-[#d4d9e4] text-[11px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSharePublic(true)}
+                      className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2a3b57] text-[#6ee7b7] text-[11px] font-medium inline-flex items-center gap-1.5"
+                    >
+                      <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Share Publicly on Google Drive</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {error && (
                 <p className="text-xs text-[#fb7185]" role="alert">
