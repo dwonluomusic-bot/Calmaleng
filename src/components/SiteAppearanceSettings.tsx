@@ -18,6 +18,7 @@ const navigationItems: { id: PublicNavigationId; label: string; hint: string }[]
   { id: 'home', label: 'Home', hint: 'Main catalog page' },
   { id: 'movies', label: 'Movies', hint: 'Movie filter' },
   { id: 'series', label: 'Series', hint: 'Series filter' },
+  { id: 'liveTv', label: 'Live TV', hint: 'Live TV filter' },
   { id: 'login', label: 'Login', hint: 'Login panel' },
 ];
 
@@ -43,6 +44,7 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
           home: draft.navigationLabels.home.trim(),
           movies: draft.navigationLabels.movies.trim(),
           series: draft.navigationLabels.series.trim(),
+          liveTv: draft.navigationLabels.liveTv.trim(),
           login: draft.navigationLabels.login.trim(),
         },
       });

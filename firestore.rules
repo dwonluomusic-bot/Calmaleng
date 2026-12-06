@@ -67,7 +67,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.year is int && data.year >= 1900 && data.year <= 2100
-        && data.type in ['movie', 'series']
+        && data.type in ['movie', 'series', 'live-tv']
         && data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40
         && data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 40
         && data.rating is string && data.rating.size() >= 1 && data.rating.size() <= 20
@@ -276,13 +276,18 @@ service cloud.firestore {
         ])
         && data.navigationLabels is map
         && data.navigationLabels.keys().hasAll(['home', 'movies', 'series', 'login'])
-        && data.navigationLabels.keys().hasOnly(['home', 'movies', 'series', 'login'])
+        && data.navigationLabels.keys().hasOnly(['home', 'movies', 'series', 'liveTv', 'login'])
         && data.navigationLabels.home is string
         && data.navigationLabels.home.size() >= 1 && data.navigationLabels.home.size() <= 24
         && data.navigationLabels.movies is string
         && data.navigationLabels.movies.size() >= 1 && data.navigationLabels.movies.size() <= 24
         && data.navigationLabels.series is string
         && data.navigationLabels.series.size() >= 1 && data.navigationLabels.series.size() <= 24
+        && (!('liveTv' in data.navigationLabels) || (
+          data.navigationLabels.liveTv is string &&
+          data.navigationLabels.liveTv.size() >= 1 &&
+          data.navigationLabels.liveTv.size() <= 24
+        ))
         && data.navigationLabels.login is string
         && data.navigationLabels.login.size() >= 1 && data.navigationLabels.login.size() <= 24
         && data.navigationStyle in ['bar', 'floating']

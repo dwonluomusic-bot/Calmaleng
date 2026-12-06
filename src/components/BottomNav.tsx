@@ -1,7 +1,7 @@
-import { Home, Film, Tv, UserCircle2 } from 'lucide-react';
+import { Home, Film, Tv, Radio, UserCircle2 } from 'lucide-react';
 import type { PublicNavigationId, PublicNavigationStyle } from '../data/siteAppearance';
 
-export type NavTab = 'home' | 'movies' | 'series' | 'login';
+export type NavTab = 'home' | 'movies' | 'series' | 'live-tv' | 'login';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -18,11 +18,12 @@ export function BottomNav({
   navigationStyle,
   onSelectTab,
 }: BottomNavProps) {
-  const tabs: { id: NavTab; icon: typeof Home }[] = [
-    { id: 'home', icon: Home },
-    { id: 'movies', icon: Film },
-    { id: 'series', icon: Tv },
-    { id: 'login', icon: UserCircle2 },
+  const tabs: { id: NavTab; labelKey: PublicNavigationId; icon: typeof Home }[] = [
+    { id: 'home', labelKey: 'home', icon: Home },
+    { id: 'movies', labelKey: 'movies', icon: Film },
+    { id: 'series', labelKey: 'series', icon: Tv },
+    { id: 'live-tv', labelKey: 'liveTv', icon: Radio },
+    { id: 'login', labelKey: 'login', icon: UserCircle2 },
   ];
 
   return (
@@ -35,13 +36,13 @@ export function BottomNav({
       }`}
     >
       <div
-        className={`mx-auto grid grid-cols-4 ${
+        className={`mx-auto grid grid-cols-5 ${
           navigationStyle === 'floating'
-            ? 'mb-2 h-[58px] max-w-md rounded-full border border-foreground/10 bg-background/95 px-2 shadow-2xl'
+            ? 'mb-2 h-[58px] max-w-lg rounded-full border border-foreground/10 bg-background/95 px-2 shadow-2xl'
             : 'h-[54px] w-full max-w-3xl'
         }`}
       >
-        {tabs.map(({ id, icon: Icon }) => {
+        {tabs.map(({ id, labelKey, icon: Icon }) => {
           const isActive = id === 'login' ? isLoginOpen : !isLoginOpen && activeTab === id;
           return (
             <button
@@ -49,7 +50,7 @@ export function BottomNav({
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`mx-1 my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00e2a1] ${
+              className={`mx-0.5 my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00e2a1] ${
                 isActive
                   ? navigationStyle === 'floating'
                     ? 'bg-[#123027] text-[#00e2a1]'
@@ -58,12 +59,12 @@ export function BottomNav({
               }`}
             >
               <Icon
-                className="w-[19px] h-[19px]"
+                className="w-[18px] h-[18px]"
                 strokeWidth={isActive ? 2.2 : 1.75}
                 aria-hidden="true"
               />
-              <span className="mt-0.5 w-full truncate px-1 text-center text-sm font-medium leading-none">
-                {labels[id]}
+              <span className="mt-0.5 w-full truncate px-0.5 text-center text-[11px] sm:text-xs font-medium leading-none">
+                {labels[labelKey]}
               </span>
             </button>
           );

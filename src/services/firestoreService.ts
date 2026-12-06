@@ -202,7 +202,7 @@ export function subscribeToCatalog(
           id: String(data.id ?? d.id),
           title: String(data.title ?? ''),
           year: Number(data.year ?? 2026),
-          type: data.type === 'series' ? 'series' : 'movie',
+          type: data.type === 'series' ? 'series' : data.type === 'live-tv' ? 'live-tv' : 'movie',
           genre: String(data.genre ?? 'Action'),
           duration: String(data.duration ?? '1h 30m'),
           rating: String(data.rating ?? 'PG-13'),
@@ -615,7 +615,7 @@ export async function upsertCatalogItem(
   const payload: Record<string, unknown> = {
     title: item.title.trim().toUpperCase().slice(0, 120),
     year: Math.min(2100, Math.max(1900, Math.round(item.year))),
-    type: item.type === 'series' ? 'series' : 'movie',
+    type: item.type === 'series' ? 'series' : item.type === 'live-tv' ? 'live-tv' : 'movie',
     genre: item.genre.trim().slice(0, 40),
     duration: item.duration.trim().slice(0, 40),
     rating: item.rating.trim().slice(0, 20),

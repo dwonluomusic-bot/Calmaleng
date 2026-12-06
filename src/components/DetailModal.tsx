@@ -530,7 +530,7 @@ export function DetailModal({
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#8e98ad] mt-1.5">
                 <span className="tabular-nums">{item.year}</span>
                 <span aria-hidden="true">·</span>
-                <span className="capitalize">{item.type}</span>
+                <span className="capitalize">{item.type === 'live-tv' ? 'Live TV' : item.type}</span>
                 <span aria-hidden="true">·</span>
                 <span>{item.genre}</span>
                 <span aria-hidden="true">·</span>
@@ -555,38 +555,46 @@ export function DetailModal({
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
                 )}
-                <span>{item.type === 'series' ? `Watch Ep ${activeEpisode}` : 'Watch Now'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadAttempt}
-                disabled={downloadPct !== null}
-                className={`h-11 px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  !canDownload
-                    ? 'bg-[#171f2e] border-[#2c364a] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
-                    : isDownloaded
-                    ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
-                    : 'bg-[#171f2e] border-[#2c364a] text-white hover:bg-[#1e283b]'
-                }`}
-              >
-                {!canDownload ? (
-                  <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
-                ) : isDownloaded ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
                 <span>
-                  {!canDownload
-                    ? 'Download'
-                    : downloadPct !== null
-                    ? `Downloading ${downloadPct}%`
-                    : isDownloaded
-                    ? 'Downloaded'
-                    : 'Download'}
+                  {item.type === 'series'
+                    ? `Watch Ep ${activeEpisode}`
+                    : item.type === 'live-tv'
+                    ? 'Watch Live'
+                    : 'Watch Now'}
                 </span>
               </button>
+
+              {item.type !== 'live-tv' && (
+                <button
+                  type="button"
+                  onClick={handleDownloadAttempt}
+                  disabled={downloadPct !== null}
+                  className={`h-11 px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    !canDownload
+                      ? 'bg-[#171f2e] border-[#2c364a] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
+                      : isDownloaded
+                      ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
+                      : 'bg-[#171f2e] border-[#2c364a] text-white hover:bg-[#1e283b]'
+                  }`}
+                >
+                  {!canDownload ? (
+                    <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
+                  ) : isDownloaded ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {!canDownload
+                      ? 'Download'
+                      : downloadPct !== null
+                      ? `Downloading ${downloadPct}%`
+                      : isDownloaded
+                      ? 'Downloaded'
+                      : 'Download'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

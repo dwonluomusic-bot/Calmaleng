@@ -1,4 +1,4 @@
-export type MediaType = 'movie' | 'series';
+export type MediaType = 'movie' | 'series' | 'live-tv';
 
 export interface Episode {
   number: number;
@@ -41,6 +41,57 @@ export const RETIRED_DEFAULT_CATALOG_IDS: readonly string[] = [
   'soldier',
   'kung-fu-games',
   'x-men-1',
+];
+
+export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
+  {
+    id: 'live-ntv',
+    title: 'NTV',
+    year: 2026,
+    type: 'live-tv',
+    genre: 'News & Entertainment',
+    duration: 'Live 24/7',
+    rating: 'LIVE',
+    poster: '/images/channels/ntv.svg',
+    cast: ['NTV News', 'Live Broadcast'],
+    synopsis: 'Watch NTV live for breaking news, current affairs, talk shows, and prime-time entertainment.',
+  },
+  {
+    id: 'live-ubc',
+    title: 'UBC',
+    year: 2026,
+    type: 'live-tv',
+    genre: 'National TV',
+    duration: 'Live 24/7',
+    rating: 'LIVE',
+    poster: '/images/channels/ubc.svg',
+    cast: ['UBC Television', 'National Broadcast'],
+    synopsis: 'Watch UBC live for national news, live sports coverage, public affairs, and cultural programming.',
+  },
+  {
+    id: 'live-wanluo-tv',
+    title: 'WANLUO TV',
+    year: 2026,
+    type: 'live-tv',
+    genre: 'Movies & Culture',
+    duration: 'Live 24/7',
+    rating: 'LIVE',
+    poster: '/images/channels/wanluo-tv.svg',
+    cast: ['Wanluo Movies', '24/7 Channel'],
+    synopsis: 'Stream WANLUO TV live around the clock featuring curated films, dramas, music, and family entertainment.',
+  },
+  {
+    id: 'live-bukkede',
+    title: 'BUKKEDE',
+    year: 2026,
+    type: 'live-tv',
+    genre: 'News & Luganda',
+    duration: 'Live 24/7',
+    rating: 'LIVE',
+    poster: '/images/channels/bukkede.svg',
+    cast: ['Bukedde TV', 'Live Broadcast'],
+    synopsis: 'Watch BUKKEDE live for Luganda news bulletins, community stories, drama series, and local entertainment.',
+  },
 ];
 
 export const CATALOG_ITEMS: CatalogItem[] = [];

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <defs>
+    <linearGradient id="bg-wanluo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#061813" />
+      <stop offset="55%" stop-color="#0a3327" />
+      <stop offset="100%" stop-color="#070b09" />
+    </linearGradient>
+    <radialGradient id="glow-wanluo" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#00e2a1" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#061813" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="400" height="600" fill="url(#bg-wanluo)" />
+  <rect width="400" height="600" fill="url(#glow-wanluo)" />
+  <circle cx="200" cy="230" r="130" fill="none" stroke="#00e2a1" stroke-opacity="0.22" stroke-width="2" />
+  <circle cx="200" cy="230" r="165" fill="none" stroke="#fb954d" stroke-opacity="0.16" stroke-width="1.5" />
+  <rect x="52" y="160" width="296" height="140" rx="22" fill="#07120e" fill-opacity="0.9" stroke="#00e2a1" stroke-opacity="0.55" stroke-width="2" />
+  <text x="200" y="224" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="46" font-weight="900" letter-spacing="3" fill="#ffffff">WANLUO</text>
+  <text x="200" y="274" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="38" font-weight="900" letter-spacing="6" fill="#00e2a1">TV</text>
+  <rect x="135" y="340" width="130" height="32" rx="16" fill="#dc2626" />
+  <circle cx="158" cy="356" r="5" fill="#ffffff" />
+  <text x="210" y="361" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="800" letter-spacing="2" fill="#ffffff">LIVE TV</text>
+  <text x="200" y="455" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" letter-spacing="2.5" fill="#6ee7b7">MOVIES &amp; ENTERTAINMENT</text>
+  <text x="200" y="485" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="500" letter-spacing="1.5" fill="#94a3b8">ANYWHERE · ANYTIME</text>
+</svg>

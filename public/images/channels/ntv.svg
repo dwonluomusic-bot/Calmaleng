@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <defs>
+    <linearGradient id="bg-ntv" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071a3e" />
+      <stop offset="55%" stop-color="#0b2d6b" />
+      <stop offset="100%" stop-color="#050b18" />
+    </linearGradient>
+    <radialGradient id="glow-ntv" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#071a3e" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="400" height="600" fill="url(#bg-ntv)" />
+  <rect width="400" height="600" fill="url(#glow-ntv)" />
+  <circle cx="200" cy="230" r="130" fill="none" stroke="#38bdf8" stroke-opacity="0.18" stroke-width="2" />
+  <circle cx="200" cy="230" r="165" fill="none" stroke="#38bdf8" stroke-opacity="0.1" stroke-width="1.5" />
+  <rect x="75" y="165" width="250" height="130" rx="22" fill="#081329" fill-opacity="0.88" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2" />
+  <text x="200" y="252" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="84" font-weight="900" letter-spacing="4" fill="#ffffff">NTV</text>
+  <rect x="135" y="340" width="130" height="32" rx="16" fill="#dc2626" />
+  <circle cx="158" cy="356" r="5" fill="#ffffff" />
+  <text x="210" y="361" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="800" letter-spacing="2" fill="#ffffff">LIVE TV</text>
+  <text x="200" y="455" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" letter-spacing="3" fill="#bae6fd">NEWS &amp; ENTERTAINMENT</text>
+  <text x="200" y="485" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="500" letter-spacing="1.5" fill="#94a3b8">24/7 BROADCAST STREAM</text>
+</svg>

@@ -279,6 +279,7 @@ export function AdminDashboard({
   const stats = useMemo(() => {
     const moviesCount = catalog.filter((c) => c.type === 'movie').length;
     const seriesCount = catalog.filter((c) => c.type === 'series').length;
+    const liveTvCount = catalog.filter((c) => c.type === 'live-tv').length;
     const activeSubs = subscriptions.filter((s) => s.status === 'active');
     const totalRevenueUgx = subscriptions
       .filter((s) => s.status !== 'revoked')
@@ -288,6 +289,7 @@ export function AdminDashboard({
     return {
       moviesCount,
       seriesCount,
+      liveTvCount,
       activeSubsCount: activeSubs.length,
       totalRevenueUgx,
       subscribedUsersCount,
@@ -729,7 +731,9 @@ export function AdminDashboard({
           year: Number(formYear) || 2026,
           type: formType,
           genre: formGenre || 'Action',
-          duration: formDuration || (formType === 'series' ? 'Season 1' : '1h 30m'),
+          duration:
+            formDuration ||
+            (formType === 'series' ? 'Season 1' : formType === 'live-tv' ? 'Live Stream' : '1h 30m'),
           rating: formRating || 'PG-13',
           poster: formPoster,
           cast: formCast
@@ -1193,7 +1197,7 @@ export function AdminDashboard({
                     {catalog.length}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
-                    {stats.moviesCount} movies · {stats.seriesCount} series
+                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.liveTvCount} live TV
                   </p>
                 </div>
 
@@ -1330,7 +1334,7 @@ export function AdminDashboard({
                   )}
 
                   <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
-                    {(['all', 'movie', 'series'] as const).map((typeOpt) => (
+                    {(['all', 'movie', 'series', 'live-tv'] as const).map((typeOpt) => (
                       <button
                         key={typeOpt}
                         type="button"
@@ -1341,7 +1345,13 @@ export function AdminDashboard({
                             : 'text-[#8e98ad] hover:text-white'
                         }`}
                       >
-                        {typeOpt === 'all' ? 'All' : typeOpt === 'movie' ? 'Movies' : 'Series'}
+                        {typeOpt === 'all'
+                          ? 'All'
+                          : typeOpt === 'movie'
+                          ? 'Movies'
+                          : typeOpt === 'series'
+                          ? 'Series'
+                          : 'Live TV'}
                       </button>
                     ))}
                   </div>
@@ -3002,6 +3012,7 @@ export function AdminDashboard({
                 >
                   <option value="movie">Movie</option>
                   <option value="series">Series</option>
+                  <option value="live-tv">Live TV</option>
                 </select>
               </div>
 

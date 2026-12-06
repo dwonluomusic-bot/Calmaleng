@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   CATALOG_ITEMS,
   CatalogItem,
+  DEFAULT_LIVE_TV_CHANNELS,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from './data/catalog';
 import { auth } from './firebase';
@@ -262,7 +263,15 @@ export default function App() {
     });
   }, [authReady, currentUser, isAdmin, firestoreCatalog]);
 
-  const catalogItems = useMemo(() => firestoreCatalog ?? CATALOG_ITEMS, [firestoreCatalog]);
+  const catalogItems = useMemo(() => {
+    const base = firestoreCatalog ?? CATALOG_ITEMS;
+    const existingIds = new Set(base.map((item) => item.id));
+    const existingTitles = new Set(base.map((item) => item.title.trim().toUpperCase()));
+    const fallbackChannels = DEFAULT_LIVE_TV_CHANNELS.filter(
+      (ch) => !existingIds.has(ch.id) && !existingTitles.has(ch.title.trim().toUpperCase())
+    );
+    return [...base, ...fallbackChannels];
+  }, [firestoreCatalog]);
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
   const activeSelectedItem = useMemo(() => {
@@ -416,6 +425,7 @@ export default function App() {
       if (showWatchlistOnly && !watchlist.includes(item.id)) return false;
       if (activeTab === 'movies' && item.type !== 'movie') return false;
       if (activeTab === 'series' && item.type !== 'series') return false;
+      if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
       if (selectedGenre !== 'All' && item.genre !== selectedGenre) return false;
       if (q) {
         const matchTitle = item.title.toLowerCase().includes(q);
@@ -430,13 +440,14 @@ export default function App() {
   const activeLabel = useMemo(() => {
     const parts: string[] = [];
     if (showWatchlistOnly) parts.push('My Saved List');
-    else if (activeTab === 'movies') parts.push('Movies');
-    else if (activeTab === 'series') parts.push('Series');
+    else if (activeTab === 'movies') parts.push(siteAppearance.navigationLabels.movies || 'Movies');
+    else if (activeTab === 'series') parts.push(siteAppearance.navigationLabels.series || 'Series');
+    else if (activeTab === 'live-tv') parts.push(siteAppearance.navigationLabels.liveTv || 'Live TV');
     if (selectedGenre !== 'All') parts.push(selectedGenre);
     if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
     if (parts.length === 0) return undefined;
     return `${parts.join(' · ')} (${filteredItems.length})`;
-  }, [activeTab, selectedGenre, searchQuery, showWatchlistOnly, filteredItems.length]);
+  }, [activeTab, selectedGenre, searchQuery, showWatchlistOnly, filteredItems.length, siteAppearance.navigationLabels]);
 
   useEffect(() => {
     if (!authReady) return;
