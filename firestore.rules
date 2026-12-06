@@ -129,7 +129,7 @@ service cloud.firestore {
         && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
         && data.planId in ['30-mins', 'per-movie', 'all-movies', '1-day', '3-days', '1-week', '1-month']
         && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 80
-        && data.amountUgx is int && data.amountUgx >= 100 && data.amountUgx <= 100000000
+        && data.amountUgx is number && data.amountUgx > 0
         && (!('movieId' in data) || (data.movieId is string && data.movieId.size() <= 128))
         && (!('movieTitle' in data) || (data.movieTitle is string && data.movieTitle.size() <= 120))
         && (!('expiresAtMs' in data) || (data.expiresAtMs is int && data.expiresAtMs >= 0))
@@ -154,9 +154,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'updatedBy', 'updatedAt'
         ])
-        && data.thirtyMinsUgx is int && data.thirtyMinsUgx >= 100 && data.thirtyMinsUgx <= 100000000
-        && data.perMovieUgx is int && data.perMovieUgx >= 100 && data.perMovieUgx <= 100000000
-        && data.allMoviesUgx is int && data.allMoviesUgx >= 100 && data.allMoviesUgx <= 100000000
+        && data.thirtyMinsUgx is int && data.thirtyMinsUgx >= 1
+        && data.perMovieUgx is int && data.perMovieUgx >= 1
+        && data.allMoviesUgx is int && data.allMoviesUgx >= 1
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }

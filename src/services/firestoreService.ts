@@ -388,8 +388,8 @@ export async function activateUgandaSubscription(
     ? sanitizeId(idempotencyKey)
     : sanitizeId(`sub-${user.uid.slice(0, 8)}-${Date.now()}`);
   const resolvedAmount =
-    typeof amountUgx === 'number' && Number.isInteger(amountUgx) && amountUgx >= 100
-      ? amountUgx
+    typeof amountUgx === 'number' && Number.isFinite(amountUgx) && amountUgx > 0
+      ? Math.round(amountUgx * 100) / 100
       : DEFAULT_UGANDA_PRICES[planId];
   const rawMovieId = options?.movieId?.trim() || '';
   const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
@@ -857,7 +857,7 @@ export function subscribeToPricing(
 ): () => void {
   const parsePrice = (val: unknown, fallback: number): number => {
     const n = Number(val);
-    return Number.isInteger(n) && n >= 100 && n <= 100000000 ? n : fallback;
+    return Number.isInteger(n) && n >= 1 ? n : fallback;
   };
 
   return onSnapshot(
@@ -886,7 +886,7 @@ export async function adminUpdatePricing(
   adminUid: string
 ) {
   const path = 'settings/pricing';
-  const validate = (n: number) => Math.min(100000000, Math.max(100, Math.round(n)));
+  const validate = (n: number) => Math.max(1, Math.round(n));
 
   const payload = {
     thirtyMinsUgx: validate(prices['30-mins']),

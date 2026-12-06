@@ -21,6 +21,8 @@ import {
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
+  normalizePaymentAmount,
+  normalizePaymentCurrency,
   queryGatewayPayment,
   readGatewayStore,
   resolveGatewayDefinition,
@@ -75,6 +77,7 @@ const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies';
+type CheckoutPlanId = UgandaPlanId | 'custom-amount';
 
 const DEFAULT_PLAN_CATALOG: Record<UgandaPlanId, { title: string; amountUgx: number }> = {
   '30-mins': { title: '30 Mins Watching', amountUgx: 1000 },
@@ -82,40 +85,68 @@ const DEFAULT_PLAN_CATALOG: Record<UgandaPlanId, { title: string; amountUgx: num
   'all-movies': { title: 'All Movies', amountUgx: 50000 },
 };
 
+function formatDisplayAmount(amount: number): string {
+  return Number.isInteger(amount)
+    ? amount.toLocaleString()
+    : amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 interface PendingOrder {
   orderTrackingId: string;
   merchantReference: string;
   uid: string;
   email: string;
-  planId: UgandaPlanId;
+  planId: CheckoutPlanId;
   planLabel: string;
   amountUgx: number;
+  currency?: string;
   movieId?: string;
   movieTitle?: string;
   status: string;
   createdAt: number;
 }
 
-const PESAPAL_PLAN_CODES: Record<string, UgandaPlanId> = {
+const PESAPAL_PLAN_CODES: Record<string, CheckoutPlanId> = {
   T: '30-mins',
   P: 'per-movie',
   A: 'all-movies',
+  M: 'custom-amount',
 };
 
 function createPesapalMerchantReference(
   uid: string,
-  planId: UgandaPlanId,
-  amountUgx: number
+  planId: CheckoutPlanId,
+  amountUgx: number,
+  currency = 'UGX'
 ): string {
   const code = Object.entries(PESAPAL_PLAN_CODES).find(([, id]) => id === planId)?.[0];
-  if (!code) throw new Error('Invalid Uganda subscription plan.');
-  return `C_${uid}_${code}_${amountUgx.toString(36)}_${Date.now().toString(36)}`;
+  if (!code) throw new Error('Invalid payment plan.');
+  const minorUnits = Math.max(1, Math.round(normalizePaymentAmount(amountUgx) * 100));
+  const safeUid = uid.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 12) || 'guest';
+  const safeCurrency = normalizePaymentCurrency(currency);
+  return `C2_${safeUid}_${code}_${minorUnits.toString(36)}_${safeCurrency}_${Date.now().toString(36)}`.slice(0, 50);
 }
 
 function recoverPesapalOrder(
   merchantReference: string,
   _uid: string
-): { planId: UgandaPlanId; amountUgx: number } | null {
+): { planId: CheckoutPlanId; amountUgx: number; currency: string } | null {
+  if (merchantReference.startsWith('C2_')) {
+    const parts = merchantReference.slice(3).split('_');
+    const planCodeIndex = parts.findIndex((p) => Object.hasOwn(PESAPAL_PLAN_CODES, p));
+    if (planCodeIndex === -1 || parts.length < planCodeIndex + 3) return null;
+    const planCode = parts[planCodeIndex];
+    const minorUnits = Number.parseInt(parts[planCodeIndex + 1], 36);
+    const currency = parts[planCodeIndex + 2];
+    if (!Number.isSafeInteger(minorUnits) || minorUnits < 1 || !/^[A-Z]{3}$/.test(currency)) {
+      return null;
+    }
+    return {
+      planId: PESAPAL_PLAN_CODES[planCode],
+      amountUgx: Math.round(minorUnits) / 100,
+      currency,
+    };
+  }
   if (!merchantReference.startsWith('C_')) return null;
   const parts = merchantReference.slice(2).split('_');
   if (parts.length < 4) return null;
@@ -123,10 +154,10 @@ function recoverPesapalOrder(
   if (planCodeIndex === -1 || parts.length < planCodeIndex + 2) return null;
   const planCode = parts[planCodeIndex];
   const amountUgx = Number.parseInt(parts[planCodeIndex + 1], 36);
-  if (!Number.isSafeInteger(amountUgx) || amountUgx < 100) {
+  if (!Number.isSafeInteger(amountUgx) || amountUgx < 1) {
     return null;
   }
-  return { planId: PESAPAL_PLAN_CODES[planCode], amountUgx };
+  return { planId: PESAPAL_PLAN_CODES[planCode], amountUgx, currency: 'UGX' };
 }
 
 interface VerifiedFirebaseUser {
@@ -770,21 +801,25 @@ async function getLiveUgandaPlanCatalog(): Promise<
 
     const docData = (await res.json()) as {
       fields?: {
-        thirtyMinsUgx?: { integerValue?: string };
-        perMovieUgx?: { integerValue?: string };
-        allMoviesUgx?: { integerValue?: string };
+        thirtyMinsUgx?: { integerValue?: string; doubleValue?: number | string };
+        perMovieUgx?: { integerValue?: string; doubleValue?: number | string };
+        allMoviesUgx?: { integerValue?: string; doubleValue?: number | string };
       };
     };
 
-    const parseUgx = (raw: string | undefined, fallback: number): number => {
+    const parseUgx = (
+      field: { integerValue?: string; doubleValue?: number | string } | undefined,
+      fallback: number
+    ): number => {
+      const raw = field?.integerValue ?? field?.doubleValue;
       const n = Number(raw);
-      return Number.isInteger(n) && n >= 100 && n <= 100000000 ? n : fallback;
+      return Number.isInteger(n) && n >= 1 ? n : fallback;
     };
 
     return buildResult({
-      '30-mins': parseUgx(docData.fields?.thirtyMinsUgx?.integerValue, fallbackAmounts['30-mins']),
-      'per-movie': parseUgx(docData.fields?.perMovieUgx?.integerValue, fallbackAmounts['per-movie']),
-      'all-movies': parseUgx(docData.fields?.allMoviesUgx?.integerValue, fallbackAmounts['all-movies']),
+      '30-mins': parseUgx(docData.fields?.thirtyMinsUgx, fallbackAmounts['30-mins']),
+      'per-movie': parseUgx(docData.fields?.perMovieUgx, fallbackAmounts['per-movie']),
+      'all-movies': parseUgx(docData.fields?.allMoviesUgx, fallbackAmounts['all-movies']),
     });
   } catch {
     return buildResult(fallbackAmounts);
@@ -2763,17 +2798,46 @@ export async function createServerApp(withFrontend = false) {
       }
       const body = req.body as {
         planId?: unknown;
+        customAmount?: unknown;
+        currency?: unknown;
+        note?: unknown;
+        description?: unknown;
         phone?: unknown;
         network?: unknown;
         movieId?: unknown;
         movieTitle?: unknown;
       };
-      const planId = String(body.planId || '') as UgandaPlanId;
+      const rawPlanId = String(body.planId || '') as CheckoutPlanId;
       const planCatalog = await getLiveUgandaPlanCatalog();
-      if (!Object.hasOwn(planCatalog, planId)) {
-        res.status(400).json({ error: 'Invalid Uganda pass selected.' });
+      const isCustomAmount = rawPlanId === 'custom-amount';
+      if (!isCustomAmount && !Object.hasOwn(planCatalog, rawPlanId)) {
+        res.status(400).json({ error: 'Invalid payment plan selected.' });
         return;
       }
+      const planId = rawPlanId;
+      const currency = isCustomAmount ? normalizePaymentCurrency(body.currency) : 'UGX';
+      let amountValue: number;
+      if (isCustomAmount) {
+        try {
+          amountValue = normalizePaymentAmount(body.customAmount);
+        } catch (err) {
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Enter a valid positive payment amount.',
+          });
+          return;
+        }
+      } else {
+        amountValue = planCatalog[planId as UgandaPlanId].amountUgx;
+      }
+
+      const rawNote =
+        typeof body.note === 'string'
+          ? body.note
+          : typeof body.description === 'string'
+          ? body.description
+          : '';
+      const cleanNote = rawNote.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48);
+
       const rawMovieId = typeof body.movieId === 'string' ? body.movieId.trim() : '';
       const movieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
       const movieTitle =
@@ -2782,10 +2846,11 @@ export async function createServerApp(withFrontend = false) {
         res.status(400).json({ error: 'Select a movie or series to unlock for Per Movie checkout.' });
         return;
       }
-      const resolvedPlanLabel =
-        planId === 'per-movie' && movieTitle
-          ? `Per Movie (${movieTitle.slice(0, 36)}) · ${planCatalog[planId].amountUgx.toLocaleString()} UGX`.slice(0, 80)
-          : planCatalog[planId].label;
+      const resolvedPlanLabel = isCustomAmount
+        ? `${cleanNote || 'Custom Payment'} · ${formatDisplayAmount(amountValue)} ${currency}`.slice(0, 80)
+        : planId === 'per-movie' && movieTitle
+        ? `Per Movie (${movieTitle.slice(0, 36)}) · ${amountValue.toLocaleString()} UGX`.slice(0, 80)
+        : planCatalog[planId as UgandaPlanId].label;
 
       const details = resolveGatewayDefinition(provider, extraGateways);
       if (!details) {
@@ -2795,7 +2860,7 @@ export async function createServerApp(withFrontend = false) {
       const isPesapalAdapter =
         details.kind === 'preset' && details.presetProvider === 'pesapal';
       const reference = isPesapalAdapter
-        ? createPesapalMerchantReference(uid, planId, planCatalog[planId].amountUgx)
+        ? createPesapalMerchantReference(uid, planId, amountValue, currency)
         : crypto.randomUUID();
       const origin = resolvePublicOrigin(req);
       const orderClaims = {
@@ -2804,7 +2869,8 @@ export async function createServerApp(withFrontend = false) {
         uid,
         planId,
         planLabel: resolvedPlanLabel,
-        amountUgx: planCatalog[planId].amountUgx,
+        amountUgx: amountValue,
+        currency,
         ...(movieId ? { movieId } : {}),
         ...(movieTitle ? { movieTitle } : {}),
         reference,
@@ -2812,11 +2878,18 @@ export async function createServerApp(withFrontend = false) {
       };
       const callbackToken = createSignedPaymentOrder(orderClaims);
       const callbackUrl = `${origin}/?payment_gateway=${encodeURIComponent(provider)}&payment_order=${encodeURIComponent(callbackToken)}`;
+      const gatewayDescription = isCustomAmount
+        ? cleanNote
+          ? `wanluomovies: ${cleanNote}`
+          : `wanluomovies payment (${formatDisplayAmount(amountValue)} ${currency})`
+        : resolvedPlanLabel;
       const started = await startGatewayPayment({
         provider,
         gateway: details,
         credentials,
-        amountUgx: planCatalog[planId].amountUgx,
+        amountUgx: amountValue,
+        currency,
+        description: gatewayDescription,
         email,
         displayName,
         phone: typeof body.phone === 'string' ? body.phone : undefined,
@@ -2835,7 +2908,8 @@ export async function createServerApp(withFrontend = false) {
         orderToken,
         planId,
         planLabel: resolvedPlanLabel,
-        amountUgx: planCatalog[planId].amountUgx,
+        amountUgx: amountValue,
+        currency,
         movieId: movieId || null,
         movieTitle: movieTitle || null,
       });
@@ -2905,7 +2979,8 @@ export async function createServerApp(withFrontend = false) {
         verified,
         status: status.status,
         amount: status.amount,
-        currency: status.currency,
+        requestedAmount: order.amountUgx,
+        currency: status.currency || normalizePaymentCurrency(order.currency),
         planId: verified ? order.planId : null,
         planLabel: verified ? order.planLabel : null,
         paymentId: verified ? paymentId : null,
@@ -2985,24 +3060,56 @@ export async function createServerApp(withFrontend = false) {
       const user = authResult.user;
 
       const planCatalog = await getLiveUgandaPlanCatalog();
-      const reqBody = (req.body || {}) as { planId?: unknown; phone?: unknown };
+      const reqBody = (req.body || {}) as {
+        planId?: unknown;
+        customAmount?: unknown;
+        currency?: unknown;
+        note?: unknown;
+        description?: unknown;
+        phone?: unknown;
+      };
       const rawPlanId = String(reqBody.planId ?? '');
+      const isCustomAmount = rawPlanId === 'custom-amount';
       const cleanPhone =
         typeof reqBody.phone === 'string'
           ? reqBody.phone.trim().replace(/[^\d+]/g, '').slice(0, 20)
           : '';
-      if (!(rawPlanId in planCatalog)) {
-        res.status(400).json({ error: 'Invalid Uganda subscription plan selected.' });
+      if (!isCustomAmount && !(rawPlanId in planCatalog)) {
+        res.status(400).json({ error: 'Invalid payment plan selected.' });
         return;
       }
-      const planId = rawPlanId as UgandaPlanId;
-      const plan = planCatalog[planId];
+      const planId = rawPlanId as CheckoutPlanId;
+      const currency = isCustomAmount ? normalizePaymentCurrency(reqBody.currency) : 'UGX';
+      let amountValue: number;
+      if (isCustomAmount) {
+        try {
+          amountValue = normalizePaymentAmount(reqBody.customAmount);
+        } catch (err) {
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Enter a valid positive payment amount.',
+          });
+          return;
+        }
+      } else {
+        amountValue = planCatalog[planId as UgandaPlanId].amountUgx;
+      }
+      const rawNote =
+        typeof reqBody.note === 'string'
+          ? reqBody.note
+          : typeof reqBody.description === 'string'
+          ? reqBody.description
+          : '';
+      const cleanNote = rawNote.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48);
+      const planLabel = isCustomAmount
+        ? `${cleanNote || 'Custom Payment'} · ${formatDisplayAmount(amountValue)} ${currency}`.slice(0, 80)
+        : planCatalog[planId as UgandaPlanId].label;
 
       const origin = resolvePublicOrigin(req);
       const merchantReference = createPesapalMerchantReference(
         user.uid,
         planId,
-        plan.amountUgx
+        amountValue,
+        currency
       );
       const callbackUrl = `${origin}/?pesapal_callback=1&plan=${encodeURIComponent(planId)}`;
       const backendUrl = await getLivePaymentBackendUrl();
@@ -3020,9 +3127,10 @@ export async function createServerApp(withFrontend = false) {
           body: JSON.stringify({
             merchantReference,
             planId,
-            planLabel: plan.label,
-            amountUgx: plan.amountUgx,
-            currency: 'UGX',
+            planLabel,
+            amountUgx: amountValue,
+            currency,
+            ...(cleanNote ? { description: cleanNote } : {}),
             userId: user.uid,
             userEmail: user.email,
             ...(cleanPhone ? { phone: cleanPhone } : {}),
@@ -3065,8 +3173,9 @@ export async function createServerApp(withFrontend = false) {
           uid: user.uid,
           email: user.email,
           planId,
-          planLabel: plan.label,
-          amountUgx: plan.amountUgx,
+          planLabel,
+          amountUgx: amountValue,
+          currency,
           status: 'PENDING',
           createdAt: Date.now(),
         });
@@ -3076,8 +3185,9 @@ export async function createServerApp(withFrontend = false) {
           merchantReference: resolvedMerchantRef,
           redirectUrl,
           planId,
-          planLabel: plan.label,
-          amountUgx: plan.amountUgx,
+          planLabel,
+          amountUgx: amountValue,
+          currency,
         });
         return;
       }
@@ -3098,9 +3208,9 @@ export async function createServerApp(withFrontend = false) {
         },
         body: JSON.stringify({
           id: merchantReference,
-          currency: 'UGX',
-          amount: plan.amountUgx,
-          description: `wanluomovies ${plan.label}`,
+          currency,
+          amount: amountValue,
+          description: `wanluomovies ${planLabel}`.slice(0, 100),
           callback_url: callbackUrl,
           notification_id: notificationId,
           billing_address: {
@@ -3144,8 +3254,9 @@ export async function createServerApp(withFrontend = false) {
         uid: user.uid,
         email: user.email,
         planId,
-        planLabel: plan.label,
-        amountUgx: plan.amountUgx,
+        planLabel,
+        amountUgx: amountValue,
+        currency,
         status: 'PENDING',
         createdAt: Date.now(),
       });
@@ -3155,8 +3266,9 @@ export async function createServerApp(withFrontend = false) {
         merchantReference: orderData.merchant_reference || merchantReference,
         redirectUrl: orderData.redirect_url,
         planId,
-        planLabel: plan.label,
-        amountUgx: plan.amountUgx,
+        planLabel,
+        amountUgx: amountValue,
+        currency,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Pesapal checkout error.';
@@ -3229,22 +3341,29 @@ export async function createServerApp(withFrontend = false) {
         const recoveredOrder = recoverPesapalOrder(merchantReference, user.uid);
         const planId = existingOrder?.planId ?? recoveredOrder?.planId;
         const expectedAmount = existingOrder?.amountUgx ?? recoveredOrder?.amountUgx;
+        const expectedCurrency = normalizePaymentCurrency(
+          existingOrder?.currency ?? recoveredOrder?.currency ?? 'UGX'
+        );
         const amount = customStatusData.amount ?? existingOrder?.amountUgx ?? null;
-        const currency = customStatusData.currency || (existingOrder ? 'UGX' : '');
+        const currency = customStatusData.currency || expectedCurrency;
         const belongsToUser = existingOrder
           ? (existingOrder.uid === user.uid || existingOrder.uid.startsWith('guest_'))
           : Boolean(recoveredOrder);
         const amountMatches =
           expectedAmount !== undefined &&
-          amount === expectedAmount &&
-          currency.toUpperCase() === 'UGX';
+          amount !== null &&
+          Number.isFinite(Number(amount)) &&
+          Math.round(Number(amount) * 100) === Math.round(expectedAmount * 100) &&
+          currency.toUpperCase() === expectedCurrency;
         const verified = Boolean(customStatusData.verified && belongsToUser && amountMatches);
         const statusText = (
           customStatusData.status || (verified ? 'COMPLETED' : 'PENDING')
         ).toUpperCase();
         const planLabel = planId
           ? existingOrder?.planLabel ||
-            `${DEFAULT_PLAN_CATALOG[planId].title} · ${expectedAmount?.toLocaleString()} UGX`
+            (planId === 'custom-amount'
+              ? `Custom Payment · ${formatDisplayAmount(expectedAmount ?? 0)} ${expectedCurrency}`
+              : `${DEFAULT_PLAN_CATALOG[planId as UgandaPlanId].title} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
           : null;
 
         if (existingOrder) {
@@ -3258,7 +3377,7 @@ export async function createServerApp(withFrontend = false) {
           paymentMethod: customStatusData.paymentMethod || null,
           confirmationCode: customStatusData.confirmationCode || null,
           amount,
-          currency: currency || 'UGX',
+          currency: currency || expectedCurrency,
           planId: verified ? planId || null : null,
           planLabel: verified ? planLabel : null,
         });
@@ -3301,8 +3420,11 @@ export async function createServerApp(withFrontend = false) {
       const recoveredOrder = recoverPesapalOrder(merchantReference, user.uid);
       const planId = existingOrder?.planId ?? recoveredOrder?.planId;
       const expectedAmount = existingOrder?.amountUgx ?? recoveredOrder?.amountUgx;
+      const expectedCurrency = normalizePaymentCurrency(
+        existingOrder?.currency ?? recoveredOrder?.currency ?? 'UGX'
+      );
       const amount = statusData.amount ?? existingOrder?.amountUgx ?? null;
-      const currency = statusData.currency || (existingOrder ? 'UGX' : '');
+      const currency = statusData.currency || expectedCurrency;
       const belongsToUser = existingOrder
         ? (existingOrder.uid === user.uid || existingOrder.uid.startsWith('guest_'))
         : Boolean(recoveredOrder);
@@ -3311,13 +3433,17 @@ export async function createServerApp(withFrontend = false) {
         paymentCompleted &&
           belongsToUser &&
           expectedAmount !== undefined &&
-          amount === expectedAmount &&
-          currency.toUpperCase() === 'UGX'
+          amount !== null &&
+          Number.isFinite(Number(amount)) &&
+          Math.round(Number(amount) * 100) === Math.round(expectedAmount * 100) &&
+          currency.toUpperCase() === expectedCurrency
       );
       const statusText = desc || (verified ? 'COMPLETED' : 'PENDING');
       const planLabel = planId
         ? existingOrder?.planLabel ||
-          `${DEFAULT_PLAN_CATALOG[planId].title} · ${expectedAmount?.toLocaleString()} UGX`
+          (planId === 'custom-amount'
+            ? `Custom Payment · ${formatDisplayAmount(expectedAmount ?? 0)} ${expectedCurrency}`
+            : `${DEFAULT_PLAN_CATALOG[planId as UgandaPlanId].title} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
         : null;
 
       if (existingOrder) {
@@ -3331,7 +3457,7 @@ export async function createServerApp(withFrontend = false) {
         paymentMethod: statusData.payment_method || null,
         confirmationCode: statusData.confirmation_code || null,
         amount,
-        currency: currency || 'UGX',
+        currency: currency || expectedCurrency,
         planId: verified ? planId || null : null,
         planLabel: verified ? planLabel : null,
       });

@@ -762,10 +762,10 @@ export function AdminDashboard({
     };
 
     const invalid = (Object.values(parsed) as number[]).some(
-      (n) => !Number.isFinite(n) || n < 100 || n > 100000000
+      (n) => !Number.isFinite(n) || n < 1
     );
     if (invalid) {
-      setErrorBanner('Each pass price must be between 100 and 100,000,000 UGX.');
+      setErrorBanner('Each pass price must be at least 1 UGX.');
       return;
     }
 
@@ -2470,9 +2470,8 @@ export function AdminDashboard({
                         <input
                           id={`price-${tier.id}`}
                           type="number"
-                          min={100}
-                          max={100000000}
-                          step={100}
+                          min={1}
+                          step={1}
                           required
                           value={priceDrafts[tier.id]}
                           onChange={(e) => {

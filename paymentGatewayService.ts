@@ -37,6 +37,7 @@ export interface SignedPaymentOrder {
   planId: string;
   planLabel: string;
   amountUgx: number;
+  currency?: string;
   movieId?: string;
   movieTitle?: string;
   reference: string;
@@ -49,6 +50,8 @@ export interface GatewayPaymentInput {
   gateway?: PaymentGatewayDefinition;
   credentials: PaymentGatewayCredentials;
   amountUgx: number;
+  currency?: string;
+  description?: string;
   email: string;
   displayName: string;
   phone?: string;
@@ -56,6 +59,23 @@ export interface GatewayPaymentInput {
   reference: string;
   callbackUrl: string;
   ipnUrl: string;
+}
+
+export function normalizePaymentAmount(raw: unknown): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error('Enter a valid payment amount greater than 0.');
+  }
+  const rounded = Math.round(num * 100) / 100;
+  if (rounded <= 0) {
+    throw new Error('Payment amount must be at least 0.01.');
+  }
+  return rounded;
+}
+
+export function normalizePaymentCurrency(raw: unknown): string {
+  const cleaned = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return /^[A-Z]{3}$/.test(cleaned) ? cleaned : 'UGX';
 }
 
 export interface GatewayPaymentStart {
@@ -826,7 +846,12 @@ async function registerPesapalIpn(token: string, ipnUrl: string, base: string): 
 }
 
 export async function startGatewayPayment(input: GatewayPaymentInput): Promise<GatewayPaymentStart> {
-  const { provider, gateway, credentials, amountUgx, email, displayName, phone, reference, callbackUrl, ipnUrl } = input;
+  const { provider, gateway, credentials, email, displayName, phone, reference, callbackUrl, ipnUrl } = input;
+  const amountValue = normalizePaymentAmount(input.amountUgx);
+  const currency = normalizePaymentCurrency(input.currency);
+  const description = (input.description || `wanluomovies ${amountValue} ${currency} payment`)
+    .trim()
+    .slice(0, 100);
   const resolved = gateway || resolveGatewayDefinition(provider);
 
   if (resolved?.kind === 'custom' && resolved.customConfig) {
@@ -842,9 +867,9 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       },
       body: JSON.stringify({
         reference,
-        amount: amountUgx,
-        currency: 'UGX',
-        description: `wanluomovies ${amountUgx} UGX pass`,
+        amount: amountValue,
+        currency,
+        description,
         email,
         customerName: displayName,
         phone: msisdn,
@@ -876,7 +901,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
           throw new Error('The active payment gateway is unavailable.');
         })();
 
-  const amount = String(amountUgx);
+  const amount = String(amountValue);
   const mode = credentials.mode;
 
   const cleanPhoneNumber = (phone || '').trim().replace(/[^\d+]/g, '').slice(0, 20);
@@ -891,9 +916,9 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: reference,
-        currency: 'UGX',
-        amount: amountUgx,
-        description: `wanluomovies ${amountUgx} UGX pass`,
+        currency,
+        amount: amountValue,
+        description,
         callback_url: callbackUrl,
         notification_id: notificationId,
         billing_address: {
@@ -922,7 +947,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       body: JSON.stringify({
         tx_ref: reference,
         amount,
-        currency: 'UGX',
+        currency,
         redirect_url: callbackUrl,
         customer: {
           email,
@@ -955,7 +980,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       },
       body: JSON.stringify({
         amount,
-        currency: 'UGX',
+        currency,
         externalId: reference,
         payer: { partyIdType: 'MSISDN', partyId: msisdn },
         payerMessage: 'Calmaleng access pass',
@@ -975,14 +1000,14 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'X-Country': 'UG',
-        'X-Currency': 'UGX',
+        'X-Currency': currency,
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         reference,
-        subscriber: { country: 'UG', currency: 'UGX', msisdn: airtelLocalMsisdn(msisdn) },
-        transaction: { amount: amountUgx, country: 'UG', currency: 'UGX', id: transactionId },
+        subscriber: { country: 'UG', currency, msisdn: airtelLocalMsisdn(msisdn) },
+        transaction: { amount: amountValue, country: 'UG', currency, id: transactionId },
       }),
     });
     if (!response.ok || data.status?.success === false) throw providerError(preset, response.status, data);
@@ -994,7 +1019,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     const { response, data } = await jsonRequest(`${base}/api/mobile-money/request-payment`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${credentials.apiKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ account_no: credentials.accountNo, reference, msisdn, currency: 'UGX', amount: amountUgx }),
+      body: JSON.stringify({ account_no: credentials.accountNo, reference, msisdn, currency, amount: amountValue }),
     });
     const providerReference = data.internal_reference || data.internalReference;
     if (!response.ok || !providerReference) throw providerError(preset, response.status, data);
@@ -1013,7 +1038,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     body: JSON.stringify({
       depositId,
       amount,
-      currency: 'UGX',
+      currency,
       payer: { type: 'MMO', accountDetails: { phoneNumber: msisdn, provider: providerCode } },
     }),
   });
@@ -1241,8 +1266,11 @@ export function verifySignedPaymentOrder(token: string, uid: string): SignedPaym
     (order.uid !== uid && !order.uid.startsWith('guest_')) ||
     typeof order.provider !== 'string' ||
     !/^[a-zA-Z0-9_-]{1,128}$/.test(order.provider) ||
-    !Number.isInteger(order.amountUgx) ||
-    order.amountUgx < 100 ||
+    typeof order.amountUgx !== 'number' ||
+    !Number.isFinite(order.amountUgx) ||
+    order.amountUgx <= 0 ||
+    (order.currency !== undefined &&
+      (typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency))) ||
     Date.now() - order.issuedAt > 3 * 24 * 60 * 60 * 1000
   ) {
     throw new Error('Payment order is expired or does not belong to this account.');
@@ -1251,10 +1279,13 @@ export function verifySignedPaymentOrder(token: string, uid: string): SignedPaym
 }
 
 export function isGatewayPaymentVerified(order: SignedPaymentOrder, status: GatewayPaymentStatus): boolean {
+  const expectedCurrency = normalizePaymentCurrency(order.currency);
   return (
     status.verified &&
-    status.amount === order.amountUgx &&
-    status.currency?.toUpperCase() === 'UGX' &&
+    status.amount !== null &&
+    Number.isFinite(status.amount) &&
+    Math.round(status.amount * 100) === Math.round(order.amountUgx * 100) &&
+    status.currency?.toUpperCase() === expectedCurrency &&
     status.reference === order.reference
   );
 }

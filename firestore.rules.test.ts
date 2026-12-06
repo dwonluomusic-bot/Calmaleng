@@ -65,7 +65,7 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     collection: 'subscriptions',
     operation: 'create',
     expected: 'PERMISSION_DENIED',
-    payload: { planId: 'all-movies', amountUgx: 1 },
+    payload: { planId: 'all-movies', amountUgx: -10 },
   },
   {
     name: 'Cross-User Subscription Forgery',

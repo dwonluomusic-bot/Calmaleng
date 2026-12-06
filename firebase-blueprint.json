@@ -224,8 +224,8 @@
           "maxLength": 80
         },
         "amountUgx": {
-          "type": "integer",
-          "description": "Payment amount in Ugandan Shillings (1000, 15000, or 50000)."
+          "type": "number",
+          "description": "Payment amount in Ugandan Shillings (any positive amount)."
         },
         "movieId": {
           "type": "string",

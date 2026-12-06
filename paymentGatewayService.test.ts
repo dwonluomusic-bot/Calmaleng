@@ -8,6 +8,8 @@ import {
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
+  normalizePaymentAmount,
+  normalizePaymentCurrency,
   queryGatewayPayment,
   resolveGatewayDefinition,
   sanitizeGatewayDefinitionInput,
@@ -213,6 +215,85 @@ describe('gateway payment initialization', () => {
       }),
       /unsafe checkout URL/i
     );
+  });
+
+  it('supports Pesapal arbitrary positive amounts, decimals, large totals, and currencies', async () => {
+    assert.equal(normalizePaymentAmount(50), 50);
+    assert.equal(normalizePaymentAmount('12.75'), 12.75);
+    assert.equal(normalizePaymentAmount(500000000), 500000000);
+    assert.throws(() => normalizePaymentAmount(0), /greater than 0/i);
+    assert.throws(() => normalizePaymentAmount(-25), /greater than 0/i);
+    assert.equal(normalizePaymentCurrency('usd'), 'USD');
+    assert.equal(normalizePaymentCurrency(undefined), 'UGX');
+
+    const scenarios = [
+      { amountUgx: 50, currency: 'UGX', description: 'Micro payment' },
+      { amountUgx: 12.75, currency: 'USD', description: 'USD custom order' },
+      { amountUgx: 500000000, currency: 'UGX', description: 'Large enterprise transfer' },
+    ];
+
+    for (const scenario of scenarios) {
+      let submittedBody: { amount?: number; currency?: string; description?: string } | undefined;
+      const responses = [
+        json({ token: 'token' }),
+        json({ ipn_id: 'ipn-custom' }),
+        json({ order_tracking_id: `track-${scenario.amountUgx}`, redirect_url: 'https://pay.pesapal.com/checkout' }),
+      ];
+      globalThis.fetch = (async (input, init) => {
+        if (String(input).includes('SubmitOrderRequest') && init?.body) {
+          submittedBody = JSON.parse(String(init.body));
+        }
+        return responses.shift()!;
+      }) as typeof fetch;
+
+      await startGatewayPayment({
+        provider: 'pesapal',
+        credentials: credentials('pesapal'),
+        amountUgx: scenario.amountUgx,
+        currency: scenario.currency,
+        description: scenario.description,
+        email: 'member@calmaleng.net',
+        displayName: 'Member User',
+        reference,
+        callbackUrl: 'https://app.example/?payment_order=token',
+        ipnUrl: `https://app.example/api/pesapal/ipn?v=custom-${scenario.amountUgx}`,
+      });
+      assert.equal(submittedBody?.amount, scenario.amountUgx);
+      assert.equal(submittedBody?.currency, scenario.currency);
+      assert.equal(submittedBody?.description, scenario.description);
+
+      stubFetch([
+        json({ token: 'token' }),
+        json({
+          payment_status_description: 'COMPLETED',
+          status_code: 1,
+          merchant_reference: reference,
+          amount: scenario.amountUgx,
+          currency: scenario.currency,
+        }),
+      ]);
+      const status = await queryGatewayPayment('pesapal', credentials('pesapal'), `track-${scenario.amountUgx}`);
+      const order = {
+        ...makeOrder('pesapal'),
+        planId: 'custom-amount',
+        planLabel: `${scenario.description} · ${scenario.amountUgx} ${scenario.currency}`,
+        amountUgx: scenario.amountUgx,
+        currency: scenario.currency,
+      };
+      const signedToken = createSignedPaymentOrder(order);
+      const decoded = verifySignedPaymentOrder(signedToken, 'user-123');
+      assert.equal(decoded.amountUgx, scenario.amountUgx);
+      assert.equal(decoded.currency, scenario.currency);
+      assert.equal(isGatewayPaymentVerified(decoded, status), true);
+      assert.equal(
+        isGatewayPaymentVerified(decoded, { ...status, amount: Number((scenario.amountUgx - 0.01).toFixed(2)) }),
+        false
+      );
+      assert.equal(
+        isGatewayPaymentVerified(decoded, { ...status, currency: scenario.currency === 'USD' ? 'UGX' : 'USD' }),
+        false
+      );
+    }
   });
 });
 
@@ -440,5 +521,4 @@ describe('custom and additional payment gateways', () => {
     assert.equal(isInitialGatewaySetupUnlocked(configuredStore, ''), false);
   });
 });
-
 

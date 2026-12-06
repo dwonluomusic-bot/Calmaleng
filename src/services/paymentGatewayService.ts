@@ -37,6 +37,8 @@ export interface CreateOrUpdateGatewayInput {
   customConfig?: CustomGatewayConfig;
 }
 
+export type CheckoutPlanId = UgandaPlanId | 'custom-amount';
+
 export interface GatewayPaymentStart {
   provider: PaymentGatewayId;
   providerName: string;
@@ -44,9 +46,10 @@ export interface GatewayPaymentStart {
   redirectUrl: string | null;
   providerReference: string;
   orderToken: string;
-  planId: UgandaPlanId;
+  planId: CheckoutPlanId;
   planLabel: string;
   amountUgx: number;
+  currency?: string;
   movieId?: string | null;
   movieTitle?: string | null;
 }
@@ -55,8 +58,9 @@ export interface GatewayPaymentStatus {
   verified: boolean;
   status: string;
   amount: number | null;
+  requestedAmount?: number | null;
   currency: string | null;
-  planId: UgandaPlanId | null;
+  planId: CheckoutPlanId | null;
   planLabel: string | null;
   paymentId: string | null;
   movieId?: string | null;
@@ -242,8 +246,16 @@ export async function fetchActivePaymentGateway(): Promise<ActivePaymentGateway 
 }
 
 export async function startPaymentGatewayCheckout(
-  planId: UgandaPlanId,
-  details: { phone?: string; network?: 'mtn' | 'airtel'; movieId?: string; movieTitle?: string }
+  planId: CheckoutPlanId,
+  details: {
+    phone?: string;
+    network?: 'mtn' | 'airtel';
+    movieId?: string;
+    movieTitle?: string;
+    customAmount?: number;
+    currency?: string;
+    note?: string;
+  }
 ): Promise<GatewayPaymentStart> {
   const response = await fetchWithOptionalAuth(
     '/api/payments/initialize',

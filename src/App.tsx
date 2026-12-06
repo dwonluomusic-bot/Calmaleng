@@ -38,7 +38,7 @@ import { Header } from './components/Header';
 import { PosterGrid } from './components/PosterGrid';
 import { BottomNav, NavTab } from './components/BottomNav';
 import { DetailModal } from './components/DetailModal';
-import { SubscribeModal } from './components/SubscribeModal';
+import { SubscribeModal, type AutoStartCheckoutDraft, type ConfirmedCustomPaymentReceipt } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
@@ -47,6 +47,7 @@ import {
   fetchActivePaymentGateway,
   fetchPaymentGatewaySetupState,
   verifyPaymentGatewayCheckout,
+  type CheckoutPlanId,
   type PaymentGatewaySetupState,
 } from './services/paymentGatewayService';
 import type { ActivePaymentGateway } from './data/paymentGateways';
@@ -67,7 +68,8 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return !(params.get('payment_order') && params.get('payment_gateway'));
   });
-  const [pendingAutoStartPlan, setPendingAutoStartPlan] = useState<UgandaPlanId | null>(null);
+  const [pendingAutoStartDraft, setPendingAutoStartDraft] = useState<AutoStartCheckoutDraft | null>(null);
+  const [confirmedCustomReceipt, setConfirmedCustomReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [checkoutTargetMovie, setCheckoutTargetMovie] = useState<{ id: string; title: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [gatewaySetupState, setGatewaySetupState] = useState<PaymentGatewaySetupState | null>(null);
@@ -75,7 +77,7 @@ export default function App() {
   const [isGatewayLoading, setIsGatewayLoading] = useState(false);
   const [gatewayLoadError, setGatewayLoadError] = useState<string | null>(null);
   const openSubscribeRef = useRef<
-    (targetMovie?: CatalogItem | { id: string; title: string } | null, preferredPlan?: UgandaPlanId) => void
+    (targetMovie?: CatalogItem | { id: string; title: string } | null, preferredPlan?: CheckoutPlanId) => void
   >(() => {});
 
   // Firebase Auth & Profile State
@@ -153,32 +155,41 @@ export default function App() {
         const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
-          if (!isAdminUser) {
-            let planToStart: UgandaPlanId = 'all-movies';
-            let targetMovie: { id: string; title: string } | null = null;
-            try {
-              const parsed = JSON.parse(rawPending) as {
-                planId?: string;
-                movieId?: string;
-                movieTitle?: string;
+          let draftToStart: AutoStartCheckoutDraft = { planId: isAdminUser ? 'custom-amount' : 'all-movies' };
+          let targetMovie: { id: string; title: string } | null = null;
+          try {
+            const parsed = JSON.parse(rawPending) as {
+              planId?: string;
+              customAmount?: number;
+              currency?: string;
+              note?: string;
+              movieId?: string;
+              movieTitle?: string;
+            };
+            if (
+              parsed.planId === '30-mins' ||
+              parsed.planId === 'per-movie' ||
+              parsed.planId === 'all-movies' ||
+              parsed.planId === 'custom-amount'
+            ) {
+              draftToStart = {
+                planId: parsed.planId,
+                customAmount: parsed.customAmount,
+                currency: parsed.currency,
+                note: parsed.note,
               };
-              if (
-                parsed.planId === '30-mins' ||
-                parsed.planId === 'per-movie' ||
-                parsed.planId === 'all-movies'
-              ) {
-                planToStart = parsed.planId;
-              }
-              if (parsed.movieId && parsed.movieTitle) {
-                targetMovie = { id: parsed.movieId, title: parsed.movieTitle };
-              }
-            } catch {
-              // Keep default plan when legacy '1' flag is stored
             }
+            if (parsed.movieId && parsed.movieTitle) {
+              targetMovie = { id: parsed.movieId, title: parsed.movieTitle };
+            }
+          } catch {
+            // Keep default plan when legacy '1' flag is stored
+          }
+          if (!isAdminUser || draftToStart.planId === 'custom-amount') {
             setCheckoutTargetMovie(targetMovie);
-            setPendingAutoStartPlan(planToStart);
+            setPendingAutoStartDraft(draftToStart);
             setIsAuthOpen(false);
-            openSubscribeRef.current(targetMovie, planToStart);
+            openSubscribeRef.current(targetMovie, draftToStart.planId);
           }
         }
       }
@@ -345,17 +356,21 @@ export default function App() {
 
   const handleOpenSubscribe = (
     targetMovie?: CatalogItem | { id: string; title: string } | null,
-    preferredPlan?: UgandaPlanId
+    preferredPlan?: CheckoutPlanId
   ) => {
     if (targetMovie && 'id' in targetMovie) {
       setCheckoutTargetMovie({ id: targetMovie.id, title: targetMovie.title });
       if (preferredPlan) {
-        setPendingAutoStartPlan(preferredPlan);
+        setPendingAutoStartDraft((prev) =>
+          prev?.planId === preferredPlan ? prev : { planId: preferredPlan }
+        );
       }
     } else {
       setCheckoutTargetMovie(null);
       if (preferredPlan) {
-        setPendingAutoStartPlan(preferredPlan);
+        setPendingAutoStartDraft((prev) =>
+          prev?.planId === preferredPlan ? prev : { planId: preferredPlan }
+        );
       }
     }
     setIsSubscribeOpen(true);
@@ -492,6 +507,17 @@ export default function App() {
         try {
           const data = await verifyPaymentGatewayCheckout(orderToken, providerReference);
           if (data.verified && data.planId && data.planLabel && data.paymentId) {
+            if (data.planId === 'custom-amount') {
+              setConfirmedCustomReceipt({
+                amount: data.amount ?? 0,
+                currency: data.currency || 'UGX',
+                planLabel: data.planLabel,
+                paymentId: data.paymentId,
+              });
+              setIsSubscribeOpen(true);
+              window.history.replaceState({}, document.title, window.location.pathname);
+              return;
+            }
             await activateUgandaSubscription(
               currentUser,
               data.planId,
@@ -621,8 +647,10 @@ export default function App() {
         isGatewayLoading={isGatewayLoading}
         gatewayError={gatewayLoadError}
         isGatewaySetupUnlocked={Boolean(gatewaySetupState?.unlocked)}
-        autoStartPlanId={pendingAutoStartPlan}
-        onConsumeAutoStart={() => setPendingAutoStartPlan(null)}
+        autoStartDraft={pendingAutoStartDraft}
+        externalReceipt={confirmedCustomReceipt}
+        onConsumeAutoStart={() => setPendingAutoStartDraft(null)}
+        onDismissReceipt={() => setConfirmedCustomReceipt(null)}
         onOpenGatewaySetup={handleOpenGatewaySetup}
         onActivate={async (planId, planLabel, amountUgx, paymentId, movie) => {
           if (!currentUser) return;
@@ -639,12 +667,15 @@ export default function App() {
           if (!currentUser) return;
           await cancelUgandaSubscription(currentUser.uid);
         }}
-        onRequireAuth={(planId, movie) => {
+        onRequireAuth={(draft, movie) => {
           if (typeof window !== 'undefined') {
             window.sessionStorage.setItem(
               'calmaleng-pending-checkout',
               JSON.stringify({
-                planId,
+                planId: draft.planId,
+                customAmount: draft.customAmount,
+                currency: draft.currency,
+                note: draft.note,
                 movieId: movie?.id,
                 movieTitle: movie?.title,
                 autoStart: true,
@@ -655,7 +686,7 @@ export default function App() {
           setIsAuthOpen(true);
         }}
         onClose={() => {
-          setPendingAutoStartPlan(null);
+          setPendingAutoStartDraft(null);
           setIsSubscribeOpen(false);
         }}
       />
@@ -670,7 +701,7 @@ export default function App() {
         onClose={() => {
           if (!currentUser && typeof window !== 'undefined') {
             window.sessionStorage.removeItem('calmaleng-pending-checkout');
-            setPendingAutoStartPlan(null);
+            setPendingAutoStartDraft(null);
           }
           setIsAuthOpen(false);
         }}
