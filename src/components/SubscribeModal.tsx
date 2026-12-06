@@ -190,7 +190,6 @@ export function SubscribeModal({
 
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>('all-movies');
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
-  const [selectedMovieId, setSelectedMovieId] = useState<string>('');
   const [phone, setPhone] = useState(() => readSavedPhone());
   const [phoneCopied, setPhoneCopied] = useState(false);
   const [network, setNetwork] = useState<'mtn' | 'airtel'>('mtn');
@@ -250,19 +249,11 @@ export function SubscribeModal({
     } else {
       setSelectedPlan('all-movies');
     }
-    const nextMovieId =
-      targetMovie?.id ||
-      catalogItems.find((item) => !unlockedMovies.includes(item.id))?.id ||
-      catalogItems[0]?.id ||
-      '';
-    setSelectedMovieId(nextMovieId);
   }, [
     isOpen,
     autoStartDraft,
     externalReceipt,
     targetMovie,
-    catalogItems,
-    unlockedMovies,
     onConsumeAutoStart,
     clearPendingCheckoutState,
   ]);
@@ -272,15 +263,11 @@ export function SubscribeModal({
   }, [user?.uid, clearPendingCheckoutState]);
 
   const resolvedSelectedMovie = useMemo(() => {
-    if (selectedMovieId) {
-      const fromCatalog = catalogItems.find((item) => item.id === selectedMovieId);
-      if (fromCatalog) return { id: fromCatalog.id, title: fromCatalog.title };
-      if (targetMovie?.id === selectedMovieId) return targetMovie;
-    }
     if (targetMovie) return targetMovie;
-    const first = catalogItems[0];
-    return first ? { id: first.id, title: first.title } : null;
-  }, [selectedMovieId, catalogItems, targetMovie]);
+    const paidTitles = catalogItems.filter((item) => item.type !== 'live-tv');
+    const candidate = paidTitles.find((item) => !unlockedMovies.includes(item.id)) ?? paidTitles[0];
+    return candidate ? { id: candidate.id, title: candidate.title } : null;
+  }, [catalogItems, targetMovie, unlockedMovies]);
 
   const checkPendingPayment = useCallback(
     async (
@@ -918,36 +905,6 @@ export function SubscribeModal({
                   })}
                 </div>
               </>
-            )}
-
-            {!isAdmin && selectedPlan === 'per-movie' && (
-              <div className="space-y-1.5 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3">
-                <label htmlFor="per-movie-select" className="text-xs font-medium text-white">
-                  Movie or series to unlock
-                </label>
-                {catalogItems.length > 0 ? (
-                  <select
-                    id="per-movie-select"
-                    value={resolvedSelectedMovie?.id || ''}
-                    onChange={(event) => setSelectedMovieId(event.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
-                  >
-                    {catalogItems.map((item) => {
-                      const alreadyOwned = unlockedMovies.includes(item.id);
-                      return (
-                        <option key={item.id} value={item.id}>
-                          {item.title} ({item.type === 'series' ? 'Series' : 'Movie'})
-                          {alreadyOwned ? ' · Already unlocked' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                ) : (
-                  <p className="text-xs text-[#8e98ad]">
-                    No titles are available to unlock individually right now.
-                  </p>
-                )}
-              </div>
             )}
 
             {!isAdmin && user && activeGateway && (
