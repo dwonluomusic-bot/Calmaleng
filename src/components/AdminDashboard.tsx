@@ -2169,7 +2169,11 @@ export function AdminDashboard({
                               </span>
                             </td>
                             <td className="py-3 px-4">
-                              {u.isSubscribed ? (
+                              {u.role === 'admin' ? (
+                                <span className="text-[#6ee7b7] font-medium">
+                                  Free (Admin)
+                                </span>
+                              ) : u.isSubscribed ? (
                                 <span className="text-[#6ee7b7] font-medium tabular-nums">
                                   {u.activePlanLabel || 'Active Pass'}
                                 </span>
@@ -2178,45 +2182,51 @@ export function AdminDashboard({
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
-                              <select
-                                aria-label={`Set Uganda pass for ${u.email}`}
-                                value={
-                                  u.isSubscribed &&
-                                  (u.activePlanId === '30-mins' ||
-                                    u.activePlanId === 'per-movie' ||
-                                    u.activePlanId === 'all-movies')
-                                    ? u.activePlanId
-                                    : u.isSubscribed
-                                    ? 'all-movies'
-                                    : 'none'
-                                }
-                                onChange={(e) => {
-                                  const nextPlan = e.target.value as UgandaPlanId | 'none';
-                                  const firstMovie = catalog[0];
-                                  return runAction(`Updating ${u.displayName}'s pass...`, () =>
-                                    adminGrantUserPass(
-                                      u,
-                                      nextPlan,
-                                      prices,
-                                      nextPlan === 'per-movie' && firstMovie
-                                        ? { movieId: firstMovie.id, movieTitle: firstMovie.title }
-                                        : undefined
-                                    )
-                                  );
-                                }}
-                                className="h-9 px-2.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
-                              >
-                                <option value="none">No Pass (Locked)</option>
-                                <option value="30-mins">
-                                  30 Mins Watching ({prices['30-mins'].toLocaleString()} UGX)
-                                </option>
-                                <option value="per-movie">
-                                  Per Movie ({prices['per-movie'].toLocaleString()} UGX)
-                                </option>
-                                <option value="all-movies">
-                                  All Movies ({prices['all-movies'].toLocaleString()} UGX)
-                                </option>
-                              </select>
+                              {u.role === 'admin' ? (
+                                <span className="text-[11px] text-[#6ee7b7] font-medium">
+                                  All Free · No Pass Needed
+                                </span>
+                              ) : (
+                                <select
+                                  aria-label={`Set Uganda pass for ${u.email}`}
+                                  value={
+                                    u.isSubscribed &&
+                                    (u.activePlanId === '30-mins' ||
+                                      u.activePlanId === 'per-movie' ||
+                                      u.activePlanId === 'all-movies')
+                                      ? u.activePlanId
+                                      : u.isSubscribed
+                                      ? 'all-movies'
+                                      : 'none'
+                                  }
+                                  onChange={(e) => {
+                                    const nextPlan = e.target.value as UgandaPlanId | 'none';
+                                    const firstMovie = catalog[0];
+                                    return runAction(`Updating ${u.displayName}'s pass...`, () =>
+                                      adminGrantUserPass(
+                                        u,
+                                        nextPlan,
+                                        prices,
+                                        nextPlan === 'per-movie' && firstMovie
+                                          ? { movieId: firstMovie.id, movieTitle: firstMovie.title }
+                                          : undefined
+                                      )
+                                    );
+                                  }}
+                                  className="h-9 px-2.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
+                                >
+                                  <option value="none">No Pass (Locked)</option>
+                                  <option value="30-mins">
+                                    30 Mins Watching ({prices['30-mins'].toLocaleString()} UGX)
+                                  </option>
+                                  <option value="per-movie">
+                                    Per Movie ({prices['per-movie'].toLocaleString()} UGX)
+                                  </option>
+                                  <option value="all-movies">
+                                    All Movies ({prices['all-movies'].toLocaleString()} UGX)
+                                  </option>
+                                </select>
+                              )}
                             </td>
                             <td className="py-3 px-4 text-right">
                               {isRootAdmin ? (

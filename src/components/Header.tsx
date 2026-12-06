@@ -75,31 +75,31 @@ export function Header({
 
         {/* Primary Action Controls */}
         <div className="order-2 ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {isAdmin && (
+          {isAdmin ? (
             <button
               type="button"
               onClick={onAdminClick}
               aria-label="Open Admin Dashboard"
               title="Admin Dashboard"
-              className="h-10 sm:h-11 px-2.5 sm:px-3.5 rounded-full bg-[#1b2438] hover:bg-[#24304a] border border-[#00c8d7]/50 text-[#c7cbff] text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-colors active:scale-95"
+              className="h-10 sm:h-11 px-3 sm:px-4 rounded-full bg-[#1b2438] hover:bg-[#24304a] border border-[#00c8d7]/50 text-[#c7cbff] text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95"
             >
               <Shield className="w-3.5 h-3.5 text-[#00e2a1]" aria-hidden="true" />
-              <span className="hidden md:inline">Admin</span>
+              <span>Admin</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onSubscribeClick}
+              className={`h-10 sm:h-11 px-3 sm:px-4 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 ${
+                isSubscribed
+                  ? 'bg-[#1a2b23] text-[#6ee7b7] border border-[#2c5e44]'
+                  : 'bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 shadow-sm shadow-yellow-500/20'
+              }`}
+            >
+              {isSubscribed && <Check className="w-3 h-3" aria-hidden="true" />}
+              <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onSubscribeClick}
-            className={`h-10 sm:h-11 px-3 sm:px-4 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 ${
-              isSubscribed
-                ? 'bg-[#1a2b23] text-[#6ee7b7] border border-[#2c5e44]'
-                : 'bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 shadow-sm shadow-yellow-500/20'
-            }`}
-          >
-            {isSubscribed && <Check className="w-3 h-3" aria-hidden="true" />}
-            <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
-          </button>
         </div>
 
         {/* Expanded Search Input (inline near Login on sm+, clean full-width row on mobile) */}

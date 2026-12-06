@@ -139,10 +139,11 @@ export default function App() {
         return;
       }
 
+      let isAdminUser = false;
       setIsAdmin(false);
       try {
-        const adminFlag = await ensureUserProfile(user);
-        setIsAdmin(adminFlag);
+        isAdminUser = await ensureUserProfile(user);
+        setIsAdmin(isAdminUser);
       } catch (err) {
         console.error('Failed to ensure user profile:', err);
       }
@@ -151,31 +152,33 @@ export default function App() {
         const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
-          let planToStart: UgandaPlanId = 'all-movies';
-          let targetMovie: { id: string; title: string } | null = null;
-          try {
-            const parsed = JSON.parse(rawPending) as {
-              planId?: string;
-              movieId?: string;
-              movieTitle?: string;
-            };
-            if (
-              parsed.planId === '30-mins' ||
-              parsed.planId === 'per-movie' ||
-              parsed.planId === 'all-movies'
-            ) {
-              planToStart = parsed.planId;
+          if (!isAdminUser) {
+            let planToStart: UgandaPlanId = 'all-movies';
+            let targetMovie: { id: string; title: string } | null = null;
+            try {
+              const parsed = JSON.parse(rawPending) as {
+                planId?: string;
+                movieId?: string;
+                movieTitle?: string;
+              };
+              if (
+                parsed.planId === '30-mins' ||
+                parsed.planId === 'per-movie' ||
+                parsed.planId === 'all-movies'
+              ) {
+                planToStart = parsed.planId;
+              }
+              if (parsed.movieId && parsed.movieTitle) {
+                targetMovie = { id: parsed.movieId, title: parsed.movieTitle };
+              }
+            } catch {
+              // Keep default plan when legacy '1' flag is stored
             }
-            if (parsed.movieId && parsed.movieTitle) {
-              targetMovie = { id: parsed.movieId, title: parsed.movieTitle };
-            }
-          } catch {
-            // Keep default plan when legacy '1' flag is stored
+            setCheckoutTargetMovie(targetMovie);
+            setPendingAutoStartPlan(planToStart);
+            setIsAuthOpen(false);
+            openSubscribeRef.current(targetMovie, planToStart);
           }
-          setCheckoutTargetMovie(targetMovie);
-          setPendingAutoStartPlan(planToStart);
-          setIsAuthOpen(false);
-          openSubscribeRef.current(targetMovie, planToStart);
         }
       }
     });
@@ -288,17 +291,19 @@ export default function App() {
     userProfile?.activePlanId === '1-week' ||
     userProfile?.activePlanId === '1-month';
   const hasFullCatalogPass = Boolean(
-    userProfile?.isSubscribed &&
-      (userProfile.activePlanId === 'all-movies' || legacyUnlimitedPlan)
+    isAdmin ||
+      (userProfile?.isSubscribed &&
+        (userProfile.activePlanId === 'all-movies' || legacyUnlimitedPlan))
   );
   const is30MinPassActive = Boolean(
-    userProfile?.isSubscribed &&
+    !isAdmin &&
+      userProfile?.isSubscribed &&
       userProfile.activePlanId === '30-mins' &&
       passExpiresAtMs > nowMs
   );
   const unlockedMovies = userProfile?.unlockedMovies ?? [];
   const isSubscribed = hasFullCatalogPass || is30MinPassActive || unlockedMovies.length > 0;
-  const activePlanLabel = userProfile?.activePlanLabel || null;
+  const activePlanLabel = isAdmin ? 'Admin · Free Access' : userProfile?.activePlanLabel || null;
   const watchlist = userProfile?.watchlist ?? [];
   const downloads = userProfile?.downloads ?? [];
 
@@ -589,6 +594,7 @@ export default function App() {
 
       <SubscribeModal
         isOpen={isSubscribeOpen}
+        isAdmin={isAdmin}
         hasFullCatalogPass={hasFullCatalogPass}
         is30MinPassActive={is30MinPassActive}
         passExpiresAtMs={passExpiresAtMs}

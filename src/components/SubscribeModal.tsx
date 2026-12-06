@@ -74,6 +74,7 @@ function formatCountdown(msRemaining: number): string {
 
 interface SubscribeModalProps {
   isOpen: boolean;
+  isAdmin?: boolean;
   hasFullCatalogPass: boolean;
   is30MinPassActive: boolean;
   passExpiresAtMs: number;
@@ -105,6 +106,7 @@ interface SubscribeModalProps {
 
 export function SubscribeModal({
   isOpen,
+  isAdmin = false,
   hasFullCatalogPass,
   is30MinPassActive,
   passExpiresAtMs,
@@ -540,7 +542,28 @@ export function SubscribeModal({
           </button>
         </div>
 
-        {isWaitingForPayment ? (
+        {isAdmin ? (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1.5">
+              <p className="text-xs font-semibold text-[#6ee7b7]">
+                Admin Free Access
+              </p>
+              <p className="text-sm font-bold text-white">
+                No subscription required for admins
+              </p>
+              <p className="text-xs leading-relaxed text-[#94c9b0]">
+                All movies, series episodes, and downloads are automatically unlocked free of charge on your admin account.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-sm font-semibold transition-all active:scale-[0.98]"
+            >
+              Back to Catalog
+            </button>
+          </div>
+        ) : isWaitingForPayment ? (
           <div className="space-y-4">
             <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-4 space-y-2">
               <p className="text-sm font-semibold text-white">Approve the request on your phone</p>
