@@ -2985,7 +2985,12 @@ export async function createServerApp(withFrontend = false) {
       const user = authResult.user;
 
       const planCatalog = await getLiveUgandaPlanCatalog();
-      const rawPlanId = String((req.body as { planId?: unknown })?.planId ?? '');
+      const reqBody = (req.body || {}) as { planId?: unknown; phone?: unknown };
+      const rawPlanId = String(reqBody.planId ?? '');
+      const cleanPhone =
+        typeof reqBody.phone === 'string'
+          ? reqBody.phone.trim().replace(/[^\d+]/g, '').slice(0, 20)
+          : '';
       if (!(rawPlanId in planCatalog)) {
         res.status(400).json({ error: 'Invalid Uganda subscription plan selected.' });
         return;
@@ -3020,6 +3025,7 @@ export async function createServerApp(withFrontend = false) {
             currency: 'UGX',
             userId: user.uid,
             userEmail: user.email,
+            ...(cleanPhone ? { phone: cleanPhone } : {}),
             callbackUrl,
             ipnUrl: `${origin}/api/pesapal/ipn`,
           }),
@@ -3099,6 +3105,7 @@ export async function createServerApp(withFrontend = false) {
           notification_id: notificationId,
           billing_address: {
             email_address: user.email,
+            ...(cleanPhone ? { phone_number: cleanPhone } : {}),
             country_code: 'UG',
             first_name: firstName.slice(0, 50),
             middle_name: '',

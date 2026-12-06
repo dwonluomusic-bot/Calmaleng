@@ -169,6 +169,33 @@ describe('gateway payment initialization', () => {
       assert.ok(result.providerReference.length > 0);
       if (result.mode === 'redirect') assert.match(result.redirectUrl || '', /^https:\/\//);
     }
+
+    const captured: { submitOrderBody?: { billing_address?: { phone_number?: string } } } = {};
+    const responses = [
+      json({ token: 'token' }),
+      json({ ipn_id: 'ipn-2' }),
+      json({ order_tracking_id: 'tracking', redirect_url: 'https://pay.pesapal.com/checkout' }),
+    ];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.includes('SubmitOrderRequest') && init?.body) {
+        captured.submitOrderBody = JSON.parse(String(init.body));
+      }
+      return responses.shift()!;
+    }) as typeof fetch;
+
+    await startGatewayPayment({
+      provider: 'pesapal',
+      credentials: credentials('pesapal'),
+      amountUgx: 4000,
+      email: 'member@calmaleng.net',
+      displayName: 'Member User',
+      phone: '0772 123 456',
+      reference,
+      callbackUrl: 'https://app.example/?payment_order=token',
+      ipnUrl: 'https://app.example/api/pesapal/ipn?v=2',
+    });
+    assert.equal(captured.submitOrderBody?.billing_address?.phone_number, '0772123456');
   });
 
   it('rejects hosted checkout URLs outside the provider domain', async () => {

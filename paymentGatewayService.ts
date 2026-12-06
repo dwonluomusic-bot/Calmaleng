@@ -879,6 +879,8 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
   const amount = String(amountUgx);
   const mode = credentials.mode;
 
+  const cleanPhoneNumber = (phone || '').trim().replace(/[^\d+]/g, '').slice(0, 20);
+
   if (preset === 'pesapal') {
     const base = gatewayBase(preset, mode);
     const token = await pesapalAccessToken(credentials);
@@ -891,11 +893,12 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
         id: reference,
         currency: 'UGX',
         amount: amountUgx,
-        description: `Calmaleng ${amountUgx} UGX pass`,
+        description: `wanluomovies ${amountUgx} UGX pass`,
         callback_url: callbackUrl,
         notification_id: notificationId,
         billing_address: {
           email_address: email,
+          ...(cleanPhoneNumber ? { phone_number: cleanPhoneNumber } : {}),
           country_code: 'UG',
           first_name: names[0] || 'Member',
           last_name: names.slice(1).join(' ') || 'User',
@@ -921,7 +924,10 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
         amount,
         currency: 'UGX',
         redirect_url: callbackUrl,
-        customer: { email },
+        customer: {
+          email,
+          ...(cleanPhoneNumber ? { phonenumber: cleanPhoneNumber } : {}),
+        },
         payment_options: 'mobilemoneyuganda',
       }),
     });

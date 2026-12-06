@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Copy } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import { UgandaPlanId } from '../services/firestoreService';
@@ -14,29 +14,54 @@ interface PlanOption {
   tag?: string;
 }
 
-interface SavedPaymentOrder {
-  token: string;
-  providerReference: string;
-  phone: string;
-  redirectUrl?: string | null;
+function readSavedPhone(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem('calmaleng-saved-phone') || '';
+  } catch {
+    return '';
+  }
 }
 
-function readSavedPaymentOrder(): SavedPaymentOrder | null {
-  if (typeof window === 'undefined') return null;
+function savePhone(value: string): void {
+  if (typeof window === 'undefined') return;
   try {
-    const raw = window.sessionStorage.getItem('calmaleng-pending-payment');
-    if (!raw) return null;
-    const saved = JSON.parse(raw) as Partial<SavedPaymentOrder>;
-    return typeof saved.token === 'string' && typeof saved.providerReference === 'string'
-      ? {
-          token: saved.token,
-          providerReference: saved.providerReference,
-          phone: String(saved.phone || ''),
-          redirectUrl: typeof saved.redirectUrl === 'string' ? saved.redirectUrl : null,
-        }
-      : null;
+    const trimmed = value.trim();
+    if (trimmed) {
+      window.localStorage.setItem('calmaleng-saved-phone', trimmed);
+    } else {
+      window.localStorage.removeItem('calmaleng-saved-phone');
+    }
   } catch {
-    return null;
+    // Ignore storage quota / private mode errors
+  }
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  const value = text.trim();
+  if (!value || typeof window === 'undefined') return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = value;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
   }
 }
 
@@ -129,24 +154,41 @@ export function SubscribeModal({
 
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>('all-movies');
   const [selectedMovieId, setSelectedMovieId] = useState<string>('');
-  const [phone, setPhone] = useState(() => readSavedPaymentOrder()?.phone || '');
+  const [phone, setPhone] = useState(() => readSavedPhone());
+  const [phoneCopied, setPhoneCopied] = useState(false);
   const [network, setNetwork] = useState<'mtn' | 'airtel'>('mtn');
   const [isLoading, setIsLoading] = useState(false);
-  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(() => readSavedPaymentOrder()?.redirectUrl || null);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
-  const [isWaitingForPayment, setIsWaitingForPayment] = useState(() => {
-    const saved = readSavedPaymentOrder();
-    return Boolean(saved && !saved.redirectUrl);
-  });
+  const [isWaitingForPayment, setIsWaitingForPayment] = useState(false);
   const [error, setError] = useState('');
-  const [orderToken, setOrderToken] = useState<string | null>(() => readSavedPaymentOrder()?.token || null);
-  const [providerReference, setProviderReference] = useState<string | undefined>(() => readSavedPaymentOrder()?.providerReference);
+  const [orderToken, setOrderToken] = useState<string | null>(null);
+  const [providerReference, setProviderReference] = useState<string | undefined>(undefined);
   const pollControllerRef = useRef<AbortController | null>(null);
 
+  const clearPendingCheckoutState = useCallback(() => {
+    pollControllerRef.current?.abort();
+    pollControllerRef.current = null;
+    setCheckoutUrl(null);
+    setIsIframeLoaded(false);
+    setIsWaitingForPayment(false);
+    setOrderToken(null);
+    setProviderReference(undefined);
+    setPhoneCopied(false);
+    setError('');
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem('calmaleng-pending-payment');
+    }
+  }, []);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      clearPendingCheckoutState();
+      return;
+    }
     if (autoStartPlanId) {
       setSelectedPlan(autoStartPlanId);
+      onConsumeAutoStart?.();
     } else if (targetMovie) {
       setSelectedPlan('per-movie');
     } else {
@@ -158,7 +200,19 @@ export function SubscribeModal({
       catalogItems[0]?.id ||
       '';
     setSelectedMovieId(nextMovieId);
-  }, [isOpen, autoStartPlanId, targetMovie, catalogItems, unlockedMovies]);
+  }, [
+    isOpen,
+    autoStartPlanId,
+    targetMovie,
+    catalogItems,
+    unlockedMovies,
+    onConsumeAutoStart,
+    clearPendingCheckoutState,
+  ]);
+
+  useEffect(() => {
+    clearPendingCheckoutState();
+  }, [user?.uid, clearPendingCheckoutState]);
 
   const resolvedSelectedMovie = useMemo(() => {
     if (selectedMovieId) {
@@ -170,20 +224,6 @@ export function SubscribeModal({
     const first = catalogItems[0];
     return first ? { id: first.id, title: first.title } : null;
   }, [selectedMovieId, catalogItems, targetMovie]);
-
-  const clearPendingCheckoutState = useCallback(() => {
-    pollControllerRef.current?.abort();
-    pollControllerRef.current = null;
-    setCheckoutUrl(null);
-    setIsIframeLoaded(false);
-    setIsWaitingForPayment(false);
-    setOrderToken(null);
-    setProviderReference(undefined);
-    setError('');
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem('calmaleng-pending-payment');
-    }
-  }, []);
 
   const checkPendingPayment = useCallback(
     async (
@@ -277,6 +317,15 @@ export function SubscribeModal({
     return () => window.removeEventListener('message', handleFrameMessage);
   }, [isOpen, orderToken, providerReference, checkPendingPayment]);
 
+  const handleCopyPhone = useCallback(async (rawPhone: string) => {
+    const clean = rawPhone.trim();
+    if (!clean) return;
+    const copied = await copyTextToClipboard(clean);
+    if (copied) {
+      setPhoneCopied(true);
+    }
+  }, []);
+
   const startCheckoutForPlan = useCallback(
     async (planId: UgandaPlanId) => {
       if (!user) {
@@ -291,16 +340,24 @@ export function SubscribeModal({
         setError('Choose a movie or series to unlock for Per Movie checkout.');
         return;
       }
-      if (activeGateway.phoneRequired && !phone.trim()) {
+      const cleanPhone = phone.trim();
+      if (activeGateway.phoneRequired && !cleanPhone) {
         setError('Enter the mobile-money phone number for this payment.');
         return;
+      }
+
+      if (cleanPhone) {
+        savePhone(cleanPhone);
+        void copyTextToClipboard(cleanPhone).then((copied) => {
+          if (copied) setPhoneCopied(true);
+        });
       }
 
       setError('');
       setIsLoading(true);
       try {
         const payment = await startPaymentGatewayCheckout(planId, {
-          phone: activeGateway.phoneRequired ? phone : undefined,
+          phone: cleanPhone || undefined,
           network: activeGateway.networks.length ? network : undefined,
           movieId: planId === 'per-movie' ? resolvedSelectedMovie?.id : undefined,
           movieTitle: planId === 'per-movie' ? resolvedSelectedMovie?.title : undefined,
@@ -318,7 +375,7 @@ export function SubscribeModal({
             JSON.stringify({
               token: payment.orderToken,
               providerReference: payment.providerReference,
-              phone,
+              phone: cleanPhone,
               redirectUrl: payment.redirectUrl,
             })
           );
@@ -333,7 +390,7 @@ export function SubscribeModal({
           JSON.stringify({
             token: payment.orderToken,
             providerReference: payment.providerReference,
-            phone,
+            phone: cleanPhone,
           })
         );
         startPollingStatus(payment.orderToken, payment.providerReference);
@@ -355,49 +412,98 @@ export function SubscribeModal({
     ]
   );
 
-  useEffect(() => {
-    if (
-      !isOpen ||
-      !autoStartPlanId ||
-      !user ||
-      hasFullCatalogPass ||
-      isGatewayLoading ||
-      !activeGateway ||
-      isLoading ||
-      checkoutUrl ||
-      isWaitingForPayment
-    ) {
-      return;
-    }
-    setSelectedPlan(autoStartPlanId);
-    onConsumeAutoStart?.();
-    if (autoStartPlanId === 'per-movie' && !resolvedSelectedMovie) {
-      return;
-    }
-    if (!activeGateway.phoneRequired || phone.trim()) {
-      void startCheckoutForPlan(autoStartPlanId);
-    }
-  }, [
-    isOpen,
-    autoStartPlanId,
-    user,
-    hasFullCatalogPass,
-    isGatewayLoading,
-    activeGateway,
-    isLoading,
-    checkoutUrl,
-    isWaitingForPayment,
-    phone,
-    resolvedSelectedMovie,
-    onConsumeAutoStart,
-    startCheckoutForPlan,
-  ]);
-
   if (!isOpen) return null;
 
   const currentPlan = plans.find((p) => p.id === selectedPlan) ?? plans[2];
   const gatewayDisplayName = activeGateway?.name || 'Pesapal';
   const remaining30MinText = is30MinPassActive ? formatCountdown(passExpiresAtMs - nowMs) : null;
+
+  if (checkoutUrl) {
+    return (
+      <div
+        className="fixed inset-0 z-[60] flex flex-col bg-[#0b1018] text-white"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subscribe-modal-title"
+      >
+        <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 pt-[calc(0.625rem+env(safe-area-inset-top))] bg-[#131a26] border-b border-[#242e42] shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={clearPendingCheckoutState}
+              aria-label="Back to plans and prices"
+              className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#cbd5e1] hover:text-white flex items-center justify-center transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <h2 id="subscribe-modal-title" className="font-display text-sm sm:text-base font-bold text-white truncate">
+                {gatewayDisplayName} Checkout
+              </h2>
+              <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
+                {currentPlan.label} · {currentPlan.priceUgx.toLocaleString()} UGX
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {phone.trim() && (
+              <button
+                type="button"
+                onClick={() => void handleCopyPhone(phone)}
+                title="Copy phone number for Pesapal"
+                className="h-9 px-3 rounded-full bg-[#1b2436] hover:bg-[#24304a] border border-[#fb954d]/50 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors tabular-nums"
+              >
+                {phoneCopied ? (
+                  <Check className="w-3.5 h-3.5 text-[#6ee7b7] shrink-0" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
+                )}
+                <span className="max-w-[115px] truncate">{phone.trim()}</span>
+                <span className="text-[10px] text-[#fb954d] font-semibold">
+                  {phoneCopied ? 'Copied' : 'Copy'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingCheckoutState();
+                onClose();
+              }}
+              aria-label="Close checkout"
+              className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="relative flex-1 min-h-0 w-full bg-white">
+          {!isIframeLoaded && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0b1018] text-xs text-[#9aa5ba]">
+              <span className="h-6 w-6 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent" />
+              <span>Loading {gatewayDisplayName} checkout…</span>
+            </div>
+          )}
+          <iframe
+            name="calmaleng-checkout-frame"
+            src={checkoutUrl}
+            title={`${gatewayDisplayName} Checkout`}
+            onLoad={() => setIsIframeLoaded(true)}
+            allow="payment *; clipboard-write *"
+            className="w-full h-full border-0 bg-white"
+          />
+        </div>
+
+        {error && (
+          <div className="px-4 py-2.5 bg-[#131a26] border-t border-[#242e42] pb-[calc(0.625rem+env(safe-area-inset-bottom))] shrink-0">
+            <p className="text-xs text-[#fb7185]" role="alert">{error}</p>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -408,19 +514,13 @@ export function SubscribeModal({
       aria-labelledby="subscribe-modal-title"
     >
       <div
-        className={`w-full max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5 ${
-          checkoutUrl ? 'max-w-lg sm:max-w-xl' : 'max-w-md sm:max-w-xl'
-        }`}
+        className="w-full max-w-md sm:max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-white">
-              {checkoutUrl
-                ? `${gatewayDisplayName} Checkout`
-                : isWaitingForPayment
-                ? 'Waiting for payment'
-                : 'wanluomovies Pass'}
+              {isWaitingForPayment ? 'Waiting for payment' : 'wanluomovies Pass'}
             </h2>
             <p className="mt-1 text-xs text-[#8e98ad]">
               {!user
@@ -440,58 +540,7 @@ export function SubscribeModal({
           </button>
         </div>
 
-        {hasFullCatalogPass ? (
-          <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1">
-              <p className="text-xs font-semibold text-[#6ee7b7]">
-                Active All Movies Pass
-              </p>
-              <p className="text-sm font-bold text-white tabular-nums">
-                {activePlanLabel ?? 'All Movies · 50,000 UGX'}
-              </p>
-              <p className="text-[11px] text-[#94c9b0]">
-                1080p HD streaming and offline downloads are unlocked across all movies and series.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={isLoading}
-              onClick={async () => {
-                setIsLoading(true);
-                try {
-                  await onCancelPlan();
-                  onClose();
-                } finally {
-                  setIsLoading(false);
-                }
-              }}
-              className="w-full h-11 rounded-full bg-[#1a2232] hover:bg-[#242e42] border border-[#2f3541] text-xs font-medium text-[#b7c0d1] transition-colors"
-            >
-              {isLoading ? 'Updating...' : 'Cancel Subscription'}
-            </button>
-          </div>
-        ) : checkoutUrl ? (
-          <div className="space-y-3.5">
-            <div className="relative overflow-hidden rounded-xl border border-[#242e42] bg-[#0b1018]">
-              {!isIframeLoaded && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0b1018] text-xs text-[#9aa5ba]">
-                  <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent" />
-                  <span>Loading {gatewayDisplayName} checkout…</span>
-                </div>
-              )}
-              <iframe
-                name="calmaleng-checkout-frame"
-                src={checkoutUrl}
-                title={`${gatewayDisplayName} Checkout`}
-                onLoad={() => setIsIframeLoaded(true)}
-                allow="payment *"
-                className="w-full h-[460px] sm:h-[520px] bg-white"
-              />
-            </div>
-
-            {error && <p className="text-xs text-[#fb7185]" role="alert">{error}</p>}
-          </div>
-        ) : isWaitingForPayment ? (
+        {isWaitingForPayment ? (
           <div className="space-y-4">
             <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-4 space-y-2">
               <p className="text-sm font-semibold text-white">Approve the request on your phone</p>
@@ -501,10 +550,49 @@ export function SubscribeModal({
               </p>
             </div>
             {error && <p className="text-xs text-[#fb7185]">{error}</p>}
+            <button
+              type="button"
+              onClick={clearPendingCheckoutState}
+              className="w-full h-11 rounded-full bg-[#1a2232] hover:bg-[#242e42] border border-[#2f3541] text-xs font-medium text-[#b7c0d1] transition-colors"
+            >
+              Back to prices
+            </button>
           </div>
         ) : (
           <div className="space-y-4">
-            {(is30MinPassActive || unlockedMovies.length > 0) && (
+            {hasFullCatalogPass && (
+              <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-[#6ee7b7]">
+                    Active All Movies Pass
+                  </p>
+                  <p className="text-sm font-bold text-white tabular-nums">
+                    {activePlanLabel ?? `All Movies · ${prices['all-movies'].toLocaleString()} UGX`}
+                  </p>
+                  <p className="text-[11px] text-[#94c9b0]">
+                    1080p HD streaming and offline downloads are unlocked across all movies and series.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={async () => {
+                    setIsLoading(true);
+                    try {
+                      await onCancelPlan();
+                      onClose();
+                    } finally {
+                      setIsLoading(false);
+                    }
+                  }}
+                  className="h-10 px-4 rounded-full bg-[#1a2232] hover:bg-[#242e42] border border-[#2f3541] text-xs font-medium text-[#b7c0d1] whitespace-nowrap shrink-0 transition-colors"
+                >
+                  {isLoading ? 'Updating...' : 'Cancel Subscription'}
+                </button>
+              </div>
+            )}
+
+            {(is30MinPassActive || unlockedMovies.length > 0) && !hasFullCatalogPass && (
               <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1.5">
                 {is30MinPassActive && remaining30MinText && (
                   <div className="flex items-center justify-between gap-2 text-xs">
@@ -595,20 +683,31 @@ export function SubscribeModal({
               </div>
             )}
 
-            {user && activeGateway?.phoneRequired && (
+            {user && activeGateway && (
               <div className="space-y-3 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3">
                 <div className="space-y-1.5">
-                  <label htmlFor="payment-phone" className="text-xs font-medium text-white">Mobile-money phone number</label>
+                  <label htmlFor="payment-phone" className="text-xs font-medium text-white">
+                    Mobile-money phone number
+                  </label>
                   <input
                     id="payment-phone"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel"
                     value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setPhone(next);
+                      savePhone(next);
+                    }}
                     placeholder="0772 123 456"
                     className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
                   />
+                  {!activeGateway.phoneRequired && (
+                    <p className="text-[11px] text-[#8e98ad]">
+                      Enter your number to auto-copy and pre-fill it in {activeGateway.name}.
+                    </p>
+                  )}
                 </div>
                 {activeGateway.networks.length > 0 && (
                   <div className="space-y-1.5">
