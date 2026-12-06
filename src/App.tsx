@@ -41,6 +41,7 @@ import { SubscribeModal } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
+import { SplashAdOverlay } from './components/SplashAdOverlay';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewaySetupState,
@@ -60,6 +61,11 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
+  const [showSplashAd, setShowSplashAd] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const params = new URLSearchParams(window.location.search);
+    return !(params.get('payment_order') && params.get('payment_gateway'));
+  });
   const [pendingAutoStartPlan, setPendingAutoStartPlan] = useState<UgandaPlanId | null>(null);
   const [gatewaySetupState, setGatewaySetupState] = useState<PaymentGatewaySetupState | null>(null);
   const [activePaymentGateway, setActivePaymentGateway] = useState<ActivePaymentGateway | null>(null);
@@ -597,6 +603,12 @@ export default function App() {
           }
           syncError={adminSyncError}
           onClose={() => setIsAdminOpen(false)}
+        />
+      )}
+      {showSplashAd && (
+        <SplashAdOverlay
+          durationSeconds={10}
+          onFinish={() => setShowSplashAd(false)}
         />
       )}
     </div>

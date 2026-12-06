@@ -57,3 +57,23 @@
   background: #25302b;
   border-radius: 9999px;
 }
+
+@keyframes splash-ad-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-splash-ad-progress {
+  animation: splash-ad-progress 10s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-splash-ad-progress {
+    animation: none;
+    transform: scaleX(1);
+  }
+}
