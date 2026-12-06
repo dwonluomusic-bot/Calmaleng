@@ -105,10 +105,13 @@ interface SubscribeModalProps {
   hasFullCatalogPass: boolean;
   is30MinPassActive: boolean;
   passExpiresAtMs: number;
+  hasMusicUploadPass?: boolean;
+  musicUploadExpiresAtMs?: number;
   unlockedMovies: string[];
   nowMs: number;
   catalogItems: CatalogItem[];
   targetMovie: { id: string; title: string } | null;
+  preferredPlan?: CheckoutPlanId | null;
   user: User | null;
   activePlanLabel: string | null;
   prices: Record<UgandaPlanId, number>;
@@ -142,10 +145,13 @@ export function SubscribeModal({
   hasFullCatalogPass,
   is30MinPassActive,
   passExpiresAtMs,
+  hasMusicUploadPass = false,
+  musicUploadExpiresAtMs = 0,
   unlockedMovies,
   nowMs,
   catalogItems,
   targetMovie,
+  preferredPlan,
   user,
   activePlanLabel,
   prices,
@@ -183,6 +189,12 @@ export function SubscribeModal({
         priceUgx: prices['all-movies'],
         subtitle: 'Unlimited all titles',
         tag: 'Best value',
+      },
+      {
+        id: 'music-upload',
+        label: 'Music Upload (2 Months)',
+        priceUgx: prices['music-upload'],
+        subtitle: 'Upload songs for 2 months',
       },
     ],
     [prices]
@@ -244,6 +256,8 @@ export function SubscribeModal({
     if (autoStartDraft) {
       setSelectedPlan(autoStartDraft.planId === 'custom-amount' ? 'all-movies' : autoStartDraft.planId);
       onConsumeAutoStart?.();
+    } else if (preferredPlan && preferredPlan !== 'custom-amount') {
+      setSelectedPlan(preferredPlan);
     } else if (targetMovie) {
       setSelectedPlan('per-movie');
     } else {
@@ -254,6 +268,7 @@ export function SubscribeModal({
     autoStartDraft,
     externalReceipt,
     targetMovie,
+    preferredPlan,
     onConsumeAutoStart,
     clearPendingCheckoutState,
   ]);
@@ -264,7 +279,7 @@ export function SubscribeModal({
 
   const resolvedSelectedMovie = useMemo(() => {
     if (targetMovie) return targetMovie;
-    const paidTitles = catalogItems.filter((item) => item.type !== 'live-tv');
+    const paidTitles = catalogItems.filter((item) => item.type !== 'live-tv' && item.type !== 'music');
     const candidate = paidTitles.find((item) => !unlockedMovies.includes(item.id)) ?? paidTitles[0];
     return candidate ? { id: candidate.id, title: candidate.title } : null;
   }, [catalogItems, targetMovie, unlockedMovies]);
@@ -866,9 +881,20 @@ export function SubscribeModal({
               </div>
             )}
 
+            {!isAdmin && hasMusicUploadPass && musicUploadExpiresAtMs > nowMs && (
+              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#6ee7b7]">
+                  2-Month Music Upload Pass Active
+                </span>
+                <span className="text-[#94c9b0] tabular-nums">
+                  Expires {new Date(musicUploadExpiresAtMs).toLocaleDateString()}
+                </span>
+              </div>
+            )}
+
             {!isAdmin && (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {plans.map((plan) => {
                     const selected = plan.id === selectedPlan;
                     return (
@@ -963,6 +989,8 @@ export function SubscribeModal({
                         ? 'Instant 30-minute HD streaming access across all titles'
                         : selectedPlan === 'per-movie'
                         ? `Full HD watching & offline downloads for ${resolvedSelectedMovie?.title || 'your selected title'}`
+                        : selectedPlan === 'music-upload'
+                        ? 'Upload audio songs directly or by link for 2 months'
                         : 'Unlimited HD watching & offline downloads across all movies and series'}
                     </span>
                   </li>

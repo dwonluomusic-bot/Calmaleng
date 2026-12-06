@@ -53,6 +53,14 @@ service cloud.firestore {
         (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function hasActiveMusicUploadPass() {
+      return isNonAnonymousMember()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && 'musicUploadExpiresAtMs' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.musicUploadExpiresAtMs is int
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.musicUploadExpiresAtMs > request.time.toMillis();
+    }
+
     // --- Validation Blueprints ---
     function isValidCatalogItem(data) {
       return data.keys().hasAll([
@@ -62,12 +70,12 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'title', 'year', 'type', 'genre', 'duration',
           'rating', 'poster', 'cast', 'synopsis', 'episodes',
-          'streamUrl', 'downloadUrl', 'createdAt', 'updatedAt'
+          'artist', 'uploadedBy', 'streamUrl', 'downloadUrl', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.year is int && data.year >= 1900 && data.year <= 2100
-        && data.type in ['movie', 'series', 'live-tv']
+        && data.type in ['movie', 'series', 'live-tv', 'music']
         && data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40
         && data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 40
         && data.rating is string && data.rating.size() >= 1 && data.rating.size() <= 20
@@ -76,6 +84,8 @@ service cloud.firestore {
         && (data.cast.size() == 0 || (data.cast[0] is string && data.cast[0].size() <= 80))
         && data.synopsis is string && data.synopsis.size() >= 1 && data.synopsis.size() <= 1000
         && (!('episodes' in data) || (data.episodes is list && data.episodes.size() <= 50))
+        && (!('artist' in data) || (data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120))
+        && (!('uploadedBy' in data) || isValidId(data.uploadedBy))
         && (!('streamUrl' in data) || (data.streamUrl is string && data.streamUrl.size() <= 1000))
         && (!('downloadUrl' in data) || (data.downloadUrl is string && data.downloadUrl.size() <= 1000))
         && data.createdAt is timestamp
@@ -90,17 +100,18 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'role', 'isSubscribed',
-          'activePlanId', 'activePlanLabel', 'passExpiresAtMs', 'unlockedMovies',
-          'watchlist', 'downloads', 'createdAt', 'updatedAt'
+          'activePlanId', 'activePlanLabel', 'passExpiresAtMs', 'musicUploadExpiresAtMs',
+          'unlockedMovies', 'watchlist', 'downloads', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.role in ['user', 'admin']
         && data.isSubscribed is bool
-        && data.activePlanId in ['none', '30-mins', 'per-movie', 'all-movies', '1-day', '3-days', '1-week', '1-month']
+        && data.activePlanId in ['none', '30-mins', 'per-movie', 'all-movies', 'music-upload', '1-day', '3-days', '1-week', '1-month']
         && data.activePlanLabel is string && data.activePlanLabel.size() <= 80
         && (!('passExpiresAtMs' in data) || (data.passExpiresAtMs is int && data.passExpiresAtMs >= 0))
+        && (!('musicUploadExpiresAtMs' in data) || (data.musicUploadExpiresAtMs is int && data.musicUploadExpiresAtMs >= 0))
         && (!('unlockedMovies' in data) || (
           data.unlockedMovies is list &&
           data.unlockedMovies.size() <= 200 &&
@@ -127,7 +138,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.userId)
         && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
-        && data.planId in ['30-mins', 'per-movie', 'all-movies', '1-day', '3-days', '1-week', '1-month']
+        && data.planId in ['30-mins', 'per-movie', 'all-movies', 'music-upload', '1-day', '3-days', '1-week', '1-month']
         && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 80
         && data.amountUgx is number && data.amountUgx > 0
         && (!('movieId' in data) || (data.movieId is string && data.movieId.size() <= 128))
@@ -152,11 +163,12 @@ service cloud.firestore {
           'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'updatedBy', 'updatedAt'
+          'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx', 'updatedBy', 'updatedAt'
         ])
         && data.thirtyMinsUgx is int && data.thirtyMinsUgx >= 1
         && data.perMovieUgx is int && data.perMovieUgx >= 1
         && data.allMoviesUgx is int && data.allMoviesUgx >= 1
+        && (!('musicUploadUgx' in data) || (data.musicUploadUgx is int && data.musicUploadUgx >= 1))
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
@@ -276,7 +288,7 @@ service cloud.firestore {
         ])
         && data.navigationLabels is map
         && data.navigationLabels.keys().hasAll(['home', 'movies', 'series', 'login'])
-        && data.navigationLabels.keys().hasOnly(['home', 'movies', 'series', 'liveTv', 'login'])
+        && data.navigationLabels.keys().hasOnly(['home', 'movies', 'series', 'liveTv', 'music', 'login'])
         && data.navigationLabels.home is string
         && data.navigationLabels.home.size() >= 1 && data.navigationLabels.home.size() <= 24
         && data.navigationLabels.movies is string
@@ -287,6 +299,11 @@ service cloud.firestore {
           data.navigationLabels.liveTv is string &&
           data.navigationLabels.liveTv.size() >= 1 &&
           data.navigationLabels.liveTv.size() <= 24
+        ))
+        && (!('music' in data.navigationLabels) || (
+          data.navigationLabels.music is string &&
+          data.navigationLabels.music.size() >= 1 &&
+          data.navigationLabels.music.size() <= 24
         ))
         && data.navigationLabels.login is string
         && data.navigationLabels.login.size() >= 1 && data.navigationLabels.login.size() <= 24
@@ -309,7 +326,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 240
         && data.path is string && data.path.size() >= 1 && data.path.size() <= 500
         && data.url is string && data.url.size() >= 1 && data.url.size() <= 1000
-        && data.kind in ['video', 'image']
+        && data.kind in ['video', 'image', 'audio']
         && data.contentType is string && data.contentType.size() >= 1 && data.contentType.size() <= 120
         && data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 5368709120
         && data.provider in ['firebase', 'r2', 'server']
@@ -322,31 +339,66 @@ service cloud.firestore {
       allow get: if true;
     }
 
-    // --- Catalog Collection (Public Read, Admin Write) ---
+    // --- Catalog Collection (Public Read; Admin All Types, Paid User Music-Only) ---
     match /catalog/{itemId} {
       allow get: if isValidId(itemId);
       allow list: if true;
 
-      allow create: if isAdmin()
-        && isValidId(itemId)
+      allow create: if isValidId(itemId)
         && isValidCatalogItem(incoming())
         && incoming().id == itemId
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            hasActiveMusicUploadPass()
+            && incoming().type == 'music'
+            && 'artist' in incoming()
+            && incoming().artist is string
+            && incoming().artist.size() >= 1
+            && incoming().artist.size() <= 120
+            && 'uploadedBy' in incoming()
+            && incoming().uploadedBy == request.auth.uid
+            && 'streamUrl' in incoming()
+            && incoming().streamUrl.size() >= 1
+          )
+        );
 
-      allow update: if isAdmin()
-        && isValidId(itemId)
+      allow update: if isValidId(itemId)
         && isValidCatalogItem(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'year', 'type', 'genre', 'duration',
-          'rating', 'poster', 'cast', 'synopsis', 'episodes',
-          'streamUrl', 'downloadUrl', 'updatedAt'
-        ]);
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
+            'rating', 'poster', 'cast', 'synopsis', 'episodes',
+            'streamUrl', 'downloadUrl', 'updatedAt'
+          ])) ||
+          (
+            hasActiveMusicUploadPass()
+            && existing().type == 'music'
+            && 'uploadedBy' in existing()
+            && existing().uploadedBy == request.auth.uid
+            && incoming().type == 'music'
+            && incoming().uploadedBy == existing().uploadedBy
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'artist', 'year', 'genre', 'duration',
+              'poster', 'synopsis', 'streamUrl', 'downloadUrl', 'updatedAt'
+            ])
+          )
+        );
 
-      allow delete: if isAdmin() && isValidId(itemId);
+      allow delete: if isValidId(itemId) && (
+        isAdmin() ||
+        (
+          isNonAnonymousMember()
+          && existing().type == 'music'
+          && 'uploadedBy' in existing()
+          && existing().uploadedBy == request.auth.uid
+        )
+      );
     }
 
     // --- Users Collection (Owner or Admin Read, Tiered Action Updates) ---
@@ -373,20 +425,23 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin can manage role, subscription, and profile fields
+          // Tier 1: Admin can manage role, subscription, music upload pass, and profile fields
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'role', 'isSubscribed', 'activePlanId', 'activePlanLabel',
-            'passExpiresAtMs', 'unlockedMovies', 'watchlist', 'downloads', 'updatedAt'
+            'passExpiresAtMs', 'musicUploadExpiresAtMs', 'unlockedMovies', 'watchlist', 'downloads', 'updatedAt'
           ])) ||
           // Tier 2a: Owner updates their saved watchlist, downloads, or displayName
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'watchlist', 'downloads', 'updatedAt'
           ]) && incoming().role == existing().role) ||
-          // Tier 2b: Owner activates or pauses their Uganda pass
-          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
-            'isSubscribed', 'activePlanId', 'activePlanLabel', 'passExpiresAtMs',
-            'unlockedMovies', 'downloads', 'updatedAt'
-          ]) && incoming().role == existing().role)
+          // Tier 2b: Owner activates or pauses their Uganda watch pass or 2-month music upload pass
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isSubscribed', 'activePlanId', 'activePlanLabel', 'passExpiresAtMs',
+              'musicUploadExpiresAtMs', 'unlockedMovies', 'downloads', 'updatedAt'
+            ])
+            && incoming().role == existing().role
+            && (!('musicUploadExpiresAtMs' in incoming()) || incoming().musicUploadExpiresAtMs <= request.time.toMillis() + 5529600000))
         );
 
       allow delete: if isAdmin() && isValidId(userId);
@@ -467,7 +522,7 @@ service cloud.firestore {
           (settingId == 'pricing'
             && isValidPricingSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx',
+              'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx',
               'oneDayUgx', 'threeDaysUgx', 'oneWeekUgx', 'oneMonthUgx',
               'updatedBy', 'updatedAt'
             ])) ||

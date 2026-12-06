@@ -1,4 +1,4 @@
-export type MediaType = 'movie' | 'series' | 'live-tv';
+export type MediaType = 'movie' | 'series' | 'live-tv' | 'music';
 
 export interface Episode {
   number: number;
@@ -20,6 +20,8 @@ export interface CatalogItem {
   poster: string;
   cast: string[];
   synopsis: string;
+  artist?: string;
+  uploadedBy?: string;
   streamUrl?: string;
   downloadUrl?: string;
   episodes?: Episode[];

@@ -75,17 +75,20 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'rubangakenerobinson96@gmail.com',
 ]);
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
+const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
-type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies';
+type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies' | 'music-upload';
 type CheckoutPlanId = UgandaPlanId | 'custom-amount';
 
 const DEFAULT_PLAN_CATALOG: Record<UgandaPlanId, { title: string; amountUgx: number }> = {
   '30-mins': { title: '30 Mins Watching', amountUgx: 1000 },
   'per-movie': { title: 'Per Movie', amountUgx: 15000 },
   'all-movies': { title: 'All Movies', amountUgx: 50000 },
+  'music-upload': { title: 'Music Upload (2 Months)', amountUgx: 5000 },
 };
 
 function formatDisplayAmount(amount: number): string {
@@ -113,6 +116,7 @@ const PESAPAL_PLAN_CODES: Record<string, CheckoutPlanId> = {
   T: '30-mins',
   P: 'per-movie',
   A: 'all-movies',
+  U: 'music-upload',
   M: 'custom-amount',
 };
 
@@ -396,7 +400,7 @@ function validateR2ObjectKey(rawKey: string): string | null {
     return null;
   }
   const ext = path.extname(segments[segments.length - 1]).toLowerCase();
-  if (!ALLOWED_VIDEO_EXTS.has(ext) && !ALLOWED_IMAGE_EXTS.has(ext)) {
+  if (!ALLOWED_VIDEO_EXTS.has(ext) && !ALLOWED_AUDIO_EXTS.has(ext) && !ALLOWED_IMAGE_EXTS.has(ext)) {
     return null;
   }
   return segments.join('/');
@@ -582,19 +586,35 @@ function decodeXmlEntities(raw: string): string {
     .replace(/&apos;/g, "'");
 }
 
-function inferContentTypeFromExt(ext: string): string {
+function inferContentTypeFromExt(ext: string, kind?: 'video' | 'image' | 'audio'): string {
+  if (kind === 'audio' && ext === '.ogg') return 'audio/ogg';
   const map: Record<string, string> = {
     '.mp4': 'video/mp4',
     '.webm': 'video/webm',
     '.mov': 'video/quicktime',
     '.m4v': 'video/x-m4v',
     '.ogg': 'video/ogg',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.aac': 'audio/aac',
+    '.m4a': 'audio/mp4',
+    '.flac': 'audio/flac',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.png': 'image/png',
     '.webp': 'image/webp',
   };
   return map[ext] || 'application/octet-stream';
+}
+
+function sanitizeDownloadFilename(rawRequested: string, fallbackName: string, ext: string): string {
+  const cleaned = rawRequested
+    .replace(/[/\\:*?"<>|\r\n\x00-\x1f]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  if (!cleaned) return fallbackName;
+  return cleaned.toLowerCase().endsWith(ext.toLowerCase()) ? cleaned : `${cleaned}${ext}`;
 }
 
 let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
@@ -769,6 +789,34 @@ async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promi
   }
 }
 
+async function hasActiveMusicUploadPass(uid: string, idToken: string): Promise<boolean> {
+  if (!firebaseProjectId || !uid) return false;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseProjectId
+    )}/databases/${encodeURIComponent(
+      firebaseDatabaseId
+    )}/documents/users/${encodeURIComponent(uid)}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return false;
+    const docData = (await res.json()) as {
+      fields?: {
+        musicUploadExpiresAtMs?: { integerValue?: string; doubleValue?: number | string };
+      };
+    };
+    const raw =
+      docData.fields?.musicUploadExpiresAtMs?.integerValue ??
+      docData.fields?.musicUploadExpiresAtMs?.doubleValue;
+    const expiresAtMs = Number(raw);
+    return Number.isFinite(expiresAtMs) && expiresAtMs > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 async function getLiveUgandaPlanCatalog(): Promise<
   Record<UgandaPlanId, { label: string; amountUgx: number }>
 > {
@@ -785,12 +833,17 @@ async function getLiveUgandaPlanCatalog(): Promise<
       label: `${DEFAULT_PLAN_CATALOG['all-movies'].title} · ${amounts['all-movies'].toLocaleString()} UGX`,
       amountUgx: amounts['all-movies'],
     },
+    'music-upload': {
+      label: `${DEFAULT_PLAN_CATALOG['music-upload'].title} · ${amounts['music-upload'].toLocaleString()} UGX`,
+      amountUgx: amounts['music-upload'],
+    },
   });
 
   const fallbackAmounts: Record<UgandaPlanId, number> = {
     '30-mins': DEFAULT_PLAN_CATALOG['30-mins'].amountUgx,
     'per-movie': DEFAULT_PLAN_CATALOG['per-movie'].amountUgx,
     'all-movies': DEFAULT_PLAN_CATALOG['all-movies'].amountUgx,
+    'music-upload': DEFAULT_PLAN_CATALOG['music-upload'].amountUgx,
   };
 
   try {
@@ -807,6 +860,7 @@ async function getLiveUgandaPlanCatalog(): Promise<
         thirtyMinsUgx?: { integerValue?: string; doubleValue?: number | string };
         perMovieUgx?: { integerValue?: string; doubleValue?: number | string };
         allMoviesUgx?: { integerValue?: string; doubleValue?: number | string };
+        musicUploadUgx?: { integerValue?: string; doubleValue?: number | string };
       };
     };
 
@@ -823,6 +877,7 @@ async function getLiveUgandaPlanCatalog(): Promise<
       '30-mins': parseUgx(docData.fields?.thirtyMinsUgx, fallbackAmounts['30-mins']),
       'per-movie': parseUgx(docData.fields?.perMovieUgx, fallbackAmounts['per-movie']),
       'all-movies': parseUgx(docData.fields?.allMoviesUgx, fallbackAmounts['all-movies']),
+      'music-upload': parseUgx(docData.fields?.musicUploadUgx, fallbackAmounts['music-upload']),
     });
   } catch {
     return buildResult(fallbackAmounts);
@@ -933,20 +988,16 @@ export async function createServerApp(withFrontend = false) {
       res.status(404).json({ error: 'Media file not found.' });
       return;
     }
-    const requestedTitle = String(req.query.name || rawName)
-      .replace(/[^a-zA-Z0-9._ -]+/g, '')
-      .trim()
-      .slice(0, 80);
     const ext = path.extname(rawName);
-    const downloadName = requestedTitle
-      ? requestedTitle.endsWith(ext)
-        ? requestedTitle
-        : `${requestedTitle}${ext}`
-      : rawName;
+    const downloadName = sanitizeDownloadFilename(String(req.query.name || ''), rawName, ext);
     res.download(resolved, downloadName);
   });
 
-  app.post('/api/admin/upload', async (req: Request, res: Response) => {
+  async function handleLocalServerUpload(
+    req: Request,
+    res: Response,
+    options: { allowMusicUser: boolean }
+  ) {
     try {
       const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
@@ -956,26 +1007,50 @@ export async function createServerApp(withFrontend = false) {
 
       const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
       if (!isAdminCaller) {
-        res.status(403).json({ error: 'Admin access is required to upload files.' });
-        return;
+        if (!options.allowMusicUser) {
+          res.status(403).json({ error: 'Admin access is required to upload files.' });
+          return;
+        }
+        const hasMusicPass = await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
+        if (!hasMusicPass) {
+          res.status(403).json({ error: 'An active 2-month music upload pass (5,000 UGX) is required to upload songs.' });
+          return;
+        }
       }
 
-      const mediaKind = String(req.headers['x-media-kind'] || 'video').toLowerCase();
-      if (mediaKind !== 'video' && mediaKind !== 'image') {
-        res.status(400).json({ error: 'Media kind must be video or image.' });
+      const mediaKind = String(req.headers['x-media-kind'] || (options.allowMusicUser ? 'audio' : 'video')).toLowerCase();
+      if (options.allowMusicUser) {
+        if (mediaKind !== 'audio' && mediaKind !== 'image') {
+          res.status(400).json({ error: 'Music uploads only support audio files and artwork images.' });
+          return;
+        }
+      } else if (mediaKind !== 'video' && mediaKind !== 'image' && mediaKind !== 'audio') {
+        res.status(400).json({ error: 'Media kind must be video, audio, or image.' });
         return;
       }
 
       const rawFilename = String(req.headers['x-file-name'] || 'upload').trim();
       const ext = path.extname(rawFilename).toLowerCase();
-      const allowedExts = mediaKind === 'video' ? ALLOWED_VIDEO_EXTS : ALLOWED_IMAGE_EXTS;
-      const maxBytes = mediaKind === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+      const allowedExts =
+        mediaKind === 'video'
+          ? ALLOWED_VIDEO_EXTS
+          : mediaKind === 'audio'
+          ? ALLOWED_AUDIO_EXTS
+          : ALLOWED_IMAGE_EXTS;
+      const maxBytes =
+        mediaKind === 'video'
+          ? MAX_VIDEO_BYTES
+          : mediaKind === 'audio'
+          ? MAX_AUDIO_BYTES
+          : MAX_IMAGE_BYTES;
 
       if (!allowedExts.has(ext)) {
         res.status(400).json({
           error:
             mediaKind === 'video'
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
+              : mediaKind === 'audio'
+              ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
               : 'Unsupported image format. Use JPG, PNG, or WebP.',
         });
         return;
@@ -1013,6 +1088,8 @@ export async function createServerApp(withFrontend = false) {
               error:
                 mediaKind === 'video'
                   ? 'Video exceeds the 250 MB upload limit.'
+                  : mediaKind === 'audio'
+                  ? 'Audio file exceeds the 100 MB upload limit.'
                   : 'Image exceeds the 15 MB upload limit.',
             });
           }
@@ -1076,6 +1153,14 @@ export async function createServerApp(withFrontend = false) {
         res.status(500).json({ error: message });
       }
     }
+  }
+
+  app.post('/api/admin/upload', async (req: Request, res: Response) => {
+    await handleLocalServerUpload(req, res, { allowMusicUser: false });
+  });
+
+  app.post('/api/music/upload', async (req: Request, res: Response) => {
+    await handleLocalServerUpload(req, res, { allowMusicUser: true });
   });
 
   app.get('/api/admin/storage', async (req: Request, res: Response) => {
@@ -1097,33 +1182,24 @@ export async function createServerApp(withFrontend = false) {
       for (const entry of entries) {
         if (!entry.isFile() || entry.name.startsWith('.')) continue;
         const ext = path.extname(entry.name).toLowerCase();
-        const isVideo = ALLOWED_VIDEO_EXTS.has(ext);
+        const isAudio = entry.name.startsWith('audio-') || (ALLOWED_AUDIO_EXTS.has(ext) && !ALLOWED_VIDEO_EXTS.has(ext));
+        const isVideo = !isAudio && ALLOWED_VIDEO_EXTS.has(ext);
         const isImage = ALLOWED_IMAGE_EXTS.has(ext);
-        if (!isVideo && !isImage) continue;
+        if (!isVideo && !isAudio && !isImage) continue;
 
         const fullPath = path.resolve(UPLOADS_DIR, entry.name);
         if (!fullPath.startsWith(UPLOADS_DIR + path.sep)) continue;
         const stat = await fs.promises.stat(fullPath);
 
-        const contentTypeMap: Record<string, string> = {
-          '.mp4': 'video/mp4',
-          '.webm': 'video/webm',
-          '.mov': 'video/quicktime',
-          '.m4v': 'video/x-m4v',
-          '.ogg': 'video/ogg',
-          '.jpg': 'image/jpeg',
-          '.jpeg': 'image/jpeg',
-          '.png': 'image/png',
-          '.webp': 'image/webp',
-        };
+        const kind: 'video' | 'image' | 'audio' = isAudio ? 'audio' : isVideo ? 'video' : 'image';
 
         files.push({
           id: `server-${entry.name.replace(/[^a-zA-Z0-9_-]+/g, '-')}`,
           name: entry.name,
           path: `/uploads/${entry.name}`,
           url: `/uploads/${entry.name}`,
-          kind: isVideo ? 'video' : 'image',
-          contentType: contentTypeMap[ext] || 'application/octet-stream',
+          kind,
+          contentType: inferContentTypeFromExt(ext, kind),
           sizeBytes: stat.size,
           provider: 'server',
           createdAtMs: stat.mtimeMs,
@@ -1227,16 +1303,12 @@ export async function createServerApp(withFrontend = false) {
 
       if (req.query.download === '1') {
         const fallbackName = path.basename(objectKey);
-        const requested = String(req.query.name || fallbackName)
-          .replace(/[^a-zA-Z0-9._ -]+/g, '')
-          .trim()
-          .slice(0, 80);
-        const downloadName = requested
-          ? requested.endsWith(ext)
-            ? requested
-            : `${requested}${ext}`
-          : fallbackName;
-        res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+        const downloadName = sanitizeDownloadFilename(String(req.query.name || ''), fallbackName, ext);
+        const encodedStar = encodeRfc3986(downloadName);
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${downloadName}"; filename*=UTF-8''${encodedStar}`
+        );
       }
 
       if (!upstream.body) {
@@ -1259,7 +1331,11 @@ export async function createServerApp(withFrontend = false) {
   });
 
   // CORS-safe raw binary upload proxy to Cloudflare R2
-  app.post('/api/admin/r2/upload', async (req: Request, res: Response) => {
+  async function handleR2RawUpload(
+    req: Request,
+    res: Response,
+    options: { allowMusicUser: boolean }
+  ) {
     try {
       const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
@@ -1268,8 +1344,15 @@ export async function createServerApp(withFrontend = false) {
       }
       const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
       if (!isAdminCaller) {
-        res.status(403).json({ error: 'Admin access is required to upload files to R2.' });
-        return;
+        if (!options.allowMusicUser) {
+          res.status(403).json({ error: 'Admin access is required to upload files to R2.' });
+          return;
+        }
+        const hasMusicPass = await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
+        if (!hasMusicPass) {
+          res.status(403).json({ error: 'An active 2-month music upload pass (5,000 UGX) is required to upload songs.' });
+          return;
+        }
       }
 
       const config = getR2Config();
@@ -1281,29 +1364,51 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const mediaKind = String(req.headers['x-media-kind'] || 'video').toLowerCase();
-      if (mediaKind !== 'video' && mediaKind !== 'image') {
-        res.status(400).json({ error: 'Media kind must be video or image.' });
+      const mediaKind = String(req.headers['x-media-kind'] || (options.allowMusicUser ? 'audio' : 'video')).toLowerCase();
+      if (options.allowMusicUser) {
+        if (mediaKind !== 'audio' && mediaKind !== 'image') {
+          res.status(400).json({ error: 'Music uploads only support audio files and artwork images.' });
+          return;
+        }
+      } else if (mediaKind !== 'video' && mediaKind !== 'image' && mediaKind !== 'audio') {
+        res.status(400).json({ error: 'Media kind must be video, audio, or image.' });
         return;
       }
 
       const rawFilename = String(req.headers['x-file-name'] || 'upload').trim();
       const ext = path.extname(rawFilename).toLowerCase();
-      const allowedExts = mediaKind === 'video' ? ALLOWED_VIDEO_EXTS : ALLOWED_IMAGE_EXTS;
-      const maxBytes = mediaKind === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+      const allowedExts =
+        mediaKind === 'video'
+          ? ALLOWED_VIDEO_EXTS
+          : mediaKind === 'audio'
+          ? ALLOWED_AUDIO_EXTS
+          : ALLOWED_IMAGE_EXTS;
+      const maxBytes =
+        mediaKind === 'video'
+          ? MAX_VIDEO_BYTES
+          : mediaKind === 'audio'
+          ? MAX_AUDIO_BYTES
+          : MAX_IMAGE_BYTES;
 
       if (!allowedExts.has(ext)) {
         res.status(400).json({
           error:
             mediaKind === 'video'
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
+              : mediaKind === 'audio'
+              ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
               : 'Unsupported image format. Use JPG, PNG, or WebP.',
         });
         return;
       }
 
       const requestedKey = String(req.headers['x-r2-key'] || '').trim();
-      const folder = mediaKind === 'video' ? 'media/videos' : 'media/posters';
+      const folder =
+        mediaKind === 'video'
+          ? 'media/videos'
+          : mediaKind === 'audio'
+          ? 'media/audio'
+          : 'media/posters';
       const baseSlug = path
         .basename(rawFilename, ext)
         .toLowerCase()
@@ -1333,6 +1438,8 @@ export async function createServerApp(withFrontend = false) {
               error:
                 mediaKind === 'video'
                   ? 'Video exceeds the 250 MB proxy upload limit. Enable CORS on your R2 bucket for direct multi-gigabyte uploads.'
+                  : mediaKind === 'audio'
+                  ? 'Audio file exceeds the 100 MB proxy upload limit.'
                   : 'Image exceeds the 15 MB upload limit.',
             });
           }
@@ -1354,8 +1461,9 @@ export async function createServerApp(withFrontend = false) {
 
         try {
           const bodyBuffer = Buffer.concat(chunks);
+          const typedKind = mediaKind as 'video' | 'image' | 'audio';
           const contentType =
-            String(req.headers['content-type'] || '').trim() || inferContentTypeFromExt(ext);
+            String(req.headers['content-type'] || '').trim() || inferContentTypeFromExt(ext, typedKind);
           const payloadHash = sha256Hex(bodyBuffer);
 
           const signed = buildR2SignedHeaders({
@@ -1401,6 +1509,14 @@ export async function createServerApp(withFrontend = false) {
         res.status(500).json({ error: message });
       }
     }
+  }
+
+  app.post('/api/admin/r2/upload', async (req: Request, res: Response) => {
+    await handleR2RawUpload(req, res, { allowMusicUser: false });
+  });
+
+  app.post('/api/music/r2/upload', async (req: Request, res: Response) => {
+    await handleR2RawUpload(req, res, { allowMusicUser: true });
   });
 
   app.use(express.json());
@@ -1587,7 +1703,11 @@ export async function createServerApp(withFrontend = false) {
     });
   });
 
-  app.post('/api/admin/r2/presign', async (req: Request, res: Response) => {
+  async function handleR2Presign(
+    req: Request,
+    res: Response,
+    options: { allowMusicUser: boolean }
+  ) {
     try {
       const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
@@ -1596,8 +1716,15 @@ export async function createServerApp(withFrontend = false) {
       }
       const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
       if (!isAdminCaller) {
-        res.status(403).json({ error: 'Admin access is required to upload to R2.' });
-        return;
+        if (!options.allowMusicUser) {
+          res.status(403).json({ error: 'Admin access is required to upload to R2.' });
+          return;
+        }
+        const hasMusicPass = await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
+        if (!hasMusicPass) {
+          res.status(403).json({ error: 'An active 2-month music upload pass (5,000 UGX) is required to upload songs.' });
+          return;
+        }
       }
 
       const config = getR2Config();
@@ -1615,25 +1742,42 @@ export async function createServerApp(withFrontend = false) {
         contentType?: unknown;
       };
       const rawFilename = String(body.filename || 'upload').trim();
-      const mediaKind = String(body.kind || 'video').toLowerCase();
-      if (mediaKind !== 'video' && mediaKind !== 'image') {
-        res.status(400).json({ error: 'Media kind must be video or image.' });
+      const mediaKind = String(body.kind || (options.allowMusicUser ? 'audio' : 'video')).toLowerCase();
+      if (options.allowMusicUser) {
+        if (mediaKind !== 'audio' && mediaKind !== 'image') {
+          res.status(400).json({ error: 'Music uploads only support audio files and artwork images.' });
+          return;
+        }
+      } else if (mediaKind !== 'video' && mediaKind !== 'image' && mediaKind !== 'audio') {
+        res.status(400).json({ error: 'Media kind must be video, audio, or image.' });
         return;
       }
 
       const ext = path.extname(rawFilename).toLowerCase();
-      const allowedExts = mediaKind === 'video' ? ALLOWED_VIDEO_EXTS : ALLOWED_IMAGE_EXTS;
+      const allowedExts =
+        mediaKind === 'video'
+          ? ALLOWED_VIDEO_EXTS
+          : mediaKind === 'audio'
+          ? ALLOWED_AUDIO_EXTS
+          : ALLOWED_IMAGE_EXTS;
       if (!allowedExts.has(ext)) {
         res.status(400).json({
           error:
             mediaKind === 'video'
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
+              : mediaKind === 'audio'
+              ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
               : 'Unsupported image format. Use JPG, PNG, or WebP.',
         });
         return;
       }
 
-      const folder = mediaKind === 'video' ? 'media/videos' : 'media/posters';
+      const folder =
+        mediaKind === 'video'
+          ? 'media/videos'
+          : mediaKind === 'audio'
+          ? 'media/audio'
+          : 'media/posters';
       const baseSlug = path
         .basename(rawFilename, ext)
         .toLowerCase()
@@ -1641,9 +1785,10 @@ export async function createServerApp(withFrontend = false) {
         .replace(/^-+|-+$/g, '')
         .slice(0, 60) || mediaKind;
       const objectKey = `${folder}/${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${baseSlug}${ext}`;
+      const typedKind = mediaKind as 'video' | 'image' | 'audio';
       const contentType =
         (typeof body.contentType === 'string' && body.contentType.trim()) ||
-        inferContentTypeFromExt(ext);
+        inferContentTypeFromExt(ext, typedKind);
 
       const uploadUrl = createR2PresignedPutUrl(config, objectKey, 900);
       res.json({
@@ -1656,6 +1801,37 @@ export async function createServerApp(withFrontend = false) {
       const message = err instanceof Error ? err.message : 'Failed to presign R2 upload.';
       res.status(500).json({ error: message });
     }
+  }
+
+  app.post('/api/admin/r2/presign', async (req: Request, res: Response) => {
+    await handleR2Presign(req, res, { allowMusicUser: false });
+  });
+
+  app.get('/api/music/r2/status', async (req: Request, res: Response) => {
+    const authResult = await verifyFirebaseToken(req);
+    if (!authResult) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+    const hasMusicPass = isAdminCaller
+      ? true
+      : await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
+    if (!hasMusicPass) {
+      res.status(403).json({ error: 'Music upload pass required.' });
+      return;
+    }
+    const config = getR2Config();
+    res.json({
+      configured: Boolean(config),
+      bucket: config?.bucket ?? null,
+      hasPublicUrl: Boolean(config?.publicUrl),
+      publicUrl: config?.publicUrl ?? null,
+    });
+  });
+
+  app.post('/api/music/r2/presign', async (req: Request, res: Response) => {
+    await handleR2Presign(req, res, { allowMusicUser: true });
   });
 
   app.get('/api/admin/r2/objects', async (req: Request, res: Response) => {
@@ -1701,7 +1877,7 @@ export async function createServerApp(withFrontend = false) {
         name: string;
         path: string;
         url: string;
-        kind: 'video' | 'image';
+        kind: 'video' | 'image' | 'audio';
         contentType: string;
         sizeBytes: number;
         provider: 'r2';
@@ -1719,18 +1895,20 @@ export async function createServerApp(withFrontend = false) {
         const sizeStr = /<Size>(\d+)<\/Size>/.exec(block)?.[1] || '0';
         const modStr = /<LastModified>([\s\S]*?)<\/LastModified>/.exec(block)?.[1] || '';
         const ext = path.extname(validKey).toLowerCase();
-        const isVideo = ALLOWED_VIDEO_EXTS.has(ext);
+        const isAudio = validKey.startsWith('media/audio/') || (ALLOWED_AUDIO_EXTS.has(ext) && !ALLOWED_VIDEO_EXTS.has(ext));
+        const isVideo = !isAudio && ALLOWED_VIDEO_EXTS.has(ext);
         const isImage = ALLOWED_IMAGE_EXTS.has(ext);
-        if (!isVideo && !isImage) continue;
+        if (!isVideo && !isAudio && !isImage) continue;
 
+        const kind: 'video' | 'image' | 'audio' = isAudio ? 'audio' : isVideo ? 'video' : 'image';
         const parsedMs = modStr ? Date.parse(modStr) : Date.now();
         files.push({
           id: `r2-${validKey.replace(/[^a-zA-Z0-9_-]+/g, '-')}`.slice(0, 120),
           name: path.basename(validKey),
           path: validKey,
           url: resolveR2AssetUrl(config, validKey),
-          kind: isVideo ? 'video' : 'image',
-          contentType: inferContentTypeFromExt(ext),
+          kind,
+          contentType: inferContentTypeFromExt(ext, kind),
           sizeBytes: Number(sizeStr) || 0,
           provider: 'r2',
           createdAtMs: Number.isFinite(parsedMs) ? parsedMs : Date.now(),

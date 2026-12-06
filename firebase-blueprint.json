@@ -25,7 +25,7 @@
         "type": {
           "type": "string",
           "description": "Media category.",
-          "enum": ["movie", "series", "live-tv"]
+          "enum": ["movie", "series", "live-tv", "music"]
         },
         "genre": {
           "type": "string",
@@ -65,9 +65,20 @@
           "type": "array",
           "description": "Optional list of episodes for series entries, including optional per-episode streamUrl and downloadUrl."
         },
+        "artist": {
+          "type": "string",
+          "description": "Performing artist name for music tracks.",
+          "maxLength": 120
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the admin or user who uploaded the track.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "streamUrl": {
           "type": "string",
-          "description": "Optional stream, embed, or uploaded video URL for watching.",
+          "description": "Optional stream, embed, or uploaded media URL for watching or listening.",
           "maxLength": 1000
         },
         "downloadUrl": {
@@ -138,7 +149,7 @@
         "activePlanId": {
           "type": "string",
           "description": "Current pass tier identifier.",
-          "enum": ["none", "30-mins", "per-movie", "all-movies", "1-day", "3-days", "1-week", "1-month"]
+          "enum": ["none", "30-mins", "per-movie", "all-movies", "music-upload", "1-day", "3-days", "1-week", "1-month"]
         },
         "activePlanLabel": {
           "type": "string",
@@ -148,6 +159,10 @@
         "passExpiresAtMs": {
           "type": "integer",
           "description": "Unix epoch millisecond expiry for timed 30-minute watch passes (0 if none)."
+        },
+        "musicUploadExpiresAtMs": {
+          "type": "integer",
+          "description": "Unix epoch millisecond expiry for the 2-month user music upload pass (0 if none)."
         },
         "unlockedMovies": {
           "type": "array",
@@ -215,7 +230,7 @@
         "planId": {
           "type": "string",
           "description": "Uganda pass tier.",
-          "enum": ["30-mins", "per-movie", "all-movies", "1-day", "3-days", "1-week", "1-month"]
+          "enum": ["30-mins", "per-movie", "all-movies", "music-upload", "1-day", "3-days", "1-week", "1-month"]
         },
         "planLabel": {
           "type": "string",
@@ -318,6 +333,10 @@
         "allMoviesUgx": {
           "type": "integer",
           "description": "All Movies unlimited pass price in Ugandan Shillings."
+        },
+        "musicUploadUgx": {
+          "type": "integer",
+          "description": "2-month user music upload pass price in Ugandan Shillings."
         },
         "updatedBy": {
           "type": "string",
@@ -579,7 +598,7 @@
         "kind": {
           "type": "string",
           "description": "Media asset category.",
-          "enum": ["video", "image"]
+          "enum": ["video", "image", "audio"]
         },
         "contentType": {
           "type": "string",

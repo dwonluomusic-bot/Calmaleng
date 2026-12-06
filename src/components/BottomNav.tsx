@@ -1,7 +1,7 @@
-import { Home, Film, Tv, Radio, UserCircle2 } from 'lucide-react';
+import { Home, Film, Tv, Radio, Music, UserCircle2 } from 'lucide-react';
 import type { PublicNavigationId, PublicNavigationStyle } from '../data/siteAppearance';
 
-export type NavTab = 'home' | 'movies' | 'series' | 'live-tv' | 'login';
+export type NavTab = 'home' | 'movies' | 'series' | 'live-tv' | 'music' | 'login';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -23,6 +23,7 @@ export function BottomNav({
     { id: 'movies', labelKey: 'movies', icon: Film },
     { id: 'series', labelKey: 'series', icon: Tv },
     { id: 'live-tv', labelKey: 'liveTv', icon: Radio },
+    { id: 'music', labelKey: 'music', icon: Music },
     { id: 'login', labelKey: 'login', icon: UserCircle2 },
   ];
 
@@ -36,9 +37,9 @@ export function BottomNav({
       }`}
     >
       <div
-        className={`mx-auto grid grid-cols-5 ${
+        className={`mx-auto grid grid-cols-6 ${
           navigationStyle === 'floating'
-            ? 'mb-2 h-[58px] max-w-lg rounded-full border border-foreground/10 bg-background/95 px-2 shadow-2xl'
+            ? 'mb-2 h-[58px] max-w-xl rounded-full border border-foreground/10 bg-background/95 px-2 shadow-2xl'
             : 'h-[54px] w-full max-w-3xl'
         }`}
       >

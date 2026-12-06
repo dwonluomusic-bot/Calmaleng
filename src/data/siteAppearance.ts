@@ -1,4 +1,4 @@
-export type PublicNavigationId = 'home' | 'movies' | 'series' | 'liveTv' | 'login';
+export type PublicNavigationId = 'home' | 'movies' | 'series' | 'liveTv' | 'music' | 'login';
 export type PublicNavigationStyle = 'bar' | 'floating';
 export type SiteFontStyle = 'cinematic' | 'editorial' | 'system';
 
@@ -14,6 +14,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     movies: 'Movies',
     series: 'Series',
     liveTv: 'Live TV',
+    music: 'Music',
     login: 'Login',
   },
   navigationStyle: 'bar',

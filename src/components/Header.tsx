@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, X, Check, User, Shield } from 'lucide-react';
+import { Search, X, Check, User, Shield, Upload } from 'lucide-react';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 
 interface HeaderProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onLogoClick: () => void;
+  onUploadClick: () => void;
   onSubscribeClick: () => void;
   onLoginClick: () => void;
   onAdminClick: () => void;
@@ -18,6 +19,7 @@ export function Header({
   searchQuery,
   onSearchChange,
   onLogoClick,
+  onUploadClick,
   onSubscribeClick,
   onLoginClick,
   onAdminClick,
@@ -75,6 +77,17 @@ export function Header({
 
         {/* Primary Action Controls */}
         <div className="order-2 ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onUploadClick}
+            aria-label="Upload Song"
+            title="Upload Song (Audio Only)"
+            className="h-10 sm:h-11 px-3 sm:px-3.5 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] hover:border-[#00e2a1]/60 text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+          >
+            <Upload className="w-3.5 h-3.5 text-[#00e2a1]" aria-hidden="true" />
+            <span>Upload</span>
+          </button>
+
           {isAdmin ? (
             <button
               type="button"

@@ -49,16 +49,23 @@ function isBootstrappedAdminEmail(email?: string | null): boolean {
   );
 }
 
-export type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies';
+export type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies' | 'music-upload';
 export type LegacyUgandaPlanId = '1-day' | '3-days' | '1-week' | '1-month';
 
 export const DEFAULT_UGANDA_PRICES: Record<UgandaPlanId, number> = {
   '30-mins': 1000,
   'per-movie': 15000,
   'all-movies': 50000,
+  'music-upload': 5000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
+
+export function calculateTwoMonthExpiryMs(fromMs = Date.now()): number {
+  const expiry = new Date(fromMs);
+  expiry.setMonth(expiry.getMonth() + 2);
+  return expiry.getTime();
+}
 
 export function formatUgandaPlanLabel(
   planId: UgandaPlanId,
@@ -71,6 +78,7 @@ export function formatUgandaPlanLabel(
       ? `Per Movie (${movieTitle.trim().slice(0, 36)})`
       : 'Per Movie',
     'all-movies': 'All Movies',
+    'music-upload': 'Music Upload (2 Months)',
   };
   return `${titleMap[planId]} · ${prices[planId].toLocaleString()} UGX`.slice(0, 80);
 }
@@ -133,6 +141,7 @@ export interface UserProfile {
   activePlanId: 'none' | UgandaPlanId | LegacyUgandaPlanId;
   activePlanLabel: string;
   passExpiresAtMs?: number;
+  musicUploadExpiresAtMs?: number;
   unlockedMovies?: string[];
   watchlist: string[];
   downloads: string[];
@@ -160,7 +169,7 @@ export interface StorageAssetRecord {
   name: string;
   path: string;
   url: string;
-  kind: 'video' | 'image';
+  kind: 'video' | 'image' | 'audio';
   contentType: string;
   sizeBytes: number;
   provider: 'firebase' | 'r2' | 'server';
@@ -202,13 +211,22 @@ export function subscribeToCatalog(
           id: String(data.id ?? d.id),
           title: String(data.title ?? ''),
           year: Number(data.year ?? 2026),
-          type: data.type === 'series' ? 'series' : data.type === 'live-tv' ? 'live-tv' : 'movie',
+          type:
+            data.type === 'series'
+              ? 'series'
+              : data.type === 'live-tv'
+              ? 'live-tv'
+              : data.type === 'music'
+              ? 'music'
+              : 'movie',
           genre: String(data.genre ?? 'Action'),
           duration: String(data.duration ?? '1h 30m'),
           rating: String(data.rating ?? 'PG-13'),
           poster: String(data.poster ?? ''),
           cast: Array.isArray(data.cast) ? data.cast.map(String) : [],
           synopsis: String(data.synopsis ?? ''),
+          artist: typeof data.artist === 'string' ? data.artist : undefined,
+          uploadedBy: typeof data.uploadedBy === 'string' ? data.uploadedBy : undefined,
           streamUrl: typeof data.streamUrl === 'string' ? sanitizeMediaUrl(data.streamUrl) : undefined,
           downloadUrl:
             typeof data.downloadUrl === 'string' ? sanitizeMediaUrl(data.downloadUrl) : undefined,
@@ -394,7 +412,12 @@ export async function activateUgandaSubscription(
   const rawMovieId = options?.movieId?.trim() || '';
   const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
   const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
-  const expiresAtMs = planId === '30-mins' ? Date.now() + 30 * 60 * 1000 : 0;
+  const expiresAtMs =
+    planId === '30-mins'
+      ? Date.now() + 30 * 60 * 1000
+      : planId === 'music-upload'
+      ? calculateTwoMonthExpiryMs()
+      : 0;
 
   try {
     const subscriptionRef = doc(db, 'subscriptions', subId);
@@ -425,10 +448,18 @@ export async function activateUgandaSubscription(
           subDoc.movieId = safeMovieId;
           if (safeMovieTitle) subDoc.movieTitle = safeMovieTitle;
         }
-        if (planId === '30-mins') {
+        if (planId === '30-mins' || planId === 'music-upload') {
           subDoc.expiresAtMs = expiresAtMs;
         }
         transaction.set(subscriptionRef, subDoc);
+      }
+
+      if (planId === 'music-upload') {
+        transaction.update(userRef, {
+          musicUploadExpiresAtMs: expiresAtMs,
+          updatedAt: serverTimestamp(),
+        });
+        return;
       }
 
       const nextUnlocked =
@@ -605,7 +636,13 @@ export async function upsertCatalogItem(
   item: Omit<CatalogItem, 'id'> & { id?: string },
   isEdit: boolean
 ) {
-  const id = isEdit && item.id ? sanitizeId(item.id) : sanitizeId(item.title);
+  const isMusic = item.type === 'music';
+  const id =
+    isEdit && item.id
+      ? sanitizeId(item.id)
+      : isMusic
+      ? sanitizeId(`music-${Date.now().toString(36)}-${item.title.slice(0, 40)}`)
+      : sanitizeId(item.title);
   const path = `catalog/${id}`;
   const docRef = doc(db, 'catalog', id);
 
@@ -613,9 +650,16 @@ export async function upsertCatalogItem(
   const safeDownloadUrl = sanitizeMediaUrl(item.downloadUrl);
 
   const payload: Record<string, unknown> = {
-    title: item.title.trim().toUpperCase().slice(0, 120),
+    title: isMusic ? item.title.trim().slice(0, 120) : item.title.trim().toUpperCase().slice(0, 120),
     year: Math.min(2100, Math.max(1900, Math.round(item.year))),
-    type: item.type === 'series' ? 'series' : item.type === 'live-tv' ? 'live-tv' : 'movie',
+    type:
+      item.type === 'series'
+        ? 'series'
+        : item.type === 'live-tv'
+        ? 'live-tv'
+        : isMusic
+        ? 'music'
+        : 'movie',
     genre: item.genre.trim().slice(0, 40),
     duration: item.duration.trim().slice(0, 40),
     rating: item.rating.trim().slice(0, 20),
@@ -629,6 +673,16 @@ export async function upsertCatalogItem(
     downloadUrl: safeDownloadUrl,
     updatedAt: serverTimestamp(),
   };
+
+  if (isMusic) {
+    const cleanArtist = (item.artist || item.cast[0] || 'Artist').trim().slice(0, 120);
+    payload.artist = cleanArtist;
+    if (item.uploadedBy) {
+      payload.uploadedBy = item.uploadedBy;
+    } else if (auth.currentUser?.uid) {
+      payload.uploadedBy = auth.currentUser.uid;
+    }
+  }
 
   if (item.type === 'series' && item.episodes) {
     payload.episodes = item.episodes.slice(0, 50).map((ep, idx) => ({
@@ -654,6 +708,54 @@ export async function upsertCatalogItem(
     }
   } catch (error) {
     handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function createMusicCatalogItem(input: {
+  artist: string;
+  title: string;
+  audioUrl: string;
+  artworkUrl: string;
+  year: number;
+  uploadedBy: string;
+}): Promise<string> {
+  const cleanTitle = input.title.trim().slice(0, 120);
+  const cleanArtist = input.artist.trim().slice(0, 120);
+  if (!cleanArtist) throw new Error('Enter the artist name.');
+  if (!cleanTitle) throw new Error('Enter the song title.');
+
+  const safeAudioUrl = validateAudioUrlInput(input.audioUrl);
+  const safeArtworkUrl = sanitizeMediaUrl(input.artworkUrl);
+  if (!safeArtworkUrl) {
+    throw new Error('Provide artwork (upload an image or paste an artwork link).');
+  }
+
+  const safeYear = Math.min(2100, Math.max(1900, Math.round(Number(input.year) || new Date().getFullYear())));
+  const id = sanitizeId(`music-${Date.now().toString(36)}-${cleanTitle.slice(0, 36)}`);
+  const path = `catalog/${id}`;
+
+  try {
+    await setDoc(doc(db, 'catalog', id), {
+      id,
+      title: cleanTitle,
+      artist: cleanArtist,
+      uploadedBy: input.uploadedBy,
+      year: safeYear,
+      type: 'music',
+      genre: 'Music',
+      duration: 'Audio',
+      rating: 'FREE',
+      poster: safeArtworkUrl.slice(0, 500),
+      cast: [cleanArtist.slice(0, 80)],
+      synopsis: `${cleanTitle} by ${cleanArtist} (${safeYear})`.slice(0, 1000),
+      streamUrl: safeAudioUrl,
+      downloadUrl: safeAudioUrl,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
@@ -764,7 +866,12 @@ export async function adminGrantUserPass(
     const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
     const planLabel = formatUgandaPlanLabel(planId, prices, safeMovieTitle);
     const subId = sanitizeId(`admin-grant-${targetUser.uid.slice(0, 8)}-${Date.now()}`);
-    const expiresAtMs = planId === '30-mins' ? Date.now() + 30 * 60 * 1000 : 0;
+    const expiresAtMs =
+      planId === '30-mins'
+        ? Date.now() + 30 * 60 * 1000
+        : planId === 'music-upload'
+        ? calculateTwoMonthExpiryMs()
+        : 0;
     const existingUnlocked = Array.isArray(targetUser.unlockedMovies)
       ? targetUser.unlockedMovies.filter(
           (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
@@ -790,20 +897,27 @@ export async function adminGrantUserPass(
       subPayload.movieId = safeMovieId;
       if (safeMovieTitle) subPayload.movieTitle = safeMovieTitle;
     }
-    if (planId === '30-mins') {
+    if (planId === '30-mins' || planId === 'music-upload') {
       subPayload.expiresAtMs = expiresAtMs;
     }
 
     const batch = writeBatch(db);
     batch.set(doc(db, 'subscriptions', subId), subPayload);
-    batch.update(doc(db, 'users', targetUser.uid), {
-      isSubscribed: true,
-      activePlanId: planId,
-      activePlanLabel: planLabel,
-      passExpiresAtMs: expiresAtMs,
-      unlockedMovies: nextUnlocked,
-      updatedAt: serverTimestamp(),
-    });
+    if (planId === 'music-upload') {
+      batch.update(doc(db, 'users', targetUser.uid), {
+        musicUploadExpiresAtMs: expiresAtMs,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(doc(db, 'users', targetUser.uid), {
+        isSubscribed: true,
+        activePlanId: planId,
+        activePlanLabel: planLabel,
+        passExpiresAtMs: expiresAtMs,
+        unlockedMovies: nextUnlocked,
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -821,21 +935,33 @@ export async function adminUpdateSubscriptionStatus(
       status,
       updatedAt: serverTimestamp(),
     });
-    const userPatch: Record<string, unknown> = {
-      isSubscribed: status === 'active',
-      activePlanId: status === 'active' ? sub.planId : 'none',
-      activePlanLabel: status === 'active' ? sub.planLabel : '',
-      updatedAt: serverTimestamp(),
-    };
-    if (status !== 'active') {
-      userPatch.passExpiresAtMs = 0;
-    } else if (sub.planId === '30-mins') {
-      userPatch.passExpiresAtMs =
-        typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
-          ? sub.expiresAtMs
-          : Date.now() + 30 * 60 * 1000;
+    if (sub.planId === 'music-upload') {
+      batch.update(doc(db, 'users', sub.userId), {
+        musicUploadExpiresAtMs:
+          status === 'active'
+            ? typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
+              ? sub.expiresAtMs
+              : calculateTwoMonthExpiryMs()
+            : 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const userPatch: Record<string, unknown> = {
+        isSubscribed: status === 'active',
+        activePlanId: status === 'active' ? sub.planId : 'none',
+        activePlanLabel: status === 'active' ? sub.planLabel : '',
+        updatedAt: serverTimestamp(),
+      };
+      if (status !== 'active') {
+        userPatch.passExpiresAtMs = 0;
+      } else if (sub.planId === '30-mins') {
+        userPatch.passExpiresAtMs =
+          typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
+            ? sub.expiresAtMs
+            : Date.now() + 30 * 60 * 1000;
+      }
+      batch.update(doc(db, 'users', sub.userId), userPatch);
     }
-    batch.update(doc(db, 'users', sub.userId), userPatch);
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -872,6 +998,7 @@ export function subscribeToPricing(
         '30-mins': parsePrice(data.thirtyMinsUgx, DEFAULT_UGANDA_PRICES['30-mins']),
         'per-movie': parsePrice(data.perMovieUgx, DEFAULT_UGANDA_PRICES['per-movie']),
         'all-movies': parsePrice(data.allMoviesUgx, DEFAULT_UGANDA_PRICES['all-movies']),
+        'music-upload': parsePrice(data.musicUploadUgx, DEFAULT_UGANDA_PRICES['music-upload']),
       });
     },
     (error) => {
@@ -892,6 +1019,7 @@ export async function adminUpdatePricing(
     thirtyMinsUgx: validate(prices['30-mins']),
     perMovieUgx: validate(prices['per-movie']),
     allMoviesUgx: validate(prices['all-movies']),
+    musicUploadUgx: validate(prices['music-upload']),
     updatedBy: adminUid,
     updatedAt: serverTimestamp(),
   };
@@ -1078,17 +1206,39 @@ export async function savePesapalCredentials(
 }
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const DISALLOWED_VIDEO_FOR_MUSIC = ['.mp4', '.webm', '.mov', '.m4v', '.avi', '.mkv', '.wmv', '.flv', '.m3u8'];
 const MAX_CLOUD_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB
 const MAX_SERVER_VIDEO_BYTES = 250 * 1024 * 1024; // 250 MB
+const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
+
+export function validateAudioUrlInput(rawUrl: string): string {
+  const safe = sanitizeMediaUrl(rawUrl);
+  if (!safe) {
+    throw new Error('Provide a valid audio link (https://..., /uploads/..., or /api/media/r2/...) or upload a song file.');
+  }
+  const cleanPath = safe.split('?')[0].split('#')[0].toLowerCase();
+  if (DISALLOWED_VIDEO_FOR_MUSIC.some((ext) => cleanPath.endsWith(ext))) {
+    throw new Error('Music is audio-only. Video links (.mp4, .mov, .webm, etc.) are not allowed.');
+  }
+  if (
+    cleanPath.includes('youtube.com/') ||
+    cleanPath.includes('youtu.be/') ||
+    cleanPath.includes('vimeo.com/')
+  ) {
+    throw new Error('Music is audio-only. Paste a direct audio file link (.mp3, .wav, .m4a, .aac, .ogg, .flac) or upload an audio file.');
+  }
+  return safe;
+}
 
 function getFileExtension(filename: string): string {
   const idx = filename.lastIndexOf('.');
   return idx >= 0 ? filename.slice(idx).toLowerCase() : '';
 }
 
-function inferContentType(file: File, kind: 'video' | 'image', ext: string): string {
+function inferContentType(file: File, kind: 'video' | 'image' | 'audio', ext: string): string {
   if (file.type) return file.type.slice(0, 120);
   if (kind === 'video') {
     const videoMimeMap: Record<string, string> = {
@@ -1099,6 +1249,17 @@ function inferContentType(file: File, kind: 'video' | 'image', ext: string): str
       '.ogg': 'video/ogg',
     };
     return videoMimeMap[ext] || 'video/mp4';
+  }
+  if (kind === 'audio') {
+    const audioMimeMap: Record<string, string> = {
+      '.mp3': 'audio/mpeg',
+      '.wav': 'audio/wav',
+      '.aac': 'audio/aac',
+      '.m4a': 'audio/mp4',
+      '.ogg': 'audio/ogg',
+      '.flac': 'audio/flac',
+    };
+    return audioMimeMap[ext] || 'audio/mpeg';
   }
   const imageMimeMap: Record<string, string> = {
     '.jpg': 'image/jpeg',
@@ -1114,7 +1275,7 @@ async function indexStorageAsset(params: {
   name: string;
   path: string;
   url: string;
-  kind: 'video' | 'image';
+  kind: 'video' | 'image' | 'audio';
   contentType: string;
   sizeBytes: number;
   provider: 'firebase' | 'r2' | 'server';
@@ -1201,14 +1362,15 @@ export async function fetchR2Status(): Promise<R2Status> {
 
 function uploadViaR2Proxy(
   file: File,
-  kind: 'video' | 'image',
+  kind: 'video' | 'image' | 'audio',
   objectKey: string,
   idToken: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  endpoint = '/api/admin/r2/upload'
 ): Promise<{ url: string; key: string; size: number }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/admin/r2/upload', true);
+    xhr.open('POST', endpoint, true);
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     xhr.setRequestHeader('X-Firebase-Id-Token', idToken);
     xhr.setRequestHeader('X-File-Name', file.name);
@@ -1255,13 +1417,17 @@ function uploadViaR2Proxy(
 
 async function uploadToR2(
   file: File,
-  kind: 'video' | 'image',
+  kind: 'video' | 'image' | 'audio',
   contentType: string,
   idToken: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  endpoints: { presign: string; proxy: string } = {
+    presign: '/api/admin/r2/presign',
+    proxy: '/api/admin/r2/upload',
+  }
 ): Promise<{ url: string; key: string; size: number }> {
   const presignRes = await fetchAdminApiWithRetry(
-    '/api/admin/r2/presign',
+    endpoints.presign,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1271,7 +1437,7 @@ async function uploadToR2(
         contentType,
       }),
     },
-    'You must be logged in as admin to upload files.'
+    'You must be logged in to upload files.'
   );
 
   const presignData = (await presignRes.json()) as {
@@ -1321,13 +1487,14 @@ async function uploadToR2(
     };
   } catch (directErr) {
     const msg = directErr instanceof Error ? directErr.message : '';
-    const maxProxy = kind === 'video' ? MAX_SERVER_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    const maxProxy =
+      kind === 'video' ? MAX_SERVER_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
     if (msg === 'CORS_OR_NETWORK' && file.size <= maxProxy) {
-      return uploadViaR2Proxy(file, kind, presignData.objectKey, idToken, onProgress);
+      return uploadViaR2Proxy(file, kind, presignData.objectKey, idToken, onProgress, endpoints.proxy);
     }
     if (msg === 'CORS_OR_NETWORK') {
       throw new Error(
-        'Direct browser upload to Cloudflare R2 was blocked by bucket CORS policy, and the file exceeds the 250 MB proxy limit. Add this app origin to your R2 bucket CORS settings.'
+        'Direct browser upload to Cloudflare R2 was blocked by bucket CORS policy, and the file exceeds the proxy upload limit.'
       );
     }
     throw directErr;
@@ -1336,13 +1503,14 @@ async function uploadToR2(
 
 function uploadViaServerEndpoint(
   file: File,
-  kind: 'video' | 'image',
+  kind: 'video' | 'image' | 'audio',
   idToken: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  endpoint = '/api/admin/upload'
 ): Promise<{ url: string; filename: string; size: number }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/admin/upload', true);
+    xhr.open('POST', endpoint, true);
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     xhr.setRequestHeader('X-Firebase-Id-Token', idToken);
     xhr.setRequestHeader('X-File-Name', file.name);
@@ -1388,7 +1556,7 @@ function uploadViaServerEndpoint(
 
 export async function uploadAdminMediaFile(
   file: File,
-  kind: 'video' | 'image',
+  kind: 'video' | 'image' | 'audio',
   onProgress?: (percent: number) => void,
   options?: {
     preferredProvider?: 'auto' | 'r2' | 'firebase';
@@ -1398,16 +1566,20 @@ export async function uploadAdminMediaFile(
   const user = await getAuthenticatedUser('You must be logged in as admin to upload files.');
 
   const ext = getFileExtension(file.name);
-  const allowedExts = kind === 'video' ? VIDEO_EXTENSIONS : IMAGE_EXTENSIONS;
+  const allowedExts =
+    kind === 'video' ? VIDEO_EXTENSIONS : kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
   if (!allowedExts.has(ext)) {
     throw new Error(
       kind === 'video'
         ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
+        : kind === 'audio'
+        ? 'Unsupported audio format. Music is audio-only (MP3, WAV, AAC, M4A, OGG, or FLAC).'
         : 'Unsupported image format. Use JPG, PNG, or WebP.'
     );
   }
 
-  const maxCloudBytes = kind === 'video' ? MAX_CLOUD_VIDEO_BYTES : MAX_IMAGE_BYTES;
+  const maxCloudBytes =
+    kind === 'video' ? MAX_CLOUD_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
   if (file.size <= 0) {
     throw new Error('Selected file is empty.');
   }
@@ -1415,6 +1587,8 @@ export async function uploadAdminMediaFile(
     throw new Error(
       kind === 'video'
         ? 'Video exceeds the 1 GB cloud upload limit.'
+        : kind === 'audio'
+        ? 'Audio file exceeds the 100 MB upload limit.'
         : 'Poster image exceeds the 15 MB upload limit.'
     );
   }
@@ -1422,7 +1596,8 @@ export async function uploadAdminMediaFile(
   const safeBase = sanitizeId(file.name.replace(/\.[^.]+$/, '')).slice(0, 60);
   const timestamp = Date.now();
   const assetId = sanitizeId(`${kind}-${timestamp}-${safeBase}`);
-  const folder = kind === 'video' ? 'media/videos' : 'media/posters';
+  const folder =
+    kind === 'video' ? 'media/videos' : kind === 'audio' ? 'media/audio' : 'media/posters';
   const objectPath = `${folder}/${timestamp}-${safeBase}${ext}`;
   const contentType = inferContentType(file, kind, ext);
 
@@ -1508,11 +1683,12 @@ export async function uploadAdminMediaFile(
       message.toLowerCase().includes('cors') ||
       message.toLowerCase().includes('network');
 
-    const maxFallbackBytes = kind === 'video' ? MAX_SERVER_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    const maxFallbackBytes =
+      kind === 'video' ? MAX_SERVER_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
     if (!isBucketOrPermError || file.size > maxFallbackBytes) {
       if (file.size > maxFallbackBytes) {
         throw new Error(
-          'Firebase Cloud Storage rejected the upload (check Storage rules in Firebase Console) and the file exceeds the 250 MB local fallback limit.'
+          'Firebase Cloud Storage rejected the upload (check Storage rules in Firebase Console) and the file exceeds the local fallback limit.'
         );
       }
       throw new Error(message || 'Firebase Cloud Storage upload failed.');
@@ -1534,6 +1710,163 @@ export async function uploadAdminMediaFile(
     options?.onFallback?.(
       'Firebase Storage bucket rules are not enabled yet in Firebase Console; stored on local server storage as fallback.'
     );
+    return fallbackResult.url;
+  }
+}
+
+async function fetchMusicR2Status(): Promise<R2Status> {
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  if (!user) {
+    return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
+  }
+  try {
+    const res = await fetchAdminApiWithRetry(
+      '/api/music/r2/status',
+      {},
+      'Log in before uploading songs.'
+    );
+    if (!res.ok) {
+      return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
+    }
+    return (await res.json()) as R2Status;
+  } catch {
+    return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
+  }
+}
+
+export async function uploadMusicMediaFile(
+  file: File,
+  kind: 'audio' | 'image',
+  onProgress?: (percent: number) => void,
+  options?: {
+    isAdmin?: boolean;
+    onFallback?: (notice: string) => void;
+  }
+): Promise<string> {
+  const user = await getAuthenticatedUser('You must log in before uploading songs.');
+
+  const ext = getFileExtension(file.name);
+  if (kind === 'audio' && file.type.startsWith('video/') && !AUDIO_EXTENSIONS.has(ext)) {
+    throw new Error('Music is audio-only. Video files are not allowed.');
+  }
+
+  const allowedExts = kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
+  if (!allowedExts.has(ext)) {
+    throw new Error(
+      kind === 'audio'
+        ? 'Music is audio-only. Upload MP3, WAV, AAC, M4A, OGG, or FLAC.'
+        : 'Unsupported artwork image. Upload JPG, PNG, or WebP.'
+    );
+  }
+
+  const maxBytes = kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+  if (file.size <= 0) {
+    throw new Error('Selected file is empty.');
+  }
+  if (file.size > maxBytes) {
+    throw new Error(
+      kind === 'audio'
+        ? 'Song file exceeds the 100 MB upload limit.'
+        : 'Artwork image exceeds the 15 MB upload limit.'
+    );
+  }
+
+  const safeBase = sanitizeId(file.name.replace(/\.[^.]+$/, '')).slice(0, 60);
+  const timestamp = Date.now();
+  const assetId = sanitizeId(`music-${kind}-${timestamp}-${safeBase}`);
+  const folder = kind === 'audio' ? 'media/audio' : 'media/posters';
+  const objectPath = `${folder}/${timestamp}-${safeBase}${ext}`;
+  const contentType = inferContentType(file, kind, ext);
+
+  const r2Status = await fetchMusicR2Status();
+  if (r2Status.configured) {
+    const idToken = await user.getIdToken();
+    const r2Uploaded = await uploadToR2(file, kind, contentType, idToken, onProgress, {
+      presign: '/api/music/r2/presign',
+      proxy: '/api/music/r2/upload',
+    });
+    if (options?.isAdmin) {
+      await indexStorageAsset({
+        id: assetId,
+        name: file.name,
+        path: r2Uploaded.key,
+        url: r2Uploaded.url,
+        kind,
+        contentType,
+        sizeBytes: r2Uploaded.size,
+        provider: 'r2',
+        uploadedBy: user.uid,
+      });
+    }
+    return r2Uploaded.url;
+  }
+
+  try {
+    const storageRef = ref(storage, objectPath);
+    const url = await new Promise<string>((resolve, reject) => {
+      const task = uploadBytesResumable(storageRef, file, { contentType });
+      task.on(
+        'state_changed',
+        (snapshot) => {
+          if (snapshot.totalBytes > 0 && onProgress) {
+            const pct = Math.min(
+              99,
+              Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
+            );
+            onProgress(pct);
+          }
+        },
+        (err) => reject(err),
+        async () => {
+          try {
+            const downloadUrl = await getDownloadURL(task.snapshot.ref);
+            resolve(downloadUrl);
+          } catch (urlErr) {
+            reject(urlErr);
+          }
+        }
+      );
+    });
+
+    if (options?.isAdmin) {
+      await indexStorageAsset({
+        id: assetId,
+        name: file.name,
+        path: objectPath,
+        url,
+        kind,
+        contentType,
+        sizeBytes: file.size,
+        provider: 'firebase',
+        uploadedBy: user.uid,
+      });
+    }
+    onProgress?.(100);
+    return url;
+  } catch {
+    const idToken = await user.getIdToken();
+    const fallbackResult = await uploadViaServerEndpoint(
+      file,
+      kind,
+      idToken,
+      onProgress,
+      '/api/music/upload'
+    );
+    if (options?.isAdmin) {
+      await indexStorageAsset({
+        id: assetId,
+        name: file.name,
+        path: fallbackResult.url,
+        url: fallbackResult.url,
+        kind,
+        contentType,
+        sizeBytes: fallbackResult.size,
+        provider: 'server',
+        uploadedBy: user.uid,
+      });
+    }
+    options?.onFallback?.('Stored on server media storage.');
     return fallbackResult.url;
   }
 }
@@ -1561,7 +1894,7 @@ export function subscribeToStorageAssets(
           name: String(data.name ?? 'file'),
           path: String(data.path ?? ''),
           url: String(data.url ?? ''),
-          kind: data.kind === 'image' ? 'image' : 'video',
+          kind: data.kind === 'image' ? 'image' : data.kind === 'audio' ? 'audio' : 'video',
           contentType: String(data.contentType ?? 'application/octet-stream'),
           sizeBytes: Number(data.sizeBytes ?? 0),
           provider,
@@ -1598,7 +1931,7 @@ export async function fetchR2StorageObjects(): Promise<StorageAssetRecord[]> {
         name: string;
         path: string;
         url: string;
-        kind: 'video' | 'image';
+        kind: 'video' | 'image' | 'audio';
         contentType: string;
         sizeBytes: number;
         provider: 'r2';
@@ -1630,7 +1963,7 @@ export async function fetchServerStorageFiles(): Promise<StorageAssetRecord[]> {
       name: string;
       path: string;
       url: string;
-      kind: 'video' | 'image';
+      kind: 'video' | 'image' | 'audio';
       contentType: string;
       sizeBytes: number;
       provider: 'server';
@@ -1644,8 +1977,9 @@ export async function fetchServerStorageFiles(): Promise<StorageAssetRecord[]> {
 }
 
 export async function listFirebaseStorageObjects(): Promise<StorageAssetRecord[]> {
-  const folders: Array<{ path: string; kind: 'video' | 'image' }> = [
+  const folders: Array<{ path: string; kind: 'video' | 'image' | 'audio' }> = [
     { path: 'media/videos', kind: 'video' },
+    { path: 'media/audio', kind: 'audio' },
     { path: 'media/posters', kind: 'image' },
   ];
 
@@ -1670,7 +2004,11 @@ export async function listFirebaseStorageObjects(): Promise<StorageAssetRecord[]
               kind: folder.kind,
               contentType:
                 meta.contentType ||
-                (folder.kind === 'video' ? 'video/mp4' : 'image/jpeg'),
+                (folder.kind === 'video'
+                  ? 'video/mp4'
+                  : folder.kind === 'audio'
+                  ? 'audio/mpeg'
+                  : 'image/jpeg'),
               sizeBytes: Number(meta.size || 0),
               provider: 'firebase',
               createdAtMs: Number.isFinite(createdMs) ? createdMs : Date.now(),

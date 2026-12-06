@@ -18,6 +18,7 @@ import {
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
   DEFAULT_UGANDA_PRICES,
+  deleteCatalogItem,
   ensureUserProfile,
   StorageAssetRecord,
   SubscriptionRecord,
@@ -43,6 +44,7 @@ import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
 import { SplashAdOverlay } from './components/SplashAdOverlay';
+import { MusicUploadModal } from './components/MusicUploadModal';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewaySetupState,
@@ -60,6 +62,7 @@ export default function App() {
 
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
@@ -69,6 +72,7 @@ export default function App() {
     return !(params.get('payment_order') && params.get('payment_gateway'));
   });
   const [pendingAutoStartDraft, setPendingAutoStartDraft] = useState<AutoStartCheckoutDraft | null>(null);
+  const [preferredSubscribePlan, setPreferredSubscribePlan] = useState<CheckoutPlanId | null>(null);
   const [confirmedCustomReceipt, setConfirmedCustomReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [checkoutTargetMovie, setCheckoutTargetMovie] = useState<{ id: string; title: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -152,6 +156,13 @@ export default function App() {
       }
 
       if (typeof window !== 'undefined') {
+        const pendingUpload = window.sessionStorage.getItem('calmaleng-pending-music-upload');
+        if (pendingUpload) {
+          window.sessionStorage.removeItem('calmaleng-pending-music-upload');
+          setIsAuthOpen(false);
+          setIsUploadOpen(true);
+        }
+
         const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
@@ -170,6 +181,7 @@ export default function App() {
               parsed.planId === '30-mins' ||
               parsed.planId === 'per-movie' ||
               parsed.planId === 'all-movies' ||
+              parsed.planId === 'music-upload' ||
               parsed.planId === 'custom-amount'
             ) {
               draftToStart = {
@@ -322,7 +334,12 @@ export default function App() {
       passExpiresAtMs > nowMs
   );
   const unlockedMovies = userProfile?.unlockedMovies ?? [];
-  const isSubscribed = hasFullCatalogPass || is30MinPassActive || unlockedMovies.length > 0;
+  const musicUploadExpiresAtMs = userProfile?.musicUploadExpiresAtMs ?? 0;
+  const hasMusicUploadPass = Boolean(
+    isAdmin || (musicUploadExpiresAtMs > nowMs)
+  );
+  const isSubscribed =
+    hasFullCatalogPass || is30MinPassActive || unlockedMovies.length > 0 || musicUploadExpiresAtMs > nowMs;
   const activePlanLabel = isAdmin ? 'Admin · Free Access' : userProfile?.activePlanLabel || null;
   const watchlist = userProfile?.watchlist ?? [];
   const downloads = userProfile?.downloads ?? [];
@@ -358,6 +375,8 @@ export default function App() {
     targetMovie?: CatalogItem | { id: string; title: string } | null,
     preferredPlan?: CheckoutPlanId
   ) => {
+    setNowMs(Date.now());
+    setPreferredSubscribePlan(preferredPlan ?? null);
     if (targetMovie && 'id' in targetMovie) {
       setCheckoutTargetMovie({ id: targetMovie.id, title: targetMovie.title });
       if (preferredPlan) {
@@ -441,12 +460,14 @@ export default function App() {
       if (activeTab === 'movies' && item.type !== 'movie') return false;
       if (activeTab === 'series' && item.type !== 'series') return false;
       if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
+      if (activeTab === 'music' && item.type !== 'music') return false;
       if (selectedGenre !== 'All' && item.genre !== selectedGenre) return false;
       if (q) {
         const matchTitle = item.title.toLowerCase().includes(q);
+        const matchArtist = Boolean(item.artist && item.artist.toLowerCase().includes(q));
         const matchGenre = item.genre.toLowerCase().includes(q);
         const matchCast = item.cast.some((c) => c.toLowerCase().includes(q));
-        if (!matchTitle && !matchGenre && !matchCast) return false;
+        if (!matchTitle && !matchArtist && !matchGenre && !matchCast) return false;
       }
       return true;
     });
@@ -458,6 +479,7 @@ export default function App() {
     else if (activeTab === 'movies') parts.push(siteAppearance.navigationLabels.movies || 'Movies');
     else if (activeTab === 'series') parts.push(siteAppearance.navigationLabels.series || 'Series');
     else if (activeTab === 'live-tv') parts.push(siteAppearance.navigationLabels.liveTv || 'Live TV');
+    else if (activeTab === 'music') parts.push(siteAppearance.navigationLabels.music || 'Music');
     if (selectedGenre !== 'All') parts.push(selectedGenre);
     if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
     if (parts.length === 0) return undefined;
@@ -584,6 +606,10 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onLogoClick={handleResetFilters}
+        onUploadClick={() => {
+          setNowMs(Date.now());
+          setIsUploadOpen(true);
+        }}
         onSubscribeClick={() => handleOpenSubscribe()}
         onLoginClick={() => setIsAuthOpen(true)}
         onAdminClick={() => setIsAdminOpen(true)}
@@ -596,6 +622,11 @@ export default function App() {
         items={filteredItems}
         onSelectItem={setSelectedItem}
         onResetFilters={handleResetFilters}
+        onUploadMusic={() => {
+          setNowMs(Date.now());
+          setIsUploadOpen(true);
+        }}
+        isMusicTab={activeTab === 'music'}
         activeLabel={activeLabel}
       />
 
@@ -610,6 +641,7 @@ export default function App() {
       <DetailModal
         item={activeSelectedItem}
         user={currentUser}
+        isAdmin={isAdmin}
         hasFullCatalogPass={hasFullCatalogPass}
         is30MinPassActive={is30MinPassActive}
         passExpiresAtMs={passExpiresAtMs}
@@ -625,10 +657,38 @@ export default function App() {
         onToggleWatchlist={handleToggleWatchlist}
         onDownloadComplete={handleDownloadComplete}
         onRemoveDownload={handleRemoveDownload}
+        onDeleteMusic={async (song) => {
+          await deleteCatalogItem(song.id);
+        }}
         onRequireSubscribe={(movie, preferredPlan) =>
           handleOpenSubscribe(movie ?? activeSelectedItem, preferredPlan)
         }
         onClose={() => setSelectedItem(null)}
+      />
+
+      <MusicUploadModal
+        isOpen={isUploadOpen}
+        user={currentUser}
+        isAdmin={isAdmin}
+        hasMusicUploadPass={hasMusicUploadPass}
+        musicUploadExpiresAtMs={musicUploadExpiresAtMs}
+        uploadPriceUgx={pricing['music-upload']}
+        nowMs={nowMs}
+        onRequireLogin={() => {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem('calmaleng-pending-music-upload', '1');
+          }
+          setIsUploadOpen(false);
+          setIsAuthOpen(true);
+        }}
+        onRequireUploadPass={() => {
+          setIsUploadOpen(false);
+          handleOpenSubscribe(null, 'music-upload');
+        }}
+        onUploaded={() => {
+          setActiveTab('music');
+        }}
+        onClose={() => setIsUploadOpen(false)}
       />
 
       <SubscribeModal
@@ -637,10 +697,13 @@ export default function App() {
         hasFullCatalogPass={hasFullCatalogPass}
         is30MinPassActive={is30MinPassActive}
         passExpiresAtMs={passExpiresAtMs}
+        hasMusicUploadPass={hasMusicUploadPass}
+        musicUploadExpiresAtMs={musicUploadExpiresAtMs}
         unlockedMovies={unlockedMovies}
         nowMs={nowMs}
         catalogItems={catalogItems}
         targetMovie={checkoutTargetMovie}
+        preferredPlan={preferredSubscribePlan}
         user={currentUser}
         activePlanLabel={activePlanLabel}
         prices={pricing}
@@ -688,6 +751,7 @@ export default function App() {
         }}
         onClose={() => {
           setPendingAutoStartDraft(null);
+          setPreferredSubscribePlan(null);
           setIsSubscribeOpen(false);
         }}
       />
@@ -702,6 +766,7 @@ export default function App() {
         onClose={() => {
           if (!currentUser && typeof window !== 'undefined') {
             window.sessionStorage.removeItem('calmaleng-pending-checkout');
+            window.sessionStorage.removeItem('calmaleng-pending-music-upload');
             setPendingAutoStartDraft(null);
           }
           setIsAuthOpen(false);

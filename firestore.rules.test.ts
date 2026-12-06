@@ -15,11 +15,25 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     payload: { id: 'hacked', title: 'Fake' },
   },
   {
-    name: 'Non-Admin Catalog Edit',
+    name: 'Non-Admin Movie Catalog Edit',
     collection: 'catalog',
     operation: 'update',
     expected: 'PERMISSION_DENIED',
-    payload: { title: 'Tampered' },
+    payload: { title: 'Tampered', type: 'movie' },
+  },
+  {
+    name: 'Unpaid User Song Upload Without Active Pass',
+    collection: 'catalog',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'song-unpaid', type: 'music', title: 'Song', artist: 'Artist', uploadedBy: 'uid1' },
+  },
+  {
+    name: 'Music Uploader Movie Type Escalation',
+    collection: 'catalog',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'movie-hack', type: 'movie', title: 'Movie', uploadedBy: 'uid1' },
   },
   {
     name: 'Self-Privilege Escalation on Registration',

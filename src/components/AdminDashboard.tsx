@@ -30,6 +30,7 @@ import {
   Share2,
   Globe,
   Lock,
+  Music,
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
@@ -62,6 +63,7 @@ import {
   uploadAdminMediaFile,
   upsertCatalogItem,
   UserProfile,
+  validateAudioUrlInput,
 } from '../services/firestoreService';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
@@ -154,7 +156,7 @@ export function AdminDashboard({
 
   // Storage File Manager State
   const [storageSearch, setStorageSearch] = useState('');
-  const [storageKindFilter, setStorageKindFilter] = useState<'all' | 'video' | 'image'>('all');
+  const [storageKindFilter, setStorageKindFilter] = useState<'all' | 'video' | 'audio' | 'image'>('all');
   const [discoveredStorage, setDiscoveredStorage] = useState<StorageAssetRecord[]>([]);
   const [isRefreshingStorage, setIsRefreshingStorage] = useState(false);
   const [storageFallbackNotice, setStorageFallbackNotice] = useState<string | null>(null);
@@ -195,6 +197,7 @@ export function AdminDashboard({
     '30-mins': String(prices['30-mins']),
     'per-movie': String(prices['per-movie']),
     'all-movies': String(prices['all-movies']),
+    'music-upload': String(prices['music-upload']),
   });
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
 
@@ -253,6 +256,7 @@ export function AdminDashboard({
       '30-mins': String(prices['30-mins']),
       'per-movie': String(prices['per-movie']),
       'all-movies': String(prices['all-movies']),
+      'music-upload': String(prices['music-upload']),
     });
   }, [prices]);
 
@@ -260,6 +264,7 @@ export function AdminDashboard({
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formTitle, setFormTitle] = useState('');
+  const [formArtist, setFormArtist] = useState('');
   const [formYear, setFormYear] = useState('2026');
   const [formType, setFormType] = useState<MediaType>('movie');
   const [formGenre, setFormGenre] = useState('Action');
@@ -280,6 +285,7 @@ export function AdminDashboard({
     const moviesCount = catalog.filter((c) => c.type === 'movie').length;
     const seriesCount = catalog.filter((c) => c.type === 'series').length;
     const liveTvCount = catalog.filter((c) => c.type === 'live-tv').length;
+    const musicCount = catalog.filter((c) => c.type === 'music').length;
     const activeSubs = subscriptions.filter((s) => s.status === 'active');
     const totalRevenueUgx = subscriptions
       .filter((s) => s.status !== 'revoked')
@@ -290,6 +296,7 @@ export function AdminDashboard({
       moviesCount,
       seriesCount,
       liveTvCount,
+      musicCount,
       activeSubsCount: activeSubs.length,
       totalRevenueUgx,
       subscribedUsersCount,
@@ -301,6 +308,7 @@ export function AdminDashboard({
       { id: '30-mins', label: '30 Mins Watching', price: prices['30-mins'] },
       { id: 'per-movie', label: 'Per Movie', price: prices['per-movie'] },
       { id: 'all-movies', label: 'All Movies', price: prices['all-movies'] },
+      { id: 'music-upload', label: 'Music Upload (2 Months)', price: prices['music-upload'] },
     ];
     return tiers.map((tier) => {
       const matching = subscriptions.filter(
@@ -461,11 +469,13 @@ export function AdminDashboard({
   const storageSummary = useMemo(() => {
     const totalBytes = mergedStorageAssets.reduce((sum, f) => sum + (f.sizeBytes || 0), 0);
     const videosCount = mergedStorageAssets.filter((f) => f.kind === 'video').length;
+    const audioCount = mergedStorageAssets.filter((f) => f.kind === 'audio').length;
     const imagesCount = mergedStorageAssets.filter((f) => f.kind === 'image').length;
     return {
       totalFiles: mergedStorageAssets.length,
       totalBytes,
       videosCount,
+      audioCount,
       imagesCount,
     };
   }, [mergedStorageAssets]);
@@ -493,6 +503,7 @@ export function AdminDashboard({
   const openCreateForm = () => {
     setEditingItem(null);
     setFormTitle('');
+    setFormArtist('');
     setFormYear('2026');
     setFormType('movie');
     setFormGenre('Action');
@@ -511,6 +522,7 @@ export function AdminDashboard({
   const openEditForm = (item: CatalogItem) => {
     setEditingItem(item);
     setFormTitle(item.title);
+    setFormArtist(item.artist ?? (item.type === 'music' ? item.cast[0] ?? '' : ''));
     setFormYear(String(item.year));
     setFormType(item.type);
     setFormGenre(item.genre);
@@ -540,7 +552,7 @@ export function AdminDashboard({
 
   const handleFileUpload = async (
     e: ChangeEvent<HTMLInputElement>,
-    kind: 'video' | 'image',
+    kind: 'video' | 'image' | 'audio',
     target: string,
     onSuccess: (url: string, driveFile?: GoogleDriveFileItem) => void,
     options?: { forceDrive?: boolean }
@@ -549,7 +561,8 @@ export function AdminDashboard({
     e.target.value = '';
     if (!file) return;
 
-    const useDrive = Boolean(options?.forceDrive || uploadBackendChoice === 'drive');
+    const useDrive =
+      kind !== 'audio' && Boolean(options?.forceDrive || uploadBackendChoice === 'drive');
 
     setErrorBanner(null);
     if (useDrive) {
@@ -566,7 +579,7 @@ export function AdminDashboard({
     setUploadStatus({ target, percent: 0 });
     try {
       if (useDrive) {
-        const uploaded = await uploadFileToGoogleDrive(file, kind, (percent) => {
+        const uploaded = await uploadFileToGoogleDrive(file, kind === 'image' ? 'image' : 'video', (percent) => {
           setUploadStatus({ target, percent });
         });
         setDriveFiles((prev) => [uploaded, ...prev.filter((item) => item.id !== uploaded.id)]);
@@ -718,31 +731,71 @@ export function AdminDashboard({
 
   const handleSaveCatalogForm = async (e: FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim() || !formSynopsis.trim()) {
-      setErrorBanner('Title and synopsis are required.');
+    const isMusic = formType === 'music';
+    if (!formTitle.trim()) {
+      setErrorBanner('Title is required.');
       return;
     }
+    if (isMusic && !formArtist.trim()) {
+      setErrorBanner('Artist name is required for music.');
+      return;
+    }
+    if (!isMusic && !formSynopsis.trim()) {
+      setErrorBanner('Synopsis is required.');
+      return;
+    }
+
+    let resolvedStreamUrl = formStreamUrl.trim();
+    let resolvedDownloadUrl = formDownloadUrl.trim();
+    if (isMusic) {
+      try {
+        const candidateAudio = resolvedStreamUrl || resolvedDownloadUrl;
+        const safeAudio = validateAudioUrlInput(candidateAudio);
+        resolvedStreamUrl = safeAudio;
+        resolvedDownloadUrl = safeAudio;
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : 'Music requires an audio-only file or link.');
+        return;
+      }
+    }
+
+    const cleanArtist = formArtist.trim();
+    const castList = isMusic
+      ? cleanArtist
+        ? [cleanArtist]
+        : []
+      : formCast
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
 
     await runAction(editingItem ? 'Updating title...' : 'Adding title...', async () => {
       await upsertCatalogItem(
         {
           id: editingItem?.id,
           title: formTitle,
+          artist: isMusic ? cleanArtist : undefined,
+          uploadedBy: editingItem?.uploadedBy ?? adminUid,
           year: Number(formYear) || 2026,
           type: formType,
-          genre: formGenre || 'Action',
+          genre: isMusic ? formGenre || 'Music' : formGenre || 'Action',
           duration:
             formDuration ||
-            (formType === 'series' ? 'Season 1' : formType === 'live-tv' ? 'Live Stream' : '1h 30m'),
-          rating: formRating || 'PG-13',
+            (formType === 'series'
+              ? 'Season 1'
+              : formType === 'live-tv'
+              ? 'Live Stream'
+              : isMusic
+              ? 'Audio'
+              : '1h 30m'),
+          rating: isMusic ? 'FREE' : formRating || 'PG-13',
           poster: formPoster,
-          cast: formCast
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          synopsis: formSynopsis,
-          streamUrl: formStreamUrl.trim(),
-          downloadUrl: formDownloadUrl.trim(),
+          cast: castList,
+          synopsis:
+            formSynopsis.trim() ||
+            (isMusic ? `${formTitle.trim()} by ${cleanArtist} (${Number(formYear) || 2026})` : ''),
+          streamUrl: resolvedStreamUrl,
+          downloadUrl: resolvedDownloadUrl,
           episodes: formType === 'series' ? formEpisodes : undefined,
         },
         Boolean(editingItem)
@@ -759,6 +812,7 @@ export function AdminDashboard({
       '30-mins': Math.round(Number(priceDrafts['30-mins'])),
       'per-movie': Math.round(Number(priceDrafts['per-movie'])),
       'all-movies': Math.round(Number(priceDrafts['all-movies'])),
+      'music-upload': Math.round(Number(priceDrafts['music-upload'])),
     };
 
     const invalid = (Object.values(parsed) as number[]).some(
@@ -1197,7 +1251,7 @@ export function AdminDashboard({
                     {catalog.length}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
-                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.liveTvCount} live TV
+                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.liveTvCount} live TV · {stats.musicCount} music
                   </p>
                 </div>
 
@@ -1334,7 +1388,7 @@ export function AdminDashboard({
                   )}
 
                   <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
-                    {(['all', 'movie', 'series', 'live-tv'] as const).map((typeOpt) => (
+                    {(['all', 'movie', 'series', 'live-tv', 'music'] as const).map((typeOpt) => (
                       <button
                         key={typeOpt}
                         type="button"
@@ -1351,7 +1405,9 @@ export function AdminDashboard({
                           ? 'Movies'
                           : typeOpt === 'series'
                           ? 'Series'
-                          : 'Live TV'}
+                          : typeOpt === 'live-tv'
+                          ? 'Live TV'
+                          : 'Music'}
                       </button>
                     ))}
                   </div>
@@ -1923,6 +1979,24 @@ export function AdminDashboard({
                     />
                   </label>
 
+                  <label className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                    <Music className="w-3.5 h-3.5 text-[#00e2a1]" />
+                    <span>
+                      {uploadStatus?.target === 'storage-audio'
+                        ? `Uploading Audio ${uploadStatus.percent}%`
+                        : 'Upload Audio'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".mp3,.wav,.aac,.m4a,.ogg,.flac,audio/*"
+                      className="sr-only"
+                      disabled={Boolean(uploadStatus)}
+                      onChange={(e) =>
+                        void handleFileUpload(e, 'audio', 'storage-audio', () => undefined)
+                      }
+                    />
+                  </label>
+
                   <button
                     type="button"
                     onClick={() => void refreshStorageDiscovery()}
@@ -1949,7 +2023,7 @@ export function AdminDashboard({
                   </div>
 
                   <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
-                    {(['all', 'video', 'image'] as const).map((kindOpt) => (
+                    {(['all', 'video', 'audio', 'image'] as const).map((kindOpt) => (
                       <button
                         key={kindOpt}
                         type="button"
@@ -1960,7 +2034,13 @@ export function AdminDashboard({
                             : 'text-[#8e98ad] hover:text-white'
                         }`}
                       >
-                        {kindOpt === 'all' ? 'All' : kindOpt === 'video' ? 'Videos' : 'Posters'}
+                        {kindOpt === 'all'
+                          ? 'All'
+                          : kindOpt === 'video'
+                          ? 'Videos'
+                          : kindOpt === 'audio'
+                          ? 'Audio'
+                          : 'Posters'}
                       </button>
                     ))}
                   </div>
@@ -2009,6 +2089,10 @@ export function AdminDashboard({
                             alt={asset.name}
                             className="w-11 h-14 rounded-lg object-cover bg-[#0d131d] border border-[#222d40] shrink-0"
                           />
+                        ) : asset.kind === 'audio' ? (
+                          <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
+                            <Music className="w-5 h-5 text-[#00e2a1]" />
+                          </div>
                         ) : (
                           <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
                             <Film className="w-5 h-5 text-[#fb954d]" />
@@ -2183,12 +2267,22 @@ export function AdminDashboard({
                                 <span className="text-[#6ee7b7] font-medium">
                                   Free (Admin)
                                 </span>
-                              ) : u.isSubscribed ? (
-                                <span className="text-[#6ee7b7] font-medium tabular-nums">
-                                  {u.activePlanLabel || 'Active Pass'}
-                                </span>
                               ) : (
-                                <span className="text-[#6d778a]">No active pass</span>
+                                <div className="space-y-0.5">
+                                  {u.isSubscribed ? (
+                                    <span className="block text-[#6ee7b7] font-medium tabular-nums">
+                                      {u.activePlanLabel || 'Active Pass'}
+                                    </span>
+                                  ) : (
+                                    <span className="block text-[#6d778a]">No watch pass</span>
+                                  )}
+                                  {typeof u.musicUploadExpiresAtMs === 'number' &&
+                                    u.musicUploadExpiresAtMs > Date.now() && (
+                                      <span className="block text-[11px] text-[#00e2a1] font-medium tabular-nums">
+                                        Music Upload · until {new Date(u.musicUploadExpiresAtMs).toLocaleDateString()}
+                                      </span>
+                                    )}
+                                </div>
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
@@ -2211,7 +2305,7 @@ export function AdminDashboard({
                                   }
                                   onChange={(e) => {
                                     const nextPlan = e.target.value as UgandaPlanId | 'none';
-                                    const firstMovie = catalog[0];
+                                    const firstMovie = catalog.find((c) => c.type !== 'music' && c.type !== 'live-tv') ?? catalog[0];
                                     return runAction(`Updating ${u.displayName}'s pass...`, () =>
                                       adminGrantUserPass(
                                         u,
@@ -2234,6 +2328,9 @@ export function AdminDashboard({
                                   </option>
                                   <option value="all-movies">
                                     All Movies ({prices['all-movies'].toLocaleString()} UGX)
+                                  </option>
+                                  <option value="music-upload">
+                                    Music Upload 2 Months ({prices['music-upload'].toLocaleString()} UGX)
                                   </option>
                                 </select>
                               )}
@@ -2445,12 +2542,13 @@ export function AdminDashboard({
                 onSubmit={handleSavePricing}
                 className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {(
                     [
                       { id: '30-mins', label: '30 Mins Watching', hint: '30-min watch pass' },
                       { id: 'per-movie', label: 'Per Movie', hint: 'Single title unlock' },
                       { id: 'all-movies', label: 'All Movies', hint: 'Full catalog unlock' },
+                      { id: 'music-upload', label: 'Music Upload (2 Months)', hint: 'User song upload pass' },
                     ] as const
                   ).map((tier) => (
                     <div
@@ -2500,6 +2598,7 @@ export function AdminDashboard({
                         '30-mins': String(DEFAULT_UGANDA_PRICES['30-mins']),
                         'per-movie': String(DEFAULT_UGANDA_PRICES['per-movie']),
                         'all-movies': String(DEFAULT_UGANDA_PRICES['all-movies']),
+                        'music-upload': String(DEFAULT_UGANDA_PRICES['music-upload']),
                       });
                     }}
                     className="h-11 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
@@ -2991,13 +3090,15 @@ export function AdminDashboard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
-                <label className="block text-xs text-[#9aa5ba] mb-1">Title</label>
+                <label className="block text-xs text-[#9aa5ba] mb-1">
+                  {formType === 'music' ? 'Song title (exact name kept)' : 'Title'}
+                </label>
                 <input
                   type="text"
                   required
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
-                  placeholder="HARD TARGET 3"
+                  placeholder={formType === 'music' ? 'Exact song name' : 'HARD TARGET 3'}
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 />
               </div>
@@ -3006,14 +3107,37 @@ export function AdminDashboard({
                 <label className="block text-xs text-[#9aa5ba] mb-1">Type</label>
                 <select
                   value={formType}
-                  onChange={(e) => setFormType(e.target.value as MediaType)}
+                  onChange={(e) => {
+                    const next = e.target.value as MediaType;
+                    setFormType(next);
+                    if (next === 'music') {
+                      if (!formGenre || formGenre === 'Action') setFormGenre('Music');
+                      if (!formDuration || formDuration === '1h 45m') setFormDuration('Audio');
+                      if (!formRating || formRating === 'PG-13') setFormRating('FREE');
+                    }
+                  }}
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 >
                   <option value="movie">Movie</option>
                   <option value="series">Series</option>
                   <option value="live-tv">Live TV</option>
+                  <option value="music">Music (Audio Only)</option>
                 </select>
               </div>
+
+              {formType === 'music' && (
+                <div>
+                  <label className="block text-xs text-[#9aa5ba] mb-1">Artist name</label>
+                  <input
+                    type="text"
+                    required
+                    value={formArtist}
+                    onChange={(e) => setFormArtist(e.target.value)}
+                    placeholder="Artist name"
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs text-[#9aa5ba] mb-1">Year</label>
@@ -3134,89 +3258,58 @@ export function AdminDashboard({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
                     <Link2 className="w-3.5 h-3.5 text-[#fb954d]" />
-                    <span>Watch / Stream Link (External URL, Drive, or Upload)</span>
+                    <span>
+                      {formType === 'music'
+                        ? 'Song Audio Link or Upload (Audio Only)'
+                        : 'Watch / Stream Link (External URL, Drive, or Upload)'}
+                    </span>
                   </label>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openDrivePicker('video', 'Select Stream Video from Google Drive', (file) => {
-                          setFormStreamUrl(file.streamUrl);
-                          if (!formDownloadUrl.trim()) {
-                            setFormDownloadUrl(file.downloadUrl);
-                          }
-                        })
-                      }
-                      className="h-8 px-3 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] border border-[#2a3b57] text-[11px] font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      <span>From Drive</span>
-                    </button>
+                    {formType !== 'music' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDrivePicker('video', 'Select Stream Video from Google Drive', (file) => {
+                            setFormStreamUrl(file.streamUrl);
+                            if (!formDownloadUrl.trim()) {
+                              setFormDownloadUrl(file.downloadUrl);
+                            }
+                          })
+                        }
+                        className="h-8 px-3 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] border border-[#2a3b57] text-[11px] font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>From Drive</span>
+                      </button>
+                    )}
                     <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
                       <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
                       <span>
                         {uploadStatus?.target === 'stream'
                           ? `Uploading ${uploadStatus.percent}%`
+                          : formType === 'music'
+                          ? 'Upload Audio'
                           : 'Upload Video'}
                       </span>
                       <input
                         type="file"
-                        accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
-                        className="sr-only"
-                        onChange={(e) =>
-                          void handleFileUpload(e, 'video', 'stream', (url, driveFile) => {
-                            setFormStreamUrl(url);
-                            if (!formDownloadUrl.trim()) {
-                              setFormDownloadUrl(driveFile ? driveFile.downloadUrl : url);
-                            }
-                          })
+                        accept={
+                          formType === 'music'
+                            ? '.mp3,.wav,.aac,.m4a,.ogg,.flac,audio/*'
+                            : 'video/mp4,video/webm,video/quicktime,video/ogg,.m4v'
                         }
-                      />
-                    </label>
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  value={formStreamUrl}
-                  onChange={(e) => setFormStreamUrl(e.target.value)}
-                  placeholder="https://... (YouTube, Google Drive, MP4, stream URL) or /uploads/..."
-                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
-                />
-              </div>
-
-              <div className="sm:col-span-2 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
-                    <Link2 className="w-3.5 h-3.5 text-[#6ee7b7]" />
-                    <span>Direct Download Link (File URL, Drive, or Upload)</span>
-                  </label>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openDrivePicker('video', 'Select Download File from Google Drive', (file) =>
-                          setFormDownloadUrl(file.downloadUrl)
-                        )
-                      }
-                      className="h-8 px-3 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] border border-[#2a3b57] text-[11px] font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      <span>From Drive</span>
-                    </button>
-                    <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                      <Upload className="w-3.5 h-3.5 text-[#6ee7b7]" />
-                      <span>
-                        {uploadStatus?.target === 'download'
-                          ? `Uploading ${uploadStatus.percent}%`
-                          : 'Upload Direct File'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
                         className="sr-only"
                         onChange={(e) =>
-                          void handleFileUpload(e, 'video', 'download', (url) =>
-                            setFormDownloadUrl(url)
+                          void handleFileUpload(
+                            e,
+                            formType === 'music' ? 'audio' : 'video',
+                            'stream',
+                            (url, driveFile) => {
+                              setFormStreamUrl(url);
+                              if (!formDownloadUrl.trim() || formType === 'music') {
+                                setFormDownloadUrl(driveFile ? driveFile.downloadUrl : url);
+                              }
+                            }
                           )
                         }
                       />
@@ -3225,18 +3318,79 @@ export function AdminDashboard({
                 </div>
                 <input
                   type="text"
-                  value={formDownloadUrl}
-                  onChange={(e) => setFormDownloadUrl(e.target.value)}
-                  placeholder="https://.../movie.mp4 or https://drive.google.com/..."
+                  value={formStreamUrl}
+                  onChange={(e) => {
+                    setFormStreamUrl(e.target.value);
+                    if (formType === 'music') {
+                      setFormDownloadUrl(e.target.value);
+                    }
+                  }}
+                  placeholder={
+                    formType === 'music'
+                      ? 'https://.../song.mp3 or upload audio above'
+                      : 'https://... (YouTube, Google Drive, MP4, stream URL) or /uploads/...'
+                  }
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
               </div>
 
+              {formType !== 'music' && (
+                <div className="sm:col-span-2 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                      <span>Direct Download Link (File URL, Drive, or Upload)</span>
+                    </label>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDrivePicker('video', 'Select Download File from Google Drive', (file) =>
+                            setFormDownloadUrl(file.downloadUrl)
+                          )
+                        }
+                        className="h-8 px-3 rounded-lg bg-[#131d2d] hover:bg-[#1b293f] border border-[#2a3b57] text-[11px] font-medium text-[#6ee7b7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>From Drive</span>
+                      </button>
+                      <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                        <Upload className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                        <span>
+                          {uploadStatus?.target === 'download'
+                            ? `Uploading ${uploadStatus.percent}%`
+                            : 'Upload Direct File'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                          className="sr-only"
+                          onChange={(e) =>
+                            void handleFileUpload(e, 'video', 'download', (url) =>
+                              setFormDownloadUrl(url)
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={formDownloadUrl}
+                    onChange={(e) => setFormDownloadUrl(e.target.value)}
+                    placeholder="https://.../movie.mp4 or https://drive.google.com/..."
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                  />
+                </div>
+              )}
+
               <div className="sm:col-span-2">
-                <label className="block text-xs text-[#9aa5ba] mb-1">Synopsis</label>
+                <label className="block text-xs text-[#9aa5ba] mb-1">
+                  Synopsis{formType === 'music' ? ' (optional)' : ''}
+                </label>
                 <textarea
                   rows={3}
-                  required
+                  required={formType !== 'music'}
                   value={formSynopsis}
                   onChange={(e) => setFormSynopsis(e.target.value)}
                   className="w-full p-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
