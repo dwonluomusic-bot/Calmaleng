@@ -65,7 +65,7 @@ export function PWAInstallButton({
         <button
           type="button"
           onClick={() => void handleInstallAction()}
-          aria-label="Download wanluomovies app"
+          aria-label="Download WANLUOMOVIES app"
           title="Download App for Android, Tablet & iPhone"
           className="hidden sm:inline-flex h-11 px-3.5 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#00e2a1]/50 text-white text-sm font-semibold whitespace-nowrap shrink-0 items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
         >
@@ -80,12 +80,12 @@ export function PWAInstallButton({
             <div className="flex min-w-0 items-center gap-2.5">
               <img
                 src="/pwa-192x192.png"
-                alt="wanluomovies app icon"
+                alt="WANLUOMOVIES app icon"
                 className="h-9 w-9 shrink-0 rounded-lg border border-white/15 object-cover"
               />
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-white">
-                  Install wanluomovies App
+                  Install WANLUOMOVIES App
                 </p>
                 <p className="truncate text-[11px] text-[#8e98ad]">
                   Android phone, tablet &amp; iPhone
@@ -121,12 +121,12 @@ export function PWAInstallButton({
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/pwa-192x192.png"
-              alt="wanluomovies app icon"
+              alt="WANLUOMOVIES app icon"
               className="w-10 h-10 rounded-xl border border-white/10 shrink-0 object-cover"
             />
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white truncate">
-                Download wanluomovies App
+                Download WANLUOMOVIES App
               </p>
               <p className="text-[11px] text-[#8e98ad] truncate">
                 Install on Android phone, tablet, or iPhone
@@ -160,7 +160,7 @@ export function PWAInstallButton({
               <div className="flex items-center gap-3">
                 <img
                   src="/pwa-192x192.png"
-                  alt="wanluomovies icon"
+                  alt="WANLUOMOVIES icon"
                   className="w-11 h-11 rounded-xl border border-white/15 shrink-0 object-cover"
                 />
                 <div>
@@ -168,7 +168,7 @@ export function PWAInstallButton({
                     id="pwa-install-guide-title"
                     className="font-display text-lg font-bold text-white"
                   >
-                    Download wanluomovies App
+                    Download WANLUOMOVIES App
                   </h3>
                   <p className="text-xs text-[#8e98ad]">
                     Runs full-screen on Android, Tablet &amp; iPhone
@@ -230,7 +230,7 @@ export function PWAInstallButton({
                     1
                   </span>
                   <span>
-                    Open <strong className="text-white">wanluomovies</strong> in <strong className="text-white">Safari</strong> on your iPhone or iPad.
+                    Open <strong className="text-white">WANLUOMOVIES</strong> in <strong className="text-white">Safari</strong> on your iPhone or iPad.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -257,7 +257,7 @@ export function PWAInstallButton({
                     1
                   </span>
                   <span>
-                    Open <strong className="text-white">wanluomovies</strong> in <strong className="text-white">Chrome</strong>, <strong className="text-white">Edge</strong>, or <strong className="text-white">Samsung Internet</strong>.
+                    Open <strong className="text-white">WANLUOMOVIES</strong> in <strong className="text-white">Chrome</strong>, <strong className="text-white">Edge</strong>, or <strong className="text-white">Samsung Internet</strong>.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">

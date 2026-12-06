@@ -50,7 +50,7 @@ export function SplashAdOverlay({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Wanluomovies welcome promotion"
+      aria-label="WANLUOMOVIES welcome promotion"
       onClick={handleDismiss}
       className={`fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-b from-[#006bff] via-[#0059ea] to-[#0045c4] text-white transition-opacity duration-200 motion-reduce:transition-none ${
         isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
@@ -81,15 +81,15 @@ export function SplashAdOverlay({
         {!imageError ? (
           <img
             src={BANNER_SRC}
-            alt="Wanluomovies — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact us: +256783018655 / 0748791234."
+            alt="WANLUOMOVIES — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact us: +256783018655 / 0748791234."
             referrerPolicy="no-referrer"
             onError={() => setImageError(true)}
             className="block h-full w-full object-contain select-none"
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
-              Wanluomovies
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight uppercase text-white">
+              WANLUOMOVIES
             </h2>
             <p className="mt-2 text-base sm:text-lg font-medium text-white/90">
               Your Home of Great Entertainment

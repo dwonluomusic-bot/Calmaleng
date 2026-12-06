@@ -9,14 +9,14 @@ export function FooterBanner() {
 
   return (
     <footer
-      aria-label="Wanluomovies promotional banner"
+      aria-label="WANLUOMOVIES promotional banner"
       className="w-full mt-auto border-t border-white/10 bg-[#070b09] pb-[calc(64px+env(safe-area-inset-bottom))]"
     >
       <div className="w-full h-[8dvh] min-h-[48px] flex items-center justify-center overflow-hidden bg-gradient-to-r from-[#0059ea] via-[#006bff] to-[#0059ea]">
         {!hasImageError ? (
           <img
             src={FOOTER_BANNER_SRC}
-            alt="Wanluomovies — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact us: +256783018655 / 0748791234."
+            alt="WANLUOMOVIES — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact us: +256783018655 / 0748791234."
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
@@ -25,8 +25,8 @@ export function FooterBanner() {
           />
         ) : (
           <div className="mx-auto max-w-6xl px-3 py-1 sm:px-6 text-center text-white flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5">
-            <p className="font-display text-xs sm:text-sm font-extrabold tracking-tight leading-tight">
-              Wanluomovies — Your Home of Great Entertainment
+            <p className="font-display text-xs sm:text-sm font-extrabold tracking-tight leading-tight uppercase">
+              WANLUOMOVIES — Your Home of Great Entertainment
             </p>
             <span className="hidden sm:inline-flex items-center gap-2 text-[11px] font-semibold text-white/95">
               <span className="inline-flex items-center gap-1">

@@ -22,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'wanluomovies — Movies & Series',
-          short_name: 'wanluomovies',
+          name: 'WANLUOMOVIES — Movies & Series',
+          short_name: 'WANLUOMOVIES',
           description: 'Mobile-first movie, series, live TV, and music streaming catalog.',
           theme_color: '#070b09',
           background_color: '#070b09',

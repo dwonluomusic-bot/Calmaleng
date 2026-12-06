@@ -712,7 +712,7 @@ export function SubscribeModal({
                 ? 'Payment Confirmed'
                 : isWaitingForPayment
                 ? 'Waiting for payment'
-                : 'wanluomovies Pass'}
+                : 'WANLUOMOVIES Pass'}
             </h2>
             <p className="mt-1 text-xs text-[#8e98ad]">
               {confirmedReceipt

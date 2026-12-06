@@ -205,7 +205,7 @@ export function AuthModal({
               id="auth-modal-title"
               className="font-display text-xl font-bold text-white"
             >
-              {user ? 'Account' : authMode === 'login' ? 'Log in to wanluomovies' : 'Create Account'}
+              {user ? 'Account' : authMode === 'login' ? 'Log in to WANLUOMOVIES' : 'Create Account'}
             </h2>
             {!user && (
               <p className="text-xs text-[#8e98ad] mt-1">
