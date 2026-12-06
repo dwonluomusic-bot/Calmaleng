@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search, X, Check, User, Shield, Upload } from 'lucide-react';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   searchQuery: string;
@@ -77,6 +78,7 @@ export function Header({
 
         {/* Primary Action Controls */}
         <div className="order-2 ml-auto flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <PWAInstallButton variant="header" />
           <button
             type="button"
             onClick={onUploadClick}

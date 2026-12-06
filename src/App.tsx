@@ -46,6 +46,8 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
 import { SplashAdOverlay } from './components/SplashAdOverlay';
 import { MusicUploadModal } from './components/MusicUploadModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewaySetupState,
@@ -67,6 +69,7 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
+  const [showInstallBanner, setShowInstallBanner] = useState(true);
   const [showSplashAd, setShowSplashAd] = useState(() => {
     if (typeof window === 'undefined') return true;
     const params = new URLSearchParams(window.location.search);
@@ -625,6 +628,13 @@ export default function App() {
         userEmail={currentUser?.email ?? null}
       />
 
+      {showInstallBanner && (
+        <PWAInstallButton
+          variant="banner"
+          onDismiss={() => setShowInstallBanner(false)}
+        />
+      )}
+
       <PosterGrid
         items={filteredItems}
         onSelectItem={setSelectedItem}
@@ -815,9 +825,11 @@ export default function App() {
           onClose={() => setIsAdminOpen(false)}
         />
       )}
+      <OfflineIndicator />
+
       {showSplashAd && (
         <SplashAdOverlay
-          durationSeconds={6}
+          durationSeconds={5}
           onFinish={() => setShowSplashAd(false)}
         />
       )}

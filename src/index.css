@@ -68,7 +68,7 @@
 }
 
 .animate-splash-ad-progress {
-  animation: splash-ad-progress 6s linear forwards;
+  animation: splash-ad-progress 5s linear forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

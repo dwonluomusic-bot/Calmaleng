@@ -15,6 +15,7 @@ import { auth } from '../firebase';
 import { updateUserDisplayName } from '../services/firestoreService';
 import { clearGoogleDriveToken } from '../services/googleDriveService';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -276,6 +277,8 @@ export function AuthModal({
               </div>
             )}
 
+            <PWAInstallButton variant="card" />
+
             <button
               type="button"
               onClick={handleSignOut}
@@ -444,6 +447,8 @@ export function AuthModal({
                 </button>
               </div>
             )}
+
+            <PWAInstallButton variant="card" />
           </div>
         )}
       </div>

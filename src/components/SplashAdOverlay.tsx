@@ -9,7 +9,7 @@ interface SplashAdOverlayProps {
 const BANNER_SRC = '/assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png';
 
 export function SplashAdOverlay({
-  durationSeconds = 6,
+  durationSeconds = 5,
   onFinish,
 }: SplashAdOverlayProps) {
   const [secondsLeft, setSecondsLeft] = useState(durationSeconds);
@@ -100,10 +100,13 @@ export function SplashAdOverlay({
           </div>
         )}
 
-        {/* Bottom 6s Progress Bar */}
+        {/* Bottom 5s Progress Bar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 pb-[env(safe-area-inset-bottom)]">
           <div className="h-1.5 w-full bg-white/25">
-            <div className="h-full w-full origin-left bg-yellow-300 animate-splash-ad-progress" />
+            <div
+              className="h-full w-full origin-left bg-yellow-300 animate-splash-ad-progress"
+              style={{ animationDuration: `${durationSeconds}s` }}
+            />
           </div>
         </div>
       </div>
