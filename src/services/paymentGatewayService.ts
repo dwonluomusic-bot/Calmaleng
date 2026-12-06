@@ -10,7 +10,7 @@ import type {
   PaymentGatewayStatus,
   PresetProviderId,
 } from '../data/paymentGateways';
-import type { UgandaPlanId } from './firestoreService';
+import type { PlanAccessType, UgandaPlanId } from './firestoreService';
 
 export interface PaymentGatewayAdminStatus extends PaymentGatewayStatus {
   validatedAt: Partial<Record<PaymentGatewayId, string>>;
@@ -59,6 +59,8 @@ export interface GatewayPaymentStart {
   orderToken: string;
   planId: CheckoutPlanId;
   planLabel: string;
+  accessType?: PlanAccessType;
+  durationMinutes?: number;
   amountUgx: number;
   totalAmount?: number;
   currency?: string;
@@ -79,6 +81,8 @@ export interface GatewayPaymentStatus {
   currency: string | null;
   planId: CheckoutPlanId | null;
   planLabel: string | null;
+  accessType?: PlanAccessType | null;
+  durationMinutes?: number | null;
   paymentId: string | null;
   completedPaymentIds?: string[];
   isSplitPayment?: boolean;

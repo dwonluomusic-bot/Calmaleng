@@ -148,8 +148,10 @@
         },
         "activePlanId": {
           "type": "string",
-          "description": "Current pass tier identifier.",
-          "enum": ["none", "30-mins", "per-movie", "all-movies", "music-upload", "1-day", "3-days", "1-week", "1-month"]
+          "description": "Current pass tier identifier ('none' or a configured pricing plan ID).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "activePlanLabel": {
           "type": "string",
@@ -229,8 +231,10 @@
         },
         "planId": {
           "type": "string",
-          "description": "Uganda pass tier.",
-          "enum": ["30-mins", "per-movie", "all-movies", "music-upload", "1-day", "3-days", "1-week", "1-month"]
+          "description": "Uganda pass tier identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "planLabel": {
           "type": "string",
@@ -319,24 +323,28 @@
     },
     "PricingSettings": {
       "title": "PricingSettings",
-      "description": "Admin-configurable Uganda UGX pass prices for 30 Mins Watching, Per Movie, and All Movies.",
+      "description": "Admin-configurable Uganda UGX pass pricing plans and optional legacy price fields.",
       "type": "object",
       "properties": {
+        "plans": {
+          "type": "array",
+          "description": "Ordered list of admin-configured Uganda UGX pass plans (up to 20)."
+        },
         "thirtyMinsUgx": {
           "type": "integer",
-          "description": "30 Mins Watching pass price in Ugandan Shillings."
+          "description": "Optional legacy 30 Mins Watching pass price in Ugandan Shillings."
         },
         "perMovieUgx": {
           "type": "integer",
-          "description": "Per Movie unlock price in Ugandan Shillings."
+          "description": "Optional legacy Per Movie unlock price in Ugandan Shillings."
         },
         "allMoviesUgx": {
           "type": "integer",
-          "description": "All Movies unlimited pass price in Ugandan Shillings."
+          "description": "Optional legacy All Movies unlimited pass price in Ugandan Shillings."
         },
         "musicUploadUgx": {
           "type": "integer",
-          "description": "2-month user music upload pass price in Ugandan Shillings."
+          "description": "Optional legacy 2-month user music upload pass price in Ugandan Shillings."
         },
         "updatedBy": {
           "type": "string",
@@ -352,9 +360,6 @@
         }
       },
       "required": [
-        "thirtyMinsUgx",
-        "perMovieUgx",
-        "allMoviesUgx",
         "updatedBy",
         "updatedAt"
       ]

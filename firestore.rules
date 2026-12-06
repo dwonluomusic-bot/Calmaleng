@@ -108,7 +108,7 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.role in ['user', 'admin']
         && data.isSubscribed is bool
-        && data.activePlanId in ['none', '30-mins', 'per-movie', 'all-movies', 'music-upload', '1-day', '3-days', '1-week', '1-month']
+        && isValidId(data.activePlanId)
         && data.activePlanLabel is string && data.activePlanLabel.size() <= 80
         && (!('passExpiresAtMs' in data) || (data.passExpiresAtMs is int && data.passExpiresAtMs >= 0))
         && (!('musicUploadExpiresAtMs' in data) || (data.musicUploadExpiresAtMs is int && data.musicUploadExpiresAtMs >= 0))
@@ -138,7 +138,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.userId)
         && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
-        && data.planId in ['30-mins', 'per-movie', 'all-movies', 'music-upload', '1-day', '3-days', '1-week', '1-month']
+        && isValidId(data.planId) && data.planId != 'none'
         && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 80
         && data.amountUgx is number && data.amountUgx > 0
         && (!('movieId' in data) || (data.movieId is string && data.movieId.size() <= 128))
@@ -158,16 +158,31 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPricingPlanItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'label', 'priceUgx', 'subtitle', 'accessType'])
+        && item.keys().hasOnly(['id', 'label', 'priceUgx', 'subtitle', 'accessType', 'durationMinutes', 'tag'])
+        && isValidId(item.id)
+        && item.label is string && item.label.size() >= 1 && item.label.size() <= 60
+        && item.priceUgx is int && item.priceUgx >= 1
+        && item.subtitle is string && item.subtitle.size() >= 1 && item.subtitle.size() <= 100
+        && item.accessType in ['all-movies', 'per-movie', 'timed', 'music-upload']
+        && (!('durationMinutes' in item) || (item.durationMinutes is int && item.durationMinutes >= 0 && item.durationMinutes <= 5256000))
+        && (!('tag' in item) || (item.tag is string && item.tag.size() <= 24));
+    }
+
     function isValidPricingSettings(data) {
-      return data.keys().hasAll([
-          'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'updatedBy', 'updatedAt'
-        ])
+      return data.keys().hasAll(['updatedBy', 'updatedAt'])
         && data.keys().hasOnly([
-          'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx', 'updatedBy', 'updatedAt'
+          'plans', 'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx', 'updatedBy', 'updatedAt'
         ])
-        && data.thirtyMinsUgx is int && data.thirtyMinsUgx >= 1
-        && data.perMovieUgx is int && data.perMovieUgx >= 1
-        && data.allMoviesUgx is int && data.allMoviesUgx >= 1
+        && (
+          ('plans' in data && data.plans is list && data.plans.size() <= 20 && (data.plans.size() == 0 || isValidPricingPlanItem(data.plans[0]))) ||
+          ('thirtyMinsUgx' in data && 'perMovieUgx' in data && 'allMoviesUgx' in data)
+        )
+        && (!('thirtyMinsUgx' in data) || (data.thirtyMinsUgx is int && data.thirtyMinsUgx >= 1))
+        && (!('perMovieUgx' in data) || (data.perMovieUgx is int && data.perMovieUgx >= 1))
+        && (!('allMoviesUgx' in data) || (data.allMoviesUgx is int && data.allMoviesUgx >= 1))
         && (!('musicUploadUgx' in data) || (data.musicUploadUgx is int && data.musicUploadUgx >= 1))
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
@@ -441,7 +456,7 @@ service cloud.firestore {
               'musicUploadExpiresAtMs', 'unlockedMovies', 'downloads', 'updatedAt'
             ])
             && incoming().role == existing().role
-            && (!('musicUploadExpiresAtMs' in incoming()) || incoming().musicUploadExpiresAtMs <= request.time.toMillis() + 5529600000))
+            && (!('musicUploadExpiresAtMs' in incoming()) || incoming().musicUploadExpiresAtMs <= request.time.toMillis() + 31622400000))
         );
 
       allow delete: if isAdmin() && isValidId(userId);
@@ -522,7 +537,7 @@ service cloud.firestore {
           (settingId == 'pricing'
             && isValidPricingSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx',
+              'plans', 'thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx',
               'oneDayUgx', 'threeDaysUgx', 'oneWeekUgx', 'oneMonthUgx',
               'updatedBy', 'updatedAt'
             ])) ||

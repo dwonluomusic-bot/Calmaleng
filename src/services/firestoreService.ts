@@ -49,10 +49,55 @@ function isBootstrappedAdminEmail(email?: string | null): boolean {
   );
 }
 
-export type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies' | 'music-upload';
+export type PlanAccessType = 'all-movies' | 'per-movie' | 'timed' | 'music-upload';
+
+export interface PricingPlan {
+  id: string;
+  label: string;
+  priceUgx: number;
+  subtitle: string;
+  accessType: PlanAccessType;
+  durationMinutes?: number;
+  tag?: string;
+}
+
+export type UgandaPlanId = string;
 export type LegacyUgandaPlanId = '1-day' | '3-days' | '1-week' | '1-month';
 
-export const DEFAULT_UGANDA_PRICES: Record<UgandaPlanId, number> = {
+export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
+  {
+    id: '30-mins',
+    label: '30 Mins Watching',
+    priceUgx: 1000,
+    subtitle: 'Watch all titles for 30 mins',
+    accessType: 'timed',
+    durationMinutes: 30,
+  },
+  {
+    id: 'per-movie',
+    label: 'Per Movie',
+    priceUgx: 15000,
+    subtitle: 'Watch & download 1 title',
+    accessType: 'per-movie',
+  },
+  {
+    id: 'all-movies',
+    label: 'All Movies',
+    priceUgx: 50000,
+    subtitle: 'Unlimited all titles',
+    accessType: 'all-movies',
+    tag: 'Best value',
+  },
+  {
+    id: 'music-upload',
+    label: 'Music Upload (2 Months)',
+    priceUgx: 5000,
+    subtitle: 'Upload songs for 2 months',
+    accessType: 'music-upload',
+  },
+];
+
+export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
   '30-mins': 1000,
   'per-movie': 15000,
   'all-movies': 50000,
@@ -61,6 +106,39 @@ export const DEFAULT_UGANDA_PRICES: Record<UgandaPlanId, number> = {
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
 
+export function sanitizePricingPlanId(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || `plan-${Date.now().toString(36)}`;
+}
+
+export function pricingPlansToPriceMap(plans: PricingPlan[]): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const plan of plans) {
+    map[plan.id] = plan.priceUgx;
+  }
+  return map;
+}
+
+export function inferPlanAccessType(planId: string, accessType?: PlanAccessType): PlanAccessType {
+  if (
+    accessType === 'all-movies' ||
+    accessType === 'per-movie' ||
+    accessType === 'timed' ||
+    accessType === 'music-upload'
+  ) {
+    return accessType;
+  }
+  if (planId === '30-mins') return 'timed';
+  if (planId === 'per-movie') return 'per-movie';
+  if (planId === 'music-upload') return 'music-upload';
+  return 'all-movies';
+}
+
 export function calculateTwoMonthExpiryMs(fromMs = Date.now()): number {
   const expiry = new Date(fromMs);
   expiry.setMonth(expiry.getMonth() + 2);
@@ -68,11 +146,18 @@ export function calculateTwoMonthExpiryMs(fromMs = Date.now()): number {
 }
 
 export function formatUgandaPlanLabel(
-  planId: UgandaPlanId,
-  prices: Record<UgandaPlanId, number> = DEFAULT_UGANDA_PRICES,
+  planOrId: string | PricingPlan,
+  prices: Record<string, number> = DEFAULT_UGANDA_PRICES,
   movieTitle?: string
 ): string {
-  const titleMap: Record<UgandaPlanId, string> = {
+  if (typeof planOrId === 'object' && planOrId !== null) {
+    const cleanTitle =
+      planOrId.accessType === 'per-movie' && movieTitle?.trim()
+        ? `${planOrId.label} (${movieTitle.trim().slice(0, 32)})`
+        : planOrId.label;
+    return `${cleanTitle} · ${planOrId.priceUgx.toLocaleString()} UGX`.slice(0, 80);
+  }
+  const titleMap: Record<string, string> = {
     '30-mins': '30 Mins Watching',
     'per-movie': movieTitle?.trim()
       ? `Per Movie (${movieTitle.trim().slice(0, 36)})`
@@ -80,7 +165,9 @@ export function formatUgandaPlanLabel(
     'all-movies': 'All Movies',
     'music-upload': 'Music Upload (2 Months)',
   };
-  return `${titleMap[planId]} · ${prices[planId].toLocaleString()} UGX`.slice(0, 80);
+  const label = titleMap[planOrId] || planOrId;
+  const price = prices[planOrId] ?? DEFAULT_UGANDA_PRICES[planOrId] ?? 0;
+  return price > 0 ? `${label} · ${price.toLocaleString()} UGX`.slice(0, 80) : label.slice(0, 80);
 }
 
 export const DEFAULT_PAYMENT_BACKEND_URL = 'https://pay.pesapal.com/v3';
@@ -400,23 +487,38 @@ export async function activateUgandaSubscription(
   planLabel: string,
   amountUgx?: number,
   idempotencyKey?: string,
-  options?: { movieId?: string; movieTitle?: string }
+  options?: {
+    movieId?: string;
+    movieTitle?: string;
+    accessType?: PlanAccessType;
+    durationMinutes?: number;
+  }
 ) {
+  const safePlanId = sanitizePricingPlanId(planId);
+  const accessType = inferPlanAccessType(safePlanId, options?.accessType);
   const subId = idempotencyKey
     ? sanitizeId(idempotencyKey)
     : sanitizeId(`sub-${user.uid.slice(0, 8)}-${Date.now()}`);
   const resolvedAmount =
     typeof amountUgx === 'number' && Number.isFinite(amountUgx) && amountUgx > 0
       ? Math.round(amountUgx * 100) / 100
-      : DEFAULT_UGANDA_PRICES[planId];
+      : DEFAULT_UGANDA_PRICES[safePlanId] ?? 1000;
   const rawMovieId = options?.movieId?.trim() || '';
   const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
   const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
+  const durationMinutes =
+    typeof options?.durationMinutes === 'number' && options.durationMinutes > 0
+      ? Math.round(options.durationMinutes)
+      : safePlanId === '30-mins' || accessType === 'timed'
+      ? 30
+      : 0;
   const expiresAtMs =
-    planId === '30-mins'
-      ? Date.now() + 30 * 60 * 1000
-      : planId === 'music-upload'
-      ? calculateTwoMonthExpiryMs()
+    accessType === 'timed'
+      ? Date.now() + durationMinutes * 60 * 1000
+      : accessType === 'music-upload'
+      ? durationMinutes > 0
+        ? Date.now() + durationMinutes * 60 * 1000
+        : calculateTwoMonthExpiryMs()
       : 0;
 
   try {
@@ -437,24 +539,24 @@ export async function activateUgandaSubscription(
           id: subId,
           userId: user.uid,
           userEmail: (user.email || 'member@calmaleng.net').slice(0, 200),
-          planId,
+          planId: safePlanId,
           planLabel: planLabel.slice(0, 80),
           amountUgx: resolvedAmount,
           status: 'active',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
-        if (planId === 'per-movie' && safeMovieId) {
+        if (accessType === 'per-movie' && safeMovieId) {
           subDoc.movieId = safeMovieId;
           if (safeMovieTitle) subDoc.movieTitle = safeMovieTitle;
         }
-        if (planId === '30-mins' || planId === 'music-upload') {
+        if (accessType === 'timed' || accessType === 'music-upload') {
           subDoc.expiresAtMs = expiresAtMs;
         }
         transaction.set(subscriptionRef, subDoc);
       }
 
-      if (planId === 'music-upload') {
+      if (accessType === 'music-upload') {
         transaction.update(userRef, {
           musicUploadExpiresAtMs: expiresAtMs,
           updatedAt: serverTimestamp(),
@@ -463,21 +565,28 @@ export async function activateUgandaSubscription(
       }
 
       const nextUnlocked =
-        planId === 'per-movie' && safeMovieId
+        accessType === 'per-movie' && safeMovieId
           ? Array.from(new Set([...existingUnlocked, safeMovieId])).slice(0, 200)
           : existingUnlocked;
+      const hasExistingUnlimited =
+        Boolean(userData.isSubscribed) &&
+        Boolean(userData.activePlanId) &&
+        userData.activePlanId !== 'none' &&
+        userData.activePlanId !== 'per-movie' &&
+        userData.activePlanId !== 'music-upload' &&
+        !(typeof userData.passExpiresAtMs === 'number' && userData.passExpiresAtMs > 0);
       const nextActivePlanId =
-        planId === 'per-movie' && userData.activePlanId === 'all-movies' && userData.isSubscribed
-          ? 'all-movies'
-          : planId;
+        accessType === 'per-movie' && hasExistingUnlimited && userData.activePlanId
+          ? userData.activePlanId
+          : safePlanId;
       const nextPlanLabel =
-        nextActivePlanId === 'all-movies' && userData.activePlanId === 'all-movies' && userData.activePlanLabel
+        accessType === 'per-movie' && hasExistingUnlimited && userData.activePlanLabel
           ? userData.activePlanLabel
           : planLabel.slice(0, 80);
       const nextExpiresAtMs =
-        planId === '30-mins'
+        accessType === 'timed'
           ? expiresAtMs
-          : planId === 'all-movies'
+          : accessType === 'all-movies'
           ? 0
           : typeof userData.passExpiresAtMs === 'number' && userData.passExpiresAtMs >= 0
           ? userData.passExpiresAtMs
@@ -840,8 +949,8 @@ export async function adminSetUserRole(
 export async function adminGrantUserPass(
   targetUser: UserProfile,
   planId: UgandaPlanId | 'none',
-  prices: Record<UgandaPlanId, number> = DEFAULT_UGANDA_PRICES,
-  options?: { movieId?: string; movieTitle?: string }
+  pricesOrPlan: Record<string, number> | PricingPlan = DEFAULT_UGANDA_PRICES,
+  options?: { movieId?: string; movieTitle?: string; plan?: PricingPlan }
 ) {
   const path = `users/${targetUser.uid}`;
   try {
@@ -858,19 +967,42 @@ export async function adminGrantUserPass(
       return;
     }
 
-    const amountUgx = prices[planId];
+    const resolvedPlan =
+      options?.plan ??
+      (typeof (pricesOrPlan as PricingPlan).accessType === 'string'
+        ? (pricesOrPlan as PricingPlan)
+        : undefined);
+    const priceMap =
+      resolvedPlan ? { [resolvedPlan.id]: resolvedPlan.priceUgx } : (pricesOrPlan as Record<string, number>);
+    const safePlanId = sanitizePricingPlanId(planId);
+    const accessType = inferPlanAccessType(safePlanId, resolvedPlan?.accessType);
+    const amountUgx =
+      resolvedPlan?.priceUgx ??
+      priceMap[safePlanId] ??
+      DEFAULT_UGANDA_PRICES[safePlanId] ??
+      1000;
     const safeMovieId =
       options?.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(options.movieId.trim())
         ? options.movieId.trim()
         : '';
     const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
-    const planLabel = formatUgandaPlanLabel(planId, prices, safeMovieTitle);
+    const planLabel = resolvedPlan
+      ? formatUgandaPlanLabel(resolvedPlan, priceMap, safeMovieTitle)
+      : formatUgandaPlanLabel(safePlanId, priceMap, safeMovieTitle);
     const subId = sanitizeId(`admin-grant-${targetUser.uid.slice(0, 8)}-${Date.now()}`);
+    const durationMinutes =
+      resolvedPlan?.durationMinutes && resolvedPlan.durationMinutes > 0
+        ? resolvedPlan.durationMinutes
+        : accessType === 'timed'
+        ? 30
+        : 0;
     const expiresAtMs =
-      planId === '30-mins'
-        ? Date.now() + 30 * 60 * 1000
-        : planId === 'music-upload'
-        ? calculateTwoMonthExpiryMs()
+      accessType === 'timed'
+        ? Date.now() + durationMinutes * 60 * 1000
+        : accessType === 'music-upload'
+        ? durationMinutes > 0
+          ? Date.now() + durationMinutes * 60 * 1000
+          : calculateTwoMonthExpiryMs()
         : 0;
     const existingUnlocked = Array.isArray(targetUser.unlockedMovies)
       ? targetUser.unlockedMovies.filter(
@@ -878,7 +1010,7 @@ export async function adminGrantUserPass(
         )
       : [];
     const nextUnlocked =
-      planId === 'per-movie' && safeMovieId
+      accessType === 'per-movie' && safeMovieId
         ? Array.from(new Set([...existingUnlocked, safeMovieId])).slice(0, 200)
         : existingUnlocked;
 
@@ -886,24 +1018,24 @@ export async function adminGrantUserPass(
       id: subId,
       userId: targetUser.uid,
       userEmail: targetUser.email,
-      planId,
+      planId: safePlanId,
       planLabel,
       amountUgx,
       status: 'active',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (planId === 'per-movie' && safeMovieId) {
+    if (accessType === 'per-movie' && safeMovieId) {
       subPayload.movieId = safeMovieId;
       if (safeMovieTitle) subPayload.movieTitle = safeMovieTitle;
     }
-    if (planId === '30-mins' || planId === 'music-upload') {
+    if (accessType === 'timed' || accessType === 'music-upload') {
       subPayload.expiresAtMs = expiresAtMs;
     }
 
     const batch = writeBatch(db);
     batch.set(doc(db, 'subscriptions', subId), subPayload);
-    if (planId === 'music-upload') {
+    if (accessType === 'music-upload') {
       batch.update(doc(db, 'users', targetUser.uid), {
         musicUploadExpiresAtMs: expiresAtMs,
         updatedAt: serverTimestamp(),
@@ -911,7 +1043,7 @@ export async function adminGrantUserPass(
     } else {
       batch.update(doc(db, 'users', targetUser.uid), {
         isSubscribed: true,
-        activePlanId: planId,
+        activePlanId: safePlanId,
         activePlanLabel: planLabel,
         passExpiresAtMs: expiresAtMs,
         unlockedMovies: nextUnlocked,
@@ -935,7 +1067,8 @@ export async function adminUpdateSubscriptionStatus(
       status,
       updatedAt: serverTimestamp(),
     });
-    if (sub.planId === 'music-upload') {
+    const accessType = inferPlanAccessType(sub.planId);
+    if (accessType === 'music-upload') {
       batch.update(doc(db, 'users', sub.userId), {
         musicUploadExpiresAtMs:
           status === 'active'
@@ -954,7 +1087,7 @@ export async function adminUpdateSubscriptionStatus(
       };
       if (status !== 'active') {
         userPatch.passExpiresAtMs = 0;
-      } else if (sub.planId === '30-mins') {
+      } else if (accessType === 'timed' || (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0)) {
         userPatch.passExpiresAtMs =
           typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
             ? sub.expiresAtMs
@@ -977,52 +1110,166 @@ export async function adminDeleteSubscription(subId: string) {
   }
 }
 
-export function subscribeToPricing(
-  onData: (prices: Record<UgandaPlanId, number>) => void,
-  onError?: (err: unknown) => void
-): () => void {
+function normalizePricingPlan(raw: unknown): PricingPlan | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? sanitizePricingPlanId(obj.id) : '';
+  const label = typeof obj.label === 'string' ? obj.label.trim().slice(0, 60) : '';
+  const priceUgx = Math.round(Number(obj.priceUgx));
+  const subtitle = typeof obj.subtitle === 'string' ? obj.subtitle.trim().slice(0, 100) : '';
+  if (!id || !label || !subtitle || !Number.isInteger(priceUgx) || priceUgx < 1) {
+    return null;
+  }
+  const accessType = inferPlanAccessType(
+    id,
+    typeof obj.accessType === 'string' ? (obj.accessType as PlanAccessType) : undefined
+  );
+  const plan: PricingPlan = {
+    id,
+    label,
+    priceUgx,
+    subtitle,
+    accessType,
+  };
+  if (obj.durationMinutes !== undefined) {
+    const mins = Math.round(Number(obj.durationMinutes));
+    if (Number.isInteger(mins) && mins >= 0 && mins <= 5256000) {
+      plan.durationMinutes = mins;
+    }
+  }
+  if (typeof obj.tag === 'string' && obj.tag.trim()) {
+    plan.tag = obj.tag.trim().slice(0, 24);
+  }
+  return plan;
+}
+
+function parsePricingPlansFromDoc(data: Record<string, unknown>): PricingPlan[] {
+  if (Array.isArray(data.plans)) {
+    const seen = new Set<string>();
+    const parsed: PricingPlan[] = [];
+    for (const item of data.plans) {
+      const plan = normalizePricingPlan(item);
+      if (plan && !seen.has(plan.id)) {
+        seen.add(plan.id);
+        parsed.push(plan);
+      }
+    }
+    return parsed.slice(0, 20);
+  }
+
   const parsePrice = (val: unknown, fallback: number): number => {
     const n = Number(val);
     return Number.isInteger(n) && n >= 1 ? n : fallback;
   };
+  return DEFAULT_PRICING_PLANS.map((plan) => {
+    if (plan.id === '30-mins') {
+      return { ...plan, priceUgx: parsePrice(data.thirtyMinsUgx, plan.priceUgx) };
+    }
+    if (plan.id === 'per-movie') {
+      return { ...plan, priceUgx: parsePrice(data.perMovieUgx, plan.priceUgx) };
+    }
+    if (plan.id === 'all-movies') {
+      return { ...plan, priceUgx: parsePrice(data.allMoviesUgx, plan.priceUgx) };
+    }
+    if (plan.id === 'music-upload') {
+      return { ...plan, priceUgx: parsePrice(data.musicUploadUgx, plan.priceUgx) };
+    }
+    return { ...plan };
+  });
+}
 
+export function subscribeToPricingPlans(
+  onData: (plans: PricingPlan[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
   return onSnapshot(
     doc(db, 'settings', 'pricing'),
     (snap) => {
       if (!snap.exists()) {
-        onData({ ...DEFAULT_UGANDA_PRICES });
+        onData(DEFAULT_PRICING_PLANS.map((p) => ({ ...p })));
         return;
       }
-      const data = snap.data();
-      onData({
-        '30-mins': parsePrice(data.thirtyMinsUgx, DEFAULT_UGANDA_PRICES['30-mins']),
-        'per-movie': parsePrice(data.perMovieUgx, DEFAULT_UGANDA_PRICES['per-movie']),
-        'all-movies': parsePrice(data.allMoviesUgx, DEFAULT_UGANDA_PRICES['all-movies']),
-        'music-upload': parsePrice(data.musicUploadUgx, DEFAULT_UGANDA_PRICES['music-upload']),
-      });
+      onData(parsePricingPlansFromDoc(snap.data() as Record<string, unknown>));
     },
     (error) => {
       if (onError) onError(error);
-      else onData({ ...DEFAULT_UGANDA_PRICES });
+      else onData(DEFAULT_PRICING_PLANS.map((p) => ({ ...p })));
     }
   );
 }
 
-export async function adminUpdatePricing(
-  prices: Record<UgandaPlanId, number>,
+export function subscribeToPricing(
+  onData: (prices: Record<string, number>) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  return subscribeToPricingPlans(
+    (plans) => onData(pricingPlansToPriceMap(plans)),
+    onError
+  );
+}
+
+export async function adminSavePricingPlans(
+  plans: PricingPlan[],
   adminUid: string
 ) {
   const path = 'settings/pricing';
-  const validate = (n: number) => Math.max(1, Math.round(n));
+  if (plans.length > 20) {
+    throw new Error('Maximum of 20 pricing plans allowed.');
+  }
 
-  const payload = {
-    thirtyMinsUgx: validate(prices['30-mins']),
-    perMovieUgx: validate(prices['per-movie']),
-    allMoviesUgx: validate(prices['all-movies']),
-    musicUploadUgx: validate(prices['music-upload']),
+  const seen = new Set<string>();
+  const sanitizedPlans: PricingPlan[] = [];
+  for (const raw of plans) {
+    const id = sanitizePricingPlanId(raw.id || raw.label);
+    const label = raw.label.trim().slice(0, 60);
+    const subtitle = raw.subtitle.trim().slice(0, 100);
+    const priceUgx = Math.round(Number(raw.priceUgx));
+    if (!label) {
+      throw new Error('Every price plan must have a name.');
+    }
+    if (!subtitle) {
+      throw new Error(`Enter a short description for "${label}".`);
+    }
+    if (!Number.isInteger(priceUgx) || priceUgx < 1) {
+      throw new Error(`Price for "${label}" must be at least 1 UGX.`);
+    }
+    if (seen.has(id)) {
+      throw new Error(`Duplicate price plan ID "${id}". Choose a distinct name.`);
+    }
+    seen.add(id);
+
+    const accessType = inferPlanAccessType(id, raw.accessType);
+    const nextPlan: PricingPlan = {
+      id,
+      label,
+      priceUgx,
+      subtitle,
+      accessType,
+    };
+    if (raw.durationMinutes !== undefined) {
+      const mins = Math.round(Number(raw.durationMinutes));
+      if (Number.isInteger(mins) && mins >= 0 && mins <= 5256000) {
+        nextPlan.durationMinutes = mins;
+      }
+    }
+    const cleanTag = raw.tag?.trim().slice(0, 24);
+    if (cleanTag) {
+      nextPlan.tag = cleanTag;
+    }
+    sanitizedPlans.push(nextPlan);
+  }
+
+  const payload: Record<string, unknown> = {
+    plans: sanitizedPlans,
     updatedBy: adminUid,
     updatedAt: serverTimestamp(),
   };
+
+  const byId = pricingPlansToPriceMap(sanitizedPlans);
+  if (byId['30-mins'] !== undefined) payload.thirtyMinsUgx = byId['30-mins'];
+  if (byId['per-movie'] !== undefined) payload.perMovieUgx = byId['per-movie'];
+  if (byId['all-movies'] !== undefined) payload.allMoviesUgx = byId['all-movies'];
+  if (byId['music-upload'] !== undefined) payload.musicUploadUgx = byId['music-upload'];
 
   try {
     const pricingRef = doc(db, 'settings', 'pricing');
@@ -1030,6 +1277,25 @@ export async function adminUpdatePricing(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function adminUpdatePricing(
+  prices: Record<string, number>,
+  adminUid: string
+) {
+  const pricingRef = doc(db, 'settings', 'pricing');
+  const existingSnap = await getDoc(pricingRef);
+  const currentPlans = existingSnap.exists()
+    ? parsePricingPlansFromDoc(existingSnap.data() as Record<string, unknown>)
+    : DEFAULT_PRICING_PLANS.map((p) => ({ ...p }));
+  const nextPlans = currentPlans.map((plan) => ({
+    ...plan,
+    priceUgx:
+      prices[plan.id] !== undefined
+        ? Math.max(1, Math.round(prices[plan.id]))
+        : plan.priceUgx,
+  }));
+  await adminSavePricingPlans(nextPlans, adminUid);
 }
 
 export function subscribeToPaymentSettings(
@@ -1360,22 +1626,26 @@ export async function fetchR2Status(): Promise<R2Status> {
   }
 }
 
-function uploadViaR2Proxy(
-  file: File,
-  kind: 'video' | 'image' | 'audio',
-  objectKey: string,
-  idToken: string,
-  onProgress?: (percent: number) => void,
-  endpoint = '/api/admin/r2/upload'
-): Promise<{ url: string; key: string; size: number }> {
+function sendUploadXhrOnce(params: {
+  endpoint: string;
+  file: File;
+  kind: 'video' | 'image' | 'audio';
+  idToken: string;
+  objectKey?: string;
+  onProgress?: (percent: number) => void;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { endpoint, file, kind, idToken, objectKey, onProgress } = params;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', endpoint, true);
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     xhr.setRequestHeader('X-Firebase-Id-Token', idToken);
-    xhr.setRequestHeader('X-File-Name', file.name);
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-File-Name-Encoded', '1');
     xhr.setRequestHeader('X-Media-Kind', kind);
-    xhr.setRequestHeader('X-R2-Key', objectKey);
+    if (objectKey) {
+      xhr.setRequestHeader('X-R2-Key', objectKey);
+    }
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
     xhr.upload.onprogress = (evt) => {
@@ -1386,40 +1656,67 @@ function uploadViaR2Proxy(
 
     xhr.onload = () => {
       try {
-        const data = JSON.parse(xhr.responseText || '{}') as {
-          url?: string;
-          key?: string;
-          size?: number;
-          error?: string;
-        };
-        if (xhr.status >= 200 && xhr.status < 300 && data.url && data.key) {
-          onProgress?.(100);
-          resolve({
-            url: data.url,
-            key: data.key,
-            size: typeof data.size === 'number' ? data.size : file.size,
-          });
-          return;
-        }
-        reject(new Error(data.error || `R2 upload failed (${xhr.status})`));
+        const body = JSON.parse(xhr.responseText || '{}') as Record<string, unknown>;
+        resolve({ status: xhr.status, body });
       } catch {
-        reject(new Error(`R2 upload failed (${xhr.status})`));
+        resolve({ status: xhr.status, body: {} });
       }
     };
 
     xhr.onerror = () => {
-      reject(new Error('Network error while uploading media to Cloudflare R2.'));
+      reject(new Error('Network error while uploading media file.'));
     };
 
     xhr.send(file);
   });
 }
 
+async function uploadViaR2Proxy(
+  file: File,
+  kind: 'video' | 'image' | 'audio',
+  objectKey: string,
+  user: User,
+  onProgress?: (percent: number) => void,
+  endpoint = '/api/admin/r2/upload'
+): Promise<{ url: string; key: string; size: number }> {
+  let token = await user.getIdToken(false);
+  let res = await sendUploadXhrOnce({
+    endpoint,
+    file,
+    kind,
+    idToken: token,
+    objectKey,
+    onProgress,
+  });
+  if (res.status === 401) {
+    token = await user.getIdToken(true);
+    res = await sendUploadXhrOnce({
+      endpoint,
+      file,
+      kind,
+      idToken: token,
+      objectKey,
+      onProgress,
+    });
+  }
+
+  const url = typeof res.body.url === 'string' ? res.body.url : '';
+  const key = typeof res.body.key === 'string' ? res.body.key : '';
+  const size = typeof res.body.size === 'number' ? res.body.size : file.size;
+  const errMsg = typeof res.body.error === 'string' ? res.body.error : '';
+
+  if (res.status >= 200 && res.status < 300 && url && key) {
+    onProgress?.(100);
+    return { url, key, size };
+  }
+  throw new Error(errMsg || `R2 upload failed (${res.status})`);
+}
+
 async function uploadToR2(
   file: File,
   kind: 'video' | 'image' | 'audio',
   contentType: string,
-  idToken: string,
+  user: User,
   onProgress?: (percent: number) => void,
   endpoints: { presign: string; proxy: string } = {
     presign: '/api/admin/r2/presign',
@@ -1490,7 +1787,7 @@ async function uploadToR2(
     const maxProxy =
       kind === 'video' ? MAX_SERVER_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
     if (msg === 'CORS_OR_NETWORK' && file.size <= maxProxy) {
-      return uploadViaR2Proxy(file, kind, presignData.objectKey, idToken, onProgress, endpoints.proxy);
+      return uploadViaR2Proxy(file, kind, presignData.objectKey, user, onProgress, endpoints.proxy);
     }
     if (msg === 'CORS_OR_NETWORK') {
       throw new Error(
@@ -1501,57 +1798,42 @@ async function uploadToR2(
   }
 }
 
-function uploadViaServerEndpoint(
+async function uploadViaServerEndpoint(
   file: File,
   kind: 'video' | 'image' | 'audio',
-  idToken: string,
+  user: User,
   onProgress?: (percent: number) => void,
   endpoint = '/api/admin/upload'
 ): Promise<{ url: string; filename: string; size: number }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', endpoint, true);
-    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
-    xhr.setRequestHeader('X-Firebase-Id-Token', idToken);
-    xhr.setRequestHeader('X-File-Name', file.name);
-    xhr.setRequestHeader('X-Media-Kind', kind);
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-
-    xhr.upload.onprogress = (evt) => {
-      if (evt.lengthComputable && onProgress) {
-        onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
-      }
-    };
-
-    xhr.onload = () => {
-      try {
-        const data = JSON.parse(xhr.responseText || '{}') as {
-          url?: string;
-          filename?: string;
-          size?: number;
-          error?: string;
-        };
-        if (xhr.status >= 200 && xhr.status < 300 && data.url) {
-          onProgress?.(100);
-          resolve({
-            url: data.url,
-            filename: data.filename || file.name,
-            size: typeof data.size === 'number' ? data.size : file.size,
-          });
-          return;
-        }
-        reject(new Error(data.error || `Upload failed (${xhr.status})`));
-      } catch {
-        reject(new Error(`Upload failed (${xhr.status})`));
-      }
-    };
-
-    xhr.onerror = () => {
-      reject(new Error('Network error while uploading media file.'));
-    };
-
-    xhr.send(file);
+  let token = await user.getIdToken(false);
+  let res = await sendUploadXhrOnce({
+    endpoint,
+    file,
+    kind,
+    idToken: token,
+    onProgress,
   });
+  if (res.status === 401) {
+    token = await user.getIdToken(true);
+    res = await sendUploadXhrOnce({
+      endpoint,
+      file,
+      kind,
+      idToken: token,
+      onProgress,
+    });
+  }
+
+  const url = typeof res.body.url === 'string' ? res.body.url : '';
+  const filename = typeof res.body.filename === 'string' ? res.body.filename : file.name;
+  const size = typeof res.body.size === 'number' ? res.body.size : file.size;
+  const errMsg = typeof res.body.error === 'string' ? res.body.error : '';
+
+  if (res.status >= 200 && res.status < 300 && url) {
+    onProgress?.(100);
+    return { url, filename, size };
+  }
+  throw new Error(errMsg || `Upload failed (${res.status})`);
 }
 
 export async function uploadAdminMediaFile(
@@ -1611,8 +1893,7 @@ export async function uploadAdminMediaFile(
         'Cloudflare R2 is not configured yet. Add R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Settings -> Secrets.'
       );
     }
-    const idToken = await user.getIdToken();
-    const r2Uploaded = await uploadToR2(file, kind, contentType, idToken, onProgress);
+    const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress);
     await indexStorageAsset({
       id: assetId,
       name: file.name,
@@ -1694,8 +1975,7 @@ export async function uploadAdminMediaFile(
       throw new Error(message || 'Firebase Cloud Storage upload failed.');
     }
 
-    const idToken = await user.getIdToken();
-    const fallbackResult = await uploadViaServerEndpoint(file, kind, idToken, onProgress);
+    const fallbackResult = await uploadViaServerEndpoint(file, kind, user, onProgress);
     await indexStorageAsset({
       id: assetId,
       name: file.name,
@@ -1781,8 +2061,7 @@ export async function uploadMusicMediaFile(
 
   const r2Status = await fetchMusicR2Status();
   if (r2Status.configured) {
-    const idToken = await user.getIdToken();
-    const r2Uploaded = await uploadToR2(file, kind, contentType, idToken, onProgress, {
+    const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress, {
       presign: '/api/music/r2/presign',
       proxy: '/api/music/r2/upload',
     });
@@ -1845,11 +2124,10 @@ export async function uploadMusicMediaFile(
     onProgress?.(100);
     return url;
   } catch {
-    const idToken = await user.getIdToken();
     const fallbackResult = await uploadViaServerEndpoint(
       file,
       kind,
-      idToken,
+      user,
       onProgress,
       '/api/music/upload'
     );

@@ -41,11 +41,11 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   adminDeleteSubscription,
   adminGrantUserPass,
+  adminSavePricingPlans,
   adminSetUserRole,
-  adminUpdatePricing,
   adminUpdateSubscriptionStatus,
   BOOTSTRAPPED_ADMIN_EMAILS,
-  DEFAULT_UGANDA_PRICES,
+  DEFAULT_PRICING_PLANS,
   deleteCatalogItem,
   deleteStorageAsset,
   fetchR2CredentialAdminStatus,
@@ -54,8 +54,11 @@ import {
   fetchServerStorageFiles,
   leaveOnlyTheMechanicCatalog,
   listFirebaseStorageObjects,
+  PlanAccessType,
+  PricingPlan,
   R2CredentialAdminStatus,
   R2Status,
+  sanitizePricingPlanId,
   saveR2AdminCredentials,
   StorageAssetRecord,
   SubscriptionRecord,
@@ -116,10 +119,93 @@ interface AdminDashboardProps {
   subscriptions: SubscriptionRecord[];
   storageAssets: StorageAssetRecord[];
   prices: Record<UgandaPlanId, number>;
+  pricingPlans: PricingPlan[];
   siteAppearance: SiteAppearanceSettings;
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
   syncError?: string | null;
   onClose: () => void;
+}
+
+interface PricingPlanDraft {
+  id: string;
+  label: string;
+  priceUgx: string;
+  subtitle: string;
+  accessType: PlanAccessType;
+  durationValue: string;
+  durationUnit: 'minutes' | 'hours' | 'days';
+  tag: string;
+}
+
+function planToDraft(plan: PricingPlan): PricingPlanDraft {
+  const mins = plan.durationMinutes ?? (plan.accessType === 'timed' ? 30 : 0);
+  let durationValue = '';
+  let durationUnit: 'minutes' | 'hours' | 'days' = 'minutes';
+  if (mins > 0) {
+    if (mins % 1440 === 0) {
+      durationValue = String(mins / 1440);
+      durationUnit = 'days';
+    } else if (mins % 60 === 0) {
+      durationValue = String(mins / 60);
+      durationUnit = 'hours';
+    } else {
+      durationValue = String(mins);
+      durationUnit = 'minutes';
+    }
+  } else if (plan.accessType === 'timed') {
+    durationValue = '30';
+  }
+  return {
+    id: plan.id,
+    label: plan.label,
+    priceUgx: String(plan.priceUgx),
+    subtitle: plan.subtitle,
+    accessType: plan.accessType,
+    durationValue,
+    durationUnit,
+    tag: plan.tag || '',
+  };
+}
+
+function draftToPlan(draft: PricingPlanDraft): PricingPlan {
+  const label = draft.label.trim();
+  const subtitle = draft.subtitle.trim();
+  const priceUgx = Math.round(Number(draft.priceUgx));
+  if (!label) {
+    throw new Error('Every price plan must have a name.');
+  }
+  if (!subtitle) {
+    throw new Error(`Enter a short description for "${label}".`);
+  }
+  if (!Number.isInteger(priceUgx) || priceUgx < 1) {
+    throw new Error(`Price for "${label}" must be at least 1 UGX.`);
+  }
+
+  let durationMinutes: number | undefined;
+  if (draft.accessType === 'timed') {
+    const val = Math.round(Number(draft.durationValue));
+    if (!Number.isInteger(val) || val < 1) {
+      throw new Error(`Enter a valid duration for timed pass "${label}".`);
+    }
+    const mult = draft.durationUnit === 'days' ? 1440 : draft.durationUnit === 'hours' ? 60 : 1;
+    durationMinutes = Math.min(5256000, val * mult);
+  } else if (draft.accessType === 'music-upload' && draft.durationValue.trim()) {
+    const val = Math.round(Number(draft.durationValue));
+    if (Number.isInteger(val) && val > 0) {
+      const mult = draft.durationUnit === 'days' ? 1440 : draft.durationUnit === 'hours' ? 60 : 1;
+      durationMinutes = Math.min(5256000, val * mult);
+    }
+  }
+
+  return {
+    id: draft.id ? sanitizePricingPlanId(draft.id) : sanitizePricingPlanId(label),
+    label: label.slice(0, 60),
+    priceUgx,
+    subtitle: subtitle.slice(0, 100),
+    accessType: draft.accessType,
+    ...(durationMinutes ? { durationMinutes } : {}),
+    ...(draft.tag.trim() ? { tag: draft.tag.trim().slice(0, 24) } : {}),
+  };
 }
 
 function formatFileSize(bytes: number): string {
@@ -143,6 +229,7 @@ export function AdminDashboard({
   subscriptions,
   storageAssets,
   prices,
+  pricingPlans,
   siteAppearance,
   onSaveSiteAppearance,
   syncError,
@@ -193,12 +280,21 @@ export function AdminDashboard({
   const [confirmTrimOthers, setConfirmTrimOthers] = useState(false);
 
   // Pricing Editor State
-  const [priceDrafts, setPriceDrafts] = useState<Record<UgandaPlanId, string>>({
-    '30-mins': String(prices['30-mins']),
-    'per-movie': String(prices['per-movie']),
-    'all-movies': String(prices['all-movies']),
-    'music-upload': String(prices['music-upload']),
+  const [planDrafts, setPlanDrafts] = useState<PricingPlanDraft[]>(() =>
+    pricingPlans.map(planToDraft)
+  );
+  const [isAddPriceOpen, setIsAddPriceOpen] = useState(false);
+  const [newPlanDraft, setNewPlanDraft] = useState<PricingPlanDraft>({
+    id: '',
+    label: '',
+    priceUgx: '',
+    subtitle: '',
+    accessType: 'all-movies',
+    durationValue: '30',
+    durationUnit: 'minutes',
+    tag: '',
   });
+  const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(null);
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
 
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
@@ -252,13 +348,8 @@ export function AdminDashboard({
   };
 
   useEffect(() => {
-    setPriceDrafts({
-      '30-mins': String(prices['30-mins']),
-      'per-movie': String(prices['per-movie']),
-      'all-movies': String(prices['all-movies']),
-      'music-upload': String(prices['music-upload']),
-    });
-  }, [prices]);
+    setPlanDrafts(pricingPlans.map(planToDraft));
+  }, [pricingPlans]);
 
   // Catalog Create / Edit Form Modal State
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
@@ -304,21 +395,22 @@ export function AdminDashboard({
   }, [catalog, subscriptions, users]);
 
   const tierBreakdown = useMemo(() => {
-    const tiers: { id: UgandaPlanId; label: string; price: number }[] = [
-      { id: '30-mins', label: '30 Mins Watching', price: prices['30-mins'] },
-      { id: 'per-movie', label: 'Per Movie', price: prices['per-movie'] },
-      { id: 'all-movies', label: 'All Movies', price: prices['all-movies'] },
-      { id: 'music-upload', label: 'Music Upload (2 Months)', price: prices['music-upload'] },
-    ];
-    return tiers.map((tier) => {
+    return pricingPlans.map((tier) => {
       const matching = subscriptions.filter(
         (s) => s.planId === tier.id && s.status !== 'revoked'
       );
       const activeCount = matching.filter((s) => s.status === 'active').length;
       const revenue = matching.reduce((sum, s) => sum + s.amountUgx, 0);
-      return { ...tier, count: matching.length, activeCount, revenue };
+      return {
+        id: tier.id,
+        label: tier.label,
+        price: tier.priceUgx,
+        count: matching.length,
+        activeCount,
+        revenue,
+      };
     });
-  }, [subscriptions, prices]);
+  }, [subscriptions, pricingPlans]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -808,24 +900,71 @@ export function AdminDashboard({
     e.preventDefault();
     setPricingNotice(null);
 
-    const parsed: Record<UgandaPlanId, number> = {
-      '30-mins': Math.round(Number(priceDrafts['30-mins'])),
-      'per-movie': Math.round(Number(priceDrafts['per-movie'])),
-      'all-movies': Math.round(Number(priceDrafts['all-movies'])),
-      'music-upload': Math.round(Number(priceDrafts['music-upload'])),
-    };
-
-    const invalid = (Object.values(parsed) as number[]).some(
-      (n) => !Number.isFinite(n) || n < 1
-    );
-    if (invalid) {
-      setErrorBanner('Each pass price must be at least 1 UGX.');
+    let nextPlans: PricingPlan[];
+    try {
+      nextPlans = planDrafts.map(draftToPlan);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Check all pricing fields.');
       return;
     }
 
     await runAction('Saving Uganda pass prices...', async () => {
-      await adminUpdatePricing(parsed, adminUid);
-      setPricingNotice('Uganda pass prices updated for checkout and admin-granted passes.');
+      await adminSavePricingPlans(nextPlans, adminUid);
+      setPricingNotice('Prices updated across Checkout, Admin pass grants, and Payment orders.');
+    });
+  };
+
+  const handleAddPricingPlan = async (e: FormEvent) => {
+    e.preventDefault();
+    setPricingNotice(null);
+
+    let addedPlan: PricingPlan;
+    try {
+      const baseId = sanitizePricingPlanId(newPlanDraft.label);
+      const existingIds = new Set(pricingPlans.map((p) => p.id));
+      const uniqueId = existingIds.has(baseId)
+        ? sanitizePricingPlanId(`${baseId}-${Date.now().toString(36).slice(-4)}`)
+        : baseId;
+      addedPlan = draftToPlan({ ...newPlanDraft, id: uniqueId });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Enter valid details for the new price.');
+      return;
+    }
+
+    await runAction('Adding new price plan...', async () => {
+      await adminSavePricingPlans([...pricingPlans, addedPlan], adminUid);
+      setNewPlanDraft({
+        id: '',
+        label: '',
+        priceUgx: '',
+        subtitle: '',
+        accessType: 'all-movies',
+        durationValue: '30',
+        durationUnit: 'minutes',
+        tag: '',
+      });
+      setIsAddPriceOpen(false);
+      setPricingNotice(`Added "${addedPlan.label}" (${addedPlan.priceUgx.toLocaleString()} UGX).`);
+    });
+  };
+
+  const handleDeletePricingPlan = async (planId: string) => {
+    setPricingNotice(null);
+    const target = pricingPlans.find((p) => p.id === planId);
+    const remaining = pricingPlans.filter((p) => p.id !== planId);
+    await runAction('Deleting price plan...', async () => {
+      await adminSavePricingPlans(remaining, adminUid);
+      setConfirmDeletePlanId(null);
+      setPricingNotice(target ? `Deleted "${target.label}".` : 'Price plan deleted.');
+    });
+  };
+
+  const handleRestoreDefaultPricing = async () => {
+    setPricingNotice(null);
+    await runAction('Restoring default Uganda prices...', async () => {
+      await adminSavePricingPlans(DEFAULT_PRICING_PLANS, adminUid);
+      setConfirmDeletePlanId(null);
+      setPricingNotice('Default Uganda prices restored.');
     });
   };
 
@@ -2291,48 +2430,65 @@ export function AdminDashboard({
                                   All Free · No Pass Needed
                                 </span>
                               ) : (
-                                <select
-                                  aria-label={`Set Uganda pass for ${u.email}`}
-                                  value={
+                                (() => {
+                                  const hasActiveListedPlan = Boolean(
                                     u.isSubscribed &&
-                                    (u.activePlanId === '30-mins' ||
-                                      u.activePlanId === 'per-movie' ||
-                                      u.activePlanId === 'all-movies')
+                                      u.activePlanId !== 'none' &&
+                                      pricingPlans.some((p) => p.id === u.activePlanId)
+                                  );
+                                  const hasUnlistedActivePlan = Boolean(
+                                    u.isSubscribed &&
+                                      u.activePlanId &&
+                                      u.activePlanId !== 'none' &&
+                                      !hasActiveListedPlan
+                                  );
+                                  const selectValue =
+                                    u.isSubscribed && u.activePlanId && u.activePlanId !== 'none'
                                       ? u.activePlanId
-                                      : u.isSubscribed
-                                      ? 'all-movies'
-                                      : 'none'
-                                  }
-                                  onChange={(e) => {
-                                    const nextPlan = e.target.value as UgandaPlanId | 'none';
-                                    const firstMovie = catalog.find((c) => c.type !== 'music' && c.type !== 'live-tv') ?? catalog[0];
-                                    return runAction(`Updating ${u.displayName}'s pass...`, () =>
-                                      adminGrantUserPass(
-                                        u,
-                                        nextPlan,
-                                        prices,
-                                        nextPlan === 'per-movie' && firstMovie
-                                          ? { movieId: firstMovie.id, movieTitle: firstMovie.title }
-                                          : undefined
-                                      )
-                                    );
-                                  }}
-                                  className="h-9 px-2.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
-                                >
-                                  <option value="none">No Pass (Locked)</option>
-                                  <option value="30-mins">
-                                    30 Mins Watching ({prices['30-mins'].toLocaleString()} UGX)
-                                  </option>
-                                  <option value="per-movie">
-                                    Per Movie ({prices['per-movie'].toLocaleString()} UGX)
-                                  </option>
-                                  <option value="all-movies">
-                                    All Movies ({prices['all-movies'].toLocaleString()} UGX)
-                                  </option>
-                                  <option value="music-upload">
-                                    Music Upload 2 Months ({prices['music-upload'].toLocaleString()} UGX)
-                                  </option>
-                                </select>
+                                      : 'none';
+                                  return (
+                                    <select
+                                      aria-label={`Set Uganda pass for ${u.email}`}
+                                      value={selectValue}
+                                      onChange={(e) => {
+                                        const nextPlan = e.target.value as UgandaPlanId | 'none';
+                                        const matchedPlan = pricingPlans.find((p) => p.id === nextPlan);
+                                        const firstMovie =
+                                          catalog.find((c) => c.type !== 'music' && c.type !== 'live-tv') ??
+                                          catalog[0];
+                                        return runAction(`Updating ${u.displayName}'s pass...`, () =>
+                                          adminGrantUserPass(
+                                            u,
+                                            nextPlan,
+                                            matchedPlan ?? prices,
+                                            matchedPlan?.accessType === 'per-movie' && firstMovie
+                                              ? {
+                                                  movieId: firstMovie.id,
+                                                  movieTitle: firstMovie.title,
+                                                  plan: matchedPlan,
+                                                }
+                                              : matchedPlan
+                                              ? { plan: matchedPlan }
+                                              : undefined
+                                          )
+                                        );
+                                      }}
+                                      className="h-9 px-2.5 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
+                                    >
+                                      <option value="none">No Pass (Locked)</option>
+                                      {hasUnlistedActivePlan && (
+                                        <option value={u.activePlanId}>
+                                          {u.activePlanLabel || u.activePlanId} (Current)
+                                        </option>
+                                      )}
+                                      {pricingPlans.map((plan) => (
+                                        <option key={plan.id} value={plan.id}>
+                                          {plan.label} ({plan.priceUgx.toLocaleString()} UGX)
+                                        </option>
+                                      ))}
+                                    </select>
+                                  );
+                                })()
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
@@ -2522,14 +2678,27 @@ export function AdminDashboard({
 
           {/* PRICING MANAGEMENT SECTION */}
           {section === 'pricing' && (
-            <div className="max-w-2xl space-y-5">
-              <div>
-                <h2 className="text-base font-semibold text-white">
-                  Uganda Pass Subscription Pricing
-                </h2>
-                <p className="text-xs text-[#8e98ad] mt-1">
-                  Update UGX rates across the Subscribe checkout modal, Admin pass grants, and Pesapal orders.
-                </p>
+            <div className="max-w-3xl space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white">
+                    Uganda Pass Subscription Pricing
+                  </h2>
+                  <p className="text-xs text-[#8e98ad] mt-1">
+                    Add, edit, or delete UGX prices shown in Checkout, Admin pass grants, and payment orders.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPricingNotice(null);
+                    setIsAddPriceOpen((v) => !v);
+                  }}
+                  className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isAddPriceOpen ? 'Close Add Price' : 'Add Price'}</span>
+                </button>
               </div>
 
               {pricingNotice && (
@@ -2538,82 +2707,380 @@ export function AdminDashboard({
                 </div>
               )}
 
+              {isAddPriceOpen && (
+                <form
+                  onSubmit={handleAddPricingPlan}
+                  className="rounded-xl bg-[#131a26] border border-[#fb954d]/50 p-5 space-y-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-white">Add New Price Plan</h3>
+                    <button
+                      type="button"
+                      onClick={() => setIsAddPriceOpen(false)}
+                      aria-label="Cancel adding price plan"
+                      className="text-xs text-[#8e98ad] hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label htmlFor="new-plan-label" className="text-xs font-medium text-white">
+                        Plan Name
+                      </label>
+                      <input
+                        id="new-plan-label"
+                        type="text"
+                        required
+                        value={newPlanDraft.label}
+                        onChange={(e) =>
+                          setNewPlanDraft((p) => ({ ...p, label: e.target.value }))
+                        }
+                        placeholder="e.g. Weekly Unlimited"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="new-plan-price" className="text-xs font-medium text-white">
+                        Price (UGX)
+                      </label>
+                      <input
+                        id="new-plan-price"
+                        type="number"
+                        min={1}
+                        step={1}
+                        required
+                        value={newPlanDraft.priceUgx}
+                        onChange={(e) =>
+                          setNewPlanDraft((p) => ({ ...p, priceUgx: e.target.value }))
+                        }
+                        placeholder="e.g. 10000"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="new-plan-access" className="text-xs font-medium text-white">
+                        Access Type
+                      </label>
+                      <select
+                        id="new-plan-access"
+                        value={newPlanDraft.accessType}
+                        onChange={(e) =>
+                          setNewPlanDraft((p) => ({
+                            ...p,
+                            accessType: e.target.value as PlanAccessType,
+                          }))
+                        }
+                        className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white focus:outline-none focus:border-[#fb954d]"
+                      >
+                        <option value="all-movies">All Movies &amp; Series</option>
+                        <option value="timed">Timed Watch Pass</option>
+                        <option value="per-movie">Single Title (Per Movie)</option>
+                        <option value="music-upload">Music Upload Pass</option>
+                      </select>
+                    </div>
+
+                    {(newPlanDraft.accessType === 'timed' ||
+                      newPlanDraft.accessType === 'music-upload') && (
+                      <div className="space-y-1.5">
+                        <label htmlFor="new-plan-duration" className="text-xs font-medium text-white">
+                          {newPlanDraft.accessType === 'music-upload'
+                            ? 'Duration (optional, blank = 2 months)'
+                            : 'Watch Duration'}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="new-plan-duration"
+                            type="number"
+                            min={1}
+                            required={newPlanDraft.accessType === 'timed'}
+                            value={newPlanDraft.durationValue}
+                            onChange={(e) =>
+                              setNewPlanDraft((p) => ({ ...p, durationValue: e.target.value }))
+                            }
+                            placeholder={newPlanDraft.accessType === 'music-upload' ? '2' : '30'}
+                            className="w-24 h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-sm text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
+                          />
+                          <select
+                            aria-label="New plan duration unit"
+                            value={newPlanDraft.durationUnit}
+                            onChange={(e) =>
+                              setNewPlanDraft((p) => ({
+                                ...p,
+                                durationUnit: e.target.value as 'minutes' | 'hours' | 'days',
+                              }))
+                            }
+                            className="flex-1 h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white focus:outline-none focus:border-[#fb954d]"
+                          >
+                            <option value="minutes">Minutes</option>
+                            <option value="hours">Hours</option>
+                            <option value="days">Days</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label htmlFor="new-plan-subtitle" className="text-xs font-medium text-white">
+                        Description
+                      </label>
+                      <input
+                        id="new-plan-subtitle"
+                        type="text"
+                        required
+                        value={newPlanDraft.subtitle}
+                        onChange={(e) =>
+                          setNewPlanDraft((p) => ({ ...p, subtitle: e.target.value }))
+                        }
+                        placeholder="e.g. Unlimited HD watching & downloads for 7 days"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label htmlFor="new-plan-tag" className="text-xs font-medium text-white">
+                        Badge Tag <span className="text-[#7c869a]">(optional)</span>
+                      </label>
+                      <input
+                        id="new-plan-tag"
+                        type="text"
+                        value={newPlanDraft.tag}
+                        onChange={(e) =>
+                          setNewPlanDraft((p) => ({ ...p, tag: e.target.value }))
+                        }
+                        placeholder="e.g. Best value, Popular"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-[#1f293b]">
+                    <button
+                      type="button"
+                      onClick={() => setIsAddPriceOpen(false)}
+                      className="h-10 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="h-10 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Save New Price</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <form
                 onSubmit={handleSavePricing}
                 className="rounded-xl bg-[#131a26] border border-[#1f293b] p-5 space-y-4"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {(
-                    [
-                      { id: '30-mins', label: '30 Mins Watching', hint: '30-min watch pass' },
-                      { id: 'per-movie', label: 'Per Movie', hint: 'Single title unlock' },
-                      { id: 'all-movies', label: 'All Movies', hint: 'Full catalog unlock' },
-                      { id: 'music-upload', label: 'Music Upload (2 Months)', hint: 'User song upload pass' },
-                    ] as const
-                  ).map((tier) => (
-                    <div
-                      key={tier.id}
-                      className="p-3.5 rounded-xl bg-[#0f1622] border border-[#222d40] space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor={`price-${tier.id}`}
-                          className="text-xs font-semibold text-white"
-                        >
-                          {tier.label}
-                        </label>
-                        <span className="text-[11px] text-[#7c869a]">{tier.hint}</span>
-                      </div>
-                      <div className="relative">
+                {planDrafts.length === 0 ? (
+                  <div className="py-8 text-center space-y-3">
+                    <p className="text-xs text-[#8e98ad]">
+                      No prices are currently configured. Add a new price plan or restore the defaults.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {planDrafts.map((draft, idx) => (
+                      <div
+                        key={draft.id}
+                        className="p-4 rounded-xl bg-[#0f1622] border border-[#222d40] space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <input
+                              type="text"
+                              required
+                              aria-label={`Plan name for ${draft.label}`}
+                              value={draft.label}
+                              onChange={(e) => {
+                                setPricingNotice(null);
+                                const val = e.target.value;
+                                setPlanDrafts((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
+                                );
+                              }}
+                              className="w-full h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#2a364d] text-xs font-semibold text-white focus:outline-none focus:border-[#fb954d]"
+                            />
+                          </div>
+
+                          {confirmDeletePlanId === draft.id ? (
+                            <div className="inline-flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeletePricingPlan(draft.id)}
+                                className="h-9 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white text-[11px] font-semibold"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePlanId(null)}
+                                className="h-9 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[#b7c0d1] text-[11px]"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePlanId(draft.id)}
+                              aria-label={`Delete price ${draft.label}`}
+                              className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#351f26] text-[#fca5a5] inline-flex items-center gap-1 text-[11px] font-medium shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="relative">
+                          <input
+                            id={`price-${draft.id}`}
+                            type="number"
+                            min={1}
+                            step={1}
+                            required
+                            aria-label={`Price in UGX for ${draft.label}`}
+                            value={draft.priceUgx}
+                            onChange={(e) => {
+                              setPricingNotice(null);
+                              const val = e.target.value;
+                              setPlanDrafts((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, priceUgx: val } : item))
+                              );
+                            }}
+                            className="w-full h-11 pl-3 pr-14 rounded-lg bg-[#131a26] border border-[#2a364d] text-sm font-semibold text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-[#8e98ad]">
+                            UGX
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            aria-label={`Access type for ${draft.label}`}
+                            value={draft.accessType}
+                            onChange={(e) => {
+                              setPricingNotice(null);
+                              const val = e.target.value as PlanAccessType;
+                              setPlanDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, accessType: val } : item
+                                )
+                              );
+                            }}
+                            className="h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#2a364d] text-[11px] text-white focus:outline-none focus:border-[#fb954d]"
+                          >
+                            <option value="all-movies">All Movies &amp; Series</option>
+                            <option value="timed">Timed Pass</option>
+                            <option value="per-movie">Per Movie</option>
+                            <option value="music-upload">Music Upload</option>
+                          </select>
+
+                          <input
+                            type="text"
+                            aria-label={`Tag badge for ${draft.label}`}
+                            value={draft.tag}
+                            onChange={(e) => {
+                              setPricingNotice(null);
+                              const val = e.target.value;
+                              setPlanDrafts((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, tag: val } : item))
+                              );
+                            }}
+                            placeholder="Tag (optional)"
+                            className="h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#2a364d] text-[11px] text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                          />
+                        </div>
+
+                        {(draft.accessType === 'timed' || draft.accessType === 'music-upload') && (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={1}
+                              required={draft.accessType === 'timed'}
+                              aria-label={`Duration for ${draft.label}`}
+                              value={draft.durationValue}
+                              onChange={(e) => {
+                                setPricingNotice(null);
+                                const val = e.target.value;
+                                setPlanDrafts((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, durationValue: val } : item
+                                  )
+                                );
+                              }}
+                              placeholder={draft.accessType === 'music-upload' ? 'Default 2mo' : '30'}
+                              className="w-24 h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#2a364d] text-xs text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                            />
+                            <select
+                              aria-label={`Duration unit for ${draft.label}`}
+                              value={draft.durationUnit}
+                              onChange={(e) => {
+                                setPricingNotice(null);
+                                const val = e.target.value as 'minutes' | 'hours' | 'days';
+                                setPlanDrafts((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, durationUnit: val } : item
+                                  )
+                                );
+                              }}
+                              className="flex-1 h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#2a364d] text-[11px] text-white focus:outline-none focus:border-[#fb954d]"
+                            >
+                              <option value="minutes">Minutes</option>
+                              <option value="hours">Hours</option>
+                              <option value="days">Days</option>
+                            </select>
+                          </div>
+                        )}
+
                         <input
-                          id={`price-${tier.id}`}
-                          type="number"
-                          min={1}
-                          step={1}
+                          type="text"
                           required
-                          value={priceDrafts[tier.id]}
+                          aria-label={`Description for ${draft.label}`}
+                          value={draft.subtitle}
                           onChange={(e) => {
                             setPricingNotice(null);
-                            setPriceDrafts((prev) => ({
-                              ...prev,
-                              [tier.id]: e.target.value,
-                            }));
+                            const val = e.target.value;
+                            setPlanDrafts((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, subtitle: val } : item))
+                            );
                           }}
-                          className="w-full h-11 pl-3 pr-14 rounded-lg bg-[#131a26] border border-[#2a364d] text-sm font-semibold text-white tabular-nums focus:outline-none focus:border-[#fb954d]"
+                          placeholder="Short description"
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#2a364d] text-[11px] text-[#cbd5e1] placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
                         />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-[#8e98ad]">
-                          UGX
-                        </span>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1f293b]">
                   <button
                     type="button"
-                    onClick={() => {
-                      setPricingNotice(null);
-                      setPriceDrafts({
-                        '30-mins': String(DEFAULT_UGANDA_PRICES['30-mins']),
-                        'per-movie': String(DEFAULT_UGANDA_PRICES['per-movie']),
-                        'all-movies': String(DEFAULT_UGANDA_PRICES['all-movies']),
-                        'music-upload': String(DEFAULT_UGANDA_PRICES['music-upload']),
-                      });
-                    }}
+                    onClick={() => void handleRestoreDefaultPricing()}
                     className="h-11 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset Defaults</span>
+                    <span>Restore Default Prices</span>
                   </button>
 
-                  <button
-                    type="submit"
-                    className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Save UGX Prices</span>
-                  </button>
+                  {planDrafts.length > 0 && (
+                    <button
+                      type="submit"
+                      className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>Save UGX Prices</span>
+                    </button>
+                  )}
                 </div>
               </form>
             </div>

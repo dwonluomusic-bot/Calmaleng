@@ -56,11 +56,11 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-foreground/10 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 py-1.5 sm:flex-nowrap sm:px-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-1.5 gap-y-1 px-3 py-1 sm:flex-nowrap sm:px-5">
         <button
           type="button"
           onClick={onLogoClick}
-          className="order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+          className="order-1 flex shrink-0 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
           aria-label="WANLUOMOVIES home"
         >
           <img
@@ -71,20 +71,20 @@ export function Header({
             }}
             alt="WANLUOMOVIES logo"
             decoding="async"
-            className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 object-contain mix-blend-screen bg-transparent"
+            className="h-7 w-7 sm:h-[34px] sm:w-[34px] shrink-0 object-contain mix-blend-screen bg-transparent"
           />
         </button>
 
         {/* Primary Action Controls */}
-        <div className="order-2 ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="order-2 ml-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onUploadClick}
             aria-label="Upload Song"
             title="Upload Song (Audio Only)"
-            className="h-10 sm:h-11 px-3 sm:px-3.5 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] hover:border-[#00e2a1]/60 text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+            className="h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] hover:border-[#00e2a1]/60 text-white text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
           >
-            <Upload className="w-3.5 h-3.5 text-[#00e2a1]" aria-hidden="true" />
+            <Upload className="w-3 h-3 text-[#00e2a1]" aria-hidden="true" />
             <span>Upload</span>
           </button>
 
@@ -94,22 +94,22 @@ export function Header({
               onClick={onAdminClick}
               aria-label="Open Admin Dashboard"
               title="Admin Dashboard"
-              className="h-10 sm:h-11 px-3 sm:px-4 rounded-full bg-[#1b2438] hover:bg-[#24304a] border border-[#00c8d7]/50 text-[#c7cbff] text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95"
+              className="h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-full bg-[#1b2438] hover:bg-[#24304a] border border-[#00c8d7]/50 text-[#c7cbff] text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-colors active:scale-95"
             >
-              <Shield className="w-3.5 h-3.5 text-[#00e2a1]" aria-hidden="true" />
+              <Shield className="w-3 h-3 text-[#00e2a1]" aria-hidden="true" />
               <span>Admin</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={onSubscribeClick}
-              className={`h-10 sm:h-11 px-3 sm:px-4 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 ${
+              className={`h-6 sm:h-[26px] px-2 sm:px-2.5 rounded-full text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 ${
                 isSubscribed
                   ? 'bg-[#1a2b23] text-[#6ee7b7] border border-[#2c5e44]'
                   : 'bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 shadow-sm shadow-yellow-500/20'
               }`}
             >
-              {isSubscribed && <Check className="w-3 h-3" aria-hidden="true" />}
+              {isSubscribed && <Check className="w-2.5 h-2.5" aria-hidden="true" />}
               <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
             </button>
           )}
@@ -117,10 +117,10 @@ export function Header({
 
         {/* Expanded Search Input (inline near Login on sm+, clean full-width row on mobile) */}
         {isSearchExpanded && (
-          <div className="order-4 w-full min-w-0 sm:order-3 sm:w-56 md:w-64">
+          <div className="order-4 w-full min-w-0 sm:order-3 sm:w-44 md:w-52">
             <label className="relative flex items-center w-full">
               <Search
-                className="w-4 h-4 text-[#6d778a] absolute left-3.5 pointer-events-none shrink-0"
+                className="w-3 h-3 text-[#6d778a] absolute left-2.5 pointer-events-none shrink-0"
                 aria-hidden="true"
               />
               <input
@@ -135,29 +135,29 @@ export function Header({
                 }}
                 placeholder="Search movies..."
                 aria-label="Search movies and series"
-                className="w-full h-11 pl-10 pr-10 rounded-full bg-[#0e151f] border border-[#222a3a] text-xs sm:text-[13px] text-white placeholder-[#6d778a] focus:outline-none focus:border-[#00e2a1]/70 focus:ring-1 focus:ring-[#00e2a1]/40 transition-colors"
+                className="w-full h-7 pl-7 pr-7 rounded-full bg-[#0e151f] border border-[#222a3a] text-[11px] sm:text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#00e2a1]/70 focus:ring-1 focus:ring-[#00e2a1]/40 transition-colors"
               />
               <button
                 type="button"
                 onClick={handleClearOrClose}
                 aria-label={searchQuery ? 'Clear search' : 'Close search'}
-                className="absolute right-1.5 text-[#6d778a] hover:text-white p-2 rounded-full"
+                className="absolute right-1 text-[#6d778a] hover:text-white p-1 rounded-full"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
             </label>
           </div>
         )}
 
         {/* Search Circle + Login Circle */}
-        <div className="order-3 sm:order-4 flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="order-3 sm:order-4 flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleSearchToggle}
             aria-label={isSearchExpanded ? 'Focus search' : 'Search movies and series'}
             aria-expanded={isSearchExpanded}
             title="Search"
-            className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1] ${
+            className={`w-[26px] h-[26px] sm:w-7 sm:h-7 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1] ${
               isSearchExpanded ? 'sm:hidden ' : ''
             }${
               searchQuery.trim()
@@ -165,7 +165,7 @@ export function Header({
                 : 'bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] text-white'
             }`}
           >
-            <Search className="w-4 h-4" aria-hidden="true" />
+            <Search className="w-3 h-3 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
           </button>
 
           <button
@@ -173,16 +173,16 @@ export function Header({
             onClick={onLoginClick}
             aria-label={userEmail ? `Account: ${userEmail}` : 'Log in'}
             title={userEmail ? userEmail : 'Log in'}
-            className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00c8d7] ${
+            className={`w-[26px] h-[26px] sm:w-7 sm:h-7 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00c8d7] ${
               userEmail
-                ? 'bg-[#1c2438] border border-[#00c8d7] text-[#00c8d7] text-xs font-bold uppercase'
+                ? 'bg-[#1c2438] border border-[#00c8d7] text-[#00c8d7] text-[10px] font-bold uppercase'
                 : 'bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] text-white'
             }`}
           >
             {userEmail ? (
               <span>{userEmail.charAt(0).toUpperCase()}</span>
             ) : (
-              <User className="w-4 h-4" aria-hidden="true" />
+              <User className="w-3 h-3 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
             )}
           </button>
         </div>

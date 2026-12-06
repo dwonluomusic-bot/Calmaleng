@@ -5,7 +5,7 @@
 2. **PII & Profile Isolation**: `/users/{userId}` documents contain user email and subscription state; reads are strictly limited to the document owner (`request.auth.uid == userId`) or an administrator.
 3. **No Self-Assigned Admin Roles**: Standard users creating `/users/{userId}` MUST set `role == 'user'`, `isSubscribed == false`, and `activePlanId == 'none'`. Only admins may alter `role`.
 4. **Immutable Ownership & Timestamps**: `uid`, `userId`, and `createdAt` cannot be modified after creation; `createdAt` and `updatedAt` must equal `request.time`.
-5. **Strict UGX Tier Integrity**: `/subscriptions/{subId}` documents must match valid Uganda UGX plans (`30-mins`: `1000`, `per-movie`: `15000`, `all-movies`: `50000`, `music-upload`: `5000` for 2 months, plus legacy plans during migration) and tie `userId` to `request.auth.uid` (unless written by admin).
+5. **Strict UGX Tier Integrity**: `/settings/pricing` is readable by all visitors and writable strictly by verified admins (`isAdmin()`), storing up to 20 validated pass tiers. `/subscriptions/{subId}` documents must carry a valid plan identifier (`isValidId(planId)`), positive `amountUgx`, and tie `userId` to `request.auth.uid` (unless written by admin).
 6. **Verified Email Requirement**: Standard authenticated writes and admin email checks require `request.auth.token.email_verified == true` (admin checks) and non-anonymous sign-in for member actions.
 7. **Admin-Only Payment Gateway Registry & Encrypted Secrets**: `/payment_gateways/{gatewayId}` and `/payment_gateway_secrets/{gatewayId}` are strictly readable and writable only by admins (`isAdmin()`). Custom API URLs must use `https://` and encrypted envelopes must strictly use `aes-256-gcm` ciphertext fields.
 
@@ -25,3 +25,4 @@
 13. **Backdated Timestamp Spoofing**: `create /subscriptions/sub3` with `createdAt: "2020-01-01T00:00:00Z"` instead of `request.time`.
 14. **Unbounded Array Resource Exhaustion**: `update /users/uid1` with `watchlist` or `unlockedMovies` containing > 200 items or non-string elements.
 15. **Non-Admin Payment Gateway Read/Write**: `list /payment_gateways` or `create /payment_gateway_secrets/evil` as non-admin user.
+16. **Non-Admin Pricing Manipulation**: `update /settings/pricing` by non-admin user adding or deleting pricing tiers.

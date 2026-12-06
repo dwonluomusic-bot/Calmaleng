@@ -17,9 +17,11 @@ import {
   adminUpdateSiteAppearance,
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
-  DEFAULT_UGANDA_PRICES,
+  DEFAULT_PRICING_PLANS,
   deleteCatalogItem,
   ensureUserProfile,
+  PricingPlan,
+  pricingPlansToPriceMap,
   StorageAssetRecord,
   SubscriptionRecord,
   subscribeToAdminStatus,
@@ -27,10 +29,9 @@ import {
   subscribeToAllSubscriptions,
   subscribeToAllUsers,
   subscribeToCatalog,
-  subscribeToPricing,
+  subscribeToPricingPlans,
   subscribeToStorageAssets,
   subscribeToUserProfile,
-  UgandaPlanId,
   updateUserDownloads,
   updateUserWatchlist,
   UserProfile,
@@ -96,10 +97,16 @@ export default function App() {
   const [allSubscriptions, setAllSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
-  const [pricing, setPricing] = useState<Record<UgandaPlanId, number>>(DEFAULT_UGANDA_PRICES);
+  const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(DEFAULT_PRICING_PLANS);
+  const pricing = useMemo(() => pricingPlansToPriceMap(pricingPlans), [pricingPlans]);
+  const musicUploadPlan = useMemo(
+    () => pricingPlans.find((p) => p.accessType === 'music-upload' || p.id === 'music-upload'),
+    [pricingPlans]
+  );
+  const musicUploadPriceUgx = musicUploadPlan?.priceUgx ?? pricing['music-upload'] ?? 5000;
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
-  // Subscribe to public Firestore catalog & live Uganda pricing
+  // Subscribe to public Firestore catalog & live Uganda pricing plans
   useEffect(() => {
     const unsubCatalog = subscribeToCatalog(
       (items) => {
@@ -110,12 +117,12 @@ export default function App() {
         setFirestoreCatalog(null);
       }
     );
-    const unsubPricing = subscribeToPricing(
-      (nextPrices) => {
-        setPricing(nextPrices);
+    const unsubPricing = subscribeToPricingPlans(
+      (nextPlans) => {
+        setPricingPlans(nextPlans);
       },
       () => {
-        setPricing(DEFAULT_UGANDA_PRICES);
+        setPricingPlans(DEFAULT_PRICING_PLANS);
       }
     );
     const unsubAppearance = subscribeToSiteAppearance(
@@ -177,15 +184,9 @@ export default function App() {
               movieId?: string;
               movieTitle?: string;
             };
-            if (
-              parsed.planId === '30-mins' ||
-              parsed.planId === 'per-movie' ||
-              parsed.planId === 'all-movies' ||
-              parsed.planId === 'music-upload' ||
-              parsed.planId === 'custom-amount'
-            ) {
+            if (typeof parsed.planId === 'string' && parsed.planId.trim().length > 0 && parsed.planId.length <= 64) {
               draftToStart = {
-                planId: parsed.planId,
+                planId: parsed.planId.trim(),
                 customAmount: parsed.customAmount,
                 currency: parsed.currency,
                 note: parsed.note,
@@ -303,7 +304,7 @@ export default function App() {
   const passExpiresAtMs = userProfile?.passExpiresAtMs ?? 0;
 
   useEffect(() => {
-    if (userProfile?.activePlanId !== '30-mins' || passExpiresAtMs <= Date.now()) {
+    if (passExpiresAtMs <= Date.now()) {
       return;
     }
     setNowMs(Date.now());
@@ -315,22 +316,25 @@ export default function App() {
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [userProfile?.activePlanId, passExpiresAtMs]);
+  }, [passExpiresAtMs]);
 
-  const legacyUnlimitedPlan =
-    userProfile?.activePlanId === '1-day' ||
-    userProfile?.activePlanId === '3-days' ||
-    userProfile?.activePlanId === '1-week' ||
-    userProfile?.activePlanId === '1-month';
+  const hasActiveTimedExpiry = passExpiresAtMs > 0;
+  const activePlanObj = pricingPlans.find((p) => p.id === userProfile?.activePlanId);
   const hasFullCatalogPass = Boolean(
     isAdmin ||
       (userProfile?.isSubscribed &&
-        (userProfile.activePlanId === 'all-movies' || legacyUnlimitedPlan))
+        !hasActiveTimedExpiry &&
+        Boolean(userProfile.activePlanId) &&
+        userProfile.activePlanId !== 'none' &&
+        userProfile.activePlanId !== 'per-movie' &&
+        userProfile.activePlanId !== 'music-upload' &&
+        activePlanObj?.accessType !== 'per-movie' &&
+        activePlanObj?.accessType !== 'music-upload')
   );
   const is30MinPassActive = Boolean(
     !isAdmin &&
       userProfile?.isSubscribed &&
-      userProfile.activePlanId === '30-mins' &&
+      hasActiveTimedExpiry &&
       passExpiresAtMs > nowMs
   );
   const unlockedMovies = userProfile?.unlockedMovies ?? [];
@@ -541,6 +545,7 @@ export default function App() {
               window.history.replaceState({}, document.title, window.location.pathname);
               return;
             }
+            const matchedPlan = pricingPlans.find((p) => p.id === data.planId);
             await activateUgandaSubscription(
               currentUser,
               data.planId,
@@ -550,6 +555,8 @@ export default function App() {
               {
                 movieId: data.movieId ?? undefined,
                 movieTitle: data.movieTitle ?? undefined,
+                accessType: data.accessType ?? matchedPlan?.accessType,
+                durationMinutes: data.durationMinutes ?? matchedPlan?.durationMinutes,
               }
             );
             window.history.replaceState({}, document.title, window.location.pathname);
@@ -567,7 +574,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [authReady, currentUser, pricing]);
+  }, [authReady, currentUser, pricing, pricingPlans]);
 
   const isEmbeddedPaymentReturn = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -646,6 +653,7 @@ export default function App() {
         is30MinPassActive={is30MinPassActive}
         passExpiresAtMs={passExpiresAtMs}
         unlockedMovies={unlockedMovies}
+        pricingPlans={pricingPlans}
         nowMs={nowMs}
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={
@@ -672,7 +680,7 @@ export default function App() {
         isAdmin={isAdmin}
         hasMusicUploadPass={hasMusicUploadPass}
         musicUploadExpiresAtMs={musicUploadExpiresAtMs}
-        uploadPriceUgx={pricing['music-upload']}
+        uploadPriceUgx={musicUploadPriceUgx}
         nowMs={nowMs}
         onRequireLogin={() => {
           if (typeof window !== 'undefined') {
@@ -683,7 +691,7 @@ export default function App() {
         }}
         onRequireUploadPass={() => {
           setIsUploadOpen(false);
-          handleOpenSubscribe(null, 'music-upload');
+          handleOpenSubscribe(null, musicUploadPlan?.id ?? 'music-upload');
         }}
         onUploaded={() => {
           setActiveTab('music');
@@ -706,7 +714,7 @@ export default function App() {
         preferredPlan={preferredSubscribePlan}
         user={currentUser}
         activePlanLabel={activePlanLabel}
-        prices={pricing}
+        pricingPlans={pricingPlans}
         activeGateway={activePaymentGateway}
         isGatewayLoading={isGatewayLoading}
         gatewayError={gatewayLoadError}
@@ -716,7 +724,7 @@ export default function App() {
         onConsumeAutoStart={() => setPendingAutoStartDraft(null)}
         onDismissReceipt={() => setConfirmedCustomReceipt(null)}
         onOpenGatewaySetup={handleOpenGatewaySetup}
-        onActivate={async (planId, planLabel, amountUgx, paymentId, movie) => {
+        onActivate={async (planId, planLabel, amountUgx, paymentId, options) => {
           if (!currentUser) return;
           await activateUgandaSubscription(
             currentUser,
@@ -724,7 +732,7 @@ export default function App() {
             planLabel,
             amountUgx,
             paymentId,
-            movie
+            options
           );
         }}
         onCancelPlan={async () => {
@@ -798,7 +806,8 @@ export default function App() {
           subscriptions={allSubscriptions}
           storageAssets={storageAssets}
           prices={pricing}
-              siteAppearance={siteAppearance}
+          pricingPlans={pricingPlans}
+          siteAppearance={siteAppearance}
           onSaveSiteAppearance={(settings) =>
             adminUpdateSiteAppearance(settings, currentUser.uid)
           }

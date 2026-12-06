@@ -36,6 +36,8 @@ export interface SignedPaymentOrder {
   uid: string;
   planId: string;
   planLabel: string;
+  accessType?: string;
+  durationMinutes?: number;
   amountUgx: number;
   currency?: string;
   movieId?: string;
@@ -102,6 +104,8 @@ export interface SignedSplitPaymentSession {
   provider: PaymentGatewayId;
   planId: string;
   planLabel: string;
+  accessType?: string;
+  durationMinutes?: number;
   totalAmount: number;
   paidAmount: number;
   maxTrancheAmount: number;

@@ -49,21 +49,45 @@ let appletFirebaseConfig: {
   apiKey?: string;
   firestoreDatabaseId?: string;
 } = {};
-try {
-  const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-  if (fs.existsSync(configPath)) {
-    appletFirebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+const configCandidates = [
+  path.resolve(__dirname, 'firebase-applet-config.json'),
+  path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+];
+for (const configPath of configCandidates) {
+  try {
+    if (fs.existsSync(configPath)) {
+      appletFirebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      break;
+    }
+  } catch {
+    // Ignore malformed config and check next candidate / environment variables.
   }
-} catch {
-  // Ignore malformed config and rely on environment variables.
 }
 
 const firebaseProjectId =
-  process.env.VITE_FIREBASE_PROJECT_ID || appletFirebaseConfig.projectId || '';
+  appletFirebaseConfig.projectId ||
+  process.env.VITE_FIREBASE_PROJECT_ID ||
+  process.env.FIREBASE_PROJECT_ID ||
+  '';
 const firebaseApiKey =
-  process.env.VITE_FIREBASE_API_KEY || appletFirebaseConfig.apiKey || '';
+  appletFirebaseConfig.apiKey ||
+  process.env.VITE_FIREBASE_API_KEY ||
+  process.env.FIREBASE_API_KEY ||
+  '';
 const firebaseDatabaseId =
-  process.env.VITE_FIREBASE_DATABASE_ID || appletFirebaseConfig.firestoreDatabaseId || '(default)';
+  appletFirebaseConfig.firestoreDatabaseId ||
+  process.env.VITE_FIREBASE_DATABASE_ID ||
+  '(default)';
+const allowedFirebaseProjectIds = new Set<string>(
+  [
+    appletFirebaseConfig.projectId,
+    process.env.VITE_FIREBASE_PROJECT_ID,
+    process.env.FIREBASE_PROJECT_ID,
+  ]
+    .map((v) => (v || '').trim())
+    .filter(Boolean)
+);
 
 const UPLOADS_DIR = process.env.VERCEL
   ? path.join('/tmp', 'calmaleng-uploads')
@@ -81,15 +105,43 @@ const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
-type UgandaPlanId = '30-mins' | 'per-movie' | 'all-movies' | 'music-upload';
+type PlanAccessType = 'all-movies' | 'per-movie' | 'timed' | 'music-upload';
+type UgandaPlanId = string;
 type CheckoutPlanId = UgandaPlanId | 'custom-amount';
 
-const DEFAULT_PLAN_CATALOG: Record<UgandaPlanId, { title: string; amountUgx: number }> = {
-  '30-mins': { title: '30 Mins Watching', amountUgx: 1000 },
-  'per-movie': { title: 'Per Movie', amountUgx: 15000 },
-  'all-movies': { title: 'All Movies', amountUgx: 50000 },
-  'music-upload': { title: 'Music Upload (2 Months)', amountUgx: 5000 },
+interface ServerPricingPlan {
+  id: string;
+  title: string;
+  label: string;
+  amountUgx: number;
+  accessType: PlanAccessType;
+  durationMinutes?: number;
+}
+
+const DEFAULT_PLAN_CATALOG: Record<
+  '30-mins' | 'per-movie' | 'all-movies' | 'music-upload',
+  { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes?: number }
+> = {
+  '30-mins': { title: '30 Mins Watching', amountUgx: 1000, accessType: 'timed', durationMinutes: 30 },
+  'per-movie': { title: 'Per Movie', amountUgx: 15000, accessType: 'per-movie' },
+  'all-movies': { title: 'All Movies', amountUgx: 50000, accessType: 'all-movies' },
+  'music-upload': { title: 'Music Upload (2 Months)', amountUgx: 5000, accessType: 'music-upload' },
 };
+
+function inferServerPlanAccessType(planId: string, rawAccessType?: unknown): PlanAccessType {
+  if (
+    rawAccessType === 'all-movies' ||
+    rawAccessType === 'per-movie' ||
+    rawAccessType === 'timed' ||
+    rawAccessType === 'music-upload'
+  ) {
+    return rawAccessType;
+  }
+  if (planId === '30-mins') return 'timed';
+  if (planId === 'per-movie') return 'per-movie';
+  if (planId === 'music-upload') return 'music-upload';
+  return 'all-movies';
+}
 
 function formatDisplayAmount(amount: number): string {
   return Number.isInteger(amount)
@@ -118,6 +170,7 @@ const PESAPAL_PLAN_CODES: Record<string, CheckoutPlanId> = {
   A: 'all-movies',
   U: 'music-upload',
   M: 'custom-amount',
+  C: 'custom-plan',
 };
 
 function createPesapalMerchantReference(
@@ -126,8 +179,7 @@ function createPesapalMerchantReference(
   amountUgx: number,
   currency = 'UGX'
 ): string {
-  const code = Object.entries(PESAPAL_PLAN_CODES).find(([, id]) => id === planId)?.[0];
-  if (!code) throw new Error('Invalid payment plan.');
+  const code = Object.entries(PESAPAL_PLAN_CODES).find(([, id]) => id === planId)?.[0] || 'C';
   const minorUnits = Math.max(1, Math.round(normalizePaymentAmount(amountUgx) * 100));
   const safeUid = uid.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 12) || 'guest';
   const safeCurrency = normalizePaymentCurrency(currency);
@@ -619,9 +671,9 @@ function sanitizeDownloadFilename(rawRequested: string, fallbackName: string, ex
 
 let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
 
-async function getGoogleSecureTokenCerts(): Promise<Record<string, string>> {
+async function getGoogleSecureTokenCerts(forceRefresh = false): Promise<Record<string, string>> {
   const now = Date.now();
-  if (cachedGoogleCerts && now < cachedGoogleCerts.expiresAt) {
+  if (!forceRefresh && cachedGoogleCerts && now < cachedGoogleCerts.expiresAt) {
     return cachedGoogleCerts.certs;
   }
   const res = await fetch(
@@ -645,9 +697,15 @@ async function getGoogleSecureTokenCerts(): Promise<Record<string, string>> {
 async function verifyFirebaseJwtWithCerts(
   idToken: string
 ): Promise<VerifiedFirebaseUser | null> {
-  if (!firebaseProjectId) return null;
+  if (allowedFirebaseProjectIds.size === 0) {
+    console.warn('[auth] JWT verification skipped: no Firebase project ID configured.');
+    return null;
+  }
   const parts = idToken.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) {
+    console.warn('[auth] JWT verification failed: malformed token.');
+    return null;
+  }
   const [headerB64, payloadB64, sigB64] = parts;
 
   try {
@@ -667,32 +725,61 @@ async function verifyFirebaseJwtWithCerts(
       name?: string;
     };
 
-    if (header.alg !== 'RS256' || !header.kid) return null;
+    if (header.alg !== 'RS256' || !header.kid) {
+      console.warn('[auth] JWT verification failed: unsupported alg or missing kid.');
+      return null;
+    }
     const nowSec = Math.floor(Date.now() / 1000);
-    if (payload.aud !== firebaseProjectId) return null;
-    if (payload.iss !== `https://securetoken.google.com/${firebaseProjectId}`) return null;
-    if (!payload.sub || typeof payload.sub !== 'string' || payload.sub.length > 128) return null;
-    if (typeof payload.exp !== 'number' || payload.exp <= nowSec - 60) return null;
-    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
+    if (!payload.aud || !allowedFirebaseProjectIds.has(payload.aud)) {
+      console.warn(`[auth] JWT verification failed: aud mismatch (${String(payload.aud)}).`);
+      return null;
+    }
+    if (payload.iss !== `https://securetoken.google.com/${payload.aud}`) {
+      console.warn(`[auth] JWT verification failed: iss mismatch (${String(payload.iss)}).`);
+      return null;
+    }
+    if (!payload.sub || typeof payload.sub !== 'string' || payload.sub.length > 128) {
+      console.warn('[auth] JWT verification failed: invalid sub.');
+      return null;
+    }
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec - 60) {
+      console.warn('[auth] JWT verification failed: token expired.');
+      return null;
+    }
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 600) {
+      console.warn('[auth] JWT verification failed: token iat in future.');
+      return null;
+    }
 
-    const certs = await getGoogleSecureTokenCerts();
-    const cert = certs[header.kid];
-    if (!cert) return null;
+    let certs = await getGoogleSecureTokenCerts(false);
+    let cert = certs[header.kid];
+    if (!cert) {
+      certs = await getGoogleSecureTokenCerts(true);
+      cert = certs[header.kid];
+    }
+    if (!cert) {
+      console.warn(`[auth] JWT verification failed: unknown cert kid (${header.kid}).`);
+      return null;
+    }
 
     const verifier = crypto.createVerify('RSA-SHA256');
     verifier.update(`${headerB64}.${payloadB64}`);
     verifier.end();
     const validSig = verifier.verify(cert, Buffer.from(sigB64, 'base64url'));
-    if (!validSig) return null;
+    if (!validSig) {
+      console.warn('[auth] JWT verification failed: invalid signature.');
+      return null;
+    }
 
-    if (!payload.email) return null;
+    const email = typeof payload.email === 'string' ? payload.email : '';
     return {
       uid: payload.sub,
-      email: payload.email,
-      displayName: payload.name || payload.email.split('@')[0] || 'Member',
+      email,
+      displayName: payload.name || (email ? email.split('@')[0] : 'Member'),
       emailVerified: Boolean(payload.email_verified),
     };
-  } catch {
+  } catch (err) {
+    console.warn('[auth] JWT verification error:', err instanceof Error ? err.message : 'unknown');
     return null;
   }
 }
@@ -747,13 +834,14 @@ async function verifyFirebaseToken(
           }>;
         };
         const user = data.users?.[0];
-        if (user?.localId && user.email) {
+        if (user?.localId) {
+          const email = typeof user.email === 'string' ? user.email : '';
           return {
             idToken,
             user: {
               uid: user.localId,
-              email: user.email,
-              displayName: user.displayName || user.email.split('@')[0] || 'Member',
+              email,
+              displayName: user.displayName || (email ? email.split('@')[0] : 'Member'),
               emailVerified: Boolean(user.emailVerified),
             },
           };
@@ -818,28 +906,43 @@ async function hasActiveMusicUploadPass(uid: string, idToken: string): Promise<b
 }
 
 async function getLiveUgandaPlanCatalog(): Promise<
-  Record<UgandaPlanId, { label: string; amountUgx: number }>
+  Record<string, ServerPricingPlan>
 > {
-  const buildResult = (amounts: Record<UgandaPlanId, number>) => ({
+  const buildDefaultCatalog = (
+    amounts: Record<'30-mins' | 'per-movie' | 'all-movies' | 'music-upload', number>
+  ): Record<string, ServerPricingPlan> => ({
     '30-mins': {
+      id: '30-mins',
+      title: DEFAULT_PLAN_CATALOG['30-mins'].title,
       label: `${DEFAULT_PLAN_CATALOG['30-mins'].title} · ${amounts['30-mins'].toLocaleString()} UGX`,
       amountUgx: amounts['30-mins'],
+      accessType: 'timed',
+      durationMinutes: 30,
     },
     'per-movie': {
+      id: 'per-movie',
+      title: DEFAULT_PLAN_CATALOG['per-movie'].title,
       label: `${DEFAULT_PLAN_CATALOG['per-movie'].title} · ${amounts['per-movie'].toLocaleString()} UGX`,
       amountUgx: amounts['per-movie'],
+      accessType: 'per-movie',
     },
     'all-movies': {
+      id: 'all-movies',
+      title: DEFAULT_PLAN_CATALOG['all-movies'].title,
       label: `${DEFAULT_PLAN_CATALOG['all-movies'].title} · ${amounts['all-movies'].toLocaleString()} UGX`,
       amountUgx: amounts['all-movies'],
+      accessType: 'all-movies',
     },
     'music-upload': {
+      id: 'music-upload',
+      title: DEFAULT_PLAN_CATALOG['music-upload'].title,
       label: `${DEFAULT_PLAN_CATALOG['music-upload'].title} · ${amounts['music-upload'].toLocaleString()} UGX`,
       amountUgx: amounts['music-upload'],
+      accessType: 'music-upload',
     },
   });
 
-  const fallbackAmounts: Record<UgandaPlanId, number> = {
+  const fallbackAmounts = {
     '30-mins': DEFAULT_PLAN_CATALOG['30-mins'].amountUgx,
     'per-movie': DEFAULT_PLAN_CATALOG['per-movie'].amountUgx,
     'all-movies': DEFAULT_PLAN_CATALOG['all-movies'].amountUgx,
@@ -853,16 +956,62 @@ async function getLiveUgandaPlanCatalog(): Promise<
       firebaseDatabaseId
     )}/documents/settings/pricing`;
     const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
-    if (!res.ok) return buildResult(fallbackAmounts);
+    if (!res.ok) return buildDefaultCatalog(fallbackAmounts);
 
     const docData = (await res.json()) as {
       fields?: {
+        plans?: {
+          arrayValue?: {
+            values?: Array<{
+              mapValue?: {
+                fields?: {
+                  id?: { stringValue?: string };
+                  label?: { stringValue?: string };
+                  priceUgx?: { integerValue?: string; doubleValue?: number | string };
+                  accessType?: { stringValue?: string };
+                  durationMinutes?: { integerValue?: string; doubleValue?: number | string };
+                };
+              };
+            }>;
+          };
+        };
         thirtyMinsUgx?: { integerValue?: string; doubleValue?: number | string };
         perMovieUgx?: { integerValue?: string; doubleValue?: number | string };
         allMoviesUgx?: { integerValue?: string; doubleValue?: number | string };
         musicUploadUgx?: { integerValue?: string; doubleValue?: number | string };
       };
     };
+
+    if (docData.fields?.plans?.arrayValue !== undefined) {
+      const dynamicCatalog: Record<string, ServerPricingPlan> = {};
+      const values = docData.fields.plans.arrayValue.values || [];
+      for (const entry of values) {
+        const f = entry.mapValue?.fields;
+        const id = (f?.id?.stringValue || '').trim();
+        const title = (f?.label?.stringValue || '').trim().slice(0, 60);
+        const rawAmount = Number(f?.priceUgx?.integerValue ?? f?.priceUgx?.doubleValue);
+        if (!id || !title || !Number.isInteger(rawAmount) || rawAmount < 1) continue;
+        const accessType = inferServerPlanAccessType(id, f?.accessType?.stringValue);
+        const rawDuration = Number(
+          f?.durationMinutes?.integerValue ?? f?.durationMinutes?.doubleValue
+        );
+        const durationMinutes =
+          Number.isInteger(rawDuration) && rawDuration > 0 && rawDuration <= 5256000
+            ? rawDuration
+            : accessType === 'timed'
+            ? 30
+            : undefined;
+        dynamicCatalog[id] = {
+          id,
+          title,
+          label: `${title} · ${rawAmount.toLocaleString()} UGX`.slice(0, 80),
+          amountUgx: rawAmount,
+          accessType,
+          ...(durationMinutes ? { durationMinutes } : {}),
+        };
+      }
+      return dynamicCatalog;
+    }
 
     const parseUgx = (
       field: { integerValue?: string; doubleValue?: number | string } | undefined,
@@ -873,14 +1022,14 @@ async function getLiveUgandaPlanCatalog(): Promise<
       return Number.isInteger(n) && n >= 1 ? n : fallback;
     };
 
-    return buildResult({
+    return buildDefaultCatalog({
       '30-mins': parseUgx(docData.fields?.thirtyMinsUgx, fallbackAmounts['30-mins']),
       'per-movie': parseUgx(docData.fields?.perMovieUgx, fallbackAmounts['per-movie']),
       'all-movies': parseUgx(docData.fields?.allMoviesUgx, fallbackAmounts['all-movies']),
       'music-upload': parseUgx(docData.fields?.musicUploadUgx, fallbackAmounts['music-upload']),
     });
   } catch {
-    return buildResult(fallbackAmounts);
+    return buildDefaultCatalog(fallbackAmounts);
   }
 }
 
@@ -999,6 +1148,7 @@ export async function createServerApp(withFrontend = false) {
     options: { allowMusicUser: boolean }
   ) {
     try {
+      req.pause();
       const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to upload media.' });
@@ -1013,7 +1163,7 @@ export async function createServerApp(withFrontend = false) {
         }
         const hasMusicPass = await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
         if (!hasMusicPass) {
-          res.status(403).json({ error: 'An active 2-month music upload pass (5,000 UGX) is required to upload songs.' });
+          res.status(403).json({ error: 'An active music upload pass is required to upload songs.' });
           return;
         }
       }
@@ -1029,7 +1179,15 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const rawFilename = String(req.headers['x-file-name'] || 'upload').trim();
+      const rawHeaderFilename = String(req.headers['x-file-name'] || 'upload').trim();
+      let rawFilename = rawHeaderFilename;
+      if (req.headers['x-file-name-encoded'] === '1') {
+        try {
+          rawFilename = decodeURIComponent(rawHeaderFilename);
+        } catch {
+          rawFilename = rawHeaderFilename;
+        }
+      }
       const ext = path.extname(rawFilename).toLowerCase();
       const allowedExts =
         mediaKind === 'video'
@@ -1114,6 +1272,8 @@ export async function createServerApp(withFrontend = false) {
         if (aborted) return;
         writeStream.end();
       });
+
+      req.resume();
 
       writeStream.on('finish', () => {
         if (aborted) return;
@@ -1337,6 +1497,7 @@ export async function createServerApp(withFrontend = false) {
     options: { allowMusicUser: boolean }
   ) {
     try {
+      req.pause();
       const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to upload media to R2.' });
@@ -1350,7 +1511,7 @@ export async function createServerApp(withFrontend = false) {
         }
         const hasMusicPass = await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
         if (!hasMusicPass) {
-          res.status(403).json({ error: 'An active 2-month music upload pass (5,000 UGX) is required to upload songs.' });
+          res.status(403).json({ error: 'An active music upload pass is required to upload songs.' });
           return;
         }
       }
@@ -1375,7 +1536,15 @@ export async function createServerApp(withFrontend = false) {
         return;
       }
 
-      const rawFilename = String(req.headers['x-file-name'] || 'upload').trim();
+      const rawHeaderFilename = String(req.headers['x-file-name'] || 'upload').trim();
+      let rawFilename = rawHeaderFilename;
+      if (req.headers['x-file-name-encoded'] === '1') {
+        try {
+          rawFilename = decodeURIComponent(rawHeaderFilename);
+        } catch {
+          rawFilename = rawHeaderFilename;
+        }
+      }
       const ext = path.extname(rawFilename).toLowerCase();
       const allowedExts =
         mediaKind === 'video'
@@ -1503,6 +1672,8 @@ export async function createServerApp(withFrontend = false) {
           }
         }
       });
+
+      req.resume();
     } catch (err) {
       if (!res.headersSent) {
         const message = err instanceof Error ? err.message : 'R2 upload failed.';
@@ -1722,7 +1893,7 @@ export async function createServerApp(withFrontend = false) {
         }
         const hasMusicPass = await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
         if (!hasMusicPass) {
-          res.status(403).json({ error: 'An active 2-month music upload pass (5,000 UGX) is required to upload songs.' });
+          res.status(403).json({ error: 'An active music upload pass is required to upload songs.' });
           return;
         }
       }
@@ -3015,6 +3186,8 @@ export async function createServerApp(withFrontend = false) {
       let movieId = '';
       let movieTitle = '';
       let resolvedPlanLabel: string;
+      let accessType: PlanAccessType | undefined;
+      let durationMinutes: number | undefined;
 
       if (existingSplit) {
         const remainingAmount = Math.max(
@@ -3033,11 +3206,16 @@ export async function createServerApp(withFrontend = false) {
         movieId = existingSplit.movieId || '';
         movieTitle = existingSplit.movieTitle || '';
         resolvedPlanLabel = existingSplit.planLabel;
+        accessType = existingSplit.accessType as PlanAccessType | undefined;
+        durationMinutes = existingSplit.durationMinutes;
       } else {
-        const rawPlanId = String(body.planId || '') as CheckoutPlanId;
+        const rawPlanId = String(body.planId || '').trim() as CheckoutPlanId;
         const planCatalog = await getLiveUgandaPlanCatalog();
         const isCustomAmount = rawPlanId === 'custom-amount';
-        if (!isCustomAmount && !Object.hasOwn(planCatalog, rawPlanId)) {
+        const selectedPlan = !isCustomAmount && Object.hasOwn(planCatalog, rawPlanId)
+          ? planCatalog[rawPlanId]
+          : undefined;
+        if (!isCustomAmount && !selectedPlan) {
           res.status(400).json({ error: 'Invalid payment plan selected.' });
           return;
         }
@@ -3053,7 +3231,9 @@ export async function createServerApp(withFrontend = false) {
             return;
           }
         } else {
-          totalAmount = planCatalog[planId as UgandaPlanId].amountUgx;
+          totalAmount = selectedPlan!.amountUgx;
+          accessType = selectedPlan!.accessType;
+          durationMinutes = selectedPlan!.durationMinutes;
         }
         requestedTrancheTarget = totalAmount;
 
@@ -3069,15 +3249,15 @@ export async function createServerApp(withFrontend = false) {
         movieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
         movieTitle =
           typeof body.movieTitle === 'string' ? body.movieTitle.trim().slice(0, 120) : '';
-        if (planId === 'per-movie' && !movieId) {
+        if (selectedPlan?.accessType === 'per-movie' && !movieId) {
           res.status(400).json({ error: 'Select a movie or series to unlock for Per Movie checkout.' });
           return;
         }
         resolvedPlanLabel = isCustomAmount
           ? `${cleanNote || 'Custom Payment'} · ${formatDisplayAmount(totalAmount)} ${currency}`.slice(0, 80)
-          : planId === 'per-movie' && movieTitle
-          ? `Per Movie (${movieTitle.slice(0, 36)}) · ${totalAmount.toLocaleString()} UGX`.slice(0, 80)
-          : planCatalog[planId as UgandaPlanId].label;
+          : selectedPlan!.accessType === 'per-movie' && movieTitle
+          ? `${selectedPlan!.title} (${movieTitle.slice(0, 36)}) · ${totalAmount.toLocaleString()} UGX`.slice(0, 80)
+          : selectedPlan!.label;
       }
 
       const probeResult = await probeAndStartGatewayPayment({
@@ -3095,6 +3275,8 @@ export async function createServerApp(withFrontend = false) {
             uid,
             planId,
             planLabel: resolvedPlanLabel,
+            ...(accessType ? { accessType } : {}),
+            ...(durationMinutes ? { durationMinutes } : {}),
             amountUgx: trancheAmount,
             currency,
             ...(movieId ? { movieId } : {}),
@@ -3164,6 +3346,8 @@ export async function createServerApp(withFrontend = false) {
           provider,
           planId,
           planLabel: resolvedPlanLabel,
+          ...(accessType ? { accessType } : {}),
+          ...(durationMinutes ? { durationMinutes } : {}),
           totalAmount,
           paidAmount,
           maxTrancheAmount: effectiveMaxTranche,
@@ -3196,6 +3380,8 @@ export async function createServerApp(withFrontend = false) {
         orderToken,
         planId,
         planLabel: resolvedPlanLabel,
+        ...(accessType ? { accessType } : {}),
+        ...(durationMinutes ? { durationMinutes } : {}),
         amountUgx: probeResult.trancheAmount,
         totalAmount,
         currency,
@@ -3355,6 +3541,8 @@ export async function createServerApp(withFrontend = false) {
           provider: splitSession.provider,
           planId: splitSession.planId,
           planLabel: splitSession.planLabel,
+          ...(splitSession.accessType ? { accessType: splitSession.accessType } : {}),
+          ...(splitSession.durationMinutes ? { durationMinutes: splitSession.durationMinutes } : {}),
           totalAmount: splitSession.totalAmount,
           paidAmount: nextPaidAmount,
           maxTrancheAmount: splitSession.maxTrancheAmount,
@@ -3376,6 +3564,8 @@ export async function createServerApp(withFrontend = false) {
           currency: status.currency || normalizePaymentCurrency(splitSession.currency),
           planId: splitSession.planId,
           planLabel: splitSession.planLabel,
+          accessType: splitSession.accessType || null,
+          durationMinutes: splitSession.durationMinutes ?? null,
           paymentId,
           completedPaymentIds: nextCompleted,
           isSplitPayment: true,
@@ -3406,6 +3596,8 @@ export async function createServerApp(withFrontend = false) {
         currency: status.currency || normalizePaymentCurrency(order.currency),
         planId: verified ? order.planId : null,
         planLabel: verified ? order.planLabel : null,
+        accessType: verified ? order.accessType || null : null,
+        durationMinutes: verified ? order.durationMinutes ?? null : null,
         paymentId: verified ? paymentId : null,
         isSplitPayment: false,
         splitComplete: verified,
@@ -3495,13 +3687,17 @@ export async function createServerApp(withFrontend = false) {
         description?: unknown;
         phone?: unknown;
       };
-      const rawPlanId = String(reqBody.planId ?? '');
+      const rawPlanId = String(reqBody.planId ?? '').trim();
       const isCustomAmount = rawPlanId === 'custom-amount';
+      const selectedPlan =
+        !isCustomAmount && Object.hasOwn(planCatalog, rawPlanId)
+          ? planCatalog[rawPlanId]
+          : undefined;
       const cleanPhone =
         typeof reqBody.phone === 'string'
           ? reqBody.phone.trim().replace(/[^\d+]/g, '').slice(0, 20)
           : '';
-      if (!isCustomAmount && !(rawPlanId in planCatalog)) {
+      if (!isCustomAmount && !selectedPlan) {
         res.status(400).json({ error: 'Invalid payment plan selected.' });
         return;
       }
@@ -3518,7 +3714,7 @@ export async function createServerApp(withFrontend = false) {
           return;
         }
       } else {
-        amountValue = planCatalog[planId as UgandaPlanId].amountUgx;
+        amountValue = selectedPlan!.amountUgx;
       }
       const rawNote =
         typeof reqBody.note === 'string'
@@ -3529,7 +3725,7 @@ export async function createServerApp(withFrontend = false) {
       const cleanNote = rawNote.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48);
       const planLabel = isCustomAmount
         ? `${cleanNote || 'Custom Payment'} · ${formatDisplayAmount(amountValue)} ${currency}`.slice(0, 80)
-        : planCatalog[planId as UgandaPlanId].label;
+        : selectedPlan!.label;
 
       const origin = resolvePublicOrigin(req);
       const merchantReference = createPesapalMerchantReference(
@@ -3786,11 +3982,17 @@ export async function createServerApp(withFrontend = false) {
         const statusText = (
           customStatusData.status || (verified ? 'COMPLETED' : 'PENDING')
         ).toUpperCase();
+        const fallbackTitle =
+          (planId &&
+            Object.hasOwn(DEFAULT_PLAN_CATALOG, planId) &&
+            DEFAULT_PLAN_CATALOG[planId as keyof typeof DEFAULT_PLAN_CATALOG].title) ||
+          planId ||
+          'Pass';
         const planLabel = planId
           ? existingOrder?.planLabel ||
             (planId === 'custom-amount'
               ? `Custom Payment · ${formatDisplayAmount(expectedAmount ?? 0)} ${expectedCurrency}`
-              : `${DEFAULT_PLAN_CATALOG[planId as UgandaPlanId].title} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
+              : `${fallbackTitle} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
           : null;
 
         if (existingOrder) {
@@ -3866,11 +4068,17 @@ export async function createServerApp(withFrontend = false) {
           currency.toUpperCase() === expectedCurrency
       );
       const statusText = desc || (verified ? 'COMPLETED' : 'PENDING');
+      const fallbackTitle =
+        (planId &&
+          Object.hasOwn(DEFAULT_PLAN_CATALOG, planId) &&
+          DEFAULT_PLAN_CATALOG[planId as keyof typeof DEFAULT_PLAN_CATALOG].title) ||
+        planId ||
+        'Pass';
       const planLabel = planId
         ? existingOrder?.planLabel ||
           (planId === 'custom-amount'
             ? `Custom Payment · ${formatDisplayAmount(expectedAmount ?? 0)} ${expectedCurrency}`
-            : `${DEFAULT_PLAN_CATALOG[planId as UgandaPlanId].title} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
+            : `${fallbackTitle} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
         : null;
 
       if (existingOrder) {

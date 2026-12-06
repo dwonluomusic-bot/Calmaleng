@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import { type User } from 'firebase/auth';
-import { sanitizeMediaUrl, UgandaPlanId } from '../services/firestoreService';
+import { PricingPlan, sanitizeMediaUrl, UgandaPlanId } from '../services/firestoreService';
 
 interface DetailModalProps {
   item: CatalogItem | null;
@@ -27,6 +27,7 @@ interface DetailModalProps {
   is30MinPassActive: boolean;
   passExpiresAtMs: number;
   unlockedMovies: string[];
+  pricingPlans?: PricingPlan[];
   nowMs: number;
   isInWatchlist: boolean;
   isDownloaded: boolean;
@@ -131,6 +132,7 @@ export function DetailModal({
   is30MinPassActive,
   passExpiresAtMs,
   unlockedMovies,
+  pricingPlans = [],
   nowMs,
   isInWatchlist,
   isDownloaded,
@@ -704,7 +706,7 @@ export function DetailModal({
               !hasFullCatalogPass &&
               !isMovieUnlocked && (
                 <div className="absolute top-3 left-3 z-20 px-3 py-1 rounded-full bg-black/75 border border-[#fb954d]/50 text-[11px] font-semibold text-white tabular-nums">
-                  30-Min Watch · {formatTime(timedRemainingSeconds)} left
+                  Pass Active · {formatTime(timedRemainingSeconds)} left
                 </div>
               )
             )}
@@ -729,7 +731,17 @@ export function DetailModal({
                   Unlock to Watch
                 </p>
                 <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
-                  {`Unlock ${item.title} from 1,000 UGX (30 mins), 15,000 UGX (this title), or 50,000 UGX (all movies).`}
+                  {(() => {
+                    const watchPlans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
+                    if (watchPlans.length === 0) {
+                      return `Choose a pass to watch and download ${item.title}.`;
+                    }
+                    const summary = watchPlans
+                      .slice(0, 3)
+                      .map((p) => `${p.priceUgx.toLocaleString()} UGX (${p.label})`)
+                      .join(', ');
+                    return `Unlock ${item.title} with ${summary}.`;
+                  })()}
                 </p>
                 <button
                   type="button"
@@ -978,10 +990,10 @@ export function DetailModal({
             {gateNotice && (
               <p className="text-xs text-[#fb954d]">
                 {gateNotice === 'download-upgrade'
-                  ? 'Offline downloads require unlocking this title (Per Movie) or All Movies.'
+                  ? 'Offline downloads require unlocking this title or an unlimited pass.'
                   : !user
                   ? 'Select a price first, then log in to watch or download titles.'
-                  : 'Choose 30 Mins Watching, Per Movie, or All Movies to unlock.'}
+                  : 'Choose a streaming pass to unlock.'}
               </p>
             )}
           </div>

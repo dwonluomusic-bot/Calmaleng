@@ -1,6 +1,6 @@
 export interface SecurityTestCase {
   name: string;
-  collection: 'catalog' | 'users' | 'subscriptions' | 'admins' | 'payment_gateways' | 'payment_gateway_secrets';
+  collection: 'catalog' | 'users' | 'subscriptions' | 'admins' | 'settings' | 'payment_gateways' | 'payment_gateway_secrets';
   operation: 'create' | 'update' | 'get' | 'list' | 'delete';
   expected: 'PERMISSION_DENIED';
   payload?: Record<string, unknown>;
@@ -108,5 +108,12 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     operation: 'create',
     expected: 'PERMISSION_DENIED',
     payload: { id: 'evil', algorithm: 'aes-256-gcm' },
+  },
+  {
+    name: 'Non-Admin Pricing Plan Tampering',
+    collection: 'settings',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { plans: [{ id: 'free-all', label: 'Free', priceUgx: 1, subtitle: 'Hack', accessType: 'all-movies' }] },
   },
 ];
