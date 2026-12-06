@@ -3395,6 +3395,103 @@ export async function createServerApp(withFrontend = false) {
     });
   });
 
+  const liveTvResolveCache = new Map<
+    string,
+    { embedUrl: string; videoId: string | null; channelId: string | null; expiresAt: number }
+  >();
+
+  const LIVE_TV_FALLBACKS: Record<string, { videoId: string; channelId: string }> = {
+    '@ntvuganda': { videoId: 'v_BwtAA7bAQ', channelId: 'UCwga1dPCqBddbtq5KYRii2g' },
+    '@ubctvuganda': { videoId: 'cps8q5tq8n8', channelId: 'UCvTflPL_YBQdrHcKFI5xdYg' },
+    '@bukeddetv': { videoId: 'yoU_fRqEJxo', channelId: '' },
+  };
+
+  app.get('/api/live-tv/resolve', async (req: Request, res: Response) => {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl || rawUrl.length > 300) {
+      res.status(400).json({ error: 'Missing or invalid live TV URL.' });
+      return;
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'Invalid URL.' });
+      return;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== 'https:' || (host !== 'www.youtube.com' && host !== 'youtube.com')) {
+      res.status(400).json({ error: 'Only official YouTube Live channel URLs can be resolved.' });
+      return;
+    }
+
+    const handleMatch = /^\/(@[a-zA-Z0-9._-]+)\/live\/?$/i.exec(parsed.pathname);
+    const channelMatch = /^\/channel\/(UC[a-zA-Z0-9_-]+)\/live\/?$/i.exec(parsed.pathname);
+    if (!handleMatch && !channelMatch) {
+      res.status(400).json({ error: 'URL must be a YouTube /@handle/live or /channel/UC.../live endpoint.' });
+      return;
+    }
+
+    const cacheKey = parsed.pathname.toLowerCase();
+    const cached = liveTvResolveCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json({ embedUrl: cached.embedUrl, videoId: cached.videoId, channelId: cached.channelId });
+      return;
+    }
+
+    const handleKey = handleMatch ? handleMatch[1].toLowerCase() : '';
+    const fallback = LIVE_TV_FALLBACKS[handleKey];
+    let videoId: string | null = null;
+    let channelId: string | null = channelMatch ? channelMatch[1] : fallback?.channelId || null;
+
+    try {
+      const upstream = await fetch(`https://www.youtube.com${parsed.pathname}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (upstream.ok) {
+        const html = await upstream.text();
+        const vidMatch = /"videoId":"([a-zA-Z0-9_-]{11})"/.exec(html);
+        if (vidMatch?.[1]) {
+          videoId = vidMatch[1];
+        }
+        const cidMatch = /channel_id=(UC[a-zA-Z0-9_-]+)/.exec(html);
+        if (cidMatch?.[1]) {
+          channelId = cidMatch[1];
+        }
+      }
+    } catch {
+      // Use verified fallback below
+    }
+
+    const resolvedVideoId = videoId || fallback?.videoId || null;
+    const embedUrl = resolvedVideoId
+      ? `https://www.youtube.com/embed/${encodeURIComponent(resolvedVideoId)}?autoplay=1&playsinline=1&rel=0`
+      : channelId
+      ? `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(channelId)}&autoplay=1&playsinline=1`
+      : '';
+
+    if (!embedUrl) {
+      res.status(404).json({ error: 'Unable to resolve live broadcast stream.' });
+      return;
+    }
+
+    liveTvResolveCache.set(cacheKey, {
+      embedUrl,
+      videoId: resolvedVideoId,
+      channelId,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    });
+
+    res.json({ embedUrl, videoId: resolvedVideoId, channelId });
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

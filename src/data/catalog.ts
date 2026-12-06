@@ -53,8 +53,9 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     duration: 'Live 24/7',
     rating: 'LIVE',
     poster: '/images/channels/ntv.svg',
-    cast: ['NTV News', 'Live Broadcast'],
-    synopsis: 'Watch NTV live for breaking news, current affairs, talk shows, and prime-time entertainment.',
+    cast: ['NTV Uganda', 'Live Broadcast'],
+    synopsis: 'Watch NTV Uganda live for breaking news, current affairs, talk shows, and prime-time entertainment.',
+    streamUrl: 'https://www.youtube.com/@ntvuganda/live',
   },
   {
     id: 'live-ubc',
@@ -65,8 +66,9 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     duration: 'Live 24/7',
     rating: 'LIVE',
     poster: '/images/channels/ubc.svg',
-    cast: ['UBC Television', 'National Broadcast'],
-    synopsis: 'Watch UBC live for national news, live sports coverage, public affairs, and cultural programming.',
+    cast: ['UBC Television Uganda', 'National Broadcast'],
+    synopsis: 'Watch UBC Television Uganda live for national news, live sports coverage, public affairs, and cultural programming.',
+    streamUrl: 'https://www.youtube.com/@ubctvuganda/live',
   },
   {
     id: 'live-wanluo-tv',
@@ -77,8 +79,9 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     duration: 'Live 24/7',
     rating: 'LIVE',
     poster: '/images/channels/wanluo-tv.svg',
-    cast: ['Wanluo Movies', '24/7 Channel'],
-    synopsis: 'Stream WANLUO TV live around the clock featuring curated films, dramas, music, and family entertainment.',
+    cast: ['Wan Luo TV', '24/7 Channel'],
+    synopsis: 'Stream Wan Luo TV live around the clock featuring Northern Uganda news, culture, films, and family entertainment.',
+    streamUrl: 'https://stream.hydeinnovations.com/luotv-flussonic/index.m3u8',
   },
   {
     id: 'live-bukkede',
@@ -89,8 +92,9 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     duration: 'Live 24/7',
     rating: 'LIVE',
     poster: '/images/channels/bukkede.svg',
-    cast: ['Bukedde TV', 'Live Broadcast'],
-    synopsis: 'Watch BUKKEDE live for Luganda news bulletins, community stories, drama series, and local entertainment.',
+    cast: ['Bukedde TV 1', 'Live Broadcast'],
+    synopsis: 'Watch Bukedde TV 1 live for Luganda news bulletins, community stories, drama series, and local entertainment.',
+    streamUrl: 'https://stream.hydeinnovations.com/bukedde1flussonic/index.m3u8',
   },
 ];
 

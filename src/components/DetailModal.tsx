@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Hls from 'hls.js';
 import {
   X,
   Play,
@@ -10,6 +11,7 @@ import {
   Maximize2,
   Lock,
   Download,
+  RotateCcw,
 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import { type User } from 'firebase/auth';
@@ -56,17 +58,47 @@ function isDirectVideoFile(url: string): boolean {
   }
 }
 
+function isHlsStream(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'https://localhost');
+    return /\.m3u8$/i.test(decodeURIComponent(parsed.pathname));
+  } catch {
+    return /\.m3u8(\?.*)?$/i.test(url);
+  }
+}
+
+function isYouTubeChannelLiveUrl(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      (host === 'www.youtube.com' || host === 'youtube.com') &&
+      (/^\/@[a-zA-Z0-9._-]+\/live\/?$/i.test(parsed.pathname) ||
+        /^\/channel\/UC[a-zA-Z0-9_-]+\/live\/?$/i.test(parsed.pathname))
+    );
+  } catch {
+    return false;
+  }
+}
+
 function toEmbedUrl(url: string): string {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
     if (host.includes('youtube.com')) {
+      if (parsed.pathname.startsWith('/embed/')) {
+        if (!parsed.searchParams.has('autoplay')) parsed.searchParams.set('autoplay', '1');
+        if (!parsed.searchParams.has('playsinline')) parsed.searchParams.set('playsinline', '1');
+        return parsed.toString();
+      }
       const vid = parsed.searchParams.get('v');
-      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1`;
+      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&playsinline=1`;
     }
     if (host === 'youtu.be') {
       const vid = parsed.pathname.replace(/^\/+/, '');
-      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1`;
+      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&playsinline=1`;
     }
     if (host.includes('vimeo.com') && !host.includes('player.vimeo.com')) {
       const vid = parsed.pathname.replace(/^\/+/, '').split('/')[0];
@@ -120,6 +152,10 @@ export function DetailModal({
   const [activeEpisode, setActiveEpisode] = useState(1);
   const [downloadPct, setDownloadPct] = useState<number | null>(null);
   const [gateNotice, setGateNotice] = useState<'watch' | 'download-upgrade' | null>(null);
+  const [resolvedLiveEmbedUrl, setResolvedLiveEmbedUrl] = useState<string | null>(null);
+  const [isResolvingLive, setIsResolvingLive] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamRetryNonce, setStreamRetryNonce] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -127,11 +163,14 @@ export function DetailModal({
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
-    setIsPlaying(false);
+    setIsPlaying(item?.type === 'live-tv');
     setProgress(12);
     setActiveEpisode(1);
     setDownloadPct(null);
     setGateNotice(null);
+    setResolvedLiveEmbedUrl(null);
+    setIsResolvingLive(false);
+    setStreamError(null);
     if (!item) return;
 
     const img = new Image();
@@ -170,16 +209,94 @@ export function DetailModal({
     (isDirectVideoFile(sanitizeMediaUrl(item?.downloadUrl))
       ? sanitizeMediaUrl(item?.downloadUrl)
       : '');
+  const hasHlsStream = Boolean(resolvedStreamUrl && isHlsStream(resolvedStreamUrl));
   const hasDirectVideo = Boolean(resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl));
-  const hasExternalStream = Boolean(resolvedStreamUrl && !hasDirectVideo);
+  const hasExternalStream = Boolean(resolvedStreamUrl && !hasDirectVideo && !hasHlsStream);
+  const needsLiveChannelResolution = Boolean(
+    hasExternalStream && isYouTubeChannelLiveUrl(resolvedStreamUrl)
+  );
+
+  // Resolve YouTube channel /live URLs to the active broadcast embed URL
+  useEffect(() => {
+    if (!canWatch || !needsLiveChannelResolution) return;
+    let active = true;
+    setIsResolvingLive(true);
+    setStreamError(null);
+    fetch(`/api/live-tv/resolve?url=${encodeURIComponent(resolvedStreamUrl)}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Live channel feed is currently offline.');
+        return (await res.json()) as { embedUrl?: string };
+      })
+      .then((data) => {
+        if (!active) return;
+        if (data.embedUrl) {
+          setResolvedLiveEmbedUrl(data.embedUrl);
+        } else {
+          setStreamError('Live broadcast is currently unavailable.');
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setStreamError(err instanceof Error ? err.message : 'Unable to connect to live channel.');
+      })
+      .finally(() => {
+        if (active) setIsResolvingLive(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canWatch, needsLiveChannelResolution, resolvedStreamUrl, streamRetryNonce]);
+
+  // Attach hls.js or native HLS playback when stream is an .m3u8 live feed
+  useEffect(() => {
+    if (!canWatch || !hasHlsStream) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    setStreamError(null);
+    let hls: Hls | null = null;
+
+    if (Hls.isSupported()) {
+      hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: true,
+        backBufferLength: 30,
+      });
+      hls.loadSource(resolvedStreamUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        void video.play().catch(() => undefined);
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          hls?.startLoad();
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls?.recoverMediaError();
+        } else {
+          hls?.destroy();
+          setStreamError('Live stream signal is currently unavailable.');
+        }
+      });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = resolvedStreamUrl;
+      void video.play().catch(() => undefined);
+    } else {
+      setStreamError('Your browser does not support HLS live playback.');
+    }
+
+    return () => {
+      hls?.destroy();
+    };
+  }, [canWatch, hasHlsStream, resolvedStreamUrl, streamRetryNonce]);
 
   useEffect(() => {
-    if (!isPlaying || !canWatch || hasDirectVideo || hasExternalStream) return;
+    if (!isPlaying || !canWatch || hasDirectVideo || hasHlsStream || hasExternalStream) return;
     const timer = window.setInterval(() => {
       setProgress((prev) => (prev >= 100 ? 0 : prev + 0.4));
     }, 200);
     return () => window.clearInterval(timer);
-  }, [isPlaying, canWatch, hasDirectVideo, hasExternalStream]);
+  }, [isPlaying, canWatch, hasDirectVideo, hasHlsStream, hasExternalStream]);
 
   useEffect(() => {
     if (downloadPct === null || !item || !canDownload) return;
@@ -260,7 +377,7 @@ export function DetailModal({
       onRequireSubscribe(item);
       return;
     }
-    if (hasDirectVideo && videoRef.current) {
+    if ((hasDirectVideo || hasHlsStream) && videoRef.current) {
       if (videoRef.current.paused) {
         void videoRef.current.play().catch(() => undefined);
         setIsPlaying(true);
@@ -368,25 +485,73 @@ export function DetailModal({
       >
         {/* Media Stage */}
         <div ref={stageRef} className="relative w-full aspect-video bg-black overflow-hidden group">
-          {canWatch && hasDirectVideo ? (
-            <video
-              ref={videoRef}
-              src={resolvedStreamUrl}
-              controls
-              playsInline
-              autoPlay
-              onPlay={() => setIsPlaying(true)}
-              onPause={() => setIsPlaying(false)}
-              className="w-full h-full object-contain bg-black"
-            />
+          {canWatch && (hasDirectVideo || hasHlsStream) ? (
+            <>
+              <video
+                ref={videoRef}
+                src={hasHlsStream ? undefined : resolvedStreamUrl}
+                controls
+                playsInline
+                autoPlay
+                onPlay={() => {
+                  setStreamError(null);
+                  setIsPlaying(true);
+                }}
+                onPause={() => setIsPlaying(false)}
+                onError={() => {
+                  if (!hasHlsStream) setStreamError('Unable to load video stream.');
+                }}
+                className="w-full h-full object-contain bg-black"
+              />
+              {streamError && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/80 p-5 text-center">
+                  <p className="text-sm font-semibold text-white">{streamError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setStreamRetryNonce((n) => n + 1)}
+                    className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-[#fb954d] px-4 text-xs font-semibold text-white hover:bg-[#fca364]"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Retry Live Stream</span>
+                  </button>
+                </div>
+              )}
+            </>
           ) : canWatch && hasExternalStream && isPlaying ? (
-            <iframe
-              src={toEmbedUrl(resolvedStreamUrl)}
-              title={item.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              className="w-full h-full border-0 bg-black"
-            />
+            needsLiveChannelResolution && isResolvingLive ? (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-[#090d14] text-center p-5">
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent mb-3" />
+                <p className="text-xs font-medium text-[#b7c0d1]">
+                  Tuning into {item.title} live broadcast…
+                </p>
+              </div>
+            ) : needsLiveChannelResolution && !resolvedLiveEmbedUrl ? (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-[#090d14] text-center p-5">
+                <p className="text-sm font-semibold text-white">
+                  {streamError || 'Live broadcast is currently unavailable.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setStreamRetryNonce((n) => n + 1)}
+                  className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-[#fb954d] px-4 text-xs font-semibold text-white hover:bg-[#fca364]"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Retry Live Stream</span>
+                </button>
+              </div>
+            ) : (
+              <iframe
+                src={
+                  needsLiveChannelResolution && resolvedLiveEmbedUrl
+                    ? resolvedLiveEmbedUrl
+                    : toEmbedUrl(resolvedStreamUrl)
+                }
+                title={item.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="w-full h-full border-0 bg-black"
+              />
+            )
           ) : (
             <>
               <img
@@ -450,7 +615,7 @@ export function DetailModal({
                 Choose Pass &amp; Price
               </button>
             </div>
-          ) : hasDirectVideo || (hasExternalStream && isPlaying) ? null : (
+          ) : hasDirectVideo || hasHlsStream || (hasExternalStream && isPlaying) ? null : (
             <>
               {/* Center Play / Pause Trigger */}
               <button
