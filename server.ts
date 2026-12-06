@@ -3388,6 +3388,10 @@ export async function createServerApp(withFrontend = false) {
     });
   });
 
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
   if (withFrontend) {
     const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(__dirname, 'dist'));
     if (isProd) {
@@ -3404,10 +3408,6 @@ export async function createServerApp(withFrontend = false) {
       app.use(vite.middlewares);
     }
   }
-
-  app.use('/api', (_req: Request, res: Response) => {
-    res.status(404).json({ error: 'API route not found.' });
-  });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Internal server error';
