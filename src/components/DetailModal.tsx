@@ -103,8 +103,11 @@ export function DetailModal({
   onRequireSubscribe,
   onClose,
 }: DetailModalProps) {
+  const isLiveTv = item?.type === 'live-tv';
   const isMovieUnlocked = item ? unlockedMovies.includes(item.id) : false;
-  const canWatch = Boolean(user && (hasFullCatalogPass || is30MinPassActive || isMovieUnlocked));
+  const canWatch = Boolean(
+    isLiveTv || (user && (hasFullCatalogPass || is30MinPassActive || isMovieUnlocked))
+  );
   const canDownload = Boolean(user && (hasFullCatalogPass || isMovieUnlocked));
   const timedRemainingSeconds = is30MinPassActive
     ? Math.max(0, Math.floor((passExpiresAtMs - nowMs) / 1000))
@@ -402,10 +405,19 @@ export function DetailModal({
             </>
           )}
 
-          {is30MinPassActive && !hasFullCatalogPass && !isMovieUnlocked && (
-            <div className="absolute top-3 left-3 z-20 px-3 py-1 rounded-full bg-black/75 border border-[#fb954d]/50 text-[11px] font-semibold text-white tabular-nums">
-              30-Min Watch · {formatTime(timedRemainingSeconds)} left
+          {isLiveTv ? (
+            <div className="absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-600/90 text-[11px] font-bold uppercase tracking-wider text-white shadow">
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+              Free Live TV
             </div>
+          ) : (
+            is30MinPassActive &&
+            !hasFullCatalogPass &&
+            !isMovieUnlocked && (
+              <div className="absolute top-3 left-3 z-20 px-3 py-1 rounded-full bg-black/75 border border-[#fb954d]/50 text-[11px] font-semibold text-white tabular-nums">
+                30-Min Watch · {formatTime(timedRemainingSeconds)} left
+              </div>
+            )
           )}
 
           {/* Close Button */}

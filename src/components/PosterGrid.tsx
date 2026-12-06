@@ -77,7 +77,7 @@ export function PosterGrid({
           <div className="mx-4 border-t border-foreground/10 sm:mx-6" />
           <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6">
             <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-brand">All content</p>
-            <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">Movies, series &amp; live TV</h2>
+            <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">Movies &amp; series</h2>
           </div>
         </>
       )}
@@ -138,7 +138,7 @@ export function PosterGrid({
                   {item.title}
                 </h3>
                 <p className="text-[10px] sm:text-[11px] leading-tight text-[#566176] tabular-nums mt-0.5 truncate">
-                  {item.type === 'live-tv' ? item.duration : item.year}
+                  {item.type === 'live-tv' ? `Free · ${item.duration}` : item.year}
                 </p>
               </div>
             </button>

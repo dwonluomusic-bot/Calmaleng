@@ -423,6 +423,7 @@ export default function App() {
     const q = searchQuery.trim().toLowerCase();
     return catalogItems.filter((item) => {
       if (showWatchlistOnly && !watchlist.includes(item.id)) return false;
+      if (activeTab !== 'live-tv' && !showWatchlistOnly && item.type === 'live-tv') return false;
       if (activeTab === 'movies' && item.type !== 'movie') return false;
       if (activeTab === 'series' && item.type !== 'series') return false;
       if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
