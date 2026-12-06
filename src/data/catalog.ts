@@ -96,6 +96,32 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     synopsis: 'Watch Bukedde TV 1 live for Luganda news bulletins, community stories, drama series, and local entertainment.',
     streamUrl: 'https://stream.hydeinnovations.com/bukedde1flussonic/index.m3u8',
   },
+  {
+    id: 'live-africa24-sport',
+    title: 'AFRICA 24 SPORT',
+    year: 2026,
+    type: 'live-tv',
+    genre: 'Sports',
+    duration: 'Live 24/7',
+    rating: 'LIVE',
+    poster: '/images/channels/africa-24-sport.svg',
+    cast: ['Africa 24 Sport', 'Live Sports Broadcast'],
+    synopsis: 'Watch Africa 24 Sport live 24/7 for African and international football coverage, athletics, basketball, boxing, and live sports updates.',
+    streamUrl: 'https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8',
+  },
+  {
+    id: 'live-red-bull-tv',
+    title: 'RED BULL TV',
+    year: 2026,
+    type: 'live-tv',
+    genre: 'Sports',
+    duration: 'Live 24/7',
+    rating: 'LIVE',
+    poster: '/images/channels/red-bull-tv.svg',
+    cast: ['Red Bull TV', 'Live Action Sports'],
+    synopsis: 'Stream Red Bull TV live 24/7 featuring motorsport rallies, championship competitions, extreme sports events, and athlete documentaries.',
+    streamUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
+  },
 ];
 
 export const CATALOG_ITEMS: CatalogItem[] = [];

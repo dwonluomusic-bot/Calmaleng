@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <defs>
+    <linearGradient id="bg-rbtv" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e1b4b" />
+      <stop offset="55%" stop-color="#312e81" />
+      <stop offset="100%" stop-color="#090a1a" />
+    </linearGradient>
+    <radialGradient id="glow-rbtv" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="400" height="600" fill="url(#bg-rbtv)" />
+  <rect width="400" height="600" fill="url(#glow-rbtv)" />
+  <circle cx="200" cy="230" r="130" fill="none" stroke="#fb7185" stroke-opacity="0.2" stroke-width="2" />
+  <circle cx="200" cy="230" r="165" fill="none" stroke="#fbbf24" stroke-opacity="0.12" stroke-width="1.5" />
+  <rect x="42" y="165" width="316" height="130" rx="22" fill="#0f1029" fill-opacity="0.9" stroke="#fb7185" stroke-opacity="0.5" stroke-width="2" />
+  <text x="200" y="218" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="900" letter-spacing="4" fill="#fbbf24">RED BULL</text>
+  <text x="200" y="268" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" letter-spacing="6" fill="#ffffff">TV</text>
+  <rect x="135" y="340" width="130" height="32" rx="16" fill="#dc2626" />
+  <circle cx="158" cy="356" r="5" fill="#ffffff" />
+  <text x="210" y="361" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="800" letter-spacing="2" fill="#ffffff">LIVE TV</text>
+  <text x="200" y="455" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" letter-spacing="3" fill="#fecdd3">SPORTS &amp; MOTORSPORT</text>
+  <text x="200" y="485" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="500" letter-spacing="1.5" fill="#94a3b8">24/7 LIVE ACTION SPORTS</text>
+</svg>
