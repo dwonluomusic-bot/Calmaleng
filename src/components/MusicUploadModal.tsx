@@ -560,11 +560,11 @@ export function MusicUploadModal({
                             ? `Uploading artwork ${uploadProgress.percent}%`
                             : artworkFileName
                             ? `Uploaded: ${artworkFileName}`
-                            : 'Choose cover image (.jpg, .png, .webp)'}
+                            : 'Choose cover image (Any Format)'}
                         </span>
                         <input
                           type="file"
-                          accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif"
+                          accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif,.bmp,.ico,.svg,.tif,.tiff,.heic,.heif,.apng,.jp2"
                           className="sr-only"
                           disabled={!canUpload || Boolean(uploadProgress)}
                           onChange={(e) => void handleArtworkFileChange(e)}

@@ -319,14 +319,16 @@ export function getPosterProxyUrl(raw?: string | null): string {
   return trimmed;
 }
 
-export function verifyImageUrlLoads(url: string, timeoutMs = 6500): Promise<boolean> {
+function loadSingleImageProbe(url: string, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || !url.trim()) {
       resolve(false);
       return;
     }
     const img = new Image();
-    img.referrerPolicy = 'no-referrer';
+    if (/^https?:\/\//i.test(url) && !url.startsWith(window.location.origin)) {
+      img.referrerPolicy = 'no-referrer';
+    }
     let settled = false;
     const timer = window.setTimeout(() => {
       if (settled) return;
@@ -348,6 +350,73 @@ export function verifyImageUrlLoads(url: string, timeoutMs = 6500): Promise<bool
     };
     img.src = url;
   });
+}
+
+export async function verifyImageUrlLoads(url: string, timeoutMs = 14000): Promise<boolean> {
+  if (typeof window === 'undefined' || !url.trim()) {
+    return false;
+  }
+  const firstTry = await loadSingleImageProbe(url, timeoutMs);
+  if (firstTry) return true;
+
+  const sep = url.includes('?') ? '&' : '?';
+  const retryUrl = `${url}${sep}v=${Date.now()}`;
+  return loadSingleImageProbe(retryUrl, Math.min(timeoutMs, 10000));
+}
+
+async function verifyUploadedImageAccessible(
+  url: string,
+  decodedInBrowser: boolean
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (typeof window === 'undefined') {
+    return { ok: true };
+  }
+  const imgLoaded = await verifyImageUrlLoads(url, 14000);
+  if (imgLoaded) {
+    return { ok: true };
+  }
+
+  const isSameOrigin = url.startsWith('/') || url.startsWith(window.location.origin);
+  if (!isSameOrigin) {
+    return {
+      ok: false,
+      reason: 'Uploaded image could not be loaded from its external storage URL.',
+    };
+  }
+
+  try {
+    let probe = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    if (probe.status === 405 || probe.status === 501) {
+      probe = await fetch(url, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-63' },
+        cache: 'no-store',
+      });
+    }
+    if (!probe.ok) {
+      return {
+        ok: false,
+        reason: `Media storage returned HTTP ${probe.status} for the uploaded image. Please try again.`,
+      };
+    }
+    const ct = (probe.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) {
+      return {
+        ok: false,
+        reason: 'Media storage returned an HTML page instead of the uploaded image file.',
+      };
+    }
+    if (ct.startsWith('image/') && decodedInBrowser) {
+      return { ok: true };
+    }
+  } catch {
+    // Fall through to generic failure message
+  }
+
+  return {
+    ok: false,
+    reason: 'Uploaded image could not be previewed from media storage. Please try again.',
+  };
 }
 
 export async function resolvePosterFromUrl(rawUrl: string): Promise<{
@@ -1659,7 +1728,25 @@ export async function savePesapalCredentials(
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
-const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jfif', '.gif', '.avif']);
+const IMAGE_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.jfif',
+  '.gif',
+  '.avif',
+  '.bmp',
+  '.ico',
+  '.svg',
+  '.tif',
+  '.tiff',
+  '.heic',
+  '.heif',
+  '.apng',
+  '.jp2',
+]);
+const UNIVERSAL_WEB_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 const DISALLOWED_VIDEO_FOR_MUSIC = ['.mp4', '.webm', '.mov', '.m4v', '.avi', '.mkv', '.wmv', '.flv', '.m3u8'];
 const MAX_CLOUD_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB
 const MAX_SERVER_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB
@@ -1705,12 +1792,23 @@ function resolveEffectiveExtension(file: File, kind: 'video' | 'image' | 'audio'
       'image/jpeg': '.jpg',
       'image/jpg': '.jpg',
       'image/pjpeg': '.jpg',
+      'image/jfif': '.jfif',
       'image/png': '.png',
       'image/webp': '.webp',
       'image/gif': '.gif',
       'image/avif': '.avif',
+      'image/bmp': '.bmp',
+      'image/x-ms-bmp': '.bmp',
+      'image/x-icon': '.ico',
+      'image/vnd.microsoft.icon': '.ico',
+      'image/svg+xml': '.svg',
+      'image/tiff': '.tiff',
+      'image/heic': '.heic',
+      'image/heif': '.heif',
+      'image/apng': '.apng',
+      'image/jp2': '.jp2',
     };
-    return mimeToExt[mime] || rawExt;
+    return mimeToExt[mime] || rawExt || (mime.startsWith('image/') ? '.png' : '');
   }
   if (kind === 'audio') {
     const mimeToExt: Record<string, string> = {
@@ -1770,80 +1868,258 @@ function inferContentType(file: File, kind: 'video' | 'image' | 'audio', ext: st
     '.webp': 'image/webp',
     '.gif': 'image/gif',
     '.avif': 'image/avif',
+    '.bmp': 'image/bmp',
+    '.ico': 'image/x-icon',
+    '.svg': 'image/svg+xml',
+    '.tif': 'image/tiff',
+    '.tiff': 'image/tiff',
+    '.heic': 'image/heic',
+    '.heif': 'image/heif',
+    '.apng': 'image/apng',
+    '.jp2': 'image/jp2',
   };
   return imageMimeMap[ext] || 'image/jpeg';
 }
 
-async function normalizeImageFileForUpload(file: File): Promise<File> {
+interface NormalizedImageResult {
+  file: File;
+  decodedInBrowser: boolean;
+  needsServerConversion: boolean;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('DATA_URL_FAILED'));
+      }
+    };
+    reader.onerror = () => reject(new Error('DATA_URL_FAILED'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadHtmlImageFromSrc(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('DECODE_FAILED'));
+    el.src = src;
+  });
+}
+
+function canvasHasTransparency(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): boolean {
+  try {
+    const sampleStepX = Math.max(1, Math.floor(width / 64));
+    const sampleStepY = Math.max(1, Math.floor(height / 64));
+    const imageData = ctx.getImageData(0, 0, width, height).data;
+    for (let y = 0; y < height; y += sampleStepY) {
+      for (let x = 0; x < width; x += sampleStepX) {
+        const alpha = imageData[(y * width + x) * 4 + 3];
+        if (alpha < 250) return true;
+      }
+    }
+  } catch {
+    // Ignore getImageData errors
+  }
+  return false;
+}
+
+async function resolveSvgTargetSize(file: File, img: HTMLImageElement): Promise<{ width: number; height: number }> {
+  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const scale = img.naturalWidth < 800 ? 1200 / img.naturalWidth : 1;
+    const width = Math.min(2048, Math.max(1, Math.round(img.naturalWidth * scale)));
+    const height = Math.min(2048, Math.max(1, Math.round(img.naturalHeight * scale)));
+    return { width, height };
+  }
+  try {
+    const text = await file.slice(0, 8192).text();
+    const vbMatch = /viewBox\s*=\s*["']\s*[\d.-]+\s+[\d.-]+\s+([\d.]+)\s+([\d.]+)\s*["']/i.exec(text);
+    if (vbMatch) {
+      const vbW = Number(vbMatch[1]);
+      const vbH = Number(vbMatch[2]);
+      if (vbW > 0 && vbH > 0) {
+        const width = 1200;
+        const height = Math.min(2048, Math.max(1, Math.round((1200 * vbH) / vbW)));
+        return { width, height };
+      }
+    }
+  } catch {
+    // Use poster aspect fallback
+  }
+  return { width: 1200, height: 1800 };
+}
+
+async function normalizeImageFileForUpload(file: File): Promise<NormalizedImageResult> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return file;
+    return { file, decodedInBrowser: true, needsServerConversion: false };
+  }
+
+  const rawMime = (file.type || '').toLowerCase().split(';')[0].trim();
+  if (rawMime && !rawMime.startsWith('image/') && rawMime !== 'application/octet-stream') {
+    if (rawMime.startsWith('video/') || rawMime.startsWith('audio/') || rawMime === 'application/pdf') {
+      throw new Error('Selected file is not an image. Please pick an image file.');
+    }
   }
 
   const ext = resolveEffectiveExtension(file, 'image');
-  const rawMime = (file.type || '').toLowerCase().split(';')[0].trim();
   const isGif = ext === '.gif' || rawMime === 'image/gif';
+  const isSvg = ext === '.svg' || rawMime === 'image/svg+xml';
 
+  if (isGif) {
+    const header = new Uint8Array(await file.slice(0, 6).arrayBuffer());
+    const sig = String.fromCharCode(...header.slice(0, 4));
+    if (sig === 'GIF8' && file.size <= MAX_IMAGE_BYTES) {
+      const normalizedGif =
+        rawMime === 'image/gif' && getFileExtension(file.name) === '.gif'
+          ? file
+          : new File([file], (file.name.replace(/\.[^.]+$/, '') || 'poster') + '.gif', {
+              type: 'image/gif',
+            });
+      return { file: normalizedGif, decodedInBrowser: true, needsServerConversion: false };
+    }
+  }
+
+  let bitmap: ImageBitmap | null = null;
+  let imgEl: HTMLImageElement | null = null;
   const objectUrl = URL.createObjectURL(file);
+
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('DECODE_FAILED'));
-      el.src = objectUrl;
-    });
-
-    if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
-      throw new Error('DECODE_FAILED');
+    if (!isSvg && typeof createImageBitmap === 'function') {
+      try {
+        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch {
+        try {
+          bitmap = await createImageBitmap(file);
+        } catch {
+          bitmap = null;
+        }
+      }
     }
 
-    if (isGif) {
-      return rawMime === 'image/gif'
-        ? file
-        : new File([file], file.name.replace(/\.[^.]+$/, '') + '.gif', { type: 'image/gif' });
+    if (!bitmap) {
+      try {
+        imgEl = await loadHtmlImageFromSrc(objectUrl);
+      } catch {
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          imgEl = await loadHtmlImageFromSrc(dataUrl);
+        } catch {
+          imgEl = null;
+        }
+      }
     }
 
-    const needsReencode =
-      ext === '.jfif' ||
-      ext === '.avif' ||
-      !ext ||
-      !IMAGE_EXTENSIONS.has(ext) ||
-      !rawMime ||
-      rawMime === 'application/octet-stream' ||
-      rawMime === 'image/jfif';
+    const srcWidth = bitmap ? bitmap.width : imgEl?.naturalWidth ?? 0;
+    const srcHeight = bitmap ? bitmap.height : imgEl?.naturalHeight ?? 0;
 
-    if (!needsReencode) {
-      return file;
+    if (!bitmap && !imgEl) {
+      // Browser cannot natively decode exotic formats (e.g., HEIC/HEIF/TIFF in Chrome); let server convert it.
+      return {
+        file,
+        decodedInBrowser: false,
+        needsServerConversion: true,
+      };
     }
+
+    if (!isSvg && (srcWidth <= 0 || srcHeight <= 0)) {
+      return {
+        file,
+        decodedInBrowser: false,
+        needsServerConversion: true,
+      };
+    }
+
+    const isStandardRaster =
+      (ext === '.jpg' || ext === '.jpeg' || ext === '.png' || ext === '.webp') &&
+      rawMime !== '' &&
+      rawMime !== 'application/octet-stream' &&
+      rawMime !== 'image/jfif';
 
     const maxDim = 2048;
-    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-    const width = Math.max(1, Math.round(img.naturalWidth * scale));
-    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const needsResize = srcWidth > maxDim || srcHeight > maxDim || file.size > 2.5 * 1024 * 1024;
+
+    if (isStandardRaster && !isSvg && !needsResize) {
+      return { file, decodedInBrowser: true, needsServerConversion: false };
+    }
+
+    let width: number;
+    let height: number;
+    if (isSvg && imgEl) {
+      const svgDims = await resolveSvgTargetSize(file, imgEl);
+      width = svgDims.width;
+      height = svgDims.height;
+    } else {
+      const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight));
+      width = Math.max(1, Math.round(srcWidth * scale));
+      height = Math.max(1, Math.round(srcHeight * scale));
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return file;
-    ctx.drawImage(img, 0, 0, width, height);
+    if (!ctx) {
+      return { file, decodedInBrowser: true, needsServerConversion: !UNIVERSAL_WEB_IMAGE_EXTENSIONS.has(ext) };
+    }
 
-    const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((out) => resolve(out), 'image/jpeg', 0.92);
+    if (bitmap) {
+      ctx.drawImage(bitmap, 0, 0, width, height);
+    } else if (imgEl) {
+      ctx.drawImage(imgEl, 0, 0, width, height);
+    }
+
+    const mayHaveAlpha =
+      isSvg ||
+      ext === '.png' ||
+      ext === '.webp' ||
+      ext === '.ico' ||
+      ext === '.avif' ||
+      ext === '.apng' ||
+      ext === '.tif' ||
+      ext === '.tiff';
+    const hasAlpha = mayHaveAlpha && canvasHasTransparency(ctx, width, height);
+
+    let targetMime: 'image/png' | 'image/jpeg' = hasAlpha ? 'image/png' : 'image/jpeg';
+    let targetExt = hasAlpha ? '.png' : '.jpg';
+    let blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((out) => resolve(out), targetMime, targetMime === 'image/jpeg' ? 0.92 : undefined);
     });
+
+    if (blob && targetMime === 'image/png' && blob.size > 6 * 1024 * 1024) {
+      const jpgFallback = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((out) => resolve(out), 'image/jpeg', 0.9);
+      });
+      if (jpgFallback && jpgFallback.size > 0 && jpgFallback.size < blob.size) {
+        blob = jpgFallback;
+        targetMime = 'image/jpeg';
+        targetExt = '.jpg';
+      }
+    }
+
     if (!blob || blob.size === 0) {
-      return file;
+      return {
+        file,
+        decodedInBrowser: true,
+        needsServerConversion: !UNIVERSAL_WEB_IMAGE_EXTENSIONS.has(ext),
+      };
     }
 
     const baseName = file.name.replace(/\.[^.]+$/, '') || 'poster';
-    return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
-  } catch (err) {
-    if (err instanceof Error && err.message === 'DECODE_FAILED') {
-      throw new Error(
-        'This image file could not be decoded. Please convert or save it as a standard JPG, PNG, or WebP image and upload again.'
-      );
-    }
-    throw err;
+    return {
+      file: new File([blob], `${baseName}${targetExt}`, { type: targetMime }),
+      decodedInBrowser: true,
+      needsServerConversion: false,
+    };
   } finally {
+    bitmap?.close();
     URL.revokeObjectURL(objectUrl);
   }
 }
@@ -2336,18 +2612,22 @@ export async function uploadAdminMediaFile(
     throw new Error('Selected file is empty.');
   }
 
-  const file = kind === 'image' ? await normalizeImageFileForUpload(rawFile) : rawFile;
+  const normalizedImage = kind === 'image' ? await normalizeImageFileForUpload(rawFile) : null;
+  const file = normalizedImage ? normalizedImage.file : rawFile;
+  const decodedInBrowser = normalizedImage ? normalizedImage.decodedInBrowser : false;
+  const needsServerConversion = normalizedImage ? normalizedImage.needsServerConversion : false;
 
-  const ext = resolveEffectiveExtension(file, kind);
+  let ext = resolveEffectiveExtension(file, kind);
+  if (kind === 'image' && !ext) {
+    ext = '.img';
+  }
   const allowedExts =
     kind === 'video' ? VIDEO_EXTENSIONS : kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
-  if (!ext || !allowedExts.has(ext)) {
+  if (kind !== 'image' && (!ext || !allowedExts.has(ext))) {
     throw new Error(
       kind === 'video'
         ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
-        : kind === 'audio'
-        ? 'Unsupported audio format. Music is audio-only (MP3, WAV, AAC, M4A, OGG, or FLAC).'
-        : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.'
+        : 'Unsupported audio format. Music is audio-only (MP3, WAV, AAC, M4A, OGG, or FLAC).'
     );
   }
 
@@ -2385,17 +2665,17 @@ export async function uploadAdminMediaFile(
       '/api/admin/upload',
       normalizedName
     );
-    const verifiedFallback = await verifyImageUrlLoads(fallbackResult.url);
-    if (!verifiedFallback) {
-      throw new Error('Uploaded poster could not be loaded from media storage. Please try a JPG or PNG image.');
+    const verification = await verifyUploadedImageAccessible(fallbackResult.url, decodedInBrowser);
+    if (verification.ok === false) {
+      throw new Error(verification.reason);
     }
     await indexStorageAsset({
       id: assetId,
-      name: normalizedName,
+      name: fallbackResult.filename || normalizedName,
       path: fallbackResult.url,
       url: fallbackResult.url,
       kind: 'image',
-      contentType,
+      contentType: inferContentType(file, 'image', getFileExtension(fallbackResult.url) || ext),
       sizeBytes: fallbackResult.size,
       provider: 'server',
       uploadedBy: user.uid,
@@ -2411,10 +2691,12 @@ export async function uploadAdminMediaFile(
       );
     }
     try {
-      const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress);
+      const r2Uploaded = needsServerConversion
+        ? await uploadViaR2Proxy(file, kind, '', user, onProgress, '/api/admin/r2/upload')
+        : await uploadToR2(file, kind, contentType, user, onProgress);
       if (kind === 'image') {
-        const loadsCleanly = await verifyImageUrlLoads(r2Uploaded.url);
-        if (!loadsCleanly) {
+        const verification = await verifyUploadedImageAccessible(r2Uploaded.url, decodedInBrowser || needsServerConversion);
+        if (verification.ok === false) {
           if (preferred === 'auto') {
             return await fallbackToServerImageUpload(
               'Stored poster on server media storage because the Cloudflare R2 URL could not be previewed directly.'
@@ -2445,6 +2727,12 @@ export async function uploadAdminMediaFile(
     }
   }
 
+  if (kind === 'image' && needsServerConversion && preferred === 'auto') {
+    return await fallbackToServerImageUpload(
+      'Converted and stored image on server media storage for universal browser playback.'
+    );
+  }
+
   try {
     const url = await uploadToFirebaseStorageWithWatchdog({
       objectPath,
@@ -2455,8 +2743,8 @@ export async function uploadAdminMediaFile(
     });
 
     if (kind === 'image') {
-      const loadsCleanly = await verifyImageUrlLoads(url);
-      if (!loadsCleanly) {
+      const verification = await verifyUploadedImageAccessible(url, decodedInBrowser);
+      if (verification.ok === false) {
         if (preferred === 'auto') {
           return await fallbackToServerImageUpload(
             'Stored poster on server media storage because Firebase Storage image URL could not preview.'
@@ -2559,20 +2847,22 @@ export async function uploadMusicMediaFile(
     throw new Error('Selected file is empty.');
   }
 
-  const file = kind === 'image' ? await normalizeImageFileForUpload(rawFile) : rawFile;
+  const normalizedImage = kind === 'image' ? await normalizeImageFileForUpload(rawFile) : null;
+  const file = normalizedImage ? normalizedImage.file : rawFile;
+  const decodedInBrowser = normalizedImage ? normalizedImage.decodedInBrowser : false;
+  const needsServerConversion = normalizedImage ? normalizedImage.needsServerConversion : false;
 
-  const ext = resolveEffectiveExtension(file, kind);
+  let ext = resolveEffectiveExtension(file, kind);
+  if (kind === 'image' && !ext) {
+    ext = '.img';
+  }
   if (kind === 'audio' && file.type.startsWith('video/') && !AUDIO_EXTENSIONS.has(ext)) {
     throw new Error('Music is audio-only. Video files are not allowed.');
   }
 
   const allowedExts = kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
-  if (!ext || !allowedExts.has(ext)) {
-    throw new Error(
-      kind === 'audio'
-        ? 'Music is audio-only. Upload MP3, WAV, AAC, M4A, OGG, or FLAC.'
-        : 'Unsupported artwork image. Upload JPG, PNG, WebP, GIF, or AVIF.'
-    );
+  if (kind !== 'image' && (!ext || !allowedExts.has(ext))) {
+    throw new Error('Music is audio-only. Upload MP3, WAV, AAC, M4A, OGG, or FLAC.');
   }
 
   const maxBytes = kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
@@ -2602,19 +2892,22 @@ export async function uploadMusicMediaFile(
       normalizedName
     );
     if (kind === 'image') {
-      const ok = await verifyImageUrlLoads(fallbackResult.url);
-      if (!ok) {
-        throw new Error('Uploaded artwork could not be loaded from media storage.');
+      const verification = await verifyUploadedImageAccessible(fallbackResult.url, decodedInBrowser);
+      if (verification.ok === false) {
+        throw new Error(verification.reason);
       }
     }
     if (options?.isAdmin) {
       await indexStorageAsset({
         id: assetId,
-        name: normalizedName,
+        name: fallbackResult.filename || normalizedName,
         path: fallbackResult.url,
         url: fallbackResult.url,
         kind,
-        contentType,
+        contentType:
+          kind === 'image'
+            ? inferContentType(file, 'image', getFileExtension(fallbackResult.url) || ext)
+            : contentType,
         sizeBytes: fallbackResult.size,
         provider: 'server',
         uploadedBy: user.uid,
@@ -2627,13 +2920,15 @@ export async function uploadMusicMediaFile(
   const r2Status = await fetchMusicR2Status();
   if (r2Status.configured) {
     try {
-      const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress, {
-        presign: '/api/music/r2/presign',
-        proxy: '/api/music/r2/upload',
-      });
+      const r2Uploaded = needsServerConversion
+        ? await uploadViaR2Proxy(file, kind, '', user, onProgress, '/api/music/r2/upload')
+        : await uploadToR2(file, kind, contentType, user, onProgress, {
+            presign: '/api/music/r2/presign',
+            proxy: '/api/music/r2/upload',
+          });
       if (kind === 'image') {
-        const ok = await verifyImageUrlLoads(r2Uploaded.url);
-        if (!ok) {
+        const verification = await verifyUploadedImageAccessible(r2Uploaded.url, decodedInBrowser || needsServerConversion);
+        if (verification.ok === false) {
           return await fallbackToServerMusicUpload('Stored artwork on server media storage.');
         }
       }
@@ -2658,6 +2953,10 @@ export async function uploadMusicMediaFile(
     }
   }
 
+  if (kind === 'image' && needsServerConversion) {
+    return await fallbackToServerMusicUpload('Converted and stored artwork on server media storage.');
+  }
+
   try {
     const url = await uploadToFirebaseStorageWithWatchdog({
       objectPath,
@@ -2668,8 +2967,8 @@ export async function uploadMusicMediaFile(
     });
 
     if (kind === 'image') {
-      const ok = await verifyImageUrlLoads(url);
-      if (!ok) {
+      const verification = await verifyUploadedImageAccessible(url, decodedInBrowser);
+      if (verification.ok === false) {
         return await fallbackToServerMusicUpload('Stored artwork on server media storage.');
       }
     }

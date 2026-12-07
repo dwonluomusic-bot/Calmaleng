@@ -1,3 +1,4 @@
+import { execFile } from 'child_process';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
 import dns from 'dns/promises';
@@ -10,6 +11,9 @@ import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
+import { promisify } from 'util';
+
+const execFileAsync = promisify(execFile);
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
   getPaymentGateway,
@@ -108,7 +112,25 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
 ]);
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
-const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jfif', '.gif', '.avif']);
+const ALLOWED_IMAGE_EXTS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.jfif',
+  '.gif',
+  '.avif',
+  '.bmp',
+  '.ico',
+  '.svg',
+  '.tif',
+  '.tiff',
+  '.heic',
+  '.heif',
+  '.apng',
+  '.jp2',
+]);
+const UNIVERSAL_WEB_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 const MAX_R2_PROXY_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
@@ -1264,6 +1286,15 @@ function inferContentTypeFromExt(ext: string, kind?: 'video' | 'image' | 'audio'
     '.webp': 'image/webp',
     '.gif': 'image/gif',
     '.avif': 'image/avif',
+    '.bmp': 'image/bmp',
+    '.ico': 'image/x-icon',
+    '.svg': 'image/svg+xml',
+    '.tif': 'image/tiff',
+    '.tiff': 'image/tiff',
+    '.heic': 'image/heic',
+    '.heif': 'image/heif',
+    '.apng': 'image/apng',
+    '.jp2': 'image/jp2',
   };
   return map[ext] || 'application/octet-stream';
 }
@@ -1289,10 +1320,21 @@ function resolveUploadExtension(rawFilename: string, contentTypeHeader: unknown,
       'image/jpeg': '.jpg',
       'image/jpg': '.jpg',
       'image/pjpeg': '.jpg',
+      'image/jfif': '.jfif',
       'image/png': '.png',
       'image/webp': '.webp',
       'image/gif': '.gif',
       'image/avif': '.avif',
+      'image/bmp': '.bmp',
+      'image/x-ms-bmp': '.bmp',
+      'image/x-icon': '.ico',
+      'image/vnd.microsoft.icon': '.ico',
+      'image/svg+xml': '.svg',
+      'image/tiff': '.tiff',
+      'image/heic': '.heic',
+      'image/heif': '.heif',
+      'image/apng': '.apng',
+      'image/jp2': '.jp2',
     };
     return map[mime] || '';
   }
@@ -1318,6 +1360,200 @@ function resolveUploadExtension(rawFilename: string, contentTypeHeader: unknown,
     'video/ogg': '.ogg',
   };
   return videoMap[mime] || '';
+}
+
+function detectFileImageSignature(head: Buffer): 'jpeg' | 'png' | 'gif' | 'webp' | null {
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+    return 'jpeg';
+  }
+  if (
+    head.length >= 8 &&
+    head[0] === 0x89 &&
+    head[1] === 0x50 &&
+    head[2] === 0x4e &&
+    head[3] === 0x47 &&
+    head[4] === 0x0d &&
+    head[5] === 0x0a &&
+    head[6] === 0x1a &&
+    head[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  if (head.length >= 6 && head.subarray(0, 4).toString('ascii') === 'GIF8') {
+    return 'gif';
+  }
+  if (
+    head.length >= 12 &&
+    head.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    head.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
+function shouldKeepOriginalImageFile(head: Buffer, ext: string): boolean {
+  const sig = detectFileImageSignature(head);
+  if (!sig || !UNIVERSAL_WEB_IMAGE_EXTS.has(ext)) return false;
+  if (sig === 'jpeg') return ext === '.jpg' || ext === '.jpeg';
+  if (sig === 'png') return ext === '.png';
+  if (sig === 'gif') return ext === '.gif';
+  if (sig === 'webp') return ext === '.webp';
+  return false;
+}
+
+function pickConvertedImageExt(sourceExt: string): '.png' | '.jpg' {
+  if (
+    sourceExt === '.png' ||
+    sourceExt === '.webp' ||
+    sourceExt === '.svg' ||
+    sourceExt === '.ico' ||
+    sourceExt === '.apng' ||
+    sourceExt === '.tif' ||
+    sourceExt === '.tiff'
+  ) {
+    return '.png';
+  }
+  return '.jpg';
+}
+
+async function convertImageFileToWebFormat(inputPath: string, sourceExt: string): Promise<{
+  outputPath: string;
+  targetExt: '.png' | '.jpg';
+}> {
+  const targetExt = pickConvertedImageExt(sourceExt);
+  const outputPath = `${inputPath}.converted${targetExt}`;
+
+  const convertArgs =
+    targetExt === '.png'
+      ? [`${inputPath}[0]`, '-auto-orient', '-thumbnail', '2048x2048>', '-strip', outputPath]
+      : [
+          `${inputPath}[0]`,
+          '-background',
+          'white',
+          '-alpha',
+          'remove',
+          '-alpha',
+          'off',
+          '-auto-orient',
+          '-thumbnail',
+          '2048x2048>',
+          '-strip',
+          '-quality',
+          '90',
+          outputPath,
+        ];
+
+  try {
+    await execFileAsync('convert', convertArgs, { timeout: 25000 });
+    const st = await fs.promises.stat(outputPath).catch(() => null);
+    if (st && st.size > 0) {
+      return { outputPath, targetExt };
+    }
+  } catch {
+    await fs.promises.unlink(outputPath).catch(() => undefined);
+  }
+
+  try {
+    await execFileAsync(
+      'ffmpeg',
+      ['-y', '-i', inputPath, '-frames:v', '1', outputPath],
+      { timeout: 25000 }
+    );
+    const st = await fs.promises.stat(outputPath).catch(() => null);
+    if (st && st.size > 0) {
+      return { outputPath, targetExt };
+    }
+  } catch {
+    await fs.promises.unlink(outputPath).catch(() => undefined);
+  }
+
+  throw new Error('Uploaded image format could not be processed. Please try another image file.');
+}
+
+async function normalizeUploadedImageFileOnServer(
+  filePath: string,
+  ext: string
+): Promise<{ path: string; ext: string; size: number }> {
+  const handle = await fs.promises.open(filePath, 'r');
+  const head = Buffer.alloc(16);
+  try {
+    await handle.read(head, 0, 16, 0);
+  } finally {
+    await handle.close();
+  }
+
+  if (shouldKeepOriginalImageFile(head, ext)) {
+    const st = await fs.promises.stat(filePath);
+    return { path: filePath, ext, size: st.size };
+  }
+
+  const sig = detectFileImageSignature(head);
+  if (sig) {
+    const extBySig: Record<'jpeg' | 'png' | 'gif' | 'webp', string> = {
+      jpeg: '.jpg',
+      png: '.png',
+      gif: '.gif',
+      webp: '.webp',
+    };
+    const st = await fs.promises.stat(filePath);
+    return { path: filePath, ext: extBySig[sig], size: st.size };
+  }
+
+  const converted = await convertImageFileToWebFormat(filePath, ext);
+  await fs.promises.unlink(filePath).catch(() => undefined);
+  const st = await fs.promises.stat(converted.outputPath);
+  return { path: converted.outputPath, ext: converted.targetExt, size: st.size };
+}
+
+async function normalizeImageBufferForUpload(
+  bodyBuffer: Buffer,
+  ext: string,
+  contentType: string
+): Promise<{ buffer: Buffer; ext: string; contentType: string }> {
+  const head = bodyBuffer.subarray(0, Math.min(16, bodyBuffer.length));
+  if (shouldKeepOriginalImageFile(head, ext)) {
+    return { buffer: bodyBuffer, ext, contentType };
+  }
+  const sig = detectFileImageSignature(head);
+  if (sig) {
+    const extBySig: Record<'jpeg' | 'png' | 'gif' | 'webp', string> = {
+      jpeg: '.jpg',
+      png: '.png',
+      gif: '.gif',
+      webp: '.webp',
+    };
+    const nextExt = extBySig[sig];
+    return {
+      buffer: bodyBuffer,
+      ext: nextExt,
+      contentType: inferContentTypeFromExt(nextExt, 'image'),
+    };
+  }
+
+  const tmpDir = os.tmpdir();
+  const safeExt = /^[.][a-z0-9]{1,8}$/i.test(ext) ? ext : '.img';
+  const tmpInput = path.join(
+    tmpDir,
+    `img-norm-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${safeExt}`
+  );
+  let tmpOutput: string | null = null;
+  try {
+    await fs.promises.writeFile(tmpInput, bodyBuffer);
+    const converted = await convertImageFileToWebFormat(tmpInput, safeExt);
+    tmpOutput = converted.outputPath;
+    const outBuffer = await fs.promises.readFile(converted.outputPath);
+    return {
+      buffer: outBuffer,
+      ext: converted.targetExt,
+      contentType: inferContentTypeFromExt(converted.targetExt, 'image'),
+    };
+  } finally {
+    await fs.promises.unlink(tmpInput).catch(() => undefined);
+    if (tmpOutput) {
+      await fs.promises.unlink(tmpOutput).catch(() => undefined);
+    }
+  }
 }
 
 function sanitizeDownloadFilename(rawRequested: string, fallbackName: string, ext: string): string {
@@ -1778,7 +2014,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   const app = express();
   app.set('trust proxy', true);
 
-  // Serve admin-uploaded media files with byte-range support and explicit MIME types (e.g. .jfif, .avif)
+  // Serve admin-uploaded media files with byte-range support and explicit MIME types (e.g. .jfif, .avif, .bmp, .heic)
   app.use(
     '/uploads',
     express.static(UPLOADS_DIR, {
@@ -1793,11 +2029,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         if (inferred !== 'application/octet-stream') {
           res.setHeader('Content-Type', inferred);
         }
+        res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         res.setHeader('X-Content-Type-Options', 'nosniff');
       },
     })
   );
+
+  app.use('/uploads', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Uploaded media file not found.' });
+  });
 
   app.get('/api/media/download/:filename', (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '').trim();
@@ -1981,6 +2222,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         fail(err);
       });
 
+      req.on('error', (reqErr) => {
+        const err = new Error(reqErr?.message || 'Upload stream error.') as Error & { status?: number };
+        err.status = 400;
+        fail(err);
+      });
+
       req.on('end', () => {
         if (!settled) writeStream.end();
       });
@@ -2118,7 +2365,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           rawFilename = rawHeaderFilename;
         }
       }
-      const ext = resolveUploadExtension(rawFilename, req.headers['content-type'], mediaKind);
+      let ext = resolveUploadExtension(rawFilename, req.headers['content-type'], mediaKind);
+      const rawContentType = String(req.headers['content-type'] || '').toLowerCase().split(';')[0].trim();
+      if (mediaKind === 'image' && (!ext || !ALLOWED_IMAGE_EXTS.has(ext))) {
+        if (rawContentType.startsWith('image/') || rawContentType === 'application/octet-stream' || !rawContentType) {
+          ext = ext && /^[.][a-z0-9]{1,8}$/i.test(ext) ? ext : '.img';
+        }
+      }
       const allowedExts =
         mediaKind === 'video'
           ? ALLOWED_VIDEO_EXTS
@@ -2132,16 +2385,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? MAX_AUDIO_BYTES
           : MAX_IMAGE_BYTES;
 
-      if (!allowedExts.has(ext)) {
+      if (mediaKind !== 'image' && !allowedExts.has(ext)) {
         res.status(400).json({
           error:
             mediaKind === 'video'
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
-              : mediaKind === 'audio'
-              ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
-              : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.',
+              : 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.',
         });
         return;
+      }
+      if (mediaKind === 'image' && !ext) {
+        ext = '.img';
       }
 
       const { chunkMeta, error: chunkHeaderError } = parseChunkUploadHeaders(req, maxBytes, mediaKind, false);
@@ -2150,7 +2404,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
-      const uniqueName = `${mediaKind}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+      const fileToken = `${mediaKind}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      const uniqueName = `${fileToken}${ext}`;
       const tempPath = path.resolve(UPLOADS_DIR, `.tmp-${uniqueName}`);
       const finalPath = path.resolve(UPLOADS_DIR, uniqueName);
       if (
@@ -2160,6 +2415,30 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.status(400).json({ error: 'Invalid upload path.' });
         return;
       }
+
+      const finalizeUploadedTempFile = async (writtenBytes: number) => {
+        if (mediaKind === 'image') {
+          const normalized = await normalizeUploadedImageFileOnServer(tempPath, ext);
+          const outName = `${fileToken}${normalized.ext}`;
+          const outPath = path.resolve(UPLOADS_DIR, outName);
+          if (!outPath.startsWith(UPLOADS_DIR + path.sep)) {
+            await fs.promises.unlink(normalized.path).catch(() => undefined);
+            throw new Error('Invalid finalized upload path.');
+          }
+          await fs.promises.rename(normalized.path, outPath);
+          return {
+            url: `/uploads/${outName}`,
+            filename: outName,
+            size: normalized.size,
+          };
+        }
+        await fs.promises.rename(tempPath, finalPath);
+        return {
+          url: `/uploads/${uniqueName}`,
+          filename: uniqueName,
+          size: writtenBytes,
+        };
+      };
 
       if (chunkMeta) {
         if (chunkMeta.chunkIndex === 0) cleanupExpiredChunkDirs(CHUNK_STAGING_ROOT);
@@ -2204,13 +2483,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             chunkMeta.totalSize,
             tempPath
           );
-          await fs.promises.rename(tempPath, finalPath);
           await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
-          res.json({
-            url: `/uploads/${uniqueName}`,
-            filename: uniqueName,
-            size: assembledSize,
-          });
+          const result = await finalizeUploadedTempFile(assembledSize);
+          res.json(result);
           return;
         } catch (assembleErr) {
           await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
@@ -2265,6 +2540,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         cleanupTemp();
       });
 
+      req.on('error', () => {
+        aborted = true;
+        writeStream.destroy();
+        cleanupTemp();
+      });
+
       req.on('end', () => {
         if (aborted) return;
         writeStream.end();
@@ -2281,20 +2562,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           }
           return;
         }
-        fs.rename(tempPath, finalPath, (renameErr) => {
-          if (renameErr) {
+        void finalizeUploadedTempFile(totalBytes)
+          .then((result) => {
+            if (!res.headersSent) {
+              res.json(result);
+            }
+          })
+          .catch((finalizeErr) => {
             cleanupTemp();
             if (!res.headersSent) {
-              res.status(500).json({ error: 'Failed to finalize uploaded file.' });
+              const message =
+                finalizeErr instanceof Error
+                  ? finalizeErr.message
+                  : 'Failed to finalize uploaded file.';
+              res.status(400).json({ error: message });
             }
-            return;
-          }
-          res.json({
-            url: `/uploads/${uniqueName}`,
-            filename: uniqueName,
-            size: totalBytes,
           });
-        });
       });
 
       writeStream.on('error', () => {
@@ -2612,7 +2895,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           rawFilename = rawHeaderFilename;
         }
       }
-      const ext = resolveUploadExtension(rawFilename, req.headers['content-type'], mediaKind);
+      let ext = resolveUploadExtension(rawFilename, req.headers['content-type'], mediaKind);
+      const rawR2ContentType = String(req.headers['content-type'] || '').toLowerCase().split(';')[0].trim();
+      if (mediaKind === 'image' && (!ext || !ALLOWED_IMAGE_EXTS.has(ext))) {
+        if (rawR2ContentType.startsWith('image/') || rawR2ContentType === 'application/octet-stream' || !rawR2ContentType) {
+          ext = ext && /^[.][a-z0-9]{1,8}$/i.test(ext) ? ext : '.img';
+        }
+      }
       const allowedExts =
         mediaKind === 'video'
           ? ALLOWED_VIDEO_EXTS
@@ -2626,16 +2915,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? MAX_AUDIO_BYTES
           : MAX_IMAGE_BYTES;
 
-      if (!allowedExts.has(ext)) {
+      if (mediaKind !== 'image' && !allowedExts.has(ext)) {
         res.status(400).json({
           error:
             mediaKind === 'video'
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
-              : mediaKind === 'audio'
-              ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
-              : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.',
+              : 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.',
         });
         return;
+      }
+      if (mediaKind === 'image' && !ext) {
+        ext = '.img';
       }
 
       const { chunkMeta, error: chunkHeaderError } = parseChunkUploadHeaders(req, maxBytes, mediaKind, true);
@@ -2664,6 +2954,56 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.status(400).json({ error: 'Invalid R2 object key.' });
         return;
       }
+
+      const uploadNormalizedBufferToR2 = async (rawBuf: Buffer, rawContentTypeHeader: unknown) => {
+        const typedKind = mediaKind as 'video' | 'image' | 'audio';
+        let finalBuf = rawBuf;
+        let finalExt = ext;
+        let contentType = normalizeMediaContentType(rawContentTypeHeader, ext, typedKind);
+        let targetKey = objectKey;
+
+        if (typedKind === 'image') {
+          const normalized = await normalizeImageBufferForUpload(rawBuf, ext, contentType);
+          finalBuf = normalized.buffer;
+          finalExt = normalized.ext;
+          contentType = normalized.contentType;
+          if (finalExt !== ext) {
+            targetKey = targetKey.replace(/\.[^/.]+$/, '') + finalExt;
+          }
+        }
+
+        const payloadHash = sha256Hex(finalBuf);
+        const signed = buildR2SignedHeaders({
+          config,
+          method: 'PUT',
+          objectKey: targetKey,
+          payloadHash,
+          extraHeaders: {
+            'content-type': contentType,
+          },
+        });
+
+        const r2Res = await fetch(signed.url, {
+          method: 'PUT',
+          headers: signed.headers,
+          body: new Uint8Array(finalBuf),
+        });
+
+        if (!r2Res.ok) {
+          const errText = await r2Res.text().catch(() => '');
+          res.status(502).json({
+            error: `Cloudflare R2 upload failed (${r2Res.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`,
+          });
+          return;
+        }
+
+        res.json({
+          url: resolveR2AssetUrl(config, targetKey),
+          key: targetKey,
+          size: finalBuf.length,
+          contentType,
+        });
+      };
 
       if (chunkMeta) {
         if (chunkMeta.chunkIndex === 0) cleanupExpiredChunkDirs(R2_CHUNK_STAGING_ROOT);
@@ -2708,41 +3048,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             chunkMeta.totalSize
           );
           await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
-
-          const typedKind = mediaKind as 'video' | 'image' | 'audio';
-          const contentType = normalizeMediaContentType(req.headers['content-type'], ext, typedKind);
-          const payloadHash = sha256Hex(bodyBuffer);
-
-          const signed = buildR2SignedHeaders({
-            config,
-            method: 'PUT',
-            objectKey,
-            payloadHash,
-            extraHeaders: {
-              'content-type': contentType,
-            },
-          });
-
-          const r2Res = await fetch(signed.url, {
-            method: 'PUT',
-            headers: signed.headers,
-            body: new Uint8Array(bodyBuffer),
-          });
-
-          if (!r2Res.ok) {
-            const errText = await r2Res.text().catch(() => '');
-            res.status(502).json({
-              error: `Cloudflare R2 upload failed (${r2Res.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`,
-            });
-            return;
-          }
-
-          res.json({
-            url: resolveR2AssetUrl(config, objectKey),
-            key: objectKey,
-            size: bodyBuffer.length,
-            contentType,
-          });
+          await uploadNormalizedBufferToR2(bodyBuffer, req.headers['content-type']);
           return;
         } catch (assembleErr) {
           await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
@@ -2782,6 +3088,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         aborted = true;
       });
 
+      req.on('error', () => {
+        aborted = true;
+      });
+
       req.on('end', async () => {
         if (aborted) return;
         if (totalBytes === 0) {
@@ -2791,40 +3101,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
         try {
           const bodyBuffer = Buffer.concat(chunks);
-          const typedKind = mediaKind as 'video' | 'image' | 'audio';
-          const contentType = normalizeMediaContentType(req.headers['content-type'], ext, typedKind);
-          const payloadHash = sha256Hex(bodyBuffer);
-
-          const signed = buildR2SignedHeaders({
-            config,
-            method: 'PUT',
-            objectKey,
-            payloadHash,
-            extraHeaders: {
-              'content-type': contentType,
-            },
-          });
-
-          const r2Res = await fetch(signed.url, {
-            method: 'PUT',
-            headers: signed.headers,
-            body: new Uint8Array(bodyBuffer),
-          });
-
-          if (!r2Res.ok) {
-            const errText = await r2Res.text().catch(() => '');
-            res.status(502).json({
-              error: `Cloudflare R2 upload failed (${r2Res.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`,
-            });
-            return;
-          }
-
-          res.json({
-            url: resolveR2AssetUrl(config, objectKey),
-            key: objectKey,
-            size: totalBytes,
-            contentType,
-          });
+          await uploadNormalizedBufferToR2(bodyBuffer, req.headers['content-type']);
         } catch (err) {
           if (!res.headersSent) {
             const message = err instanceof Error ? err.message : 'R2 upload failed.';
@@ -3090,21 +3367,19 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
-      const ext = path.extname(rawFilename).toLowerCase();
+      const ext = resolveUploadExtension(rawFilename, body.contentType, mediaKind) || '.jpg';
       const allowedExts =
         mediaKind === 'video'
           ? ALLOWED_VIDEO_EXTS
           : mediaKind === 'audio'
           ? ALLOWED_AUDIO_EXTS
           : ALLOWED_IMAGE_EXTS;
-      if (!allowedExts.has(ext)) {
+      if (mediaKind !== 'image' && !allowedExts.has(ext)) {
         res.status(400).json({
           error:
             mediaKind === 'video'
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
-              : mediaKind === 'audio'
-              ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
-              : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.',
+              : 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.',
         });
         return;
       }

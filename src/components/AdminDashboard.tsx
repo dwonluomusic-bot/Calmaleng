@@ -1700,7 +1700,7 @@ export function AdminDashboard({
                     </span>
                     <input
                       type="file"
-                      accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif,.bmp,.ico,.svg,.tif,.tiff,.heic,.heif,.apng,.jp2"
                       className="sr-only"
                       disabled={Boolean(uploadStatus)}
                       onChange={(e) =>
@@ -3419,11 +3419,11 @@ export function AdminDashboard({
                           ? `Uploading poster ${uploadStatus.percent}%`
                           : formPoster.trim()
                           ? 'Replace Uploaded Poster'
-                          : 'Choose Poster Image (.jpg, .png, .webp)'}
+                          : 'Choose Poster Image (Any Format)'}
                       </span>
                       <input
                         type="file"
-                        accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif"
+                        accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif,.bmp,.ico,.svg,.tif,.tiff,.heic,.heif,.apng,.jp2"
                         className="sr-only"
                         disabled={Boolean(uploadStatus)}
                         onChange={(e) =>
