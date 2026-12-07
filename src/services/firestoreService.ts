@@ -231,7 +231,8 @@ export function sanitizeMediaUrl(raw?: string | null): string {
     trimmed.startsWith('/audio/') ||
     trimmed.startsWith('/images/') ||
     trimmed.startsWith('/src/assets/') ||
-    trimmed.startsWith('/api/media/r2/')
+    trimmed.startsWith('/api/media/r2/') ||
+    trimmed.startsWith('/api/media/poster-proxy')
   ) {
     return trimmed.slice(0, 1000);
   }
@@ -244,6 +245,87 @@ export function sanitizeMediaUrl(raw?: string | null): string {
     return '';
   }
   return '';
+}
+
+export function isExternalHttpUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  return /^https?:\/\//i.test(trimmed);
+}
+
+export function getPosterProxyUrl(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/api/media/poster-proxy')) return trimmed;
+  if (isExternalHttpUrl(trimmed)) {
+    return `/api/media/poster-proxy?url=${encodeURIComponent(trimmed)}`;
+  }
+  return trimmed;
+}
+
+export function verifyImageUrlLoads(url: string, timeoutMs = 6500): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !url.trim()) {
+      resolve(false);
+      return;
+    }
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(false);
+    }, timeoutMs);
+
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(img.naturalWidth > 0 && img.naturalHeight > 0);
+    };
+    img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(false);
+    };
+    img.src = url;
+  });
+}
+
+export async function resolvePosterFromUrl(rawUrl: string): Promise<{
+  posterUrl: string;
+  sourceType: 'image' | 'webpage';
+  pageTitle?: string;
+}> {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('Enter an image or webpage URL.');
+  }
+  const response = await fetchAdminApiWithRetry(
+    '/api/admin/resolve-poster',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: trimmed }),
+    },
+    'Log in before resolving external poster links.'
+  );
+  const data = (await response.json().catch(() => ({}))) as {
+    posterUrl?: string;
+    sourceType?: 'image' | 'webpage';
+    pageTitle?: string;
+    error?: string;
+  };
+  if (!response.ok || !data.posterUrl) {
+    throw new Error(data.error || 'Could not extract a poster image from that URL.');
+  }
+  return {
+    posterUrl: data.posterUrl,
+    sourceType: data.sourceType === 'webpage' ? 'webpage' : 'image',
+    ...(data.pageTitle ? { pageTitle: data.pageTitle } : {}),
+  };
 }
 
 export interface UserProfile {
@@ -1599,7 +1681,10 @@ function resolveEffectiveExtension(file: File, kind: 'video' | 'image' | 'audio'
 }
 
 function inferContentType(file: File, kind: 'video' | 'image' | 'audio', ext: string): string {
-  if (file.type) return file.type.slice(0, 120);
+  const rawType = (file.type || '').toLowerCase().split(';')[0].trim();
+  if (rawType && rawType !== 'application/octet-stream' && rawType !== 'image/jfif') {
+    return rawType.slice(0, 120);
+  }
   if (kind === 'video') {
     const videoMimeMap: Record<string, string> = {
       '.mp4': 'video/mp4',
@@ -1631,6 +1716,80 @@ function inferContentType(file: File, kind: 'video' | 'image' | 'audio', ext: st
     '.avif': 'image/avif',
   };
   return imageMimeMap[ext] || 'image/jpeg';
+}
+
+async function normalizeImageFileForUpload(file: File): Promise<File> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return file;
+  }
+
+  const ext = resolveEffectiveExtension(file, 'image');
+  const rawMime = (file.type || '').toLowerCase().split(';')[0].trim();
+  const isGif = ext === '.gif' || rawMime === 'image/gif';
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('DECODE_FAILED'));
+      el.src = objectUrl;
+    });
+
+    if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+      throw new Error('DECODE_FAILED');
+    }
+
+    if (isGif) {
+      return rawMime === 'image/gif'
+        ? file
+        : new File([file], file.name.replace(/\.[^.]+$/, '') + '.gif', { type: 'image/gif' });
+    }
+
+    const needsReencode =
+      ext === '.jfif' ||
+      ext === '.avif' ||
+      !ext ||
+      !IMAGE_EXTENSIONS.has(ext) ||
+      !rawMime ||
+      rawMime === 'application/octet-stream' ||
+      rawMime === 'image/jfif';
+
+    if (!needsReencode) {
+      return file;
+    }
+
+    const maxDim = 2048;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((out) => resolve(out), 'image/jpeg', 0.92);
+    });
+    if (!blob || blob.size === 0) {
+      return file;
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'poster';
+    return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+  } catch (err) {
+    if (err instanceof Error && err.message === 'DECODE_FAILED') {
+      throw new Error(
+        'This image file could not be decoded. Please convert or save it as a standard JPG, PNG, or WebP image and upload again.'
+      );
+    }
+    throw err;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 async function indexStorageAsset(params: {
@@ -2108,7 +2267,7 @@ async function uploadToFirebaseStorageWithWatchdog(params: {
 }
 
 export async function uploadAdminMediaFile(
-  file: File,
+  rawFile: File,
   kind: 'video' | 'image' | 'audio',
   onProgress?: (percent: number) => void,
   options?: {
@@ -2117,6 +2276,11 @@ export async function uploadAdminMediaFile(
   }
 ): Promise<string> {
   const user = await getAuthenticatedUser('You must be logged in as admin to upload files.');
+  if (rawFile.size <= 0) {
+    throw new Error('Selected file is empty.');
+  }
+
+  const file = kind === 'image' ? await normalizeImageFileForUpload(rawFile) : rawFile;
 
   const ext = resolveEffectiveExtension(file, kind);
   const allowedExts =
@@ -2133,9 +2297,6 @@ export async function uploadAdminMediaFile(
 
   const maxCloudBytes =
     kind === 'video' ? MAX_CLOUD_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
-  if (file.size <= 0) {
-    throw new Error('Selected file is empty.');
-  }
   if (file.size > maxCloudBytes) {
     throw new Error(
       kind === 'video'
@@ -2159,25 +2320,73 @@ export async function uploadAdminMediaFile(
   const r2Status = preferred === 'firebase' ? null : await fetchR2Status();
   const shouldUseR2 = preferred === 'r2' || (preferred === 'auto' && Boolean(r2Status?.configured));
 
+  const fallbackToServerImageUpload = async (reasonNotice: string): Promise<string> => {
+    const fallbackResult = await uploadViaServerEndpoint(
+      file,
+      'image',
+      user,
+      onProgress,
+      '/api/admin/upload',
+      normalizedName
+    );
+    const verifiedFallback = await verifyImageUrlLoads(fallbackResult.url);
+    if (!verifiedFallback) {
+      throw new Error('Uploaded poster could not be loaded from media storage. Please try a JPG or PNG image.');
+    }
+    await indexStorageAsset({
+      id: assetId,
+      name: normalizedName,
+      path: fallbackResult.url,
+      url: fallbackResult.url,
+      kind: 'image',
+      contentType,
+      sizeBytes: fallbackResult.size,
+      provider: 'server',
+      uploadedBy: user.uid,
+    });
+    options?.onFallback?.(reasonNotice);
+    return fallbackResult.url;
+  };
+
   if (shouldUseR2) {
     if (!r2Status?.configured) {
       throw new Error(
         'Cloudflare R2 is not configured yet. Enter your R2 bucket credentials in Admin -> Settings -> Cloudflare R2 Storage (or switch upload storage to Auto / Firebase).'
       );
     }
-    const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress);
-    await indexStorageAsset({
-      id: assetId,
-      name: normalizedName,
-      path: r2Uploaded.key,
-      url: r2Uploaded.url,
-      kind,
-      contentType,
-      sizeBytes: r2Uploaded.size,
-      provider: 'r2',
-      uploadedBy: user.uid,
-    });
-    return r2Uploaded.url;
+    try {
+      const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress);
+      if (kind === 'image') {
+        const loadsCleanly = await verifyImageUrlLoads(r2Uploaded.url);
+        if (!loadsCleanly) {
+          if (preferred === 'auto') {
+            return await fallbackToServerImageUpload(
+              'Stored poster on server media storage because the Cloudflare R2 URL could not be previewed directly.'
+            );
+          }
+          throw new Error('Poster uploaded to Cloudflare R2, but its public URL could not load in the browser.');
+        }
+      }
+      await indexStorageAsset({
+        id: assetId,
+        name: normalizedName,
+        path: r2Uploaded.key,
+        url: r2Uploaded.url,
+        kind,
+        contentType,
+        sizeBytes: r2Uploaded.size,
+        provider: 'r2',
+        uploadedBy: user.uid,
+      });
+      return r2Uploaded.url;
+    } catch (r2Err) {
+      if (kind === 'image' && preferred === 'auto') {
+        return await fallbackToServerImageUpload(
+          'Stored poster on server media storage (Cloudflare R2 upload unavailable).'
+        );
+      }
+      throw r2Err;
+    }
   }
 
   try {
@@ -2188,6 +2397,18 @@ export async function uploadAdminMediaFile(
       onProgress,
       stallTimeoutMs: preferred === 'auto' ? 4500 : 12000,
     });
+
+    if (kind === 'image') {
+      const loadsCleanly = await verifyImageUrlLoads(url);
+      if (!loadsCleanly) {
+        if (preferred === 'auto') {
+          return await fallbackToServerImageUpload(
+            'Stored poster on server media storage because Firebase Storage image URL could not preview.'
+          );
+        }
+        throw new Error('Poster uploaded to Firebase Storage, but its URL could not preview in the browser.');
+      }
+    }
 
     await indexStorageAsset({
       id: assetId,
@@ -2213,6 +2434,12 @@ export async function uploadAdminMediaFile(
         );
       }
       throw new Error(message === 'storage/stall-timeout' ? 'Firebase Cloud Storage timed out.' : message || 'Firebase Cloud Storage upload failed.');
+    }
+
+    if (kind === 'image') {
+      return await fallbackToServerImageUpload(
+        'Stored poster on server media storage (Firebase Cloud Storage unavailable).'
+      );
     }
 
     const fallbackResult = await uploadViaServerEndpoint(
@@ -2263,7 +2490,7 @@ async function fetchMusicR2Status(): Promise<R2Status> {
 }
 
 export async function uploadMusicMediaFile(
-  file: File,
+  rawFile: File,
   kind: 'audio' | 'image',
   onProgress?: (percent: number) => void,
   options?: {
@@ -2272,6 +2499,11 @@ export async function uploadMusicMediaFile(
   }
 ): Promise<string> {
   const user = await getAuthenticatedUser('You must log in before uploading songs.');
+  if (rawFile.size <= 0) {
+    throw new Error('Selected file is empty.');
+  }
+
+  const file = kind === 'image' ? await normalizeImageFileForUpload(rawFile) : rawFile;
 
   const ext = resolveEffectiveExtension(file, kind);
   if (kind === 'audio' && file.type.startsWith('video/') && !AUDIO_EXTENSIONS.has(ext)) {
@@ -2288,9 +2520,6 @@ export async function uploadMusicMediaFile(
   }
 
   const maxBytes = kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
-  if (file.size <= 0) {
-    throw new Error('Selected file is empty.');
-  }
   if (file.size > maxBytes) {
     throw new Error(
       kind === 'audio'
@@ -2307,26 +2536,70 @@ export async function uploadMusicMediaFile(
   const objectPath = `${folder}/${timestamp}-${safeBase}${ext}`;
   const contentType = inferContentType(file, kind, ext);
 
-  const r2Status = await fetchMusicR2Status();
-  if (r2Status.configured) {
-    const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress, {
-      presign: '/api/music/r2/presign',
-      proxy: '/api/music/r2/upload',
-    });
+  const fallbackToServerMusicUpload = async (notice: string): Promise<string> => {
+    const fallbackResult = await uploadViaServerEndpoint(
+      file,
+      kind,
+      user,
+      onProgress,
+      '/api/music/upload',
+      normalizedName
+    );
+    if (kind === 'image') {
+      const ok = await verifyImageUrlLoads(fallbackResult.url);
+      if (!ok) {
+        throw new Error('Uploaded artwork could not be loaded from media storage.');
+      }
+    }
     if (options?.isAdmin) {
       await indexStorageAsset({
         id: assetId,
         name: normalizedName,
-        path: r2Uploaded.key,
-        url: r2Uploaded.url,
+        path: fallbackResult.url,
+        url: fallbackResult.url,
         kind,
         contentType,
-        sizeBytes: r2Uploaded.size,
-        provider: 'r2',
+        sizeBytes: fallbackResult.size,
+        provider: 'server',
         uploadedBy: user.uid,
       });
     }
-    return r2Uploaded.url;
+    options?.onFallback?.(notice);
+    return fallbackResult.url;
+  };
+
+  const r2Status = await fetchMusicR2Status();
+  if (r2Status.configured) {
+    try {
+      const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress, {
+        presign: '/api/music/r2/presign',
+        proxy: '/api/music/r2/upload',
+      });
+      if (kind === 'image') {
+        const ok = await verifyImageUrlLoads(r2Uploaded.url);
+        if (!ok) {
+          return await fallbackToServerMusicUpload('Stored artwork on server media storage.');
+        }
+      }
+      if (options?.isAdmin) {
+        await indexStorageAsset({
+          id: assetId,
+          name: normalizedName,
+          path: r2Uploaded.key,
+          url: r2Uploaded.url,
+          kind,
+          contentType,
+          sizeBytes: r2Uploaded.size,
+          provider: 'r2',
+          uploadedBy: user.uid,
+        });
+      }
+      return r2Uploaded.url;
+    } catch {
+      if (kind === 'image') {
+        return await fallbackToServerMusicUpload('Stored artwork on server media storage.');
+      }
+    }
   }
 
   try {
@@ -2337,6 +2610,13 @@ export async function uploadMusicMediaFile(
       onProgress,
       stallTimeoutMs: 4500,
     });
+
+    if (kind === 'image') {
+      const ok = await verifyImageUrlLoads(url);
+      if (!ok) {
+        return await fallbackToServerMusicUpload('Stored artwork on server media storage.');
+      }
+    }
 
     if (options?.isAdmin) {
       await indexStorageAsset({
@@ -2354,29 +2634,7 @@ export async function uploadMusicMediaFile(
     onProgress?.(100);
     return url;
   } catch {
-    const fallbackResult = await uploadViaServerEndpoint(
-      file,
-      kind,
-      user,
-      onProgress,
-      '/api/music/upload',
-      normalizedName
-    );
-    if (options?.isAdmin) {
-      await indexStorageAsset({
-        id: assetId,
-        name: normalizedName,
-        path: fallbackResult.url,
-        url: fallbackResult.url,
-        kind,
-        contentType,
-        sizeBytes: fallbackResult.size,
-        provider: 'server',
-        uploadedBy: user.uid,
-      });
-    }
-    options?.onFallback?.('Stored on server media storage.');
-    return fallbackResult.url;
+    return await fallbackToServerMusicUpload('Stored on server media storage.');
   }
 }
 

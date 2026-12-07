@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface FeaturedHeroProps {
   items: CatalogItem[];
@@ -11,12 +12,10 @@ interface FeaturedHeroProps {
 
 export function FeaturedHero({ items, resolvedDurations, onSelectItem }: FeaturedHeroProps) {
   const [activeIndex, setActiveIndex] = useState(0);
-  const [failedPosterSrc, setFailedPosterSrc] = useState<string | null>(null);
   if (items.length === 0) return null;
 
   const item = items[activeIndex % items.length];
   const displayDuration = getDisplayDuration(item, resolvedDurations);
-  const showHeroPoster = Boolean(item.poster) && failedPosterSrc !== item.poster;
   const goTo = (direction: number) => {
     setActiveIndex((current) => (current + direction + items.length) % items.length);
   };
@@ -24,17 +23,15 @@ export function FeaturedHero({ items, resolvedDurations, onSelectItem }: Feature
   return (
     <section aria-label="Featured title" className="relative isolate overflow-hidden bg-background">
       <div className="absolute inset-0 -z-10">
-        {showHeroPoster ? (
-          <img
-            src={item.poster}
-            alt=""
-            referrerPolicy="no-referrer"
-            onError={() => setFailedPosterSrc(item.poster)}
-            className="h-full w-full object-cover opacity-45 blur-[2px]"
-          />
-        ) : (
-          <div className="h-full w-full bg-gradient-to-br from-[#172133] via-[#0e1522] to-background" />
-        )}
+        <ResilientPosterImage
+          src={item.poster}
+          alt=""
+          ariaHidden
+          className="h-full w-full object-cover opacity-45 blur-[2px]"
+          fallback={
+            <div className="h-full w-full bg-gradient-to-br from-[#172133] via-[#0e1522] to-background" />
+          }
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/45 to-background/10" />
         <div className="absolute inset-0 bg-gradient-to-r from-background/75 via-transparent to-background/15" />
       </div>

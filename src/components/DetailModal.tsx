@@ -8,6 +8,7 @@ import {
   Lock,
   Download,
   Music,
+  Film,
   Trash2,
   ChevronDown,
   Maximize2,
@@ -24,6 +25,7 @@ import {
   isGenericDurationLabel,
   probeMediaDurationFromUrl,
 } from '../utils/mediaDuration';
+import { ResilientPosterImage } from './ResilientPosterImage';
 import { YouTubeVideoPlayer } from './YouTubeVideoPlayer';
 
 export type WatchDisplayMode = 'full' | 'mini';
@@ -666,30 +668,37 @@ export function DetailModal({
                   aria-label="Expand song player"
                   className="w-full h-full relative block"
                 >
-                  <img
+                  <ResilientPosterImage
                     src={item.poster}
                     alt={item.title}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
+                    fallback={
+                      <div className="w-full h-full flex items-center justify-center bg-[#0d131d]">
+                        <Music className="w-6 h-6 text-[#00e2a1]" />
+                      </div>
+                    }
                   />
                 </button>
               ) : (
                 <div className="relative">
-                  <img
+                  <ResilientPosterImage
                     src={item.poster}
                     alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
+                    ariaHidden
                     className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110 pointer-events-none"
                   />
                   <div className="relative z-10 p-5 sm:p-6 flex flex-col gap-5 bg-gradient-to-b from-black/40 to-[#0d131d]/95">
                     <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-5">
                       <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#0b1018] border border-white/10 shadow-2xl shrink-0">
-                        <img
+                        <ResilientPosterImage
                           src={item.poster}
                           alt={item.title}
-                          referrerPolicy="no-referrer"
                           className="w-full h-full object-contain"
+                          fallback={
+                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
+                              <Music className="w-10 h-10 text-[#00e2a1]" />
+                            </div>
+                          }
                         />
                       </div>
                       <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
@@ -1217,11 +1226,15 @@ export function DetailModal({
                           className="w-full min-h-[48px] group text-left flex items-start gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-[#121926] transition-colors"
                         >
                           <div className="relative w-36 aspect-video rounded-lg overflow-hidden bg-[#0e151f] border border-white/10 shrink-0">
-                            <img
+                            <ResilientPosterImage
                               src={nextItem.poster}
                               alt={nextItem.title}
-                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              fallback={
+                                <div className="w-full h-full flex items-center justify-center bg-[#121926]">
+                                  <Film className="w-5 h-5 text-[#6d778a]" />
+                                </div>
+                              }
                             />
                             {isNextLive ? (
                               <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-red-600/95 text-[10px] font-bold uppercase text-white inline-flex items-center gap-1">

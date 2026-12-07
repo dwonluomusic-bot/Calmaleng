@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   X,
@@ -12,6 +12,9 @@ import {
 } from 'lucide-react';
 import {
   createMusicCatalogItem,
+  getPosterProxyUrl,
+  isExternalHttpUrl,
+  resolvePosterFromUrl,
   sanitizeMediaUrl,
   uploadMusicMediaFile,
   validateAudioUrlInput,
@@ -49,6 +52,13 @@ export function MusicUploadModal({
   const [artworkUrl, setArtworkUrl] = useState('');
   const [audioFileName, setAudioFileName] = useState('');
   const [artworkFileName, setArtworkFileName] = useState('');
+  const [artworkLocalPreview, setArtworkLocalPreview] = useState<string | null>(null);
+  const [artworkUseProxy, setArtworkUseProxy] = useState(false);
+  const [artworkPreviewError, setArtworkPreviewError] = useState(false);
+  const [artworkResolving, setArtworkResolving] = useState(false);
+  const attemptedArtworkResolveRef = useRef<Set<string>>(new Set());
+  const latestArtworkInputRef = useRef<string>('');
+  latestArtworkInputRef.current = artworkUrl.trim();
   const [uploadProgress, setUploadProgress] = useState<{
     target: 'audio' | 'artwork';
     percent: number;
@@ -57,10 +67,27 @@ export function MusicUploadModal({
   const [error, setError] = useState('');
 
   useEffect(() => {
+    return () => {
+      if (artworkLocalPreview) {
+        URL.revokeObjectURL(artworkLocalPreview);
+      }
+    };
+  }, [artworkLocalPreview]);
+
+  useEffect(() => {
+    setArtworkPreviewError(false);
+    setArtworkUseProxy(false);
+  }, [artworkUrl, artworkLocalPreview]);
+
+  useEffect(() => {
     if (!isOpen) {
       setError('');
       setUploadProgress(null);
       setIsSubmitting(false);
+      setArtworkLocalPreview(null);
+      setArtworkPreviewError(false);
+      setArtworkUseProxy(false);
+      setArtworkResolving(false);
     }
   }, [isOpen]);
 
@@ -116,6 +143,9 @@ export function MusicUploadModal({
     if (!file || !canUpload) return;
 
     setError('');
+    setArtworkLocalPreview(URL.createObjectURL(file));
+    setArtworkPreviewError(false);
+    setArtworkUseProxy(false);
     setUploadProgress({ target: 'artwork', percent: 0 });
     try {
       const uploadedUrl = await uploadMusicMediaFile(
@@ -126,7 +156,9 @@ export function MusicUploadModal({
       );
       setArtworkUrl(uploadedUrl);
       setArtworkFileName(file.name);
+      setArtworkLocalPreview(null);
     } catch (err) {
+      setArtworkLocalPreview(null);
       setError(err instanceof Error ? err.message : 'Unable to upload artwork.');
     } finally {
       setUploadProgress(null);
@@ -187,7 +219,11 @@ export function MusicUploadModal({
     }
   };
 
-  const previewArtwork = sanitizeMediaUrl(artworkUrl);
+  const previewArtwork =
+    artworkLocalPreview ||
+    (artworkUseProxy && isExternalHttpUrl(artworkUrl)
+      ? getPosterProxyUrl(artworkUrl)
+      : sanitizeMediaUrl(artworkUrl));
 
   return (
     <div
@@ -424,11 +460,62 @@ export function MusicUploadModal({
                 </div>
 
                 <div className="flex items-center gap-3">
-                  {previewArtwork && (
+                  {previewArtwork && !(artworkPreviewError && !artworkLocalPreview) && (
                     <img
+                      key={previewArtwork}
                       src={previewArtwork}
                       alt={title || 'Song artwork preview'}
                       referrerPolicy="no-referrer"
+                      onLoad={() => {
+                        setArtworkPreviewError(false);
+                        setArtworkResolving(false);
+                      }}
+                      onError={() => {
+                        if (artworkLocalPreview) return;
+                        const trimmedArt = artworkUrl.trim();
+                        if (isExternalHttpUrl(trimmedArt) && !artworkUseProxy) {
+                          let isValidExternalHost = false;
+                          try {
+                            isValidExternalHost = new URL(trimmedArt).hostname.includes('.');
+                          } catch {
+                            isValidExternalHost = false;
+                          }
+                          if (!isValidExternalHost) {
+                            setArtworkPreviewError(true);
+                            return;
+                          }
+                          if (!attemptedArtworkResolveRef.current.has(trimmedArt)) {
+                            attemptedArtworkResolveRef.current.add(trimmedArt);
+                            setArtworkResolving(true);
+                            void resolvePosterFromUrl(trimmedArt)
+                              .then((resolved) => {
+                                if (latestArtworkInputRef.current !== trimmedArt) return;
+                                if (
+                                  resolved.sourceType === 'webpage' &&
+                                  resolved.posterUrl &&
+                                  resolved.posterUrl !== trimmedArt
+                                ) {
+                                  setArtworkUrl(resolved.posterUrl);
+                                  return;
+                                }
+                                setArtworkUseProxy(true);
+                              })
+                              .catch(() => {
+                                if (latestArtworkInputRef.current !== trimmedArt) return;
+                                setArtworkUseProxy(true);
+                              })
+                              .finally(() => {
+                                if (latestArtworkInputRef.current === trimmedArt) {
+                                  setArtworkResolving(false);
+                                }
+                              });
+                            return;
+                          }
+                          setArtworkUseProxy(true);
+                          return;
+                        }
+                        setArtworkPreviewError(true);
+                      }}
                       className="w-12 h-12 rounded-lg object-cover border border-[#2a364d] shrink-0 bg-[#0b1018]"
                     />
                   )}
@@ -459,17 +546,25 @@ export function MusicUploadModal({
                       </label>
                     ) : (
                       <input
-                        type="url"
+                        type="text"
                         aria-label="Artwork image link"
                         disabled={!canUpload}
                         value={artworkUrl}
-                        onChange={(e) => setArtworkUrl(e.target.value)}
-                        placeholder="https://.../cover.jpg"
+                        onChange={(e) => {
+                          setArtworkLocalPreview(null);
+                          setArtworkPreviewError(false);
+                          setArtworkUseProxy(false);
+                          setArtworkUrl(e.target.value);
+                        }}
+                        placeholder="https://.../cover.jpg or webpage link"
                         className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#00e2a1]"
                       />
                     )}
                   </div>
                 </div>
+                {artworkResolving && (
+                  <p className="text-[11px] text-[#8e98ad]">Resolving artwork preview…</p>
+                )}
               </div>
 
               {error && (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, FormEvent, ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, FormEvent, ChangeEvent } from 'react';
 import {
   LayoutDashboard,
   Film,
@@ -54,11 +54,14 @@ import {
   fetchR2Status,
   fetchR2StorageObjects,
   fetchServerStorageFiles,
+  getPosterProxyUrl,
+  isExternalHttpUrl,
   listFirebaseStorageObjects,
   PlanAccessType,
   PricingPlan,
   R2CredentialAdminStatus,
   R2Status,
+  resolvePosterFromUrl,
   sanitizeMediaUrl,
   sanitizePricingPlanId,
   saveR2AdminCredentials,
@@ -70,6 +73,7 @@ import {
   UserProfile,
   validateAudioUrlInput,
 } from '../services/firestoreService';
+import { ResilientPosterImage } from './ResilientPosterImage';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
   type PaymentGatewayCredentials,
@@ -336,7 +340,12 @@ export function AdminDashboard({
   const [posterInputMode, setPosterInputMode] = useState<'url' | 'upload'>('url');
   const [posterLocalPreview, setPosterLocalPreview] = useState<string | null>(null);
   const [posterPreviewError, setPosterPreviewError] = useState(false);
-  const [failedCatalogThumbs, setFailedCatalogThumbs] = useState<Record<string, boolean>>({});
+  const [posterUseProxy, setPosterUseProxy] = useState(false);
+  const [posterResolving, setPosterResolving] = useState(false);
+  const [posterResolveNotice, setPosterResolveNotice] = useState<string | null>(null);
+  const attemptedPosterResolveRef = useRef<Set<string>>(new Set());
+  const latestPosterInputRef = useRef<string>('');
+  latestPosterInputRef.current = formPoster.trim();
   const [uploadStatus, setUploadStatus] = useState<{
     target: string;
     percent: number;
@@ -352,6 +361,7 @@ export function AdminDashboard({
 
   useEffect(() => {
     setPosterPreviewError(false);
+    setPosterUseProxy(false);
   }, [formPoster, posterLocalPreview]);
 
   useEffect(() => {
@@ -538,6 +548,9 @@ export function AdminDashboard({
     setPosterInputMode('url');
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
+    setPosterUseProxy(false);
+    setPosterResolving(false);
+    setPosterResolveNotice(null);
     setUploadStatus(null);
     setIsFormOpen(true);
   };
@@ -564,6 +577,9 @@ export function AdminDashboard({
     );
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
+    setPosterUseProxy(false);
+    setPosterResolving(false);
+    setPosterResolveNotice(null);
     setUploadStatus(null);
     setIsFormOpen(true);
   };
@@ -598,6 +614,8 @@ export function AdminDashboard({
     if (target === 'poster' && kind === 'image') {
       setPosterLocalPreview(URL.createObjectURL(file));
       setPosterPreviewError(false);
+      setPosterUseProxy(false);
+      setPosterResolveNotice(null);
     }
 
     setErrorBanner(null);
@@ -638,6 +656,7 @@ export function AdminDashboard({
       }
       onSuccess(url);
       if (target === 'poster') {
+        setPosterPreviewError(false);
         setPosterLocalPreview(null);
       }
       if (section === 'storage' || isFormOpen) {
@@ -1429,28 +1448,20 @@ export function AdminDashboard({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#1c2536]">
-                      {filteredCatalog.map((item) => {
-                        const thumbKey = `${item.id}:${item.poster}`;
-                        const isThumbFailed = !item.poster || Boolean(failedCatalogThumbs[thumbKey]);
-                        return (
+                      {filteredCatalog.map((item) => (
                         <tr key={item.id} className="hover:bg-[#172030]/60">
                           <td className="py-2.5 px-4">
                             <div className="flex items-center gap-3">
-                              {isThumbFailed ? (
-                                <div className="w-8 h-12 rounded bg-[#0f1622] border border-[#222d40] flex items-center justify-center shrink-0">
-                                  <Film className="w-3.5 h-3.5 text-[#6d778a]" />
-                                </div>
-                              ) : (
-                                <img
-                                  src={item.poster}
-                                  alt={item.title}
-                                  referrerPolicy="no-referrer"
-                                  onError={() =>
-                                    setFailedCatalogThumbs((prev) => ({ ...prev, [thumbKey]: true }))
-                                  }
-                                  className="w-8 h-12 rounded object-cover bg-[#0f1622] shrink-0"
-                                />
-                              )}
+                              <ResilientPosterImage
+                                src={item.poster}
+                                alt={item.title}
+                                className="w-8 h-12 rounded object-cover bg-[#0f1622] shrink-0"
+                                fallback={
+                                  <div className="w-8 h-12 rounded bg-[#0f1622] border border-[#222d40] flex items-center justify-center shrink-0">
+                                    <Film className="w-3.5 h-3.5 text-[#6d778a]" />
+                                  </div>
+                                }
+                              />
                               <div className="min-w-0">
                                 <p className="font-semibold text-white truncate max-w-[180px] sm:max-w-xs">
                                   {item.title}
@@ -1514,8 +1525,7 @@ export function AdminDashboard({
                             </div>
                           </td>
                         </tr>
-                        );
-                      })}
+                      ))}
                       {filteredCatalog.length === 0 && (
                         <tr>
                           <td colSpan={5} className="py-10 text-center text-[#7c869a]">
@@ -1800,11 +1810,15 @@ export function AdminDashboard({
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {asset.kind === 'image' ? (
-                          <img
+                          <ResilientPosterImage
                             src={asset.url}
                             alt={asset.name}
-                            referrerPolicy="no-referrer"
                             className="w-11 h-14 rounded-lg object-cover bg-[#0d131d] border border-[#222d40] shrink-0"
+                            fallback={
+                              <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
+                                <ImageIcon className="w-4 h-4 text-[#6d778a]" />
+                              </div>
+                            }
                           />
                         ) : asset.kind === 'audio' ? (
                           <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
@@ -3264,20 +3278,83 @@ export function AdminDashboard({
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  {(posterLocalPreview || (formPoster.trim() && !posterPreviewError)) && (
-                    <img
-                      src={posterLocalPreview || formPoster.trim()}
-                      alt={formTitle || 'Poster preview'}
-                      referrerPolicy="no-referrer"
-                      onLoad={() => setPosterPreviewError(false)}
-                      onError={() => {
-                        if (!posterLocalPreview) {
+                  {(() => {
+                    const trimmedPoster = formPoster.trim();
+                    const activePreviewSrc =
+                      posterLocalPreview ||
+                      (posterUseProxy && isExternalHttpUrl(trimmedPoster)
+                        ? getPosterProxyUrl(trimmedPoster)
+                        : trimmedPoster);
+                    if (!activePreviewSrc || (posterPreviewError && !posterLocalPreview)) {
+                      return null;
+                    }
+                    return (
+                      <img
+                        key={activePreviewSrc}
+                        src={activePreviewSrc}
+                        alt={formTitle || 'Poster preview'}
+                        referrerPolicy="no-referrer"
+                        onLoad={() => {
+                          setPosterPreviewError(false);
+                          setPosterResolving(false);
+                        }}
+                        onError={() => {
+                          if (posterLocalPreview) return;
+                          if (isExternalHttpUrl(trimmedPoster) && !posterUseProxy) {
+                            let isValidExternalHost = false;
+                            try {
+                              isValidExternalHost = new URL(trimmedPoster).hostname.includes('.');
+                            } catch {
+                              isValidExternalHost = false;
+                            }
+                            if (!isValidExternalHost) {
+                              setPosterPreviewError(true);
+                              return;
+                            }
+                            if (!attemptedPosterResolveRef.current.has(trimmedPoster)) {
+                              attemptedPosterResolveRef.current.add(trimmedPoster);
+                              setPosterResolving(true);
+                              void resolvePosterFromUrl(trimmedPoster)
+                                .then((resolved) => {
+                                  if (latestPosterInputRef.current !== trimmedPoster) return;
+                                  if (
+                                    resolved.sourceType === 'webpage' &&
+                                    resolved.posterUrl &&
+                                    resolved.posterUrl !== trimmedPoster
+                                  ) {
+                                    setFormPoster(resolved.posterUrl);
+                                    setPosterResolveNotice(
+                                      resolved.posterUrl.length > 500
+                                        ? 'Extracted poster URL exceeds 500 chars — previewing, or upload the image directly.'
+                                        : resolved.pageTitle
+                                        ? `Extracted poster from "${resolved.pageTitle}"`
+                                        : 'Extracted poster image from webpage.'
+                                    );
+                                    return;
+                                  }
+                                  setPosterUseProxy(true);
+                                  setPosterResolveNotice('Preview loaded through media proxy.');
+                                })
+                                .catch(() => {
+                                  if (latestPosterInputRef.current !== trimmedPoster) return;
+                                  setPosterUseProxy(true);
+                                })
+                                .finally(() => {
+                                  if (latestPosterInputRef.current === trimmedPoster) {
+                                    setPosterResolving(false);
+                                  }
+                                });
+                              return;
+                            }
+                            setPosterUseProxy(true);
+                            return;
+                          }
                           setPosterPreviewError(true);
-                        }
-                      }}
-                      className="w-10 h-14 rounded-lg object-cover border border-[#2c3a54] bg-[#0e151f] shrink-0"
-                    />
-                  )}
+                        }}
+                        className="w-10 h-14 rounded-lg object-cover border border-[#2c3a54] bg-[#0e151f] shrink-0"
+                      />
+                    );
+                  })()}
                   {posterInputMode === 'url' ? (
                     <input
                       type="text"
@@ -3285,9 +3362,12 @@ export function AdminDashboard({
                       value={formPoster}
                       onChange={(e) => {
                         setPosterLocalPreview(null);
+                        setPosterResolveNotice(null);
+                        setPosterPreviewError(false);
+                        setPosterUseProxy(false);
                         setFormPoster(e.target.value);
                       }}
-                      placeholder="https://.../poster.jpg"
+                      placeholder="https://.../poster.jpg or movie webpage link"
                       className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                     />
                   ) : (
@@ -3318,7 +3398,13 @@ export function AdminDashboard({
                     </label>
                   )}
                 </div>
-                {posterPreviewError && !posterLocalPreview && formPoster.trim() && (
+                {posterResolving && (
+                  <p className="text-[11px] text-[#8e98ad]">Resolving poster preview…</p>
+                )}
+                {!posterResolving && posterResolveNotice && !posterPreviewError && (
+                  <p className="text-[11px] text-[#6ee7b7]">{posterResolveNotice}</p>
+                )}
+                {posterPreviewError && !posterLocalPreview && !posterResolving && formPoster.trim() && (
                   <p className="text-[11px] text-[#fca5a5]">
                     Poster preview could not load — upload a poster image or check the URL.
                   </p>
@@ -3341,6 +3427,9 @@ export function AdminDashboard({
                             type="button"
                             onClick={() => {
                               setPosterLocalPreview(null);
+                              setPosterResolveNotice(null);
+                              setPosterPreviewError(false);
+                              setPosterUseProxy(false);
                               setFormPoster(asset.url);
                             }}
                             title={asset.name}
@@ -3350,10 +3439,9 @@ export function AdminDashboard({
                                 : 'border-transparent opacity-75 hover:opacity-100'
                             }`}
                           >
-                            <img
+                            <ResilientPosterImage
                               src={asset.url}
                               alt={asset.name}
-                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           </button>

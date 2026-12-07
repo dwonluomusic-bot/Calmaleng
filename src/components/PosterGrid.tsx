@@ -1,8 +1,8 @@
-import { useState } from 'react';
 import { Film, Music, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface PosterGridProps {
   items: CatalogItem[];
@@ -23,8 +23,6 @@ export function PosterGrid({
   isMusicTab = false,
   activeLabel,
 }: PosterGridProps) {
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-
   if (items.length === 0) {
     return (
       <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-[calc(96px+env(safe-area-inset-bottom))] flex flex-col items-center justify-center text-center">
@@ -89,26 +87,21 @@ export function PosterGrid({
               <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
                 {homeSpotlightItems.slice(0, 8).map((item) => {
                   const durationText = getDisplayDuration(item, resolvedDurations);
-                  const imageKey = `${item.id}:${item.poster}`;
-                  const isStripFailed = !item.poster || Boolean(failedImages[imageKey]);
                   return (
                     <button key={item.id} type="button" onClick={() => onSelectItem(item)} className="group w-[132px] shrink-0 snap-start text-left sm:w-[160px]">
                       <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-panel">
-                        {isStripFailed ? (
-                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                            <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
-                            <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 uppercase">{item.title}</span>
-                          </div>
-                        ) : (
-                          <img
-                            src={item.poster}
-                            alt={item.title}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            onError={() => setFailedImages((prev) => ({ ...prev, [imageKey]: true }))}
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                        )}
+                        <ResilientPosterImage
+                          src={item.poster}
+                          alt={item.title}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
+                              <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
+                              <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 uppercase">{item.title}</span>
+                            </div>
+                          }
+                        />
                         <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-brand-foreground">New</span>
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-2 pt-8">
                           <span className="text-[11px] font-semibold text-white tabular-nums">
@@ -143,8 +136,6 @@ export function PosterGrid({
                 </div>
                 <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
                   {musicItems.slice(0, 12).map((song) => {
-                    const songImageKey = `${song.id}:${song.poster}`;
-                    const isSongFailed = !song.poster || Boolean(failedImages[songImageKey]);
                     return (
                     <button
                       key={song.id}
@@ -153,21 +144,18 @@ export function PosterGrid({
                       className="group w-[136px] shrink-0 snap-start text-left sm:w-[164px]"
                     >
                       <div className="relative aspect-square overflow-hidden rounded-xl bg-[#0c121b] border border-[#1f293b]">
-                        {isSongFailed ? (
-                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                            <Music className="w-5 h-5 text-[#00e2a1] mb-1.5" aria-hidden="true" />
-                            <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2">{song.title}</span>
-                          </div>
-                        ) : (
-                          <img
-                            src={song.poster}
-                            alt={song.title}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            onError={() => setFailedImages((prev) => ({ ...prev, [songImageKey]: true }))}
-                            className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                          />
-                        )}
+                        <ResilientPosterImage
+                          src={song.poster}
+                          alt={song.title}
+                          loading="lazy"
+                          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
+                          fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
+                              <Music className="w-5 h-5 text-[#00e2a1] mb-1.5" aria-hidden="true" />
+                              <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2">{song.title}</span>
+                            </div>
+                          }
+                        />
                         <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#123027]/95 border border-[#00e2a1]/40 px-2 py-0.5 text-[10px] font-semibold text-[#00e2a1]">
                           Audio
                         </span>
@@ -220,8 +208,6 @@ export function PosterGrid({
 
       <div className="mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
         {gridItems.map((item) => {
-          const imageKey = `${item.id}:${item.poster}`;
-          const isFailed = !item.poster || Boolean(failedImages[imageKey]);
           const isMusic = item.type === 'music';
           const durationText = getDisplayDuration(item, resolvedDurations);
           return (
@@ -236,35 +222,30 @@ export function PosterGrid({
                   isMusic ? 'aspect-square border border-[#1f293b]' : 'aspect-[2/3]'
                 }`}
               >
-                {isFailed ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                    {isMusic ? (
-                      <Music className="w-5 h-5 text-[#00e2a1] mb-1.5" aria-hidden="true" />
-                    ) : (
-                      <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
-                    )}
-                    <span
-                      className={`text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 ${
-                        isMusic ? '' : 'uppercase'
-                      }`}
-                    >
-                      {item.title}
-                    </span>
-                  </div>
-                ) : (
-                  <img
-                    src={item.poster}
-                    alt={item.title}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setFailedImages((prev) => ({ ...prev, [imageKey]: true }))
-                    }
-                    className={`w-full h-full transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98] ${
-                      isMusic ? 'object-contain bg-[#0c121b]' : 'object-cover'
-                    }`}
-                  />
-                )}
+                <ResilientPosterImage
+                  src={item.poster}
+                  alt={item.title}
+                  loading="lazy"
+                  className={`w-full h-full transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98] ${
+                    isMusic ? 'object-contain bg-[#0c121b]' : 'object-cover'
+                  }`}
+                  fallback={
+                    <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
+                      {isMusic ? (
+                        <Music className="w-5 h-5 text-[#00e2a1] mb-1.5" aria-hidden="true" />
+                      ) : (
+                        <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
+                      )}
+                      <span
+                        className={`text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 ${
+                          isMusic ? '' : 'uppercase'
+                        }`}
+                      >
+                        {item.title}
+                      </span>
+                    </div>
+                  }
+                />
                 {item.type === 'live-tv' && (
                   <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-red-600/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
                     <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />

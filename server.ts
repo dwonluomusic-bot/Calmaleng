@@ -1,8 +1,10 @@
 import dotenv from 'dotenv';
 import crypto from 'crypto';
+import dns from 'dns/promises';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import fs from 'fs';
 import http from 'http';
+import net from 'net';
 import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
@@ -310,6 +312,396 @@ function isBlockedPrivateHostname(hostname: string): boolean {
   }
 
   return !host.includes('.');
+}
+
+function isBlockedIpAddress(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!ip) return true;
+
+  if (ip.startsWith('::ffff:')) {
+    return isBlockedIpAddress(ip.slice('::ffff:'.length));
+  }
+
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    );
+  }
+
+  if (net.isIPv6(ip)) {
+    return (
+      ip === '::' ||
+      ip === '::1' ||
+      ip.startsWith('fe8') ||
+      ip.startsWith('fe9') ||
+      ip.startsWith('fea') ||
+      ip.startsWith('feb') ||
+      ip.startsWith('fc') ||
+      ip.startsWith('fd') ||
+      ip.startsWith('ff')
+    );
+  }
+
+  return true;
+}
+
+async function assertPublicExternalUrl(rawUrl: string): Promise<URL> {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2000) {
+    throw new Error('Invalid external URL.');
+  }
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Only http:// and https:// URLs are supported.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('URLs with embedded credentials are not allowed.');
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (isBlockedPrivateHostname(host)) {
+    throw new Error('Private or local network URLs are not allowed.');
+  }
+  if (net.isIP(host)) {
+    if (isBlockedIpAddress(host)) {
+      throw new Error('Private or local network IP addresses are not allowed.');
+    }
+    return parsed;
+  }
+
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (records.length === 0) {
+    throw new Error('Unable to resolve the host for this URL.');
+  }
+  for (const record of records) {
+    if (isBlockedIpAddress(record.address)) {
+      throw new Error('URL resolves to a restricted network address.');
+    }
+  }
+  return parsed;
+}
+
+async function readStreamWithLimit(
+  body: globalThis.ReadableStream<Uint8Array> | null,
+  maxBytes: number
+): Promise<{ buffer: Buffer; truncated: boolean }> {
+  if (!body) return { buffer: Buffer.alloc(0), truncated: false };
+  const reader = body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (total + value.byteLength > maxBytes) {
+        const remaining = maxBytes - total;
+        if (remaining > 0) {
+          chunks.push(Buffer.from(value.subarray(0, remaining)));
+          total += remaining;
+        }
+        truncated = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(Buffer.from(value));
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { buffer: Buffer.concat(chunks), truncated };
+}
+
+async function fetchExternalSafe(
+  rawUrl: string,
+  options: {
+    accept: string;
+    maxBytes: number;
+    timeoutMs?: number;
+    allowTruncateHtml?: boolean;
+  }
+): Promise<{ status: number; ok: boolean; contentType: string; finalUrl: string; buffer: Buffer }> {
+  let currentUrl = rawUrl.trim();
+  for (let hop = 0; hop < 4; hop += 1) {
+    const validatedUrl = await assertPublicExternalUrl(currentUrl);
+    const upstream = await fetch(validatedUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      headers: {
+        Accept: options.accept,
+        'Accept-Language': 'en-US,en;q=0.9',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+      signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
+    });
+
+    if (upstream.status >= 300 && upstream.status < 400) {
+      const location = upstream.headers.get('location');
+      await upstream.body?.cancel().catch(() => undefined);
+      if (!location) {
+        throw new Error('Upstream redirect missing Location header.');
+      }
+      currentUrl = new URL(location, validatedUrl).toString();
+      continue;
+    }
+
+    const contentType = (upstream.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
+    const isHtml = contentType.includes('text/html') || contentType.includes('application/xhtml+xml');
+    const readLimit = options.allowTruncateHtml && !isHtml ? 65536 : options.maxBytes;
+    const { buffer, truncated } = await readStreamWithLimit(upstream.body, readLimit);
+    if (truncated && !(options.allowTruncateHtml)) {
+      throw new Error('External file exceeds the allowed size limit.');
+    }
+
+    return {
+      status: upstream.status,
+      ok: upstream.ok,
+      contentType,
+      finalUrl: validatedUrl.toString(),
+      buffer,
+    };
+  }
+  throw new Error('Too many redirects from external URL.');
+}
+
+const SAFE_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/pjpeg',
+  'image/jfif',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'image/apng',
+]);
+
+function detectImageContentType(buffer: Buffer, headerMime: string): string | null {
+  const normalizedHeader = headerMime.toLowerCase().split(';')[0].trim();
+  if (normalizedHeader === 'image/svg+xml' || normalizedHeader.includes('html') || normalizedHeader.includes('xml')) {
+    return null;
+  }
+
+  const headText = buffer.subarray(0, Math.min(256, buffer.length)).toString('utf8').trimStart().toLowerCase();
+  if (headText.startsWith('<svg') || headText.startsWith('<?xml') || headText.startsWith('<!doctype html') || headText.startsWith('<html')) {
+    return null;
+  }
+
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (buffer.length >= 6 && buffer.subarray(0, 4).toString('ascii') === 'GIF8') {
+    return 'image/gif';
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(4, 8).toString('ascii') === 'ftyp'
+  ) {
+    const brand = buffer.subarray(8, 12).toString('ascii').toLowerCase();
+    if (brand === 'avif' || brand === 'avis') {
+      return 'image/avif';
+    }
+  }
+  if (buffer.length >= 2 && buffer[0] === 0x42 && buffer[1] === 0x4d) {
+    return 'image/bmp';
+  }
+
+  if (SAFE_IMAGE_MIME_TYPES.has(normalizedHeader)) {
+    return normalizedHeader === 'image/jfif' || normalizedHeader === 'image/jpg' || normalizedHeader === 'image/pjpeg'
+      ? 'image/jpeg'
+      : normalizedHeader;
+  }
+
+  return null;
+}
+
+function decodeHtmlAttributeEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .trim();
+}
+
+function parseHtmlTagAttributes(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRegex = /([a-zA-Z0-9:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = attrRegex.exec(tag)) !== null) {
+    const key = match[1].toLowerCase();
+    const val = match[2] ?? match[3] ?? match[4] ?? '';
+    attrs[key] = decodeHtmlAttributeEntities(val);
+  }
+  return attrs;
+}
+
+function findImageInJsonLd(node: unknown): string | null {
+  if (!node) return null;
+  if (typeof node === 'string') return node.trim() || null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findImageInJsonLd(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof node === 'object') {
+    const rec = node as Record<string, unknown>;
+    if ('image' in rec) {
+      const found = findImageInJsonLd(rec.image);
+      if (found) return found;
+    }
+    if ('thumbnailUrl' in rec) {
+      const found = findImageInJsonLd(rec.thumbnailUrl);
+      if (found) return found;
+    }
+    if ('url' in rec && typeof rec.url === 'string') {
+      return rec.url.trim() || null;
+    }
+    if ('@graph' in rec) {
+      const found = findImageInJsonLd(rec['@graph']);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function extractPosterFromHtml(html: string, baseUrl: string): { posterUrl: string | null; pageTitle: string | null } {
+  let ogTitle: string | null = null;
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  const rawTitle = titleMatch?.[1] ? decodeHtmlAttributeEntities(titleMatch[1].replace(/\s+/g, ' ')) : null;
+
+  const metaCandidates = new Map<string, string>();
+  const metaTagRegex = /<meta\b[^>]*>/gi;
+  let metaMatch: RegExpExecArray | null;
+  while ((metaMatch = metaTagRegex.exec(html)) !== null) {
+    const attrs = parseHtmlTagAttributes(metaMatch[0]);
+    const key = (attrs.property || attrs.name || attrs.itemprop || '').toLowerCase();
+    const content = attrs.content;
+    if (!key || !content) continue;
+    if (key === 'og:title' || key === 'twitter:title') {
+      ogTitle = ogTitle || content;
+    }
+    if (!metaCandidates.has(key)) {
+      metaCandidates.set(key, content);
+    }
+  }
+
+  let imageSrcLink: string | null = null;
+  const linkTagRegex = /<link\b[^>]*>/gi;
+  let linkMatch: RegExpExecArray | null;
+  while ((linkMatch = linkTagRegex.exec(html)) !== null) {
+    const attrs = parseHtmlTagAttributes(linkMatch[0]);
+    const rel = (attrs.rel || '').toLowerCase().split(/\s+/);
+    if (rel.includes('image_src') && attrs.href) {
+      imageSrcLink = attrs.href;
+      break;
+    }
+  }
+
+  let jsonLdImage: string | null = null;
+  const ldJsonRegex = /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let ldMatch: RegExpExecArray | null;
+  while ((ldMatch = ldJsonRegex.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse(ldMatch[1]);
+      const found = findImageInJsonLd(parsed);
+      if (found) {
+        jsonLdImage = found;
+        break;
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks
+    }
+  }
+
+  let firstImgSrc: string | null = null;
+  const imgTagRegex = /<img\b[^>]*>/gi;
+  let imgMatch: RegExpExecArray | null;
+  while ((imgMatch = imgTagRegex.exec(html)) !== null) {
+    const attrs = parseHtmlTagAttributes(imgMatch[0]);
+    const candidate = attrs.src || attrs['data-src'] || '';
+    if (!candidate || candidate.startsWith('data:')) continue;
+    const lower = candidate.toLowerCase().split('?')[0];
+    if (lower.endsWith('.svg') || lower.includes('sprite') || lower.includes('favicon') || lower.includes('logo')) {
+      continue;
+    }
+    firstImgSrc = candidate;
+    break;
+  }
+
+  const orderedCandidates = [
+    metaCandidates.get('og:image:secure_url'),
+    metaCandidates.get('og:image'),
+    metaCandidates.get('og:image:url'),
+    metaCandidates.get('twitter:image:src'),
+    metaCandidates.get('twitter:image'),
+    metaCandidates.get('image'),
+    imageSrcLink,
+    jsonLdImage,
+    firstImgSrc,
+  ];
+
+  for (const rawCandidate of orderedCandidates) {
+    if (!rawCandidate) continue;
+    try {
+      const resolved = new URL(rawCandidate, baseUrl);
+      if (resolved.protocol === 'https:' || resolved.protocol === 'http:') {
+        return {
+          posterUrl: resolved.toString(),
+          pageTitle: (ogTitle || rawTitle || '').slice(0, 120) || null,
+        };
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  return {
+    posterUrl: null,
+    pageTitle: (ogTitle || rawTitle || '').slice(0, 120) || null,
+  };
 }
 
 function validatePaymentBackendUrl(rawUrl?: string | null): string | null {
@@ -720,6 +1112,18 @@ function inferContentTypeFromExt(ext: string, kind?: 'video' | 'image' | 'audio'
     '.avif': 'image/avif',
   };
   return map[ext] || 'application/octet-stream';
+}
+
+function normalizeMediaContentType(
+  rawHeader: unknown,
+  ext: string,
+  kind?: 'video' | 'image' | 'audio'
+): string {
+  const raw = String(rawHeader || '').toLowerCase().split(';')[0].trim();
+  if (!raw || raw === 'application/octet-stream' || raw === 'image/jfif') {
+    return inferContentTypeFromExt(ext, kind);
+  }
+  return raw;
 }
 
 function resolveUploadExtension(rawFilename: string, contentTypeHeader: unknown, mediaKind: string): string {
@@ -1220,8 +1624,26 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   const app = express();
   app.set('trust proxy', true);
 
-  // Serve admin-uploaded media files with byte-range support
-  app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
+  // Serve admin-uploaded media files with byte-range support and explicit MIME types (e.g. .jfif, .avif)
+  app.use(
+    '/uploads',
+    express.static(UPLOADS_DIR, {
+      maxAge: '7d',
+      setHeaders: (res, filePath) => {
+        const ext = path.extname(filePath).toLowerCase();
+        const base = path.basename(filePath).toLowerCase();
+        const inferred = inferContentTypeFromExt(
+          ext,
+          base.startsWith('audio-') ? 'audio' : undefined
+        );
+        if (inferred !== 'application/octet-stream') {
+          res.setHeader('Content-Type', inferred);
+        }
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+      },
+    })
+  );
 
   app.get('/api/media/download/:filename', (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '').trim();
@@ -1877,8 +2299,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const ext = path.extname(objectKey).toLowerCase();
       res.setHeader(
         'Content-Type',
-        upstream.headers.get('content-type') || inferContentTypeFromExt(ext)
+        normalizeMediaContentType(upstream.headers.get('content-type'), ext)
       );
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       const contentLen = upstream.headers.get('content-length');
       if (contentLen) res.setHeader('Content-Length', contentLen);
       const contentRange = upstream.headers.get('content-range');
@@ -1912,6 +2336,50 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const message = err instanceof Error ? err.message : 'R2 stream failed.';
         res.status(500).json({ error: message });
       }
+    }
+  });
+
+  // SSRF-safe external poster proxy for hotlink-protected image hosts
+  app.get('/api/media/poster-proxy', async (req: Request, res: Response) => {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl || rawUrl.length > 1500) {
+      res.status(400).json({ error: 'Missing or invalid poster URL.' });
+      return;
+    }
+
+    try {
+      const fetched = await fetchExternalSafe(rawUrl, {
+        accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        maxBytes: MAX_IMAGE_BYTES,
+        timeoutMs: 9000,
+      });
+
+      if (!fetched.ok) {
+        res.status(fetched.status === 404 ? 404 : 502).json({
+          error: `External poster returned status ${fetched.status}.`,
+        });
+        return;
+      }
+
+      const detectedMime = detectImageContentType(fetched.buffer, fetched.contentType);
+      if (!detectedMime) {
+        res.status(415).json({ error: 'URL did not return a supported image format.' });
+        return;
+      }
+
+      res.setHeader('Content-Type', detectedMime);
+      res.setHeader('Content-Length', String(fetched.buffer.length));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(fetched.buffer);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to fetch external poster.';
+      const status =
+        message.includes('not allowed') || message.includes('Invalid') || message.includes('resolve')
+          ? 400
+          : 502;
+      res.status(status).json({ error: message });
     }
   });
 
@@ -2068,8 +2536,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
 
           const typedKind = mediaKind as 'video' | 'image' | 'audio';
-          const contentType =
-            String(req.headers['content-type'] || '').trim() || inferContentTypeFromExt(ext, typedKind);
+          const contentType = normalizeMediaContentType(req.headers['content-type'], ext, typedKind);
           const payloadHash = sha256Hex(bodyBuffer);
 
           const signed = buildR2SignedHeaders({
@@ -2151,8 +2618,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         try {
           const bodyBuffer = Buffer.concat(chunks);
           const typedKind = mediaKind as 'video' | 'image' | 'audio';
-          const contentType =
-            String(req.headers['content-type'] || '').trim() || inferContentTypeFromExt(ext, typedKind);
+          const contentType = normalizeMediaContentType(req.headers['content-type'], ext, typedKind);
           const payloadHash = sha256Hex(bodyBuffer);
 
           const signed = buildR2SignedHeaders({
@@ -2464,7 +2930,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
               : mediaKind === 'audio'
               ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
-              : 'Unsupported image format. Use JPG, PNG, or WebP.',
+              : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.',
         });
         return;
       }
@@ -2483,9 +2949,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         .slice(0, 60) || mediaKind;
       const objectKey = `${folder}/${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${baseSlug}${ext}`;
       const typedKind = mediaKind as 'video' | 'image' | 'audio';
-      const contentType =
-        (typeof body.contentType === 'string' && body.contentType.trim()) ||
-        inferContentTypeFromExt(ext, typedKind);
+      const contentType = normalizeMediaContentType(body.contentType, ext, typedKind);
 
       const uploadUrl = createR2PresignedPutUrl(config, objectKey, 900);
       res.json({
@@ -4869,6 +5333,84 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({ durationSeconds });
     } catch {
       res.status(502).json({ error: 'Unable to resolve video duration.' });
+    }
+  });
+
+  app.post('/api/admin/resolve-poster', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        const hasMusicPass = await hasActiveMusicUploadPass(authResult.user.uid, authResult.idToken);
+        if (!hasMusicPass) {
+          res.status(403).json({ error: 'Admin or uploader access is required.' });
+          return;
+        }
+      }
+
+      const rawUrl = String((req.body as { url?: unknown } | undefined)?.url || '').trim();
+      if (!rawUrl || rawUrl.length > 1500) {
+        res.status(400).json({ error: 'Valid external URL is required.' });
+        return;
+      }
+
+      const fetched = await fetchExternalSafe(rawUrl, {
+        accept: 'text/html,application/xhtml+xml,image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        maxBytes: 512 * 1024,
+        timeoutMs: 8500,
+        allowTruncateHtml: true,
+      });
+
+      if (!fetched.ok) {
+        res.status(502).json({ error: `External page returned status ${fetched.status}.` });
+        return;
+      }
+
+      const imageMime = detectImageContentType(fetched.buffer, fetched.contentType);
+      if (imageMime) {
+        res.json({
+          posterUrl: fetched.finalUrl,
+          sourceType: 'image',
+        });
+        return;
+      }
+
+      const isHtml =
+        fetched.contentType.includes('text/html') ||
+        fetched.contentType.includes('application/xhtml+xml') ||
+        /^\s*(?:<!doctype\s+html|<html|<head|<meta)/i.test(
+          fetched.buffer.subarray(0, 512).toString('utf8')
+        );
+
+      if (!isHtml) {
+        res.status(415).json({ error: 'URL did not return a poster image or webpage.' });
+        return;
+      }
+
+      const html = fetched.buffer.toString('utf8');
+      const extracted = extractPosterFromHtml(html, fetched.finalUrl);
+      if (!extracted.posterUrl) {
+        res.status(404).json({ error: 'No poster image metadata was found on that webpage.' });
+        return;
+      }
+
+      await assertPublicExternalUrl(extracted.posterUrl);
+      res.json({
+        posterUrl: extracted.posterUrl,
+        sourceType: 'webpage',
+        ...(extracted.pageTitle ? { pageTitle: extracted.pageTitle } : {}),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to resolve poster URL.';
+      const status =
+        message.includes('not allowed') || message.includes('Invalid') || message.includes('resolve the host')
+          ? 400
+          : 502;
+      res.status(status).json({ error: message });
     }
   });
 

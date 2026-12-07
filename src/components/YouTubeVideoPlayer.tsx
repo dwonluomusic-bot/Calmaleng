@@ -17,8 +17,9 @@ import {
   Check,
 } from 'lucide-react';
 import { CatalogItem, Episode } from '../data/catalog';
-import { PricingPlan } from '../services/firestoreService';
+import { getPosterProxyUrl, isExternalHttpUrl, PricingPlan } from '../services/firestoreService';
 import { formatPlaybackClock } from '../utils/mediaDuration';
+import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface HlsQualityOption {
   index: number;
@@ -219,10 +220,16 @@ export function YouTubeVideoPlayer({
 
     const img = new Image();
     img.referrerPolicy = 'no-referrer';
+    let triedProxy = false;
     img.onload = () => {
       imgRef.current = img;
     };
     img.onerror = () => {
+      if (!triedProxy && isExternalHttpUrl(item.poster)) {
+        triedProxy = true;
+        img.src = getPosterProxyUrl(item.poster);
+        return;
+      }
       imgRef.current = null;
     };
     img.src = item.poster;
@@ -789,14 +796,9 @@ export function YouTubeVideoPlayer({
         )
       ) : (
         <>
-          <img
-            key={item.poster}
+          <ResilientPosterImage
             src={item.poster}
             alt={item.title}
-            referrerPolicy="no-referrer"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-            }}
             className="absolute inset-0 w-full h-full object-cover opacity-35 blur-md scale-105"
           />
           <canvas
