@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <defs>
+    <linearGradient id="bg-dstvtracemziki" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2b0f2e" />
+      <stop offset="55%" stop-color="#5c1763" />
+      <stop offset="100%" stop-color="#0b050d" />
+    </linearGradient>
+    <radialGradient id="glow-dstvtracemziki" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#e879f9" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#2b0f2e" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="400" height="600" fill="url(#bg-dstvtracemziki)" />
+  <rect width="400" height="600" fill="url(#glow-dstvtracemziki)" />
+  <circle cx="200" cy="230" r="132" fill="none" stroke="#e879f9" stroke-opacity="0.18" stroke-width="2" />
+  <circle cx="200" cy="230" r="168" fill="none" stroke="#e879f9" stroke-opacity="0.1" stroke-width="1.5" />
+  <rect x="125" y="92" width="150" height="28" rx="14" fill="#18081a" fill-opacity="0.9" stroke="#e879f9" stroke-opacity="0.45" stroke-width="1.5" />
+  <text x="200" y="111" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="800" letter-spacing="2" fill="#f5d0fe">DSTV CH 323</text>
+  <rect x="36" y="158" width="328" height="144" rx="22" fill="#18081a" fill-opacity="0.9" stroke="#e879f9" stroke-opacity="0.5" stroke-width="2" />
+  <text x="200" y="237" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="900" letter-spacing="2.5" fill="#ffffff">TRACE MZIKI</text>
+  <rect x="135" y="340" width="130" height="32" rx="16" fill="#dc2626" />
+  <circle cx="158" cy="356" r="5" fill="#ffffff" />
+  <text x="210" y="361" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="800" letter-spacing="2" fill="#ffffff">LIVE TV</text>
+  <text x="200" y="455" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" letter-spacing="2.5" fill="#f5d0fe">MUSIC</text>
+  <text x="200" y="485" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="500" letter-spacing="1.5" fill="#94a3b8">DSTV LIVE BROADCAST</text>
+</svg>

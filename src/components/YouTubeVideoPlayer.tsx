@@ -839,14 +839,21 @@ export function YouTubeVideoPlayer({
       {/* Status Badge (Live / Pass Countdown) */}
       {!isMini && (
         isLiveTv ? (
-          <div
-            className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-600/90 text-[11px] font-bold uppercase tracking-wider text-white shadow transition-opacity duration-200 ${
-              hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'
-            }`}
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-            Live TV
-          </div>
+          <>
+            <div
+              className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-600/90 text-[11px] font-bold uppercase tracking-wider text-white shadow transition-opacity duration-200 ${
+                hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+              Live TV
+            </div>
+            {isFallbackPreview && (
+              <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-md bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-medium text-[#b7c0d1]">
+                {item.duration} · Stream URL not attached
+              </div>
+            )}
+          </>
         ) : (
           hasActiveTimedPass &&
           !hasFullCatalogPass && (

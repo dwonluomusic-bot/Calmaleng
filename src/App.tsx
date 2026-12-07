@@ -709,6 +709,7 @@ export default function App() {
           setIsUploadOpen(true);
         }}
         isMusicTab={activeTab === 'music'}
+        isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
         activeLabel={activeLabel}
       />
 

@@ -1,5 +1,6 @@
-import { Film, Music, RotateCcw, Sparkles, Upload } from 'lucide-react';
-import { CatalogItem } from '../data/catalog';
+import { useEffect, useMemo, useState } from 'react';
+import { Film, Music, Radio, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -11,6 +12,7 @@ interface PosterGridProps {
   onResetFilters: () => void;
   onUploadMusic?: () => void;
   isMusicTab?: boolean;
+  isLiveTvTab?: boolean;
   activeLabel?: string;
 }
 
@@ -21,8 +23,31 @@ export function PosterGrid({
   onResetFilters,
   onUploadMusic,
   isMusicTab = false,
+  isLiveTvTab = false,
   activeLabel,
 }: PosterGridProps) {
+  const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
+
+  useEffect(() => {
+    if (!isLiveTvTab) {
+      setSelectedLiveCategory('All');
+    }
+  }, [isLiveTvTab]);
+
+  const liveCategoryCounts = useMemo(() => {
+    if (!isLiveTvTab) return new Map<string, number>();
+    const counts = new Map<string, number>();
+    counts.set('All', items.length);
+    for (const item of items) {
+      counts.set(item.genre, (counts.get(item.genre) ?? 0) + 1);
+    }
+    return counts;
+  }, [isLiveTvTab, items]);
+
+  const displayedItems = useMemo(() => {
+    if (!isLiveTvTab || selectedLiveCategory === 'All') return items;
+    return items.filter((item) => item.genre === selectedLiveCategory);
+  }, [isLiveTvTab, selectedLiveCategory, items]);
   if (items.length === 0) {
     return (
       <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-[calc(96px+env(safe-area-inset-bottom))] flex flex-col items-center justify-center text-center">
@@ -61,10 +86,9 @@ export function PosterGrid({
     );
   }
 
-  const videoItems = items.filter((item) => item.type === 'movie' || item.type === 'series');
-  const musicItems = items.filter((item) => item.type === 'music');
-  const homeSpotlightItems = videoItems.length > 0 ? videoItems : items;
-  const gridItems = !activeLabel && videoItems.length > 0 ? videoItems : items;
+  const videoItems = displayedItems.filter((item) => item.type === 'movie' || item.type === 'series');
+  const homeSpotlightItems = videoItems.length > 0 ? videoItems : displayedItems;
+  const gridItems = !activeLabel && videoItems.length > 0 ? videoItems : displayedItems;
 
   return (
     <main className="flex-1 w-full max-w-[1600px] mx-auto pb-[calc(84px+env(safe-area-inset-bottom))]">
@@ -152,6 +176,49 @@ export function PosterGrid({
         </div>
       )}
 
+      {isLiveTvTab && (
+        <div className="mx-auto max-w-7xl px-4 pb-4 sm:px-6">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {DSTV_LIVE_TV_CATEGORIES.map((category) => {
+              const count = liveCategoryCounts.get(category) ?? 0;
+              if (category !== 'All' && count === 0) return null;
+              const active = selectedLiveCategory === category;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => setSelectedLiveCategory(category)}
+                  className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
+                    active
+                      ? 'border-[#ef4444] bg-[#381519] text-white'
+                      : 'border-[#242e42] bg-[#131925] text-[#9aa5ba] hover:border-[#3b4761] hover:text-white'
+                  }`}
+                >
+                  {category === 'All' && <Radio className="w-3.5 h-3.5 text-[#ef4444]" aria-hidden="true" />}
+                  <span>{category === 'All' ? 'All DStv Channels' : category}</span>
+                  <span className={`tabular-nums text-[10px] ${active ? 'text-[#fca5a5]' : 'text-[#6d778a]'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {isLiveTvTab && gridItems.length === 0 ? (
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 text-center">
+          <p className="text-sm text-[#9aa5ba]">No channels match this DStv category filter.</p>
+          <button
+            type="button"
+            onClick={() => setSelectedLiveCategory('All')}
+            className="mt-3 h-10 px-4 rounded-full bg-[#1a2232] hover:bg-[#232d42] border border-[#2f3541] text-xs font-medium text-white inline-flex items-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Show all DStv channels</span>
+          </button>
+        </div>
+      ) : (
       <div className="mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
         {gridItems.map((item) => {
           const isMusic = item.type === 'music';
@@ -212,7 +279,9 @@ export function PosterGrid({
                 </h3>
                 <p className="text-[10px] sm:text-[11px] leading-tight text-[#566176] tabular-nums mt-0.5 truncate">
                   {item.type === 'live-tv'
-                    ? `Free · ${item.duration}`
+                    ? item.duration.startsWith('DStv')
+                      ? `${item.duration} · ${item.genre}`
+                      : `Free · ${item.duration}`
                     : isMusic
                     ? `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`
                     : durationText
@@ -224,6 +293,7 @@ export function PosterGrid({
           );
         })}
       </div>
+      )}
     </main>
   );
 }
