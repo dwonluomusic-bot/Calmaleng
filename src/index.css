@@ -107,6 +107,21 @@
   animation-play-state: paused;
 }
 
+@keyframes contact-ad-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-contact-ad-enter {
+  animation: contact-ad-enter 0.28s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-splash-ad-progress {
     animation: none;
@@ -117,5 +132,10 @@
     animation: none;
     transform: none;
     will-change: auto;
+  }
+
+  .animate-contact-ad-enter {
+    animation: none;
+    transform: none;
   }
 }

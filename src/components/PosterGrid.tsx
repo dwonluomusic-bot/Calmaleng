@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Film, Music, Radio, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
+import { FeaturedContactAd } from './FeaturedContactAd';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
@@ -14,6 +15,7 @@ interface PosterGridProps {
   isMusicTab?: boolean;
   isLiveTvTab?: boolean;
   activeLabel?: string;
+  isSplashAdOpen?: boolean;
 }
 
 export function PosterGrid({
@@ -25,6 +27,7 @@ export function PosterGrid({
   isMusicTab = false,
   isLiveTvTab = false,
   activeLabel,
+  isSplashAdOpen = false,
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
 
@@ -99,6 +102,7 @@ export function PosterGrid({
             resolvedDurations={resolvedDurations}
             onSelectItem={onSelectItem}
           />
+          <FeaturedContactAd paused={isSplashAdOpen} />
           <section className="px-4 pb-6 sm:px-6" aria-labelledby="latest-heading">
             <div className="mx-auto max-w-7xl">
               <div className="mb-4 flex items-end justify-between">

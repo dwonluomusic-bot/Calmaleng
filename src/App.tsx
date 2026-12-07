@@ -732,6 +732,7 @@ export default function App() {
         isMusicTab={activeTab === 'music'}
         isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
         activeLabel={activeLabel}
+        isSplashAdOpen={showSplashAd}
       />
 
       <BottomNav
