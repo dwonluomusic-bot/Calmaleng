@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import { getItemPartCode, getSafeVideoSynopsis, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface FeaturedHeroProps {
@@ -16,6 +17,9 @@ export function FeaturedHero({ items, resolvedDurations, onSelectItem }: Feature
 
   const item = items[activeIndex % items.length];
   const displayDuration = getDisplayDuration(item, resolvedDurations);
+  const isVideoTitle = isVideoCatalogType(item.type);
+  const partCode = getItemPartCode(item);
+  const safeSynopsis = getSafeVideoSynopsis(item);
   const goTo = (direction: number) => {
     setActiveIndex((current) => (current + direction + items.length) % items.length);
   };
@@ -40,8 +44,20 @@ export function FeaturedHero({ items, resolvedDurations, onSelectItem }: Feature
           <p className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.24em] text-brand">
             <span className="h-2 w-2 rounded-full bg-brand" /> Featured · WANLUOMOVIES
           </p>
-          <h1 className="font-display text-3xl font-extrabold tracking-tight text-foreground text-balance sm:text-5xl">{item.title}</h1>
-          <p className="mt-3 line-clamp-2 max-w-lg text-sm leading-relaxed text-muted sm:text-base">{item.synopsis}</p>
+          {isVideoTitle ? (
+            partCode ? (
+              <h1 className="font-display text-3xl font-extrabold tracking-tight text-foreground tabular-nums sm:text-5xl">
+                {partCode}
+              </h1>
+            ) : null
+          ) : (
+            <h1 className="font-display text-3xl font-extrabold tracking-tight text-foreground text-balance sm:text-5xl">
+              {item.title}
+            </h1>
+          )}
+          {safeSynopsis && (
+            <p className="mt-3 line-clamp-2 max-w-lg text-sm leading-relaxed text-muted sm:text-base">{safeSynopsis}</p>
+          )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => onSelectItem(item)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brand-foreground transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground">
               <Play className="h-4 w-4 fill-current" aria-hidden="true" /> Explore title
@@ -68,7 +84,13 @@ export function FeaturedHero({ items, resolvedDurations, onSelectItem }: Feature
           </button>
           <div className="absolute bottom-3 right-5 flex gap-1.5" aria-label={`Featured title ${activeIndex + 1} of ${items.length}`}>
             {items.slice(0, 8).map((dot, index) => (
-              <button key={dot.id} type="button" aria-label={`Show ${dot.title}`} onClick={() => setActiveIndex(index)} className={`h-1.5 rounded-full transition-all ${index === activeIndex ? 'w-7 bg-brand' : 'w-1.5 bg-foreground/35 hover:bg-foreground/70'}`} />
+              <button
+                key={dot.id}
+                type="button"
+                aria-label={isVideoCatalogType(dot.type) ? `Show featured title ${index + 1}` : `Show ${dot.title}`}
+                onClick={() => setActiveIndex(index)}
+                className={`h-1.5 rounded-full transition-all ${index === activeIndex ? 'w-7 bg-brand' : 'w-1.5 bg-foreground/35 hover:bg-foreground/70'}`}
+              />
             ))}
           </div>
         </>

@@ -5762,6 +5762,139 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
   const mediaDurationCache = new Map<string, { durationSeconds: number; expiresAt: number }>();
 
+  function parseMp4MvhdDuration(buf: Buffer): number | null {
+    const idx = buf.indexOf('mvhd');
+    if (idx === -1 || idx + 24 >= buf.length) return null;
+    const version = buf[idx + 4];
+    if (version === 0) {
+      const timescale = buf.readUInt32BE(idx + 16);
+      const duration = buf.readUInt32BE(idx + 20);
+      return timescale > 0 && duration > 0 ? duration / timescale : null;
+    }
+    if (version === 1 && idx + 36 < buf.length) {
+      const timescale = buf.readUInt32BE(idx + 24);
+      const durHi = buf.readUInt32BE(idx + 28);
+      const durLo = buf.readUInt32BE(idx + 32);
+      const duration = durHi * 4294967296 + durLo;
+      return timescale > 0 && duration > 0 ? duration / timescale : null;
+    }
+    return null;
+  }
+
+  function parseMpegPsScrSeconds(buf: Buffer, fromEnd: boolean): number | null {
+    const start = fromEnd ? buf.length - 12 : 0;
+    const end = fromEnd ? 0 : buf.length - 12;
+    for (let i = start; fromEnd ? i >= end : i <= end; i += fromEnd ? -1 : 1) {
+      if (buf[i] === 0 && buf[i + 1] === 0 && buf[i + 2] === 1 && buf[i + 3] === 0xba) {
+        const b0 = buf[i + 4];
+        const b1 = buf[i + 5];
+        const b2 = buf[i + 6];
+        const b3 = buf[i + 7];
+        const b4 = buf[i + 8];
+        if ((b0 & 0xc0) === 0x40) {
+          const scr =
+            ((b0 & 0x38) >>> 3) * 0x40000000 +
+            ((b0 & 0x03) << 28) +
+            (b1 << 20) +
+            ((b2 & 0xf8) << 12) +
+            ((b2 & 0x03) << 13) +
+            (b3 << 5) +
+            ((b4 & 0xf8) >>> 3);
+          return scr / 90000;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function resolveGoogleDriveVideoDuration(fileId: string): Promise<number | null> {
+    const downloadUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(
+      fileId
+    )}&export=download&confirm=t`;
+
+    try {
+      const headRes = await fetch(downloadUrl, {
+        headers: {
+          Range: 'bytes=0-131071',
+          'User-Agent': 'Mozilla/5.0',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (headRes.ok || headRes.status === 206) {
+        const headBuf = Buffer.from(await headRes.arrayBuffer());
+        const mvhdHead = parseMp4MvhdDuration(headBuf);
+        if (mvhdHead && Number.isFinite(mvhdHead) && mvhdHead > 0) {
+          return mvhdHead;
+        }
+
+        const cr = headRes.headers.get('content-range') || '';
+        const totalSize = Number(cr.split('/')[1] || 0);
+        if (Number.isFinite(totalSize) && totalSize > 131072) {
+          const startScr = parseMpegPsScrSeconds(headBuf, false);
+          if (startScr !== null) {
+            const tailStart = Math.max(0, totalSize - 65536);
+            const tailRes = await fetch(downloadUrl, {
+              headers: {
+                Range: `bytes=${tailStart}-${totalSize - 1}`,
+                'User-Agent': 'Mozilla/5.0',
+              },
+              signal: AbortSignal.timeout(5000),
+            });
+            if (tailRes.ok || tailRes.status === 206) {
+              const tailBuf = Buffer.from(await tailRes.arrayBuffer());
+              const endScr = parseMpegPsScrSeconds(tailBuf, true);
+              if (endScr !== null && endScr > startScr) {
+                return endScr - startScr;
+              }
+            }
+          } else {
+            const tailStart = Math.max(0, totalSize - 524288);
+            const tailRes = await fetch(downloadUrl, {
+              headers: {
+                Range: `bytes=${tailStart}-${totalSize - 1}`,
+                'User-Agent': 'Mozilla/5.0',
+              },
+              signal: AbortSignal.timeout(5000),
+            });
+            if (tailRes.ok || tailRes.status === 206) {
+              const tailBuf = Buffer.from(await tailRes.arrayBuffer());
+              const mvhdTail = parseMp4MvhdDuration(tailBuf);
+              if (mvhdTail && Number.isFinite(mvhdTail) && mvhdTail > 0) {
+                return mvhdTail;
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall back to ffprobe below
+    }
+
+    try {
+      const { stdout } = await execFileAsync(
+        'ffprobe',
+        [
+          '-v',
+          'error',
+          '-show_entries',
+          'format=duration',
+          '-of',
+          'default=noprint_wrappers=1:nokey=1',
+          downloadUrl,
+        ],
+        { timeout: 8000 }
+      );
+      const parsed = Number.parseFloat(String(stdout || '').trim());
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return parsed;
+      }
+    } catch {
+      // Duration metadata unavailable
+    }
+    return null;
+  }
+
   app.get('/api/media/duration', async (req: Request, res: Response) => {
     const rawUrl = String(req.query.url || '').trim();
     if (!rawUrl || rawUrl.length > 400) {
@@ -5778,14 +5911,48 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
 
     const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== 'https:') {
+      res.status(400).json({ error: 'Only HTTPS media URLs can be resolved.' });
+      return;
+    }
+
+    if (host === 'drive.google.com' || host === 'drive.usercontent.google.com') {
+      const pathMatch = /^\/file\/d\/([a-zA-Z0-9_-]{10,120})/.exec(parsed.pathname);
+      const idParam = parsed.searchParams.get('id') || '';
+      const fileId = pathMatch?.[1] || (/^[a-zA-Z0-9_-]{10,120}$/.test(idParam) ? idParam : '');
+      if (!fileId) {
+        res.status(400).json({ error: 'URL must reference a specific Google Drive file ID.' });
+        return;
+      }
+
+      const cacheKey = `gdrive:${fileId}`;
+      const cached = mediaDurationCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.json({ durationSeconds: cached.durationSeconds });
+        return;
+      }
+
+      const durationSeconds = await resolveGoogleDriveVideoDuration(fileId);
+      if (!durationSeconds || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+        res.status(404).json({ error: 'Duration metadata unavailable for this video.' });
+        return;
+      }
+
+      mediaDurationCache.set(cacheKey, {
+        durationSeconds,
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      });
+      res.json({ durationSeconds });
+      return;
+    }
+
     if (
-      parsed.protocol !== 'https:' ||
-      (host !== 'www.youtube.com' &&
-        host !== 'youtube.com' &&
-        host !== 'm.youtube.com' &&
-        host !== 'youtu.be')
+      host !== 'www.youtube.com' &&
+      host !== 'youtube.com' &&
+      host !== 'm.youtube.com' &&
+      host !== 'youtu.be'
     ) {
-      res.status(400).json({ error: 'Only YouTube video URLs can be resolved.' });
+      res.status(400).json({ error: 'Only YouTube or Google Drive video URLs can be resolved.' });
       return;
     }
 

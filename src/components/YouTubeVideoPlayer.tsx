@@ -24,6 +24,7 @@ import {
   PricingPlan,
 } from '../services/firestoreService';
 import { formatPlaybackClock } from '../utils/mediaDuration';
+import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface HlsQualityOption {
@@ -799,7 +800,7 @@ export function YouTubeVideoPlayer({
                 ? resolvedLiveEmbedUrl
                 : toEmbedUrl(resolvedStreamUrl)
             }
-            title={item.title}
+            title={isVideoCatalogType(item.type) ? getItemPartCode(item) || item.genre : item.title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
             className="w-full h-full border-0 bg-black"
@@ -840,7 +841,7 @@ export function YouTubeVideoPlayer({
         <>
           <ResilientPosterImage
             src={item.poster}
-            alt={item.title}
+            alt={isVideoCatalogType(item.type) ? `${item.genre} poster` : item.title}
             className="absolute inset-0 w-full h-full object-cover opacity-35 blur-md scale-105"
           />
           <canvas
@@ -977,7 +978,9 @@ export function YouTubeVideoPlayer({
             {(() => {
               const watchPlans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
               if (watchPlans.length === 0) {
-                return `Choose a pass to watch and download ${item.title}.`;
+                return isVideoCatalogType(item.type)
+                  ? 'Choose a pass to watch and download this title.'
+                  : `Choose a pass to watch and download ${item.title}.`;
               }
               return watchPlans
                 .slice(0, 4)

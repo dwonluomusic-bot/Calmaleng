@@ -149,10 +149,30 @@ export function isYouTubeVideoUrl(url: string): boolean {
   }
 }
 
+export function isGoogleDriveFileUrl(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'drive.google.com') {
+      return (
+        /^\/file\/d\/[a-zA-Z0-9_-]{10,120}/.test(parsed.pathname) ||
+        /^[a-zA-Z0-9_-]{10,120}$/.test(parsed.searchParams.get('id') || '')
+      );
+    }
+    if (host === 'drive.usercontent.google.com') {
+      return /^[a-zA-Z0-9_-]{10,120}$/.test(parsed.searchParams.get('id') || '');
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function isProbeableMediaUrl(url?: string | null): boolean {
   if (!url) return false;
   const trimmed = url.trim();
-  return isDirectMediaUrl(trimmed) || isYouTubeVideoUrl(trimmed);
+  return isDirectMediaUrl(trimmed) || isYouTubeVideoUrl(trimmed) || isGoogleDriveFileUrl(trimmed);
 }
 
 export function probeMediaDurationFromFile(file: File): Promise<number | null> {
@@ -238,7 +258,7 @@ export async function probeMediaDurationFromUrl(url?: string | null): Promise<nu
 
   const promise = (async (): Promise<number | null> => {
     try {
-      if (isYouTubeVideoUrl(cleanUrl)) {
+      if (isYouTubeVideoUrl(cleanUrl) || isGoogleDriveFileUrl(cleanUrl)) {
         const res = await fetch(`/api/media/duration?url=${encodeURIComponent(cleanUrl)}`);
         if (!res.ok) return null;
         const data = (await res.json()) as { durationSeconds?: unknown };

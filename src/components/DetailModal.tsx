@@ -19,6 +19,7 @@ import { CatalogItem } from '../data/catalog';
 import { type User } from 'firebase/auth';
 import { PricingPlan, sanitizeMediaUrl, UgandaPlanId } from '../services/firestoreService';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import { getItemPartCode, getSafeVideoSynopsis, isVideoCatalogType } from '../utils/mediaPart';
 import {
   formatMediaDuration,
   formatPlaybackClock,
@@ -135,6 +136,8 @@ export function DetailModal({
 }: DetailModalProps) {
   const isLiveTv = item?.type === 'live-tv';
   const isMusic = item?.type === 'music';
+  const isVideoTitle = isVideoCatalogType(item?.type);
+  const itemPartCode = getItemPartCode(item);
   const isMovieUnlocked = item ? unlockedMovies.includes(item.id) : false;
   const canWatch = Boolean(
     isLiveTv || isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))
@@ -366,7 +369,7 @@ export function DetailModal({
   const firstPlayableUpNext = useMemo(() => {
     if (nextEpisode) {
       return {
-        label: `Ep ${nextEpisode.number}: ${nextEpisode.title}`,
+        label: `P${nextEpisode.number}`,
         trigger: () => {
           setActiveEpisode(nextEpisode.number);
           setIsPlaying(true);
@@ -381,8 +384,9 @@ export function DetailModal({
       nextItem.type === 'music' ||
       Boolean(user && (hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.includes(nextItem.id)));
     if (!nextUnlocked) return null;
+    const nextPartCode = getItemPartCode(nextItem);
     return {
-      label: nextItem.title,
+      label: isVideoCatalogType(nextItem.type) ? nextPartCode || nextItem.genre : nextItem.title,
       trigger: () => {
         setWatchMode('full');
         onSelectItem(nextItem);
@@ -447,6 +451,7 @@ export function DetailModal({
   if (!item) return null;
 
   const currentEp = item.episodes?.find((ep) => ep.number === activeEpisode);
+  const safeSynopsis = getSafeVideoSynopsis(item);
   const displayDuration =
     (liveMediaDurationSec ? formatMediaDuration(liveMediaDurationSec) : '') ||
     getDisplayDuration(item, resolvedDurations);
@@ -609,9 +614,12 @@ export function DetailModal({
               <span className="text-[#4a5568] hidden sm:inline" aria-hidden="true">
                 /
               </span>
-              <span className="text-xs text-[#9aa5ba] truncate hidden sm:inline">
-                {item.title}
-                {item.type === 'series' && currentEp ? ` · Ep ${currentEp.number}` : ''}
+              <span className="text-xs text-[#9aa5ba] truncate hidden sm:inline tabular-nums">
+                {isVideoTitle
+                  ? item.type === 'series' && currentEp
+                    ? `P${currentEp.number}`
+                    : itemPartCode || item.genre
+                  : item.title}
               </span>
             </div>
           </div>
@@ -828,15 +836,17 @@ export function DetailModal({
               >
                 <p
                   id="detail-modal-title"
-                  className="text-xs font-semibold text-white truncate"
+                  className="text-xs font-semibold text-white truncate tabular-nums"
                 >
-                  {item.title}
+                  {isVideoTitle
+                    ? item.type === 'series' && currentEp
+                      ? `P${currentEp.number}`
+                      : itemPartCode || item.genre
+                    : item.title}
                 </p>
                 <p className="text-[11px] text-[#9aa5ba] truncate tabular-nums mt-0.5">
                   {isLiveTv
                     ? 'Live TV'
-                    : item.type === 'series' && currentEp
-                    ? `Ep ${currentEp.number} · ${currentEp.title}`
                     : miniProgress.duration > 0
                     ? `${formatPlaybackClock(miniProgress.currentTime)} / ${formatPlaybackClock(miniProgress.duration)}`
                     : item.genre}
@@ -897,15 +907,34 @@ export function DetailModal({
             >
               {!isMusic && (
                 <div className="space-y-1.5">
-                  <h1
-                    id="detail-modal-title"
-                    className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight [text-wrap:balance]"
-                  >
-                    {item.title}
-                    {item.type === 'series' && currentEp
-                      ? ` — Ep ${currentEp.number}: ${currentEp.title}`
-                      : ''}
-                  </h1>
+                  {isVideoTitle ? (
+                    item.type === 'series' && currentEp ? (
+                      <h1
+                        id="detail-modal-title"
+                        className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight tabular-nums"
+                      >
+                        {`P${currentEp.number}`}
+                      </h1>
+                    ) : itemPartCode ? (
+                      <h1
+                        id="detail-modal-title"
+                        className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight tabular-nums"
+                      >
+                        {itemPartCode}
+                      </h1>
+                    ) : (
+                      <h1 id="detail-modal-title" className="sr-only">
+                        {item.genre}
+                      </h1>
+                    )
+                  ) : (
+                    <h1
+                      id="detail-modal-title"
+                      className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight [text-wrap:balance]"
+                    >
+                      {item.title}
+                    </h1>
+                  )}
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[#9aa5ba] tabular-nums">
                     <span>{item.year}</span>
                     <span aria-hidden="true">·</span>
@@ -966,7 +995,7 @@ export function DetailModal({
                         : isPlaying
                         ? 'Pause'
                         : item.type === 'series'
-                        ? `Watch Ep ${activeEpisode}`
+                        ? `Watch P${activeEpisode}`
                         : item.type === 'live-tv'
                         ? 'Watch Live'
                         : 'Play Movie'}
@@ -1083,44 +1112,46 @@ export function DetailModal({
               )}
 
               {/* YouTube-Style Description Box */}
-              <div className="rounded-xl bg-[#101722] border border-[#1f293b] p-4 space-y-2">
-                {!isMusic && (
-                  <>
-                    <p
-                      className={`text-sm leading-relaxed text-[#cfd6e3] ${
-                        !isSynopsisExpanded ? 'line-clamp-3' : ''
-                      }`}
-                    >
-                      {item.synopsis}
-                    </p>
-                    {item.synopsis.length > 140 && (
-                      <button
-                        type="button"
-                        onClick={() => setIsSynopsisExpanded((prev) => !prev)}
-                        className="text-xs font-semibold text-white hover:text-[#fb954d] inline-flex items-center gap-1"
+              {(isMusic || safeSynopsis || item.cast.length > 0) && (
+                <div className="rounded-xl bg-[#101722] border border-[#1f293b] p-4 space-y-2">
+                  {!isMusic && safeSynopsis && (
+                    <>
+                      <p
+                        className={`text-sm leading-relaxed text-[#cfd6e3] ${
+                          !isSynopsisExpanded ? 'line-clamp-3' : ''
+                        }`}
                       >
-                        <span>{isSynopsisExpanded ? 'Show less' : 'Show more'}</span>
-                        {isSynopsisExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    )}
-                  </>
-                )}
+                        {safeSynopsis}
+                      </p>
+                      {safeSynopsis.length > 140 && (
+                        <button
+                          type="button"
+                          onClick={() => setIsSynopsisExpanded((prev) => !prev)}
+                          className="text-xs font-semibold text-white hover:text-[#fb954d] inline-flex items-center gap-1"
+                        >
+                          <span>{isSynopsisExpanded ? 'Show less' : 'Show more'}</span>
+                          {isSynopsisExpanded ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </>
+                  )}
 
-                <div className="text-xs text-[#8e98ad] pt-1">
-                  <span className="text-[#cfd6e3] font-medium">
-                    {isMusic ? 'Artist: ' : 'Cast: '}
-                  </span>
-                  {isMusic
-                    ? item.artist || item.cast[0] || 'Artist'
-                    : item.cast.length > 0
-                    ? item.cast.join(', ')
-                    : 'Featured Cast'}
+                  <div className="text-xs text-[#8e98ad] pt-1">
+                    <span className="text-[#cfd6e3] font-medium">
+                      {isMusic ? 'Artist: ' : 'Cast: '}
+                    </span>
+                    {isMusic
+                      ? item.artist || item.cast[0] || 'Artist'
+                      : item.cast.length > 0
+                      ? item.cast.join(', ')
+                      : 'Featured Cast'}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -1177,8 +1208,8 @@ export function DetailModal({
                               ) : selected ? (
                                 <Play className="w-3 h-3 text-[#fb954d] fill-current shrink-0" aria-hidden="true" />
                               ) : null}
-                              <span className="truncate">
-                                {ep.number}. {ep.title}
+                              <span className="truncate tabular-nums">
+                                {`P${ep.number}`}
                               </span>
                             </p>
                             {ep.synopsis && (
@@ -1211,6 +1242,8 @@ export function DetailModal({
                     {upNextItems.map((nextItem) => {
                       const nextDuration = getDisplayDuration(nextItem, resolvedDurations);
                       const isNextLive = nextItem.type === 'live-tv';
+                      const isNextVideo = isVideoCatalogType(nextItem.type);
+                      const nextPartCode = getItemPartCode(nextItem);
                       const isNextUnlocked =
                         isNextLive ||
                         nextItem.type === 'music' ||
@@ -1235,7 +1268,13 @@ export function DetailModal({
                           <div className="relative w-36 aspect-video rounded-lg overflow-hidden bg-[#0e151f] border border-white/10 shrink-0">
                             <ResilientPosterImage
                               src={nextItem.poster}
-                              alt={nextItem.title}
+                              alt={
+                                isNextVideo
+                                  ? nextPartCode
+                                    ? `${nextItem.genre} ${nextPartCode}`
+                                    : `${nextItem.genre} poster`
+                                  : nextItem.title
+                              }
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                               fallback={
                                 <div className="w-full h-full flex items-center justify-center bg-[#121926]">
@@ -1264,14 +1303,29 @@ export function DetailModal({
                           </div>
 
                           <div className="min-w-0 flex-1 py-0.5 space-y-1">
-                            <p className="text-xs font-semibold text-white line-clamp-2 group-hover:text-[#fb954d] transition-colors">
-                              {nextItem.title}
-                            </p>
-                            <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
-                              {nextItem.type === 'music'
-                                ? `${nextItem.artist || nextItem.cast[0] || 'Artist'} · ${nextItem.year}`
-                                : `${nextItem.year} · ${nextItem.genre}`}
-                            </p>
+                            {isNextVideo ? (
+                              <>
+                                {nextPartCode && (
+                                  <p className="text-xs font-semibold text-white tabular-nums group-hover:text-[#fb954d] transition-colors">
+                                    {nextPartCode}
+                                  </p>
+                                )}
+                                <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
+                                  {nextDuration || `${nextItem.year} · ${nextItem.genre}`}
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-xs font-semibold text-white line-clamp-2 group-hover:text-[#fb954d] transition-colors">
+                                  {nextItem.title}
+                                </p>
+                                <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
+                                  {nextItem.type === 'music'
+                                    ? `${nextItem.artist || nextItem.cast[0] || 'Artist'} · ${nextItem.year}`
+                                    : `${nextItem.year} · ${nextItem.genre}`}
+                                </p>
+                              </>
+                            )}
                           </div>
                         </button>
                       );

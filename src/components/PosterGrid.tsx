@@ -4,6 +4,7 @@ import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
 import { FeaturedContactAd } from './FeaturedContactAd';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface PosterGridProps {
@@ -112,33 +113,74 @@ export function PosterGrid({
                 </div>
                 <span className="pb-1 text-xs font-semibold uppercase tracking-widest text-muted">{homeSpotlightItems.length} titles</span>
               </div>
-              <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
+              <div className="-mx-4 flex snap-x gap-2 lg:gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
                 {homeSpotlightItems.slice(0, 8).map((item) => {
                   const durationText = getDisplayDuration(item, resolvedDurations);
+                  const isMusic = item.type === 'music';
+                  const isVideoTitle = isVideoCatalogType(item.type);
+                  const partCode = getItemPartCode(item);
+                  const posterLabel = isVideoTitle
+                    ? partCode
+                      ? `${item.genre} ${partCode}`
+                      : `${item.genre} poster`
+                    : item.title;
                   return (
-                    <button key={item.id} type="button" onClick={() => onSelectItem(item)} className="group w-[132px] shrink-0 snap-start text-left sm:w-[160px]">
-                      <div className="relative overflow-hidden rounded-xl bg-panel">
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelectItem(item)}
+                      aria-label={
+                        isVideoTitle
+                          ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
+                          : undefined
+                      }
+                      className="group w-[124px] sm:w-[152px] shrink-0 snap-start text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
+                    >
+                      <div className="relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-[#161e2c] ring-1 ring-white/10 shadow-[0_8px_18px_-8px_rgba(0,0,0,0.65)]">
                         <ResilientPosterImage
                           src={item.poster}
-                          alt={item.title}
+                          alt={posterLabel}
                           loading="lazy"
-                          className="w-full h-auto object-cover transition-transform duration-300 group-hover:scale-105"
+                          className="w-full h-full object-cover transition-transform duration-150 ease-out group-hover:scale-[1.03]"
                           fallback={
                             <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
                               <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
-                              <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 uppercase">{item.title}</span>
+                              <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 uppercase tabular-nums">
+                                {isVideoTitle ? partCode || item.genre : item.title}
+                              </span>
                             </div>
                           }
                         />
-                        <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-brand-foreground">New</span>
-                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-2 pt-8">
-                          <span className="text-[11px] font-semibold text-white tabular-nums">
-                            {durationText ? `${item.year} · ${durationText}` : `${item.year} · ${item.genre}`}
-                          </span>
-                        </div>
                       </div>
-                      <h3 className="mt-2 truncate text-sm font-semibold text-foreground group-hover:text-brand">{item.title}</h3>
-                      <span className="mt-1 inline-flex min-h-8 items-center text-xs font-bold uppercase tracking-wider text-brand">View details</span>
+                      {isVideoTitle ? (
+                        <>
+                          {partCode && (
+                            <p className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-white tabular-nums truncate group-hover:text-[#ef4444] transition-colors">
+                              {partCode}
+                            </p>
+                          )}
+                          <p
+                            className={`${
+                              partCode ? 'mt-0.5' : 'mt-1.5'
+                            } px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-[#8e98ad] truncate tabular-nums`}
+                          >
+                            {durationText || `${item.year} · ${item.genre}`}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <h3
+                            className={`mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-white truncate group-hover:text-[#ef4444] transition-colors ${
+                              isMusic ? '' : 'uppercase'
+                            }`}
+                          >
+                            {item.title}
+                          </h3>
+                          <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-[#8e98ad] truncate tabular-nums">
+                            {durationText ? `${item.year} · ${durationText}` : `${item.year} · ${item.genre}`}
+                          </p>
+                        </>
+                      )}
                     </button>
                   );
                 })}
@@ -223,25 +265,56 @@ export function PosterGrid({
           </button>
         </div>
       ) : (
-      <div className="mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
+      <div
+        className={
+          isLiveTvTab || isMusicTab
+            ? 'mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8'
+            : 'mx-auto grid max-w-7xl grid-cols-3 gap-2 px-4 sm:grid-cols-4 sm:px-6 md:grid-cols-5 lg:gap-3'
+        }
+      >
         {gridItems.map((item) => {
           const isMusic = item.type === 'music';
+          const isLiveTv = item.type === 'live-tv';
+          const isVideoTitle = !isMusic && !isLiveTv;
+          const partCode = isVideoTitle ? getItemPartCode(item) : '';
           const durationText = getDisplayDuration(item, resolvedDurations);
+          const posterLabel = isVideoTitle
+            ? partCode
+              ? `${item.genre} ${partCode}`
+              : `${item.genre} poster`
+            : item.title;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => onSelectItem(item)}
-              className="group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] rounded-lg"
+              aria-label={
+                isVideoTitle
+                  ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
+                  : undefined
+              }
+              className={
+                isVideoTitle
+                  ? 'group min-w-0 w-full text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]'
+                  : 'group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] rounded-lg'
+              }
             >
               <div
-                className="relative w-full overflow-hidden rounded-lg bg-[#161e2c]"
+                className={
+                  isVideoTitle
+                    ? 'relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-[#161e2c] ring-1 ring-white/10 shadow-[0_8px_18px_-8px_rgba(0,0,0,0.65)]'
+                    : 'relative w-full overflow-hidden rounded-lg bg-[#161e2c]'
+                }
               >
                 <ResilientPosterImage
                   src={item.poster}
-                  alt={item.title}
+                  alt={posterLabel}
                   loading="lazy"
-                  className="w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]"
+                  className={
+                    isVideoTitle
+                      ? 'w-full h-full object-cover transition-transform duration-150 ease-out group-hover:scale-[1.03]'
+                      : 'w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]'
+                  }
                   fallback={
                     <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
                       {isMusic ? (
@@ -250,16 +323,16 @@ export function PosterGrid({
                         <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
                       )}
                       <span
-                        className={`text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 ${
+                        className={`text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 tabular-nums ${
                           isMusic ? '' : 'uppercase'
                         }`}
                       >
-                        {item.title}
+                        {isVideoTitle ? partCode || item.genre : item.title}
                       </span>
                     </div>
                   }
                 />
-                {item.type === 'live-tv' && (
+                {isLiveTv && (
                   item.streamUrl ? (
                     <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-red-600/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
                       <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
@@ -280,24 +353,39 @@ export function PosterGrid({
               </div>
 
               <div className="mt-1.5 px-0.5">
-                <h3
-                  className={`text-[11.5px] sm:text-[13px] font-semibold leading-[1.25] tracking-tight text-white truncate group-hover:text-[#ef4444] transition-colors ${
-                    isMusic ? '' : 'uppercase'
-                  }`}
-                >
-                  {item.title}
-                </h3>
-                <p className="text-[10px] sm:text-[11px] leading-tight text-[#566176] tabular-nums mt-0.5 truncate">
-                  {item.type === 'live-tv'
-                    ? item.duration.startsWith('DStv')
-                      ? `${item.duration} · ${item.genre}`
-                      : `Free · ${item.duration}`
-                    : isMusic
-                    ? `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`
-                    : durationText
-                    ? `${item.year} · ${durationText}`
-                    : item.year}
-                </p>
+                {isVideoTitle ? (
+                  <>
+                    {partCode && (
+                      <p className="text-[12px] md:text-[14px] font-semibold leading-[1.4] text-white tabular-nums truncate group-hover:text-[#ef4444] transition-colors">
+                        {partCode}
+                      </p>
+                    )}
+                    <p
+                      className={`${
+                        partCode ? 'mt-0.5' : ''
+                      } text-[10px] md:text-[12px] leading-[1.4] text-[#8e98ad] truncate tabular-nums`}
+                    >
+                      {durationText || `${item.year} · ${item.genre}`}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3
+                      className={`text-[11.5px] sm:text-[13px] font-semibold leading-[1.25] tracking-tight text-white truncate group-hover:text-[#ef4444] transition-colors ${
+                        isMusic ? '' : 'uppercase'
+                      }`}
+                    >
+                      {item.title}
+                    </h3>
+                    <p className="text-[10px] sm:text-[11px] leading-tight text-[#566176] tabular-nums mt-0.5 truncate">
+                      {isLiveTv
+                        ? item.duration.startsWith('DStv')
+                          ? `${item.duration} · ${item.genre}`
+                          : `Free · ${item.duration}`
+                        : `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`}
+                    </p>
+                  </>
+                )}
               </div>
             </button>
           );

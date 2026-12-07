@@ -10,6 +10,7 @@ import {
   type CheckoutPlanId,
   type ClientSplitPaymentProgress,
 } from '../services/paymentGatewayService';
+import { extractPartCode } from '../utils/mediaPart';
 
 export interface ConfirmedCustomPaymentReceipt {
   amount: number;
@@ -906,7 +907,12 @@ export function SubscribeModal({
               </h2>
               <p className="mt-1 text-xs sm:text-sm text-[#8e98ad]">
                 {targetMovie
-                  ? `Choose a pass to unlock "${targetMovie.title}"`
+                  ? (() => {
+                      const partCode = extractPartCode(targetMovie.title);
+                      return partCode
+                        ? `Choose a pass to unlock ${partCode}`
+                        : 'Choose a pass to unlock this title';
+                    })()
                   : 'Get unlimited access to all movies and TV series'}
               </p>
               <button
@@ -1111,7 +1117,12 @@ export function SubscribeModal({
                 </p>
                 <p className="text-[11px] text-[#8e98ad]">
                   {currentPassPlan.accessType === 'per-movie'
-                    ? `Full HD watching & offline downloads for ${resolvedSelectedMovie?.title || 'your selected title'}`
+                    ? (() => {
+                        const partCode = extractPartCode(resolvedSelectedMovie?.title);
+                        return partCode
+                          ? `Full HD watching & offline downloads for ${partCode}`
+                          : 'Full HD watching & offline downloads for your selected title';
+                      })()
                     : currentPassPlan.subtitle || 'Full HD watching & offline downloads across all movies and series'}
                 </p>
               </div>
