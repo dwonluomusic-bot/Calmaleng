@@ -4736,6 +4736,99 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     res.json({ embedUrl, videoId: resolvedVideoId, channelId });
   });
 
+  const mediaDurationCache = new Map<string, { durationSeconds: number; expiresAt: number }>();
+
+  app.get('/api/media/duration', async (req: Request, res: Response) => {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl || rawUrl.length > 400) {
+      res.status(400).json({ error: 'Missing or invalid media URL.' });
+      return;
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'Invalid URL.' });
+      return;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol !== 'https:' ||
+      (host !== 'www.youtube.com' &&
+        host !== 'youtube.com' &&
+        host !== 'm.youtube.com' &&
+        host !== 'youtu.be')
+    ) {
+      res.status(400).json({ error: 'Only YouTube video URLs can be resolved.' });
+      return;
+    }
+
+    let videoId: string | null = null;
+    if (host === 'youtu.be') {
+      const m = /^\/([a-zA-Z0-9_-]{11})\/?$/.exec(parsed.pathname);
+      videoId = m?.[1] || null;
+    } else if (parsed.pathname === '/watch') {
+      const v = parsed.searchParams.get('v') || '';
+      if (/^[a-zA-Z0-9_-]{11}$/.test(v)) videoId = v;
+    } else {
+      const m = /^\/(?:shorts|embed)\/([a-zA-Z0-9_-]{11})\/?$/.exec(parsed.pathname);
+      videoId = m?.[1] || null;
+    }
+
+    if (!videoId) {
+      res.status(400).json({ error: 'URL must reference a specific YouTube video ID.' });
+      return;
+    }
+
+    const cached = mediaDurationCache.get(videoId);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json({ durationSeconds: cached.durationSeconds });
+      return;
+    }
+
+    try {
+      const upstream = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!upstream.ok) {
+        res.status(404).json({ error: 'Unable to fetch video duration.' });
+        return;
+      }
+
+      const html = await upstream.text();
+      let durationSeconds = 0;
+      const lenMatch = /"lengthSeconds":"(\d+)"/.exec(html);
+      if (lenMatch?.[1]) {
+        durationSeconds = Number(lenMatch[1]);
+      } else {
+        const msMatch = /"approxDurationMs":"(\d+)"/.exec(html);
+        if (msMatch?.[1]) {
+          durationSeconds = Math.round(Number(msMatch[1]) / 1000);
+        }
+      }
+
+      if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+        res.status(404).json({ error: 'Duration metadata unavailable for this video.' });
+        return;
+      }
+
+      mediaDurationCache.set(videoId, {
+        durationSeconds,
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      });
+      res.json({ durationSeconds });
+    } catch {
+      res.status(502).json({ error: 'Unable to resolve video duration.' });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

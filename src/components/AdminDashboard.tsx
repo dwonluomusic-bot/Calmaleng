@@ -32,6 +32,13 @@ import { auth } from '../firebase';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
+import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import {
+  formatMediaDuration,
+  isGenericDurationLabel,
+  probeMediaDurationFromFile,
+  probeMediaDurationFromUrl,
+} from '../utils/mediaDuration';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   adminDeleteSubscription,
@@ -103,6 +110,7 @@ interface AdminDashboardProps {
   pricingPlans: PricingPlan[];
   siteAppearance: SiteAppearanceSettings;
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
+  resolvedDurations?: Record<string, string>;
   syncError?: string | null;
   onClose: () => void;
 }
@@ -214,6 +222,7 @@ export function AdminDashboard({
   pricingPlans,
   siteAppearance: _siteAppearance,
   onSaveSiteAppearance: _onSaveSiteAppearance,
+  resolvedDurations,
   syncError,
   onClose,
 }: AdminDashboardProps) {
@@ -230,7 +239,7 @@ export function AdminDashboard({
   const [isRefreshingStorage, setIsRefreshingStorage] = useState(false);
   const [storageFallbackNotice, setStorageFallbackNotice] = useState<string | null>(null);
   const [r2Status, setR2Status] = useState<R2Status | null>(null);
-  const [uploadBackendChoice, setUploadBackendChoice] = useState<'r2' | 'auto' | 'firebase'>('r2');
+  const [uploadBackendChoice, setUploadBackendChoice] = useState<'r2' | 'auto' | 'firebase'>('auto');
   const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
   const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
   const [confirmDeleteSubscriptionId, setConfirmDeleteSubscriptionId] = useState<string | null>(null);
@@ -319,7 +328,7 @@ export function AdminDashboard({
   const [formYear, setFormYear] = useState('2026');
   const [formType, setFormType] = useState<MediaType>('movie');
   const [formGenre, setFormGenre] = useState('Action');
-  const [formDuration, setFormDuration] = useState('1h 45m');
+  const [formDuration, setFormDuration] = useState('');
   const [formRating, setFormRating] = useState('PG-13');
   const [formPoster, setFormPoster] = useState('');
   const [formCast, setFormCast] = useState('');
@@ -331,6 +340,30 @@ export function AdminDashboard({
     target: string;
     percent: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (!isFormOpen || formType === 'live-tv') return;
+    const candidateUrl = formStreamUrl.trim() || formDownloadUrl.trim();
+    if (!candidateUrl) return;
+    if (formDuration.trim() && !isGenericDurationLabel(formDuration)) return;
+
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void probeMediaDurationFromUrl(candidateUrl).then((sec) => {
+        if (!active || !sec) return;
+        const formatted = formatMediaDuration(sec);
+        if (!formatted) return;
+        setFormDuration((curr) =>
+          !curr.trim() || isGenericDurationLabel(curr) ? formatted : curr
+        );
+      });
+    }, 350);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [isFormOpen, formType, formStreamUrl, formDownloadUrl, formDuration]);
 
   const stats = useMemo(() => {
     const moviesCount = catalog.filter((c) => c.type === 'movie').length;
@@ -481,7 +514,7 @@ export function AdminDashboard({
     setFormYear('2026');
     setFormType('movie');
     setFormGenre('Action');
-    setFormDuration('1h 45m');
+    setFormDuration('');
     setFormRating('PG-13');
     setFormPoster('');
     setFormCast('');
@@ -500,7 +533,7 @@ export function AdminDashboard({
     setFormYear(String(item.year));
     setFormType(item.type);
     setFormGenre(item.genre);
-    setFormDuration(item.duration);
+    setFormDuration(isGenericDurationLabel(item.duration) ? '' : item.duration);
     setFormRating(item.rating);
     setFormPoster(item.poster);
     setFormCast(item.cast.join(', '));
@@ -534,20 +567,47 @@ export function AdminDashboard({
     e.target.value = '';
     if (!file) return;
 
+    const durationPromise =
+      kind === 'video' || kind === 'audio'
+        ? probeMediaDurationFromFile(file).catch(() => null)
+        : Promise.resolve(null);
+
     setErrorBanner(null);
     setUploadStatus({ target, percent: 0 });
     try {
-      const url = await uploadAdminMediaFile(
-        file,
-        kind,
-        (percent) => {
-          setUploadStatus({ target, percent });
-        },
-        {
-          preferredProvider: uploadBackendChoice,
-          onFallback: (notice) => setStorageFallbackNotice(notice),
+      const [url, detectedSeconds] = await Promise.all([
+        uploadAdminMediaFile(
+          file,
+          kind,
+          (percent) => {
+            setUploadStatus({ target, percent });
+          },
+          {
+            preferredProvider: uploadBackendChoice,
+            onFallback: (notice) => setStorageFallbackNotice(notice),
+          }
+        ),
+        durationPromise,
+      ]);
+      if (detectedSeconds && Number.isFinite(detectedSeconds) && detectedSeconds > 0) {
+        const formatted = formatMediaDuration(detectedSeconds);
+        if (formatted) {
+          if (target === 'stream' || target === 'download') {
+            setFormDuration((curr) =>
+              target === 'stream' || !curr.trim() || isGenericDurationLabel(curr)
+                ? formatted
+                : curr
+            );
+          } else if (target.startsWith('ep-stream-')) {
+            const epIdx = Number(target.slice('ep-stream-'.length));
+            if (Number.isInteger(epIdx)) {
+              setFormEpisodes((prev) =>
+                prev.map((ep, idx) => (idx === epIdx ? { ...ep, duration: formatted } : ep))
+              );
+            }
+          }
         }
-      );
+      }
       onSuccess(url);
       if (section === 'storage') {
         void refreshStorageDiscovery();
@@ -638,6 +698,21 @@ export function AdminDashboard({
       : `${formTitle.trim()} (${resolvedYear}) · ${formGenre || 'Action'}`;
 
     await runAction(editingItem ? 'Updating title...' : 'Adding title...', async () => {
+      let resolvedDuration = formDuration.trim();
+      if ((!resolvedDuration || isGenericDurationLabel(resolvedDuration)) && formType !== 'live-tv') {
+        const candidateUrl = resolvedStreamUrl || resolvedDownloadUrl;
+        if (candidateUrl) {
+          const sec = await Promise.race([
+            probeMediaDurationFromUrl(candidateUrl),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1800)),
+          ]);
+          if (sec) {
+            const formatted = formatMediaDuration(sec);
+            if (formatted) resolvedDuration = formatted;
+          }
+        }
+      }
+
       await upsertCatalogItem(
         {
           id: editingItem?.id,
@@ -648,14 +723,14 @@ export function AdminDashboard({
           type: formType,
           genre: isMusic ? formGenre || 'Music' : formGenre || 'Action',
           duration:
-            formDuration ||
+            resolvedDuration ||
             (formType === 'series'
-              ? 'Season 1'
+              ? 'Series'
               : formType === 'live-tv'
               ? 'Live Stream'
               : isMusic
               ? 'Audio'
-              : '1h 30m'),
+              : 'Full Movie'),
           rating: isMusic ? 'FREE' : formRating || 'PG-13',
           poster: formPoster,
           cast: castList,
@@ -1316,8 +1391,8 @@ export function AdminDashboard({
                                 <p className="font-semibold text-white truncate max-w-[180px] sm:max-w-xs">
                                   {item.title}
                                 </p>
-                                <p className="text-[11px] text-[#6d778a]">
-                                  {item.duration} · {item.rating}
+                                <p className="text-[11px] text-[#6d778a] tabular-nums">
+                                  {getDisplayDuration(item, resolvedDurations) || item.year}
                                 </p>
                               </div>
                             </div>
@@ -1446,7 +1521,9 @@ export function AdminDashboard({
                         ? 'Firebase Cloud Storage · Selected'
                         : r2Status?.configured
                         ? `Cloudflare R2 Object Storage · ${r2Status.bucket}`
-                        : 'Cloudflare R2 Object Storage (Default)'}
+                        : uploadBackendChoice === 'r2'
+                        ? 'Cloudflare R2 Object Storage · Not configured'
+                        : 'Auto Storage · Firebase & Server Fallback'}
                     </p>
                     <p className="text-[11px] text-[#8e98ad] mt-0.5">
                       {uploadBackendChoice === 'firebase'
@@ -1455,7 +1532,9 @@ export function AdminDashboard({
                         ? r2Status.hasPublicUrl
                           ? `Serving direct public CDN links via ${r2Status.publicUrl}`
                           : 'Streaming & downloading via signed R2 byte-range proxy (/api/media/r2)'
-                        : 'Configure Cloudflare R2 credentials in Settings or choose Firebase Storage.'}
+                        : uploadBackendChoice === 'r2'
+                        ? 'Enter Cloudflare R2 credentials in Settings to force R2 uploads, or switch to Auto / Firebase.'
+                        : 'Uses Cloudflare R2 automatically once configured in Settings, and falls back to Firebase / server storage now.'}
                     </p>
                   </div>
                 </div>
@@ -3064,7 +3143,7 @@ export function AdminDashboard({
                   type="text"
                   value={formDuration}
                   onChange={(e) => setFormDuration(e.target.value)}
-                  placeholder="1h 45m"
+                  placeholder="Auto-detected or e.g. 1h 42m"
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 />
               </div>

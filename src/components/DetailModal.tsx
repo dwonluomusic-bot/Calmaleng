@@ -18,6 +18,13 @@ import {
 import { CatalogItem } from '../data/catalog';
 import { type User } from 'firebase/auth';
 import { PricingPlan, sanitizeMediaUrl, UgandaPlanId } from '../services/firestoreService';
+import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import {
+  formatMediaDuration,
+  formatPlaybackClock,
+  isGenericDurationLabel,
+  probeMediaDurationFromUrl,
+} from '../utils/mediaDuration';
 
 interface DetailModalProps {
   item: CatalogItem | null;
@@ -28,6 +35,8 @@ interface DetailModalProps {
   passExpiresAtMs: number;
   unlockedMovies: string[];
   pricingPlans?: PricingPlan[];
+  resolvedDurations?: Record<string, string>;
+  onResolvedDuration?: (itemId: string, url: string | undefined, durationSeconds: number) => void;
   nowMs: number;
   isInWatchlist: boolean;
   isDownloaded: boolean;
@@ -42,10 +51,7 @@ interface DetailModalProps {
 const PREVIEW_DURATION_SEC = 90;
 
 function formatTime(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(s / 60);
-  const secs = s % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  return formatPlaybackClock(seconds);
 }
 
 function formatPassRemaining(seconds: number): string {
@@ -156,6 +162,8 @@ export function DetailModal({
   passExpiresAtMs,
   unlockedMovies,
   pricingPlans = [],
+  resolvedDurations,
+  onResolvedDuration,
   nowMs,
   isInWatchlist,
   isDownloaded,
@@ -196,6 +204,8 @@ export function DetailModal({
   const [useDriveAudioFallback, setUseDriveAudioFallback] = useState(false);
   const [confirmDeleteMusic, setConfirmDeleteMusic] = useState(false);
   const [isDeletingMusic, setIsDeletingMusic] = useState(false);
+  const [liveMediaDurationSec, setLiveMediaDurationSec] = useState<number | null>(null);
+  const [liveEpisodeDurations, setLiveEpisodeDurations] = useState<Record<number, string>>({});
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -215,6 +225,8 @@ export function DetailModal({
     setUseDriveAudioFallback(false);
     setConfirmDeleteMusic(false);
     setIsDeletingMusic(false);
+    setLiveMediaDurationSec(null);
+    setLiveEpisodeDurations({});
     if (!item) return;
 
     const img = new Image();
@@ -267,6 +279,33 @@ export function DetailModal({
   const needsLiveChannelResolution = Boolean(
     hasExternalStream && isYouTubeChannelLiveUrl(resolvedStreamUrl)
   );
+
+  // Probe real media duration even before playback starts or when locked
+  useEffect(() => {
+    if (!item || isLiveTv) return;
+    const targetUrl = isMusic ? resolvedAudioUrl : resolvedStreamUrl;
+    if (!targetUrl) return;
+    let active = true;
+    void probeMediaDurationFromUrl(targetUrl).then((sec) => {
+      if (!active || !sec) return;
+      if (item.type === 'series' && currentEpForStream) {
+        const formatted = formatMediaDuration(sec);
+        if (formatted) {
+          setLiveEpisodeDurations((prev) =>
+            prev[currentEpForStream.number] === formatted
+              ? prev
+              : { ...prev, [currentEpForStream.number]: formatted }
+          );
+        }
+      } else {
+        setLiveMediaDurationSec(sec);
+      }
+      onResolvedDuration?.(item.id, targetUrl, sec);
+    });
+    return () => {
+      active = false;
+    };
+  }, [item, isLiveTv, isMusic, resolvedAudioUrl, resolvedStreamUrl, currentEpForStream, onResolvedDuration]);
 
   // Resolve YouTube channel /live URLs to the active broadcast embed URL
   useEffect(() => {
@@ -417,6 +456,9 @@ export function DetailModal({
 
   const currentEp = item.episodes?.find((ep) => ep.number === activeEpisode);
   const currentSeconds = (progress / 100) * PREVIEW_DURATION_SEC;
+  const displayDuration =
+    (liveMediaDurationSec ? formatMediaDuration(liveMediaDurationSec) : '') ||
+    getDisplayDuration(item, resolvedDurations);
 
   const resolvedDownloadUrl = isMusic
     ? sanitizeMediaUrl(item.downloadUrl) || sanitizeMediaUrl(item.streamUrl)
@@ -619,7 +661,7 @@ export function DetailModal({
                     {item.title}
                   </h2>
                   <p className="text-xs text-[#8e98ad] tabular-nums">
-                    {item.year} · Audio
+                    {item.year} · {displayDuration || 'Audio'}
                   </p>
                 </div>
               </div>
@@ -639,6 +681,13 @@ export function DetailModal({
                       src={resolvedAudioUrl}
                       controls
                       preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        const dur = e.currentTarget.duration;
+                        if (Number.isFinite(dur) && dur > 0) {
+                          setLiveMediaDurationSec(dur);
+                          onResolvedDuration?.(item.id, resolvedAudioUrl, dur);
+                        }
+                      }}
                       onPlay={() => {
                         setStreamError(null);
                         setIsPlaying(true);
@@ -673,6 +722,23 @@ export function DetailModal({
                   controls
                   playsInline
                   autoPlay
+                  onLoadedMetadata={(e) => {
+                    const dur = e.currentTarget.duration;
+                    if (!isLiveTv && Number.isFinite(dur) && dur > 0) {
+                      if (item.type === 'series' && currentEp) {
+                        const formatted = formatMediaDuration(dur);
+                        if (formatted) {
+                          setLiveEpisodeDurations((prev) => ({
+                            ...prev,
+                            [currentEp.number]: formatted,
+                          }));
+                        }
+                      } else {
+                        setLiveMediaDurationSec(dur);
+                      }
+                      onResolvedDuration?.(item.id, resolvedStreamUrl, dur);
+                    }
+                  }}
                   onPlay={() => {
                     setStreamError(null);
                     setIsPlaying(true);
@@ -901,10 +967,18 @@ export function DetailModal({
                   <span className="capitalize">{item.type === 'live-tv' ? 'Live TV' : item.type}</span>
                   <span aria-hidden="true">·</span>
                   <span>{item.genre}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{item.duration}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{item.rating}</span>
+                  {displayDuration ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{displayDuration}</span>
+                    </>
+                  ) : null}
+                  {item.rating && item.rating !== 'PG-13' ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{item.rating}</span>
+                    </>
+                  ) : null}
                 </div>
               </div>
             )}
@@ -1068,13 +1142,22 @@ export function DetailModal({
                 <h3 className="text-sm font-semibold text-white">Episodes</h3>
                 {currentEp && (
                   <span className="text-xs text-[#7c869a] tabular-nums">
-                    Episode {currentEp.number} · {currentEp.duration}
+                    Episode {currentEp.number}
+                    {(() => {
+                      const epDur =
+                        liveEpisodeDurations[currentEp.number] ||
+                        (!isGenericDurationLabel(currentEp.duration) ? currentEp.duration : '');
+                      return epDur ? ` · ${epDur}` : '';
+                    })()}
                   </span>
                 )}
               </div>
               <div className="space-y-2">
                 {item.episodes.map((ep) => {
                   const selected = ep.number === activeEpisode;
+                  const epDisplayDuration =
+                    liveEpisodeDurations[ep.number] ||
+                    (!isGenericDurationLabel(ep.duration) ? ep.duration : ep.duration);
                   return (
                     <button
                       key={ep.number}
@@ -1109,7 +1192,7 @@ export function DetailModal({
                         </p>
                       </div>
                       <span className="text-[11px] text-[#8e98ad] tabular-nums shrink-0">
-                        {ep.duration}
+                        {epDisplayDuration}
                       </span>
                     </button>
                   );

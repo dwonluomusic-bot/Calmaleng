@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
+import { getDisplayDuration } from '../hooks/useResolvedDurations';
 
 interface FeaturedHeroProps {
   items: CatalogItem[];
+  resolvedDurations?: Record<string, string>;
   onSelectItem: (item: CatalogItem) => void;
 }
 
-export function FeaturedHero({ items, onSelectItem }: FeaturedHeroProps) {
+export function FeaturedHero({ items, resolvedDurations, onSelectItem }: FeaturedHeroProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   if (items.length === 0) return null;
 
   const item = items[activeIndex % items.length];
+  const displayDuration = getDisplayDuration(item, resolvedDurations);
   const goTo = (direction: number) => {
     setActiveIndex((current) => (current + direction + items.length) % items.length);
   };
@@ -34,7 +37,15 @@ export function FeaturedHero({ items, onSelectItem }: FeaturedHeroProps) {
             <button type="button" onClick={() => onSelectItem(item)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brand-foreground transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground">
               <Play className="h-4 w-4 fill-current" aria-hidden="true" /> Explore title
             </button>
-            <span className="text-sm text-muted">{item.year} <span aria-hidden="true">·</span> {item.genre} <span aria-hidden="true">·</span> {item.duration}</span>
+            <span className="text-sm text-muted tabular-nums">
+              {item.year} <span aria-hidden="true">·</span> {item.genre}
+              {displayDuration ? (
+                <>
+                  {' '}
+                  <span aria-hidden="true">·</span> {displayDuration}
+                </>
+              ) : null}
+            </span>
           </div>
         </div>
       </div>

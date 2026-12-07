@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Film, Music, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
+import { getDisplayDuration } from '../hooks/useResolvedDurations';
 
 interface PosterGridProps {
   items: CatalogItem[];
+  resolvedDurations?: Record<string, string>;
   onSelectItem: (item: CatalogItem) => void;
   onResetFilters: () => void;
   onUploadMusic?: () => void;
@@ -14,6 +16,7 @@ interface PosterGridProps {
 
 export function PosterGrid({
   items,
+  resolvedDurations,
   onSelectItem,
   onResetFilters,
   onUploadMusic,
@@ -69,7 +72,11 @@ export function PosterGrid({
     <main className="flex-1 w-full max-w-[1600px] mx-auto pb-[calc(84px+env(safe-area-inset-bottom))]">
       {!activeLabel && (
         <>
-          <FeaturedHero items={homeSpotlightItems.slice(0, 5)} onSelectItem={onSelectItem} />
+          <FeaturedHero
+            items={homeSpotlightItems.slice(0, 5)}
+            resolvedDurations={resolvedDurations}
+            onSelectItem={onSelectItem}
+          />
           <section className="px-4 pb-6 sm:px-6" aria-labelledby="latest-heading">
             <div className="mx-auto max-w-7xl">
               <div className="mb-4 flex items-end justify-between">
@@ -80,19 +87,24 @@ export function PosterGrid({
                 <span className="pb-1 text-xs font-semibold uppercase tracking-widest text-muted">{homeSpotlightItems.length} titles</span>
               </div>
               <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
-                {homeSpotlightItems.slice(0, 8).map((item) => (
-                  <button key={item.id} type="button" onClick={() => onSelectItem(item)} className="group w-[132px] shrink-0 snap-start text-left sm:w-[160px]">
-                    <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-panel">
-                      <img src={item.poster} alt={item.title} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                      <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-brand-foreground">New</span>
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-2 pt-8">
-                        <span className="text-[11px] font-semibold text-white">{item.year} · {item.genre}</span>
+                {homeSpotlightItems.slice(0, 8).map((item) => {
+                  const durationText = getDisplayDuration(item, resolvedDurations);
+                  return (
+                    <button key={item.id} type="button" onClick={() => onSelectItem(item)} className="group w-[132px] shrink-0 snap-start text-left sm:w-[160px]">
+                      <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-panel">
+                        <img src={item.poster} alt={item.title} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                        <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-brand-foreground">New</span>
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-2 pt-8">
+                          <span className="text-[11px] font-semibold text-white tabular-nums">
+                            {durationText ? `${item.year} · ${durationText}` : `${item.year} · ${item.genre}`}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                    <h3 className="mt-2 truncate text-sm font-semibold text-foreground group-hover:text-brand">{item.title}</h3>
-                    <span className="mt-1 inline-flex min-h-8 items-center text-xs font-bold uppercase tracking-wider text-brand">View details</span>
-                  </button>
-                ))}
+                      <h3 className="mt-2 truncate text-sm font-semibold text-foreground group-hover:text-brand">{item.title}</h3>
+                      <span className="mt-1 inline-flex min-h-8 items-center text-xs font-bold uppercase tracking-wider text-brand">View details</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </section>
@@ -182,6 +194,7 @@ export function PosterGrid({
         {gridItems.map((item) => {
           const isFailed = Boolean(failedImages[item.id]);
           const isMusic = item.type === 'music';
+          const durationText = getDisplayDuration(item, resolvedDurations);
           return (
             <button
               key={item.id}
@@ -249,7 +262,9 @@ export function PosterGrid({
                   {item.type === 'live-tv'
                     ? `Free · ${item.duration}`
                     : isMusic
-                    ? `${item.artist || item.cast[0] || 'Artist'} · ${item.year}`
+                    ? `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`
+                    : durationText
+                    ? `${item.year} · ${durationText}`
                     : item.year}
                 </p>
               </div>

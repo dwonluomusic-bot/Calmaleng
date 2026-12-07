@@ -2029,14 +2029,14 @@ export async function uploadAdminMediaFile(
   const objectPath = `${folder}/${timestamp}-${safeBase}${ext}`;
   const contentType = inferContentType(file, kind, ext);
 
-  const preferred = options?.preferredProvider ?? 'r2';
+  const preferred = options?.preferredProvider ?? 'auto';
   const r2Status = preferred === 'firebase' ? null : await fetchR2Status();
   const shouldUseR2 = preferred === 'r2' || (preferred === 'auto' && Boolean(r2Status?.configured));
 
   if (shouldUseR2) {
     if (!r2Status?.configured) {
       throw new Error(
-        'Cloudflare R2 is not configured yet. Enter your R2 bucket credentials in Admin -> Settings -> Cloudflare R2 Storage (or set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Secrets).'
+        'Cloudflare R2 is not configured yet. Enter your R2 bucket credentials in Admin -> Settings -> Cloudflare R2 Storage (or switch upload storage to Auto / Firebase).'
       );
     }
     const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress);
@@ -2229,12 +2229,6 @@ export async function uploadMusicMediaFile(
       });
     }
     return r2Uploaded.url;
-  }
-
-  if (options?.isAdmin) {
-    throw new Error(
-      'Cloudflare R2 is not configured yet. Enter your R2 bucket credentials in Admin -> Settings -> Cloudflare R2 Storage (or set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in Secrets).'
-    );
   }
 
   try {

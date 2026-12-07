@@ -58,6 +58,7 @@ import {
   type PaymentGatewaySetupState,
 } from './services/paymentGatewayService';
 import type { ActivePaymentGateway } from './data/paymentGateways';
+import { useResolvedDurations } from './hooks/useResolvedDurations';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -340,6 +341,7 @@ export default function App() {
   }, [firestoreCatalog, dismissedDefaultSongIds]);
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
+  const { resolvedDurations, recordDuration } = useResolvedDurations(catalogItems);
   const activeSelectedItem = useMemo(() => {
     if (!selectedItem) return null;
     return catalogItems.find((c) => c.id === selectedItem.id) ?? selectedItem;
@@ -682,6 +684,7 @@ export default function App() {
 
       <PosterGrid
         items={filteredItems}
+        resolvedDurations={resolvedDurations}
         onSelectItem={setSelectedItem}
         onResetFilters={handleResetFilters}
         onUploadMusic={() => {
@@ -709,6 +712,8 @@ export default function App() {
         passExpiresAtMs={passExpiresAtMs}
         unlockedMovies={unlockedMovies}
         pricingPlans={pricingPlans}
+        resolvedDurations={resolvedDurations}
+        onResolvedDuration={recordDuration}
         nowMs={nowMs}
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={
@@ -877,6 +882,7 @@ export default function App() {
           onSaveSiteAppearance={(settings) =>
             adminUpdateSiteAppearance(settings, currentUser.uid)
           }
+          resolvedDurations={resolvedDurations}
           syncError={adminSyncError}
           onClose={() => setIsAdminOpen(false)}
         />
