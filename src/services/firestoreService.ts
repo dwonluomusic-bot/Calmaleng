@@ -1514,7 +1514,7 @@ export async function savePesapalCredentials(
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
-const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jfif', '.gif', '.avif']);
 const DISALLOWED_VIDEO_FOR_MUSIC = ['.mp4', '.webm', '.mov', '.m4v', '.avi', '.mkv', '.wmv', '.flv', '.m3u8'];
 const MAX_CLOUD_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB
 const MAX_SERVER_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB
@@ -1547,6 +1547,50 @@ function getFileExtension(filename: string): string {
   return idx >= 0 ? filename.slice(idx).toLowerCase() : '';
 }
 
+function resolveEffectiveExtension(file: File, kind: 'video' | 'image' | 'audio'): string {
+  const rawExt = getFileExtension(file.name);
+  const allowedExts =
+    kind === 'video' ? VIDEO_EXTENSIONS : kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
+  if (rawExt && allowedExts.has(rawExt)) {
+    return rawExt;
+  }
+  const mime = (file.type || '').toLowerCase().split(';')[0].trim();
+  if (kind === 'image') {
+    const mimeToExt: Record<string, string> = {
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/pjpeg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+      'image/avif': '.avif',
+    };
+    return mimeToExt[mime] || rawExt;
+  }
+  if (kind === 'audio') {
+    const mimeToExt: Record<string, string> = {
+      'audio/mpeg': '.mp3',
+      'audio/mp3': '.mp3',
+      'audio/wav': '.wav',
+      'audio/x-wav': '.wav',
+      'audio/aac': '.aac',
+      'audio/mp4': '.m4a',
+      'audio/x-m4a': '.m4a',
+      'audio/ogg': '.ogg',
+      'audio/flac': '.flac',
+    };
+    return mimeToExt[mime] || rawExt;
+  }
+  const videoMimeToExt: Record<string, string> = {
+    'video/mp4': '.mp4',
+    'video/webm': '.webm',
+    'video/quicktime': '.mov',
+    'video/x-m4v': '.m4v',
+    'video/ogg': '.ogg',
+  };
+  return videoMimeToExt[mime] || rawExt;
+}
+
 function inferContentType(file: File, kind: 'video' | 'image' | 'audio', ext: string): string {
   if (file.type) return file.type.slice(0, 120);
   if (kind === 'video') {
@@ -1573,8 +1617,11 @@ function inferContentType(file: File, kind: 'video' | 'image' | 'audio', ext: st
   const imageMimeMap: Record<string, string> = {
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
+    '.jfif': 'image/jpeg',
     '.png': 'image/png',
     '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.avif': 'image/avif',
   };
   return imageMimeMap[ext] || 'image/jpeg';
 }
@@ -1960,19 +2007,24 @@ async function uploadViaServerEndpoint(
   kind: 'video' | 'image' | 'audio',
   user: User,
   onProgress?: (percent: number) => void,
-  endpoint = '/api/admin/upload'
+  endpoint = '/api/admin/upload',
+  fileNameOverride?: string
 ): Promise<{ url: string; filename: string; size: number }> {
+  const uploadFile =
+    fileNameOverride && fileNameOverride !== file.name
+      ? new File([file], fileNameOverride, { type: file.type })
+      : file;
   const res = await sendChunkedOrSingleUpload({
     endpoint,
-    file,
+    file: uploadFile,
     kind,
     user,
     onProgress,
   });
 
   const url = typeof res.body.url === 'string' ? res.body.url : '';
-  const filename = typeof res.body.filename === 'string' ? res.body.filename : file.name;
-  const size = typeof res.body.size === 'number' ? res.body.size : file.size;
+  const filename = typeof res.body.filename === 'string' ? res.body.filename : uploadFile.name;
+  const size = typeof res.body.size === 'number' ? res.body.size : uploadFile.size;
   const errMsg = typeof res.body.error === 'string' ? res.body.error : '';
 
   if (res.status >= 200 && res.status < 300 && url) {
@@ -1980,6 +2032,72 @@ async function uploadViaServerEndpoint(
     return { url, filename, size };
   }
   throw new Error(errMsg || `Upload failed (${res.status})`);
+}
+
+async function uploadToFirebaseStorageWithWatchdog(params: {
+  objectPath: string;
+  file: File;
+  contentType: string;
+  onProgress?: (percent: number) => void;
+  stallTimeoutMs?: number;
+}): Promise<string> {
+  const { objectPath, file, contentType, onProgress, stallTimeoutMs = 5000 } = params;
+  const storageRef = ref(storage, objectPath);
+
+  return new Promise<string>((resolve, reject) => {
+    const task = uploadBytesResumable(storageRef, file, { contentType });
+    let settled = false;
+    let madeProgress = false;
+
+    const stallTimer = window.setTimeout(() => {
+      if (settled || madeProgress) return;
+      settled = true;
+      try {
+        task.cancel();
+      } catch {
+        // Ignore cancellation error
+      }
+      reject(new Error('storage/stall-timeout'));
+    }, stallTimeoutMs);
+
+    const cleanup = () => {
+      window.clearTimeout(stallTimer);
+    };
+
+    task.on(
+      'state_changed',
+      (snapshot) => {
+        if (snapshot.bytesTransferred > 0) {
+          madeProgress = true;
+        }
+        if (snapshot.totalBytes > 0 && onProgress && !settled) {
+          const pct = Math.min(
+            99,
+            Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
+          );
+          onProgress(pct);
+        }
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      },
+      async () => {
+        if (settled) return;
+        cleanup();
+        try {
+          const downloadUrl = await getDownloadURL(task.snapshot.ref);
+          settled = true;
+          resolve(downloadUrl);
+        } catch (urlErr) {
+          settled = true;
+          reject(urlErr);
+        }
+      }
+    );
+  });
 }
 
 export async function uploadAdminMediaFile(
@@ -1993,16 +2111,16 @@ export async function uploadAdminMediaFile(
 ): Promise<string> {
   const user = await getAuthenticatedUser('You must be logged in as admin to upload files.');
 
-  const ext = getFileExtension(file.name);
+  const ext = resolveEffectiveExtension(file, kind);
   const allowedExts =
     kind === 'video' ? VIDEO_EXTENSIONS : kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
-  if (!allowedExts.has(ext)) {
+  if (!ext || !allowedExts.has(ext)) {
     throw new Error(
       kind === 'video'
         ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
         : kind === 'audio'
         ? 'Unsupported audio format. Music is audio-only (MP3, WAV, AAC, M4A, OGG, or FLAC).'
-        : 'Unsupported image format. Use JPG, PNG, or WebP.'
+        : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.'
     );
   }
 
@@ -2022,6 +2140,7 @@ export async function uploadAdminMediaFile(
   }
 
   const safeBase = sanitizeId(file.name.replace(/\.[^.]+$/, '')).slice(0, 60);
+  const normalizedName = getFileExtension(file.name) === ext ? file.name : `${safeBase}${ext}`;
   const timestamp = Date.now();
   const assetId = sanitizeId(`${kind}-${timestamp}-${safeBase}`);
   const folder =
@@ -2042,7 +2161,7 @@ export async function uploadAdminMediaFile(
     const r2Uploaded = await uploadToR2(file, kind, contentType, user, onProgress);
     await indexStorageAsset({
       id: assetId,
-      name: file.name,
+      name: normalizedName,
       path: r2Uploaded.key,
       url: r2Uploaded.url,
       kind,
@@ -2055,35 +2174,17 @@ export async function uploadAdminMediaFile(
   }
 
   try {
-    const storageRef = ref(storage, objectPath);
-    const url = await new Promise<string>((resolve, reject) => {
-      const task = uploadBytesResumable(storageRef, file, { contentType });
-      task.on(
-        'state_changed',
-        (snapshot) => {
-          if (snapshot.totalBytes > 0 && onProgress) {
-            const pct = Math.min(
-              99,
-              Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
-            );
-            onProgress(pct);
-          }
-        },
-        (err) => reject(err),
-        async () => {
-          try {
-            const downloadUrl = await getDownloadURL(task.snapshot.ref);
-            resolve(downloadUrl);
-          } catch (urlErr) {
-            reject(urlErr);
-          }
-        }
-      );
+    const url = await uploadToFirebaseStorageWithWatchdog({
+      objectPath,
+      file,
+      contentType,
+      onProgress,
+      stallTimeoutMs: preferred === 'auto' ? 4500 : 12000,
     });
 
     await indexStorageAsset({
       id: assetId,
-      name: file.name,
+      name: normalizedName,
       path: objectPath,
       url,
       kind,
@@ -2095,40 +2196,29 @@ export async function uploadAdminMediaFile(
     onProgress?.(100);
     return url;
   } catch (cloudErr) {
-    const code =
-      typeof cloudErr === 'object' && cloudErr !== null && 'code' in cloudErr
-        ? String((cloudErr as { code?: unknown }).code || '')
-        : '';
     const message = cloudErr instanceof Error ? cloudErr.message : String(cloudErr);
-    const isBucketOrPermError =
-      code.includes('storage/unauthorized') ||
-      code.includes('storage/bucket-not-found') ||
-      code.includes('storage/project-not-found') ||
-      code.includes('storage/object-not-found') ||
-      code.includes('storage/unauthenticated') ||
-      code.includes('storage/unknown') ||
-      code.includes('storage/retry-limit-exceeded') ||
-      message.toLowerCase().includes('permission') ||
-      message.toLowerCase().includes('cors') ||
-      message.toLowerCase().includes('network') ||
-      message.toLowerCase().includes('404') ||
-      message.toLowerCase().includes('not found');
-
     const maxFallbackBytes =
       kind === 'video' ? MAX_SERVER_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
-    if (!isBucketOrPermError || file.size > maxFallbackBytes) {
+    if (preferred === 'firebase' || file.size > maxFallbackBytes) {
       if (file.size > maxFallbackBytes) {
         throw new Error(
           'Firebase Cloud Storage rejected the upload (check Storage rules in Firebase Console) and the file exceeds the local fallback limit.'
         );
       }
-      throw new Error(message || 'Firebase Cloud Storage upload failed.');
+      throw new Error(message === 'storage/stall-timeout' ? 'Firebase Cloud Storage timed out.' : message || 'Firebase Cloud Storage upload failed.');
     }
 
-    const fallbackResult = await uploadViaServerEndpoint(file, kind, user, onProgress);
+    const fallbackResult = await uploadViaServerEndpoint(
+      file,
+      kind,
+      user,
+      onProgress,
+      '/api/admin/upload',
+      normalizedName
+    );
     await indexStorageAsset({
       id: assetId,
-      name: file.name,
+      name: normalizedName,
       path: fallbackResult.url,
       url: fallbackResult.url,
       kind,
@@ -2138,7 +2228,7 @@ export async function uploadAdminMediaFile(
       uploadedBy: user.uid,
     });
     options?.onFallback?.(
-      'Firebase Storage bucket rules are not enabled yet in Firebase Console; stored on local server storage as fallback.'
+      'Stored on server media storage (Firebase Cloud Storage unavailable).'
     );
     return fallbackResult.url;
   }
@@ -2176,17 +2266,17 @@ export async function uploadMusicMediaFile(
 ): Promise<string> {
   const user = await getAuthenticatedUser('You must log in before uploading songs.');
 
-  const ext = getFileExtension(file.name);
+  const ext = resolveEffectiveExtension(file, kind);
   if (kind === 'audio' && file.type.startsWith('video/') && !AUDIO_EXTENSIONS.has(ext)) {
     throw new Error('Music is audio-only. Video files are not allowed.');
   }
 
   const allowedExts = kind === 'audio' ? AUDIO_EXTENSIONS : IMAGE_EXTENSIONS;
-  if (!allowedExts.has(ext)) {
+  if (!ext || !allowedExts.has(ext)) {
     throw new Error(
       kind === 'audio'
         ? 'Music is audio-only. Upload MP3, WAV, AAC, M4A, OGG, or FLAC.'
-        : 'Unsupported artwork image. Upload JPG, PNG, or WebP.'
+        : 'Unsupported artwork image. Upload JPG, PNG, WebP, GIF, or AVIF.'
     );
   }
 
@@ -2203,6 +2293,7 @@ export async function uploadMusicMediaFile(
   }
 
   const safeBase = sanitizeId(file.name.replace(/\.[^.]+$/, '')).slice(0, 60);
+  const normalizedName = getFileExtension(file.name) === ext ? file.name : `${safeBase}${ext}`;
   const timestamp = Date.now();
   const assetId = sanitizeId(`music-${kind}-${timestamp}-${safeBase}`);
   const folder = kind === 'audio' ? 'media/audio' : 'media/posters';
@@ -2218,7 +2309,7 @@ export async function uploadMusicMediaFile(
     if (options?.isAdmin) {
       await indexStorageAsset({
         id: assetId,
-        name: file.name,
+        name: normalizedName,
         path: r2Uploaded.key,
         url: r2Uploaded.url,
         kind,
@@ -2232,36 +2323,18 @@ export async function uploadMusicMediaFile(
   }
 
   try {
-    const storageRef = ref(storage, objectPath);
-    const url = await new Promise<string>((resolve, reject) => {
-      const task = uploadBytesResumable(storageRef, file, { contentType });
-      task.on(
-        'state_changed',
-        (snapshot) => {
-          if (snapshot.totalBytes > 0 && onProgress) {
-            const pct = Math.min(
-              99,
-              Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
-            );
-            onProgress(pct);
-          }
-        },
-        (err) => reject(err),
-        async () => {
-          try {
-            const downloadUrl = await getDownloadURL(task.snapshot.ref);
-            resolve(downloadUrl);
-          } catch (urlErr) {
-            reject(urlErr);
-          }
-        }
-      );
+    const url = await uploadToFirebaseStorageWithWatchdog({
+      objectPath,
+      file,
+      contentType,
+      onProgress,
+      stallTimeoutMs: 4500,
     });
 
     if (options?.isAdmin) {
       await indexStorageAsset({
         id: assetId,
-        name: file.name,
+        name: normalizedName,
         path: objectPath,
         url,
         kind,
@@ -2279,12 +2352,13 @@ export async function uploadMusicMediaFile(
       kind,
       user,
       onProgress,
-      '/api/music/upload'
+      '/api/music/upload',
+      normalizedName
     );
     if (options?.isAdmin) {
       await indexStorageAsset({
         id: assetId,
-        name: file.name,
+        name: normalizedName,
         path: fallbackResult.url,
         url: fallbackResult.url,
         kind,

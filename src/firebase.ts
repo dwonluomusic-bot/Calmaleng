@@ -11,6 +11,8 @@ export const db = getFirestore(
 );
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+storage.maxUploadRetryTime = 8000;
+storage.maxOperationRetryTime = 8000;
 
 export enum OperationType {
   CREATE = 'create',

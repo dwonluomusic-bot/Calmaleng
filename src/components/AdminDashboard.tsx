@@ -1621,7 +1621,7 @@ export function AdminDashboard({
                     </span>
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif"
                       className="sr-only"
                       disabled={Boolean(uploadStatus)}
                       onChange={(e) =>
@@ -1705,7 +1705,9 @@ export function AdminDashboard({
                       {uploadBackendChoice === 'r2' ||
                       (uploadBackendChoice === 'auto' && r2Status?.configured)
                         ? 'Uploading media to Cloudflare R2 Object Storage...'
-                        : 'Uploading media to Firebase Cloud Storage...'}
+                        : uploadBackendChoice === 'firebase'
+                        ? 'Uploading media to Firebase Cloud Storage...'
+                        : 'Uploading media (Auto storage)...'}
                     </span>
                     <span className="tabular-nums font-semibold text-[#fb954d]">
                       {uploadStatus.percent}%
@@ -3063,6 +3065,20 @@ export function AdminDashboard({
               </button>
             </div>
 
+            {errorBanner && (
+              <div className="p-3 rounded-xl bg-[#2a151b] border border-[#ef4444]/40 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
+                <span>{errorBanner}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorBanner(null)}
+                  className="text-white/70 hover:text-white shrink-0"
+                  aria-label="Dismiss error"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
                 <label className="block text-xs text-[#9aa5ba] mb-1">
@@ -3151,7 +3167,11 @@ export function AdminDashboard({
               <div className="sm:col-span-2 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs text-[#9aa5ba]">Poster URL or Upload</label>
-                  <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                  <label
+                    className={`h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      uploadStatus ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
+                  >
                     <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
                     <span>
                       {uploadStatus?.target === 'poster'
@@ -3160,21 +3180,32 @@ export function AdminDashboard({
                     </span>
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif"
                       className="sr-only"
+                      disabled={Boolean(uploadStatus)}
                       onChange={(e) =>
                         void handleFileUpload(e, 'image', 'poster', (url) => setFormPoster(url))
                       }
                     />
                   </label>
                 </div>
-                <input
-                  type="text"
-                  value={formPoster}
-                  onChange={(e) => setFormPoster(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
-                />
+                <div className="flex items-center gap-2.5">
+                  {formPoster.trim() && (
+                    <img
+                      src={formPoster.trim()}
+                      alt={formTitle || 'Poster preview'}
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-12 rounded-lg object-cover border border-[#2c3a54] bg-[#0e151f] shrink-0"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    value={formPoster}
+                    onChange={(e) => setFormPoster(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                  />
+                </div>
                 <div className="flex items-center gap-1.5 overflow-x-auto py-1">
                   {POSTER_PRESETS.map((preset) => (
                     <button
@@ -3220,6 +3251,7 @@ export function AdminDashboard({
                           : 'video/mp4,video/webm,video/quicktime,video/ogg,.m4v'
                       }
                       className="sr-only"
+                      disabled={Boolean(uploadStatus)}
                       onChange={(e) =>
                         void handleFileUpload(
                           e,

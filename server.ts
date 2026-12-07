@@ -106,7 +106,7 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
 ]);
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
-const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jfif', '.gif', '.avif']);
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 const MAX_R2_PROXY_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
@@ -713,10 +713,53 @@ function inferContentTypeFromExt(ext: string, kind?: 'video' | 'image' | 'audio'
     '.flac': 'audio/flac',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
+    '.jfif': 'image/jpeg',
     '.png': 'image/png',
     '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.avif': 'image/avif',
   };
   return map[ext] || 'application/octet-stream';
+}
+
+function resolveUploadExtension(rawFilename: string, contentTypeHeader: unknown, mediaKind: string): string {
+  const ext = path.extname(rawFilename).toLowerCase();
+  if (ext) return ext;
+  const mime = String(contentTypeHeader || '').toLowerCase().split(';')[0].trim();
+  if (mediaKind === 'image') {
+    const map: Record<string, string> = {
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/pjpeg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+      'image/avif': '.avif',
+    };
+    return map[mime] || '';
+  }
+  if (mediaKind === 'audio') {
+    const map: Record<string, string> = {
+      'audio/mpeg': '.mp3',
+      'audio/mp3': '.mp3',
+      'audio/wav': '.wav',
+      'audio/x-wav': '.wav',
+      'audio/aac': '.aac',
+      'audio/mp4': '.m4a',
+      'audio/x-m4a': '.m4a',
+      'audio/ogg': '.ogg',
+      'audio/flac': '.flac',
+    };
+    return map[mime] || '';
+  }
+  const videoMap: Record<string, string> = {
+    'video/mp4': '.mp4',
+    'video/webm': '.webm',
+    'video/quicktime': '.mov',
+    'video/x-m4v': '.m4v',
+    'video/ogg': '.ogg',
+  };
+  return videoMap[mime] || '';
 }
 
 function sanitizeDownloadFilename(rawRequested: string, fallbackName: string, ext: string): string {
@@ -1499,7 +1542,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           rawFilename = rawHeaderFilename;
         }
       }
-      const ext = path.extname(rawFilename).toLowerCase();
+      const ext = resolveUploadExtension(rawFilename, req.headers['content-type'], mediaKind);
       const allowedExts =
         mediaKind === 'video'
           ? ALLOWED_VIDEO_EXTS
@@ -1520,7 +1563,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
               : mediaKind === 'audio'
               ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
-              : 'Unsupported image format. Use JPG, PNG, or WebP.',
+              : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.',
         });
         return;
       }
@@ -1927,7 +1970,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           rawFilename = rawHeaderFilename;
         }
       }
-      const ext = path.extname(rawFilename).toLowerCase();
+      const ext = resolveUploadExtension(rawFilename, req.headers['content-type'], mediaKind);
       const allowedExts =
         mediaKind === 'video'
           ? ALLOWED_VIDEO_EXTS
@@ -1948,7 +1991,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               ? 'Unsupported video format. Use MP4, WebM, MOV, M4V, or OGG.'
               : mediaKind === 'audio'
               ? 'Unsupported audio format. Use MP3, WAV, AAC, M4A, OGG, or FLAC.'
-              : 'Unsupported image format. Use JPG, PNG, or WebP.',
+              : 'Unsupported image format. Use JPG, PNG, WebP, GIF, or AVIF.',
         });
         return;
       }
