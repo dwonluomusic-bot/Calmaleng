@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Film, Globe, Phone, Popcorn, Tv } from 'lucide-react';
 
 const FOOTER_BANNER_SRC =
-  '/assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png';
+  '/assets/aistudio/Family_Movie_Night_with_Wanluomovies_b8892e0e.png';
 
 export function FooterBanner() {
   const [hasImageError, setHasImageError] = useState(false);
@@ -12,11 +12,11 @@ export function FooterBanner() {
       aria-label="WANLUOMOVIES promotional banner"
       className="w-full mt-auto border-t border-white/10 bg-[#070b09] pb-[calc(64px+env(safe-area-inset-bottom))]"
     >
-      <div className="w-full h-[8dvh] min-h-[48px] flex items-center justify-center overflow-hidden bg-gradient-to-r from-[#0059ea] via-[#006bff] to-[#0059ea]">
+      <div className="w-full h-[8dvh] min-h-[48px] flex items-center justify-center overflow-hidden bg-[#070b09]">
         {!hasImageError ? (
           <img
             src={FOOTER_BANNER_SRC}
-            alt="WANLUOMOVIES — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact us: +256783018655 / 0748791234."
+            alt="WANLUOMOVIES — Watch, Enjoy, More. Your Ultimate Movie Streaming Platform. Watch Anywhere, Anytime at www.wanluomovies.site."
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"

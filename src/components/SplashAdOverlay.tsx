@@ -6,10 +6,10 @@ interface SplashAdOverlayProps {
   onFinish: () => void;
 }
 
-const BANNER_SRC = '/assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png';
+const BANNER_SRC = '/assets/aistudio/Family_Movie_Night_with_Wanluomovies_b8892e0e.png';
 
 export function SplashAdOverlay({
-  durationSeconds = 5,
+  durationSeconds = 4,
   onFinish,
 }: SplashAdOverlayProps) {
   const [secondsLeft, setSecondsLeft] = useState(durationSeconds);
@@ -52,7 +52,7 @@ export function SplashAdOverlay({
       aria-modal="true"
       aria-label="WANLUOMOVIES welcome promotion"
       onClick={handleDismiss}
-      className={`fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-b from-[#006bff] via-[#0059ea] to-[#0045c4] text-white transition-opacity duration-200 motion-reduce:transition-none ${
+      className={`fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-[#070b09] text-white transition-opacity duration-200 motion-reduce:transition-none ${
         isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -81,7 +81,7 @@ export function SplashAdOverlay({
         {!imageError ? (
           <img
             src={BANNER_SRC}
-            alt="WANLUOMOVIES — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact us: +256783018655 / 0748791234."
+            alt="WANLUOMOVIES — Watch, Enjoy, More. Your Ultimate Movie Streaming Platform. Watch Anywhere, Anytime at www.wanluomovies.site."
             referrerPolicy="no-referrer"
             onError={() => setImageError(true)}
             className="block h-full w-full object-contain select-none"
@@ -92,15 +92,15 @@ export function SplashAdOverlay({
               WANLUOMOVIES
             </h2>
             <p className="mt-2 text-base sm:text-lg font-medium text-white/90">
-              Your Home of Great Entertainment
+              Your Ultimate Movie Streaming Platform — Watch Anywhere, Anytime!
             </p>
             <p className="mt-3 text-sm font-semibold text-yellow-300">
-              Contact us: +256783018655 / 0748791234
+              Visit Us Today: www.wanluomovies.site
             </p>
           </div>
         )}
 
-        {/* Bottom 5s Progress Bar */}
+        {/* Bottom Progress Bar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 pb-[env(safe-area-inset-bottom)]">
           <div className="h-1.5 w-full bg-white/25">
             <div

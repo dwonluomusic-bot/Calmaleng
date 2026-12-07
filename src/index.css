@@ -68,7 +68,7 @@
 }
 
 .animate-splash-ad-progress {
-  animation: splash-ad-progress 5s linear forwards;
+  animation: splash-ad-progress 4s linear forwards;
 }
 
 @keyframes header-logo-wobble {

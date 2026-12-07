@@ -937,7 +937,7 @@ export default function App() {
 
       {showSplashAd && (
         <SplashAdOverlay
-          durationSeconds={5}
+          durationSeconds={4}
           onFinish={() => setShowSplashAd(false)}
         />
       )}
