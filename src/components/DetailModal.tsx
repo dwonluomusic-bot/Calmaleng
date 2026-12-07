@@ -1,19 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
-import Hls from 'hls.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Play,
   Pause,
   Plus,
   Check,
-  Volume2,
-  VolumeX,
-  Maximize2,
   Lock,
   Download,
-  RotateCcw,
   Music,
   Trash2,
+  ChevronDown,
+  Maximize2,
+  Tv,
+  ChevronUp,
 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import { type User } from 'firebase/auth';
@@ -25,9 +24,16 @@ import {
   isGenericDurationLabel,
   probeMediaDurationFromUrl,
 } from '../utils/mediaDuration';
+import { YouTubeVideoPlayer } from './YouTubeVideoPlayer';
+
+export type WatchDisplayMode = 'full' | 'mini';
 
 interface DetailModalProps {
   item: CatalogItem | null;
+  catalogItems?: CatalogItem[];
+  onSelectItem?: (item: CatalogItem) => void;
+  watchMode?: WatchDisplayMode;
+  onWatchModeChange?: (mode: WatchDisplayMode) => void;
   user: User | null;
   isAdmin?: boolean;
   hasFullCatalogPass: boolean;
@@ -46,23 +52,6 @@ interface DetailModalProps {
   onDeleteMusic?: (item: CatalogItem) => Promise<void>;
   onRequireSubscribe: (item?: CatalogItem, preferredPlan?: UgandaPlanId) => void;
   onClose: () => void;
-}
-
-const PREVIEW_DURATION_SEC = 90;
-
-function formatTime(seconds: number): string {
-  return formatPlaybackClock(seconds);
-}
-
-function formatPassRemaining(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const days = Math.floor(s / 86400);
-  const hours = Math.floor((s % 86400) / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const secs = s % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins.toString().padStart(2, '0')}m`;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 function isDirectVideoFile(url: string): boolean {
@@ -105,42 +94,6 @@ function isYouTubeChannelLiveUrl(url: string): boolean {
   }
 }
 
-function toEmbedUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase();
-    if (host.includes('youtube.com')) {
-      if (parsed.pathname.startsWith('/embed/')) {
-        if (!parsed.searchParams.has('autoplay')) parsed.searchParams.set('autoplay', '1');
-        if (!parsed.searchParams.has('playsinline')) parsed.searchParams.set('playsinline', '1');
-        return parsed.toString();
-      }
-      const vid = parsed.searchParams.get('v');
-      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&playsinline=1`;
-    }
-    if (host === 'youtu.be') {
-      const vid = parsed.pathname.replace(/^\/+/, '');
-      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&playsinline=1`;
-    }
-    if (host.includes('vimeo.com') && !host.includes('player.vimeo.com')) {
-      const vid = parsed.pathname.replace(/^\/+/, '').split('/')[0];
-      if (vid && /^\d+$/.test(vid)) {
-        return `https://player.vimeo.com/video/${vid}?autoplay=1`;
-      }
-    }
-    if (host.includes('drive.google.com')) {
-      const match = /\/file\/d\/([^/]+)/.exec(parsed.pathname);
-      const fileId = match?.[1] || parsed.searchParams.get('id');
-      if (fileId) {
-        return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
-      }
-    }
-  } catch {
-    return url;
-  }
-  return url;
-}
-
 function getGoogleDriveFileId(url: string): string | null {
   if (!url) return null;
   try {
@@ -155,6 +108,10 @@ function getGoogleDriveFileId(url: string): string | null {
 
 export function DetailModal({
   item,
+  catalogItems = [],
+  onSelectItem,
+  watchMode: controlledWatchMode,
+  onWatchModeChange,
   user,
   isAdmin = false,
   hasFullCatalogPass,
@@ -190,10 +147,24 @@ export function DetailModal({
     ? Math.max(0, Math.floor((passExpiresAtMs - nowMs) / 1000))
     : 0;
 
+  const [internalWatchMode, setInternalWatchMode] = useState<WatchDisplayMode>('full');
+  const watchMode = controlledWatchMode ?? internalWatchMode;
+  const isMini = watchMode === 'mini';
+
+  const setWatchMode = useCallback(
+    (next: WatchDisplayMode) => {
+      if (onWatchModeChange) {
+        onWatchModeChange(next);
+      } else {
+        setInternalWatchMode(next);
+      }
+    },
+    [onWatchModeChange]
+  );
+
+  const [isTheater, setIsTheater] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-  const [progress, setProgress] = useState(12);
-  const [quality, setQuality] = useState<'1080p' | '720p' | '480p'>('1080p');
+  const [playTrigger, setPlayTrigger] = useState(0);
   const [activeEpisode, setActiveEpisode] = useState(1);
   const [downloadPct, setDownloadPct] = useState<number | null>(null);
   const [gateNotice, setGateNotice] = useState<'watch' | 'download-upgrade' | null>(null);
@@ -206,16 +177,14 @@ export function DetailModal({
   const [isDeletingMusic, setIsDeletingMusic] = useState(false);
   const [liveMediaDurationSec, setLiveMediaDurationSec] = useState<number | null>(null);
   const [liveEpisodeDurations, setLiveEpisodeDurations] = useState<Record<number, string>>({});
+  const [isSynopsisExpanded, setIsSynopsisExpanded] = useState(false);
+  const [miniProgress, setMiniProgress] = useState({ currentTime: 0, duration: 0 });
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const watchScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setIsPlaying(item?.type === 'live-tv');
-    setProgress(12);
+    setIsPlaying(Boolean(item && (item.type === 'live-tv' || canWatch)));
     setActiveEpisode(1);
     setDownloadPct(null);
     setGateNotice(null);
@@ -227,21 +196,20 @@ export function DetailModal({
     setIsDeletingMusic(false);
     setLiveMediaDurationSec(null);
     setLiveEpisodeDurations({});
-    if (!item) return;
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = item.poster;
-    img.onload = () => {
-      imgRef.current = img;
-    };
-  }, [item]);
+    setIsSynopsisExpanded(false);
+    setMiniProgress({ currentTime: 0, duration: 0 });
+    if (!controlledWatchMode) {
+      setInternalWatchMode('full');
+    }
+    if (watchScrollRef.current) {
+      watchScrollRef.current.scrollTop = 0;
+    }
+  }, [item?.id]);
 
   // Enforce: stop playback immediately if watch access expires or becomes inactive
   useEffect(() => {
     if (!canWatch) {
       setIsPlaying(false);
-      videoRef.current?.pause();
     } else if (gateNotice === 'watch') {
       setGateNotice(null);
     }
@@ -254,6 +222,18 @@ export function DetailModal({
       setGateNotice(null);
     }
   }, [canDownload, gateNotice]);
+
+  // Close on Escape when in full watch mode (and not in native fullscreen)
+  useEffect(() => {
+    if (!item || isMini) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [item, isMini, onClose]);
 
   const currentEpForStream = item?.episodes?.find((ep) => ep.number === activeEpisode);
   const rawAudioUrl = isMusic
@@ -338,57 +318,6 @@ export function DetailModal({
     };
   }, [canWatch, needsLiveChannelResolution, resolvedStreamUrl, streamRetryNonce]);
 
-  // Attach hls.js or native HLS playback when stream is an .m3u8 live feed
-  useEffect(() => {
-    if (!canWatch || !hasHlsStream) return;
-    const video = videoRef.current;
-    if (!video) return;
-
-    setStreamError(null);
-    let hls: Hls | null = null;
-
-    if (Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 30,
-      });
-      hls.loadSource(resolvedStreamUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        void video.play().catch(() => undefined);
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          hls?.startLoad();
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls?.recoverMediaError();
-        } else {
-          hls?.destroy();
-          setStreamError('Live stream signal is currently unavailable.');
-        }
-      });
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = resolvedStreamUrl;
-      void video.play().catch(() => undefined);
-    } else {
-      setStreamError('Your browser does not support HLS live playback.');
-    }
-
-    return () => {
-      hls?.destroy();
-    };
-  }, [canWatch, hasHlsStream, resolvedStreamUrl, streamRetryNonce]);
-
-  useEffect(() => {
-    if (!isPlaying || !canWatch || isMusic || hasDirectVideo || hasHlsStream || hasExternalStream) return;
-    const timer = window.setInterval(() => {
-      setProgress((prev) => (prev >= 100 ? 0 : prev + 0.4));
-    }, 200);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, canWatch, isMusic, hasDirectVideo, hasHlsStream, hasExternalStream]);
-
   useEffect(() => {
     if (downloadPct === null || !item || !canDownload) return;
     if (downloadPct >= 100) {
@@ -402,60 +331,120 @@ export function DetailModal({
     return () => window.clearTimeout(timer);
   }, [downloadPct, item, canDownload, onDownloadComplete]);
 
-  useEffect(() => {
-    if (!item) return;
-    let rafId = 0;
+  // Build ordered Up Next recommendations queue
+  const upNextItems = useMemo(() => {
+    if (!item || catalogItems.length === 0) return [];
+    const candidates = catalogItems.filter((candidate) => {
+      if (candidate.id === item.id) return false;
+      if (isMusic) return candidate.type === 'music';
+      return candidate.type !== 'music';
+    });
 
-    const drawFrame = () => {
-      const canvas = canvasRef.current;
-      const img = imgRef.current;
-      if (canvas && img && img.complete && img.naturalWidth > 0) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
+    const sorted = [...candidates].sort((a, b) => {
+      const aScore =
+        (a.type === item.type ? 2 : 0) +
+        (a.genre.toLowerCase() === item.genre.toLowerCase() ? 1 : 0);
+      const bScore =
+        (b.type === item.type ? 2 : 0) +
+        (b.genre.toLowerCase() === item.genre.toLowerCase() ? 1 : 0);
+      return bScore - aScore;
+    });
+    return sorted.slice(0, 12);
+  }, [catalogItems, item, isMusic]);
 
-          ctx.save();
-          ctx.filter = 'blur(22px) brightness(0.45)';
-          const bgScale = Math.max(w / img.naturalWidth, h / img.naturalHeight) * 1.15;
-          const bw = img.naturalWidth * bgScale;
-          const bh = img.naturalHeight * bgScale;
-          ctx.drawImage(img, (w - bw) / 2, (h - bh) / 2, bw, bh);
-          ctx.restore();
+  const nextEpisode = useMemo(() => {
+    if (!item?.episodes || item.episodes.length === 0) return null;
+    const idx = item.episodes.findIndex((ep) => ep.number === activeEpisode);
+    if (idx >= 0 && idx + 1 < item.episodes.length) {
+      return item.episodes[idx + 1];
+    }
+    return null;
+  }, [item, activeEpisode]);
 
-          const activePlay = isPlaying && canWatch;
-          const t = progress / 100;
-          const zoom = activePlay ? 1.04 + Math.sin(t * Math.PI) * 0.08 : 1.02;
-          const panX = activePlay ? Math.sin(t * Math.PI * 2) * 14 : 0;
-          const panY = activePlay ? Math.cos(t * Math.PI * 2) * 10 : 0;
+  const firstPlayableUpNext = useMemo(() => {
+    if (nextEpisode) {
+      return {
+        label: `Ep ${nextEpisode.number}: ${nextEpisode.title}`,
+        trigger: () => {
+          setActiveEpisode(nextEpisode.number);
+          setIsPlaying(true);
+          setPlayTrigger((n) => n + 1);
+        },
+      };
+    }
+    const nextItem = upNextItems[0];
+    if (!nextItem || !onSelectItem) return null;
+    const nextUnlocked =
+      nextItem.type === 'live-tv' ||
+      nextItem.type === 'music' ||
+      Boolean(user && (hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.includes(nextItem.id)));
+    if (!nextUnlocked) return null;
+    return {
+      label: nextItem.title,
+      trigger: () => {
+        setWatchMode('full');
+        onSelectItem(nextItem);
+      },
+    };
+  }, [
+    nextEpisode,
+    upNextItems,
+    onSelectItem,
+    user,
+    hasFullCatalogPass,
+    hasActiveTimedPass,
+    unlockedMovies,
+    setWatchMode,
+  ]);
 
-          const fgScale = Math.min((w * 0.96) / img.naturalWidth, (h * 0.96) / img.naturalHeight) * zoom;
-          const fw = img.naturalWidth * fgScale;
-          const fh = img.naturalHeight * fgScale;
+  const handlePlaybackTick = useCallback(
+    (state: { currentTime: number; duration: number }) => {
+      setMiniProgress(state);
+    },
+    []
+  );
 
-          ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.65)';
-          ctx.shadowBlur = 24;
-          ctx.drawImage(img, (w - fw) / 2 + panX, (h - fh) / 2 + panY, fw, fh);
-          ctx.restore();
+  const handleLiveDurationChange = useCallback(
+    (dur: number) => {
+      if (!item || isLiveTv) return;
+      if (item.type === 'series' && currentEpForStream) {
+        const formatted = formatMediaDuration(dur);
+        if (formatted) {
+          setLiveEpisodeDurations((prev) => ({
+            ...prev,
+            [currentEpForStream.number]: formatted,
+          }));
         }
+      } else {
+        setLiveMediaDurationSec(dur);
       }
-      if (isPlaying && canWatch) {
-        rafId = window.requestAnimationFrame(drawFrame);
-      }
-    };
+    },
+    [item, isLiveTv, currentEpForStream]
+  );
 
-    drawFrame();
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [item, isPlaying, canWatch, progress]);
+  const handlePlayerResolvedDuration = useCallback(
+    (dur: number) => {
+      if (!item) return;
+      onResolvedDuration?.(item.id, resolvedStreamUrl, dur);
+    },
+    [item, resolvedStreamUrl, onResolvedDuration]
+  );
+
+  const handleToggleTheater = useCallback(() => {
+    setIsTheater((prev) => !prev);
+  }, []);
+
+  const handleExpandFromMini = useCallback(() => {
+    setWatchMode('full');
+  }, [setWatchMode]);
+
+  const handleRetryStream = useCallback(() => {
+    setStreamRetryNonce((n) => n + 1);
+  }, []);
 
   if (!item) return null;
 
   const currentEp = item.episodes?.find((ep) => ep.number === activeEpisode);
-  const currentSeconds = (progress / 100) * PREVIEW_DURATION_SEC;
   const displayDuration =
     (liveMediaDurationSec ? formatMediaDuration(liveMediaDurationSec) : '') ||
     getDisplayDuration(item, resolvedDurations);
@@ -482,17 +471,8 @@ export function DetailModal({
       }
       return;
     }
-    if ((hasDirectVideo || hasHlsStream) && videoRef.current) {
-      if (videoRef.current.paused) {
-        void videoRef.current.play().catch(() => undefined);
-        setIsPlaying(true);
-      } else {
-        videoRef.current.pause();
-        setIsPlaying(false);
-      }
-      return;
-    }
-    setIsPlaying((p) => !p);
+    setIsPlaying((prev) => !prev);
+    setPlayTrigger((n) => n + 1);
   };
 
   const triggerRealFileDownload = (rawUrl: string) => {
@@ -590,84 +570,196 @@ export function DetailModal({
     }
   };
 
-  const handleFullscreen = () => {
-    if (!canWatch) {
-      onRequireSubscribe(item);
-      return;
-    }
-    const el = stageRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => undefined);
-    } else {
-      void el.requestFullscreen().catch(() => undefined);
-    }
-  };
+  const miniPercent =
+    miniProgress.duration > 0
+      ? Math.min(100, Math.max(0, (miniProgress.currentTime / miniProgress.duration) * 100))
+      : 0;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4 md:p-6 overflow-y-auto"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
+      ref={watchScrollRef}
+      role={isMini ? 'region' : 'dialog'}
+      aria-modal={!isMini}
       aria-labelledby="detail-modal-title"
+      className={
+        isMini
+          ? 'fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-[390px] z-40 rounded-xl bg-[#131a26]/95 backdrop-blur-md border border-[#263147] shadow-2xl overflow-hidden'
+          : 'fixed inset-0 z-50 bg-[#070b09] text-white overflow-y-auto'
+      }
     >
+      {/* Watch Page Top Bar (Full Mode Only) */}
+      {!isMini && (
+        <header className="sticky top-0 z-40 h-12 sm:h-14 bg-[#070b09]/95 backdrop-blur-md border-b border-white/10 px-2 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setWatchMode('mini')}
+              aria-label="Minimize to mini-player"
+              title="Minimize to mini-player"
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#d4dce8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+            >
+              <ChevronDown className="w-5 h-5" />
+            </button>
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="font-display text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+                WANLUOMOVIES
+              </span>
+              <span className="text-[#4a5568] hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <span className="text-xs text-[#9aa5ba] truncate hidden sm:inline">
+                {item.title}
+                {item.type === 'series' && currentEp ? ` · Ep ${currentEp.number}` : ''}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close player"
+            className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#d4dce8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </header>
+      )}
+
+      {/* Unified Watch Container — keeps Video / Audio Stage stably mounted across Full / Theater / Mini */}
       <div
-        className="w-full max-w-2xl max-h-[94dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        className={
+          isMini
+            ? 'flex items-center relative'
+            : isTheater && !isMusic
+            ? 'w-full pb-12'
+            : 'max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-5 pb-12'
+        }
       >
-        {/* Media Stage */}
-        {isMusic ? (
-          <div className="relative w-full bg-[#0d131d] overflow-hidden border-b border-[#242e42]">
-            <img
-              src={item.poster}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110 pointer-events-none"
-            />
-            <div className="relative z-10 p-5 sm:p-6 pt-12 sm:pt-12 flex flex-col gap-5 bg-gradient-to-b from-black/40 to-[#131a26]/95">
-              <div className="absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#123027] border border-[#00e2a1]/40 text-[11px] font-semibold text-[#00e2a1]">
-                <Music className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Audio Only · Free Listen &amp; Download</span>
-              </div>
-
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close details"
-                className="absolute top-3 right-3 z-20 w-11 h-11 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-5 pt-2">
-                <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#0b1018] border border-white/10 shadow-2xl shrink-0">
+        <div
+          className={
+            isMini
+              ? 'flex items-center w-full'
+              : isTheater && !isMusic
+              ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
+              : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
+          }
+        >
+          {/* SLOT 1: Single Mounted Media Stage (Video / Theater / Mini Thumbnail OR Music Stage) */}
+          <div
+            className={
+              isMini
+                ? isMusic
+                  ? 'w-16 h-14 shrink-0 bg-[#0d131d] relative overflow-hidden cursor-pointer'
+                  : 'w-28 aspect-video shrink-0 bg-black relative overflow-hidden'
+                : isMusic
+                ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#0d131d] overflow-hidden border border-[#20293a]'
+                : isTheater
+                ? 'lg:col-span-2 w-full bg-black border-b border-white/10'
+                : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-xl overflow-hidden border-b sm:border border-white/10'
+            }
+          >
+            {isMusic ? (
+              isMini ? (
+                <button
+                  type="button"
+                  onClick={handleExpandFromMini}
+                  aria-label="Expand song player"
+                  className="w-full h-full relative block"
+                >
                   <img
                     src={item.poster}
                     alt={item.title}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-cover"
                   />
+                </button>
+              ) : (
+                <div className="relative">
+                  <img
+                    src={item.poster}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110 pointer-events-none"
+                  />
+                  <div className="relative z-10 p-5 sm:p-6 flex flex-col gap-5 bg-gradient-to-b from-black/40 to-[#0d131d]/95">
+                    <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-5">
+                      <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#0b1018] border border-white/10 shadow-2xl shrink-0">
+                        <img
+                          src={item.poster}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00e2a1]">
+                          <Music className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{item.artist || item.cast[0] || 'Artist'} · Audio Only</span>
+                        </div>
+                        <h1
+                          id="detail-modal-title"
+                          className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight break-words"
+                        >
+                          {item.title}
+                        </h1>
+                        <p className="text-xs text-[#8e98ad] tabular-nums">
+                          {item.year} · {displayDuration || 'Audio'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1 text-center sm:text-left space-y-1">
-                  <p className="text-xs font-semibold text-[#00e2a1]">
-                    {item.artist || item.cast[0] || 'Artist'}
-                  </p>
-                  <h2
-                    id="detail-modal-title"
-                    className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight break-words"
-                  >
-                    {item.title}
-                  </h2>
-                  <p className="text-xs text-[#8e98ad] tabular-nums">
-                    {item.year} · {displayDuration || 'Audio'}
-                  </p>
-                </div>
+              )
+            ) : (
+              <div
+                className={
+                  !isMini && isTheater
+                    ? 'max-w-[1400px] mx-auto w-full aspect-video max-h-[76dvh]'
+                    : 'w-full h-full'
+                }
+              >
+                <YouTubeVideoPlayer
+                  item={item}
+                  currentEp={currentEpForStream}
+                  resolvedStreamUrl={resolvedStreamUrl}
+                  hasDirectVideo={hasDirectVideo}
+                  hasHlsStream={hasHlsStream}
+                  hasExternalStream={hasExternalStream}
+                  needsLiveChannelResolution={needsLiveChannelResolution}
+                  resolvedLiveEmbedUrl={resolvedLiveEmbedUrl}
+                  isResolvingLive={isResolvingLive}
+                  streamError={streamError}
+                  onStreamError={setStreamError}
+                  streamRetryNonce={streamRetryNonce}
+                  onRetryStream={handleRetryStream}
+                  canWatch={canWatch}
+                  isLiveTv={isLiveTv}
+                  isMini={isMini}
+                  isTheater={isTheater}
+                  isPlaying={isPlaying}
+                  onPlayingChange={setIsPlaying}
+                  onPlaybackTick={handlePlaybackTick}
+                  onToggleTheater={handleToggleTheater}
+                  onExpandFromMini={handleExpandFromMini}
+                  onNextUp={firstPlayableUpNext?.trigger}
+                  nextUpTitle={firstPlayableUpNext?.label}
+                  onRequireSubscribe={() => onRequireSubscribe(item)}
+                  pricingPlans={pricingPlans}
+                  hasActiveTimedPass={hasActiveTimedPass}
+                  hasFullCatalogPass={hasFullCatalogPass}
+                  timedRemainingSeconds={timedRemainingSeconds}
+                  onResolvedDuration={handlePlayerResolvedDuration}
+                  onLiveDurationChange={handleLiveDurationChange}
+                  playTrigger={playTrigger}
+                />
               </div>
+            )}
 
-              {resolvedAudioUrl ? (
-                <div className="rounded-xl bg-[#0b1018]/85 border border-[#242e42] p-3">
+            {/* Keep <audio> mounted for Music across Full & Mini modes */}
+            {isMusic && resolvedAudioUrl && (
+              <div className={isMini ? 'hidden' : 'relative z-10 px-5 sm:px-6 pb-5'}>
+                <div className="rounded-xl bg-[#0b1018]/90 border border-[#242e42] p-3">
                   {driveAudioId && useDriveAudioFallback ? (
                     <iframe
                       src={`https://drive.google.com/file/d/${encodeURIComponent(driveAudioId)}/preview`}
@@ -688,6 +780,14 @@ export function DetailModal({
                           onResolvedDuration?.(item.id, resolvedAudioUrl, dur);
                         }
                       }}
+                      onTimeUpdate={(e) => {
+                        setMiniProgress({
+                          currentTime: e.currentTarget.currentTime,
+                          duration: Number.isFinite(e.currentTarget.duration)
+                            ? e.currentTarget.duration
+                            : 0,
+                        });
+                      }}
                       onPlay={() => {
                         setStreamError(null);
                         setIsPlaying(true);
@@ -703,502 +803,463 @@ export function DetailModal({
                       className="w-full h-10"
                     />
                   )}
-                  {streamError && (
-                    <p className="mt-2 text-xs text-[#fb7185]">{streamError}</p>
-                  )}
+                  {streamError && <p className="mt-2 text-xs text-[#fb7185]">{streamError}</p>}
                 </div>
-              ) : (
-                <p className="text-xs text-[#fb7185]">No audio file URL attached to this song.</p>
-              )}
-            </div>
+              </div>
+            )}
           </div>
-        ) : (
-          <div ref={stageRef} className="relative w-full aspect-video bg-black overflow-hidden group">
-            {canWatch && (hasDirectVideo || hasHlsStream) ? (
-              <>
-                <video
-                  ref={videoRef}
-                  src={hasHlsStream ? undefined : resolvedStreamUrl}
-                  controls
-                  playsInline
-                  autoPlay
-                  onLoadedMetadata={(e) => {
-                    const dur = e.currentTarget.duration;
-                    if (!isLiveTv && Number.isFinite(dur) && dur > 0) {
-                      if (item.type === 'series' && currentEp) {
-                        const formatted = formatMediaDuration(dur);
-                        if (formatted) {
-                          setLiveEpisodeDurations((prev) => ({
-                            ...prev,
-                            [currentEp.number]: formatted,
-                          }));
-                        }
-                      } else {
-                        setLiveMediaDurationSec(dur);
-                      }
-                      onResolvedDuration?.(item.id, resolvedStreamUrl, dur);
-                    }
-                  }}
-                  onPlay={() => {
-                    setStreamError(null);
-                    setIsPlaying(true);
-                  }}
-                  onPause={() => setIsPlaying(false)}
-                  onError={() => {
-                    if (!hasHlsStream) setStreamError('Unable to load video stream.');
-                  }}
-                  className="w-full h-full object-contain bg-black"
-                />
-                {streamError && (
-                  <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/80 p-5 text-center">
-                    <p className="text-sm font-semibold text-white">{streamError}</p>
-                    <button
-                      type="button"
-                      onClick={() => setStreamRetryNonce((n) => n + 1)}
-                      className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-[#fb954d] px-4 text-xs font-semibold text-white hover:bg-[#fca364]"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Retry Live Stream</span>
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : canWatch && hasExternalStream && isPlaying ? (
-              needsLiveChannelResolution && isResolvingLive ? (
-                <div className="w-full h-full flex flex-col items-center justify-center bg-[#090d14] text-center p-5">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent mb-3" />
-                  <p className="text-xs font-medium text-[#b7c0d1]">
-                    Tuning into {item.title} live broadcast…
-                  </p>
-                </div>
-              ) : needsLiveChannelResolution && !resolvedLiveEmbedUrl ? (
-                <div className="w-full h-full flex flex-col items-center justify-center bg-[#090d14] text-center p-5">
-                  <p className="text-sm font-semibold text-white">
-                    {streamError || 'Live broadcast is currently unavailable.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setStreamRetryNonce((n) => n + 1)}
-                    className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-[#fb954d] px-4 text-xs font-semibold text-white hover:bg-[#fca364]"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Retry Live Stream</span>
-                  </button>
-                </div>
-              ) : (
-                <iframe
-                  src={
-                    needsLiveChannelResolution && resolvedLiveEmbedUrl
-                      ? resolvedLiveEmbedUrl
-                      : toEmbedUrl(resolvedStreamUrl)
-                  }
-                  title={item.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="w-full h-full border-0 bg-black"
-                />
-              )
-            ) : (
-              <>
-                <img
-                  src={item.poster}
-                  alt={item.title}
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover opacity-35 blur-md scale-105"
-                />
-                <canvas
-                  ref={canvasRef}
-                  width={640}
-                  height={360}
-                  className={`relative w-full h-full object-cover ${!canWatch ? 'brightness-50' : ''}`}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#131a26] via-black/30 to-black/50 pointer-events-none" />
-              </>
-            )}
 
-            {isLiveTv ? (
-              <div className="absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-600/90 text-[11px] font-bold uppercase tracking-wider text-white shadow">
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                Free Live TV
-              </div>
-            ) : (
-              hasActiveTimedPass &&
-              !hasFullCatalogPass && (
-                <div className="absolute top-3 left-3 z-20 px-3 py-1 rounded-full bg-black/75 border border-[#fb954d]/50 text-[11px] font-semibold text-white tabular-nums">
-                  Pass Active · {formatPassRemaining(timedRemainingSeconds)} left
-                </div>
-              )
-            )}
-
-            {/* Close Button */}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close details"
-              className="absolute top-3 right-3 z-20 w-11 h-11 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {!canWatch ? (
-              /* Subscription & Login Gate Overlay */
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center">
-                <div className="w-12 h-12 rounded-full bg-[#131a26]/90 border border-[#fb954d]/50 text-[#fb954d] flex items-center justify-center mb-3 shadow-lg">
-                  <Lock className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <p className="text-sm font-semibold text-white">
-                  Unlock to Watch &amp; Download
-                </p>
-                <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
-                  {(() => {
-                    const watchPlans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
-                    if (watchPlans.length === 0) {
-                      return `Choose a pass to watch and download ${item.title}.`;
-                    }
-                    const summary = watchPlans
-                      .slice(0, 4)
-                      .map((p) => `${p.label} (${p.priceUgx.toLocaleString()} UGX)`)
-                      .join(' · ');
-                    return summary;
-                  })()}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onRequireSubscribe(item)}
-                  className="mt-4 h-11 px-5 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 text-xs font-semibold shadow-lg shadow-yellow-500/25 transition-transform active:scale-95"
+          {/* Mini-Player Metadata & Controls */}
+          {isMini && (
+            <>
+              <button
+                type="button"
+                onClick={handleExpandFromMini}
+                className="flex-1 min-w-0 px-3 py-2 text-left hover:bg-white/5 transition-colors"
+              >
+                <p
+                  id="detail-modal-title"
+                  className="text-xs font-semibold text-white truncate"
                 >
-                  Choose Pass &amp; Price
-                </button>
-              </div>
-            ) : hasDirectVideo || hasHlsStream || (hasExternalStream && isPlaying) ? null : (
-              <>
-                {/* Center Play / Pause Trigger */}
+                  {item.title}
+                </p>
+                <p className="text-[11px] text-[#9aa5ba] truncate tabular-nums mt-0.5">
+                  {isLiveTv
+                    ? 'Live TV'
+                    : item.type === 'series' && currentEp
+                    ? `Ep ${currentEp.number} · ${currentEp.title}`
+                    : miniProgress.duration > 0
+                    ? `${formatPlaybackClock(miniProgress.currentTime)} / ${formatPlaybackClock(miniProgress.duration)}`
+                    : item.genre}
+                </p>
+              </button>
+
+              <div className="flex items-center pr-1 shrink-0">
                 <button
                   type="button"
                   onClick={handlePlayAttempt}
-                  aria-label={isPlaying ? 'Pause stream' : 'Play stream'}
-                  className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white flex items-center justify-center shadow-lg shadow-[#fb954d]/30 transition-transform active:scale-95"
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-white flex items-center justify-center transition-colors"
                 >
-                  {isPlaying ? (
-                    <Pause className="w-6 h-6 fill-current" />
+                  {!canWatch ? (
+                    <Lock className="w-4 h-4 text-[#fb954d]" />
+                  ) : isPlaying ? (
+                    <Pause className="w-4 h-4 fill-current" />
                   ) : (
-                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
                   )}
                 </button>
-
-                {!hasExternalStream && (
-                  /* Player Controls Bar for fallback preview */
-                  <div className="absolute bottom-0 inset-x-0 px-4 py-3 flex flex-col gap-2">
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      step={0.4}
-                      value={progress}
-                      onChange={(e) => setProgress(Number(e.target.value))}
-                      aria-label="Seek playback position"
-                      className="w-full h-1 accent-[#fb954d] cursor-pointer"
-                    />
-                    <div className="flex items-center justify-between text-xs text-slate-300">
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={handlePlayAttempt}
-                          className="hover:text-white transition-colors font-medium"
-                        >
-                          {isPlaying ? 'Pause' : 'Play'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setIsMuted((m) => !m)}
-                          aria-label={isMuted ? 'Unmute' : 'Mute'}
-                          className="hover:text-white transition-colors"
-                        >
-                          {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                        </button>
-                        <span className="tabular-nums text-[#94a3b8]">
-                          {formatTime(currentSeconds)} / {formatTime(PREVIEW_DURATION_SEC)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setQuality((q) =>
-                              q === '1080p' ? '720p' : q === '720p' ? '480p' : '1080p'
-                            )
-                          }
-                          className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[11px] font-medium tabular-nums transition-colors"
-                        >
-                          {quality}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleFullscreen}
-                          aria-label="Toggle fullscreen"
-                          className="p-1 text-slate-300 hover:text-white transition-colors"
-                        >
-                          <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Metadata & Actions */}
-        <div className="p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col gap-4">
-            {!isMusic && (
-              <div>
-                <h2
-                  id="detail-modal-title"
-                  className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight"
-                >
-                  {item.title}
-                </h2>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[#8e98ad] mt-1.5">
-                  <span className="tabular-nums">{item.year}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="capitalize">{item.type === 'live-tv' ? 'Live TV' : item.type}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{item.genre}</span>
-                  {displayDuration ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{displayDuration}</span>
-                    </>
-                  ) : null}
-                  {item.rating && item.rating !== 'PG-13' ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.rating}</span>
-                    </>
-                  ) : null}
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handlePlayAttempt}
-                className={`h-11 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${
-                  canWatch
-                    ? isMusic
-                      ? 'bg-gradient-to-b from-[#00e2a1] to-[#00c48c] text-[#06120d]'
-                      : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
-                    : 'bg-[#1b2333] border border-[#2f3541] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
-                }`}
-              >
-                {!canWatch ? (
-                  <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
-                ) : isMusic && isPlaying ? (
-                  <Pause className="w-3.5 h-3.5 fill-current" />
-                ) : (
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                )}
-                <span>
-                  {isMusic
-                    ? isPlaying
-                      ? 'Pause Song'
-                      : 'Listen Free'
-                    : item.type === 'series'
-                    ? `Watch Ep ${activeEpisode}`
-                    : item.type === 'live-tv'
-                    ? 'Watch Live'
-                    : 'Watch Now'}
-                </span>
-              </button>
-
-              {item.type !== 'live-tv' && (
                 <button
                   type="button"
-                  onClick={handleDownloadAttempt}
-                  disabled={downloadPct !== null || (isMusic && !resolvedDownloadUrl)}
-                  className={`h-11 px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                    !canDownload
-                      ? 'bg-[#171f2e] border-[#2c364a] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
-                      : isMusic
-                      ? 'bg-[#171f2e] border-[#00e2a1]/40 text-white hover:bg-[#1e283b]'
-                      : isDownloaded
-                      ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
-                      : 'bg-[#171f2e] border-[#2c364a] text-white hover:bg-[#1e283b]'
+                  onClick={handleExpandFromMini}
+                  aria-label="Expand player"
+                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#cfd6e3] hover:text-white hidden sm:flex items-center justify-center transition-colors"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close mini-player"
+                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#cfd6e3] hover:text-white flex items-center justify-center transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Orange Mini-Player Progress Line */}
+              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/10 pointer-events-none">
+                <div
+                  className="h-full bg-[#fb954d] transition-[width] duration-150"
+                  style={{ width: `${isLiveTv ? 100 : miniPercent}%` }}
+                />
+              </div>
+            </>
+          )}
+
+          {/* SLOT 2: Primary Watch Info, Actions & Synopsis (Full Mode Only) */}
+          {!isMini && (
+            <div
+              className={
+                isTheater && !isMusic
+                  ? 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4 px-3 sm:px-6 lg:pr-0 lg:pl-6 max-w-4xl lg:max-w-none w-full'
+                  : 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4'
+              }
+            >
+              {!isMusic && (
+                <div className="space-y-1.5">
+                  <h1
+                    id="detail-modal-title"
+                    className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight [text-wrap:balance]"
+                  >
+                    {item.title}
+                    {item.type === 'series' && currentEp
+                      ? ` — Ep ${currentEp.number}: ${currentEp.title}`
+                      : ''}
+                  </h1>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#9aa5ba] tabular-nums">
+                    <span>{item.year}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="capitalize">
+                      {item.type === 'live-tv' ? 'Live TV' : item.type}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{item.genre}</span>
+                    {displayDuration ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{displayDuration}</span>
+                      </>
+                    ) : null}
+                    {item.rating && item.rating !== 'PG-13' ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.rating}</span>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+
+              {/* Single-Line Actions Row */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePlayAttempt}
+                  className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
+                    canWatch
+                      ? isMusic
+                        ? 'bg-gradient-to-b from-[#00e2a1] to-[#00c48c] text-[#06120d]'
+                        : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
+                      : 'bg-[#171f2e] border border-[#2c364a] text-[#cfd6e3] hover:border-[#fb954d]/60 hover:text-white'
                   }`}
                 >
-                  {!canDownload ? (
+                  {!canWatch ? (
                     <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
-                  ) : !isMusic && isDownloaded ? (
-                    <Check className="w-3.5 h-3.5" />
+                  ) : isPlaying ? (
+                    <Pause className="w-3.5 h-3.5 fill-current" />
                   ) : (
-                    <Download className="w-3.5 h-3.5 text-[#00e2a1]" />
+                    <Play className="w-3.5 h-3.5 fill-current" />
                   )}
                   <span>
                     {isMusic
-                      ? 'Download Free'
-                      : !canDownload
-                      ? 'Download'
-                      : downloadPct !== null
-                      ? `Downloading ${downloadPct}%`
-                      : isDownloaded
-                      ? 'Downloaded'
-                      : 'Download'}
+                      ? isPlaying
+                        ? 'Pause Song'
+                        : 'Listen Free'
+                      : !canWatch
+                      ? 'Unlock to Watch'
+                      : isPlaying
+                      ? 'Pause'
+                      : item.type === 'series'
+                      ? `Watch Ep ${activeEpisode}`
+                      : item.type === 'live-tv'
+                      ? 'Watch Live'
+                      : 'Play Movie'}
                   </span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={() => onToggleWatchlist(item.id)}
-                className={`h-11 px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  isInWatchlist
-                    ? 'bg-[#1c283d] border-[#8b93f8] text-[#8b93f8]'
-                    : 'bg-[#171f2e] border-[#2c364a] text-white hover:bg-[#1e283b]'
-                }`}
-              >
-                {isInWatchlist ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>In My List</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>My List</span>
-                  </>
-                )}
-              </button>
-
-              {canDeleteMusic && (
-                confirmDeleteMusic ? (
-                  <div className="inline-flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={isDeletingMusic}
-                      onClick={async () => {
-                        if (!onDeleteMusic) return;
-                        setIsDeletingMusic(true);
-                        try {
-                          await onDeleteMusic(item);
-                          onClose();
-                        } finally {
-                          setIsDeletingMusic(false);
-                        }
-                      }}
-                      className="h-11 px-4 rounded-full bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold"
-                    >
-                      {isDeletingMusic ? 'Deleting…' : 'Confirm Delete'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteMusic(false)}
-                      className="h-11 px-3 rounded-full bg-[#1a2436] text-[#b7c0d1] text-xs font-medium"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
+                {item.type !== 'live-tv' && (
                   <button
                     type="button"
-                    onClick={() => setConfirmDeleteMusic(true)}
-                    className="h-11 px-4 rounded-full bg-[#25171c] hover:bg-[#3a1f26] border border-[#59262f] text-[#fca5a5] text-xs font-medium inline-flex items-center gap-1.5"
+                    onClick={handleDownloadAttempt}
+                    disabled={downloadPct !== null || (isMusic && !resolvedDownloadUrl)}
+                    className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                      !canDownload
+                        ? 'bg-[#121926] border-[#263147] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
+                        : isMusic
+                        ? 'bg-[#121926] border-[#00e2a1]/40 text-white hover:bg-[#1a2335]'
+                        : isDownloaded
+                        ? 'bg-[#14251f] border-[#2a5440] text-[#6ee7b7]'
+                        : 'bg-[#121926] border-[#263147] text-white hover:bg-[#1a2335]'
+                    }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Delete Song</span>
+                    {!canDownload ? (
+                      <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
+                    ) : !isMusic && isDownloaded ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5 text-[#00e2a1]" />
+                    )}
+                    <span>
+                      {isMusic
+                        ? 'Download Free'
+                        : !canDownload
+                        ? 'Download'
+                        : downloadPct !== null
+                        ? `Downloading ${downloadPct}%`
+                        : isDownloaded
+                        ? 'Downloaded'
+                        : 'Download'}
+                    </span>
                   </button>
-                )
-              )}
-            </div>
-
-            {gateNotice && (
-              <p className="text-xs text-[#fb954d]">
-                {gateNotice === 'download-upgrade'
-                  ? 'Offline downloads require unlocking this title or an unlimited pass.'
-                  : !user
-                  ? 'Select a price first, then log in to watch or download titles.'
-                  : 'Choose a streaming pass to unlock.'}
-              </p>
-            )}
-          </div>
-
-          {!isMusic && (
-            <p className="text-sm leading-relaxed text-[#b7c0d1]">{item.synopsis}</p>
-          )}
-
-          <div className="text-xs text-[#7c869a]">
-            <span className="text-[#9aa5ba] font-medium">
-              {isMusic ? 'Artist: ' : 'Cast: '}
-            </span>
-            {isMusic ? item.artist || item.cast[0] || 'Artist' : item.cast.join(', ')}
-          </div>
-
-          {item.episodes && item.episodes.length > 0 && (
-            <div className="pt-4 border-t border-[#202838] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-white">Episodes</h3>
-                {currentEp && (
-                  <span className="text-xs text-[#7c869a] tabular-nums">
-                    Episode {currentEp.number}
-                    {(() => {
-                      const epDur =
-                        liveEpisodeDurations[currentEp.number] ||
-                        (!isGenericDurationLabel(currentEp.duration) ? currentEp.duration : '');
-                      return epDur ? ` · ${epDur}` : '';
-                    })()}
-                  </span>
                 )}
-              </div>
-              <div className="space-y-2">
-                {item.episodes.map((ep) => {
-                  const selected = ep.number === activeEpisode;
-                  const epDisplayDuration =
-                    liveEpisodeDurations[ep.number] ||
-                    (!isGenericDurationLabel(ep.duration) ? ep.duration : ep.duration);
-                  return (
+
+                <button
+                  type="button"
+                  onClick={() => onToggleWatchlist(item.id)}
+                  className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    isInWatchlist
+                      ? 'bg-[#1a2438] border-[#fb954d]/60 text-[#fb954d]'
+                      : 'bg-[#121926] border-[#263147] text-white hover:bg-[#1a2335]'
+                  }`}
+                >
+                  {isInWatchlist ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>In My List</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>My List</span>
+                    </>
+                  )}
+                </button>
+
+                {canDeleteMusic &&
+                  (confirmDeleteMusic ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isDeletingMusic}
+                        onClick={async () => {
+                          if (!onDeleteMusic) return;
+                          setIsDeletingMusic(true);
+                          try {
+                            await onDeleteMusic(item);
+                            onClose();
+                          } finally {
+                            setIsDeletingMusic(false);
+                          }
+                        }}
+                        className="min-h-[44px] px-4 rounded-full bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                      >
+                        {isDeletingMusic ? 'Deleting…' : 'Confirm Delete'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteMusic(false)}
+                        className="min-h-[44px] px-3 rounded-full bg-[#1a2436] text-[#b7c0d1] text-xs font-medium whitespace-nowrap shrink-0"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
                     <button
-                      key={ep.number}
                       type="button"
-                      onClick={() => {
-                        setActiveEpisode(ep.number);
-                        if (!canWatch) {
-                          setGateNotice('watch');
-                          onRequireSubscribe(item);
-                          return;
-                        }
-                        setProgress(0);
-                        setIsPlaying(true);
-                      }}
-                      className={`w-full text-left p-3 rounded-xl border transition-colors flex items-start justify-between gap-3 ${
-                        selected
-                          ? 'bg-[#1a2436] border-[#8b93f8]/60'
-                          : 'bg-[#0f1622] border-[#1f2838] hover:border-[#2e3a52]'
+                      onClick={() => setConfirmDeleteMusic(true)}
+                      className="min-h-[44px] px-4 rounded-full bg-[#25171c] hover:bg-[#3a1f26] border border-[#59262f] text-[#fca5a5] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Delete Song</span>
+                    </button>
+                  ))}
+              </div>
+
+              {gateNotice && (
+                <p className="text-xs text-[#fb954d]">
+                  {gateNotice === 'download-upgrade'
+                    ? 'Offline downloads require unlocking this title or an unlimited pass.'
+                    : !user
+                    ? 'Select a price first, then log in to watch or download titles.'
+                    : 'Choose a streaming pass to unlock.'}
+                </p>
+              )}
+
+              {/* YouTube-Style Description Box */}
+              <div className="rounded-xl bg-[#101722] border border-[#1f293b] p-4 space-y-2">
+                {!isMusic && (
+                  <>
+                    <p
+                      className={`text-sm leading-relaxed text-[#cfd6e3] ${
+                        !isSynopsisExpanded ? 'line-clamp-3' : ''
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
-                          {!canWatch && (
-                            <Lock className="w-3 h-3 text-[#fb954d] shrink-0" aria-hidden="true" />
-                          )}
-                          <span>
-                            {ep.number}. {ep.title}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-[#7c869a] mt-0.5 line-clamp-1">
-                          {ep.synopsis}
-                        </p>
-                      </div>
-                      <span className="text-[11px] text-[#8e98ad] tabular-nums shrink-0">
-                        {epDisplayDuration}
-                      </span>
-                    </button>
-                  );
-                })}
+                      {item.synopsis}
+                    </p>
+                    {item.synopsis.length > 140 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsSynopsisExpanded((prev) => !prev)}
+                        className="text-xs font-semibold text-white hover:text-[#fb954d] inline-flex items-center gap-1"
+                      >
+                        <span>{isSynopsisExpanded ? 'Show less' : 'Show more'}</span>
+                        {isSynopsisExpanded ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </>
+                )}
+
+                <div className="text-xs text-[#8e98ad] pt-1">
+                  <span className="text-[#cfd6e3] font-medium">
+                    {isMusic ? 'Artist: ' : 'Cast: '}
+                  </span>
+                  {isMusic
+                    ? item.artist || item.cast[0] || 'Artist'
+                    : item.cast.length > 0
+                    ? item.cast.join(', ')
+                    : 'Featured Cast'}
+                </div>
               </div>
             </div>
+          )}
+
+          {/* SLOT 3: Right Rail — Episodes & Up Next Queue (Full Mode Only) */}
+          {!isMini && (
+            <aside
+              className={
+                isTheater && !isMusic
+                  ? 'lg:col-start-2 lg:row-start-2 space-y-5 px-3 sm:px-6 lg:pl-0 lg:pr-6'
+                  : 'lg:col-start-2 lg:row-start-1 lg:row-span-2 space-y-5'
+              }
+            >
+              {/* Series Episodes Selector */}
+              {item.episodes && item.episodes.length > 0 && (
+                <div className="rounded-xl bg-[#101722] border border-[#1f293b] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-white">Episodes</h2>
+                    {currentEp && (
+                      <span className="text-xs text-[#9aa5ba] tabular-nums">
+                        {activeEpisode}/{item.episodes.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-0.5">
+                    {item.episodes.map((ep) => {
+                      const selected = ep.number === activeEpisode;
+                      const epDisplayDuration =
+                        liveEpisodeDurations[ep.number] ||
+                        (!isGenericDurationLabel(ep.duration) ? ep.duration : ep.duration);
+                      return (
+                        <button
+                          key={ep.number}
+                          type="button"
+                          onClick={() => {
+                            setActiveEpisode(ep.number);
+                            if (!canWatch) {
+                              setGateNotice('watch');
+                              onRequireSubscribe(item);
+                              return;
+                            }
+                            setIsPlaying(true);
+                            setPlayTrigger((n) => n + 1);
+                          }}
+                          className={`w-full min-h-[48px] text-left p-2.5 rounded-lg border transition-colors flex items-start justify-between gap-2.5 ${
+                            selected
+                              ? 'bg-[#1a2232] border-[#fb954d]/60'
+                              : 'bg-[#0c121b] border-[#1c2536] hover:border-[#2e3a52]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                              {!canWatch ? (
+                                <Lock className="w-3 h-3 text-[#fb954d] shrink-0" aria-hidden="true" />
+                              ) : selected ? (
+                                <Play className="w-3 h-3 text-[#fb954d] fill-current shrink-0" aria-hidden="true" />
+                              ) : null}
+                              <span className="truncate">
+                                {ep.number}. {ep.title}
+                              </span>
+                            </p>
+                            {ep.synopsis && (
+                              <p className="text-[11px] text-[#7c869a] mt-0.5 line-clamp-1">
+                                {ep.synopsis}
+                              </p>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-[#8e98ad] tabular-nums shrink-0">
+                            {epDisplayDuration}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Up Next Recommendations */}
+              {upNextItems.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-white">Up Next</h2>
+                    <span className="text-xs text-[#8e98ad] tabular-nums">
+                      {upNextItems.length} titles
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {upNextItems.map((nextItem) => {
+                      const nextDuration = getDisplayDuration(nextItem, resolvedDurations);
+                      const isNextLive = nextItem.type === 'live-tv';
+                      const isNextUnlocked =
+                        isNextLive ||
+                        nextItem.type === 'music' ||
+                        Boolean(
+                          user &&
+                            (hasFullCatalogPass ||
+                              hasActiveTimedPass ||
+                              unlockedMovies.includes(nextItem.id))
+                        );
+
+                      return (
+                        <button
+                          key={nextItem.id}
+                          type="button"
+                          onClick={() => {
+                            if (onSelectItem) {
+                              onSelectItem(nextItem);
+                            }
+                          }}
+                          className="w-full min-h-[48px] group text-left flex items-start gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-[#121926] transition-colors"
+                        >
+                          <div className="relative w-36 aspect-video rounded-lg overflow-hidden bg-[#0e151f] border border-white/10 shrink-0">
+                            <img
+                              src={nextItem.poster}
+                              alt={nextItem.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            {isNextLive ? (
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-red-600/95 text-[10px] font-bold uppercase text-white inline-flex items-center gap-1">
+                                <Tv className="w-2.5 h-2.5" />
+                                Live
+                              </span>
+                            ) : nextDuration ? (
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 text-[10px] font-medium text-white tabular-nums">
+                                {nextDuration}
+                              </span>
+                            ) : null}
+                            {!isNextUnlocked && (
+                              <span
+                                aria-label="Locked"
+                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#fb954d] flex items-center justify-center"
+                              >
+                                <Lock className="w-2.5 h-2.5" />
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1 py-0.5 space-y-1">
+                            <p className="text-xs font-semibold text-white line-clamp-2 group-hover:text-[#fb954d] transition-colors">
+                              {nextItem.title}
+                            </p>
+                            <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
+                              {nextItem.type === 'music'
+                                ? `${nextItem.artist || nextItem.cast[0] || 'Artist'} · ${nextItem.year}`
+                                : `${nextItem.year} · ${nextItem.genre}`}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </aside>
           )}
         </div>
       </div>

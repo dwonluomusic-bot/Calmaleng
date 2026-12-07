@@ -41,7 +41,7 @@ import {
 import { Header } from './components/Header';
 import { PosterGrid } from './components/PosterGrid';
 import { BottomNav, NavTab } from './components/BottomNav';
-import { DetailModal } from './components/DetailModal';
+import { DetailModal, type WatchDisplayMode } from './components/DetailModal';
 import { SubscribeModal, type AutoStartCheckoutDraft, type ConfirmedCustomPaymentReceipt } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -67,6 +67,7 @@ export default function App() {
   const [showWatchlistOnly, setShowWatchlistOnly] = useState(false);
 
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
+  const [watchMode, setWatchMode] = useState<WatchDisplayMode>('full');
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -487,16 +488,27 @@ export default function App() {
     );
   };
 
+  const handleOpenWatchItem = (item: CatalogItem) => {
+    setSelectedItem(item);
+    setWatchMode('full');
+  };
+
   const handleSelectTab = (tab: NavTab) => {
     if (tab === 'login') {
       setIsAuthOpen(true);
       return;
+    }
+    if (selectedItem && watchMode === 'full') {
+      setWatchMode('mini');
     }
     setShowWatchlistOnly(false);
     setActiveTab(tab);
   };
 
   const handleResetFilters = () => {
+    if (selectedItem && watchMode === 'full') {
+      setWatchMode('mini');
+    }
     setActiveTab('home');
     setSearchQuery('');
     setSelectedGenre('All');
@@ -666,7 +678,12 @@ export default function App() {
         }}
         onSubscribeClick={() => handleOpenSubscribe()}
         onLoginClick={() => setIsAuthOpen(true)}
-        onAdminClick={() => setIsAdminOpen(true)}
+        onAdminClick={() => {
+          if (selectedItem && watchMode === 'full') {
+            setWatchMode('mini');
+          }
+          setIsAdminOpen(true);
+        }}
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
@@ -685,7 +702,7 @@ export default function App() {
       <PosterGrid
         items={filteredItems}
         resolvedDurations={resolvedDurations}
-        onSelectItem={setSelectedItem}
+        onSelectItem={handleOpenWatchItem}
         onResetFilters={handleResetFilters}
         onUploadMusic={() => {
           setNowMs(Date.now());
@@ -705,6 +722,10 @@ export default function App() {
 
       <DetailModal
         item={activeSelectedItem}
+        catalogItems={catalogItems}
+        onSelectItem={handleOpenWatchItem}
+        watchMode={watchMode}
+        onWatchModeChange={setWatchMode}
         user={currentUser}
         isAdmin={isAdmin}
         hasFullCatalogPass={hasFullCatalogPass}
@@ -747,7 +768,10 @@ export default function App() {
         onRequireSubscribe={(movie, preferredPlan) =>
           handleOpenSubscribe(movie ?? activeSelectedItem, preferredPlan)
         }
-        onClose={() => setSelectedItem(null)}
+        onClose={() => {
+          setSelectedItem(null);
+          setWatchMode('full');
+        }}
       />
 
       <MusicUploadModal

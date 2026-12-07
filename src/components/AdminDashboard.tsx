@@ -59,6 +59,7 @@ import {
   PricingPlan,
   R2CredentialAdminStatus,
   R2Status,
+  sanitizeMediaUrl,
   sanitizePricingPlanId,
   saveR2AdminCredentials,
   StorageAssetRecord,
@@ -206,10 +207,6 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-const POSTER_PRESETS = Array.from({ length: 16 }, (_, i) =>
-  `/images/poster_${String(i + 1).padStart(2, '0')}.jpg`
-);
-
 export function AdminDashboard({
   adminUid,
   adminEmail,
@@ -336,10 +333,25 @@ export function AdminDashboard({
   const [formStreamUrl, setFormStreamUrl] = useState('');
   const [formDownloadUrl, setFormDownloadUrl] = useState('');
   const [formEpisodes, setFormEpisodes] = useState<Episode[]>([]);
+  const [posterLocalPreview, setPosterLocalPreview] = useState<string | null>(null);
+  const [posterPreviewError, setPosterPreviewError] = useState(false);
+  const [failedCatalogThumbs, setFailedCatalogThumbs] = useState<Record<string, boolean>>({});
   const [uploadStatus, setUploadStatus] = useState<{
     target: string;
     percent: number;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (posterLocalPreview) {
+        URL.revokeObjectURL(posterLocalPreview);
+      }
+    };
+  }, [posterLocalPreview]);
+
+  useEffect(() => {
+    setPosterPreviewError(false);
+  }, [formPoster, posterLocalPreview]);
 
   useEffect(() => {
     if (!isFormOpen || formType === 'live-tv') return;
@@ -451,10 +463,10 @@ export function AdminDashboard({
   }, []);
 
   useEffect(() => {
-    if (section === 'storage') {
+    if (section === 'storage' || isFormOpen) {
       void refreshStorageDiscovery();
     }
-  }, [section]);
+  }, [section, isFormOpen]);
 
   const mergedStorageAssets = useMemo(() => {
     const byKey = new Map<string, StorageAssetRecord>();
@@ -522,6 +534,8 @@ export function AdminDashboard({
     setFormStreamUrl('');
     setFormDownloadUrl('');
     setFormEpisodes([]);
+    setPosterLocalPreview(null);
+    setPosterPreviewError(false);
     setUploadStatus(null);
     setIsFormOpen(true);
   };
@@ -541,6 +555,8 @@ export function AdminDashboard({
     setFormStreamUrl(item.streamUrl ?? '');
     setFormDownloadUrl(item.downloadUrl ?? '');
     setFormEpisodes(item.episodes ? item.episodes.map((ep) => ({ ...ep })) : []);
+    setPosterLocalPreview(null);
+    setPosterPreviewError(false);
     setUploadStatus(null);
     setIsFormOpen(true);
   };
@@ -571,6 +587,11 @@ export function AdminDashboard({
       kind === 'video' || kind === 'audio'
         ? probeMediaDurationFromFile(file).catch(() => null)
         : Promise.resolve(null);
+
+    if (target === 'poster' && kind === 'image') {
+      setPosterLocalPreview(URL.createObjectURL(file));
+      setPosterPreviewError(false);
+    }
 
     setErrorBanner(null);
     setUploadStatus({ target, percent: 0 });
@@ -609,10 +630,16 @@ export function AdminDashboard({
         }
       }
       onSuccess(url);
-      if (section === 'storage') {
+      if (target === 'poster') {
+        setPosterLocalPreview(null);
+      }
+      if (section === 'storage' || isFormOpen) {
         void refreshStorageDiscovery();
       }
     } catch (err) {
+      if (target === 'poster') {
+        setPosterLocalPreview(null);
+      }
       const message = err instanceof Error ? err.message : 'File upload failed.';
       setErrorBanner(message);
     } finally {
@@ -659,6 +686,10 @@ export function AdminDashboard({
 
   const handleSaveCatalogForm = async (e: FormEvent) => {
     e.preventDefault();
+    if (uploadStatus) {
+      setErrorBanner('Please wait for the file upload to finish before saving.');
+      return;
+    }
     const isMusic = formType === 'music';
     if (!formTitle.trim()) {
       setErrorBanner('Title is required.');
@@ -666,6 +697,19 @@ export function AdminDashboard({
     }
     if (isMusic && !formArtist.trim()) {
       setErrorBanner('Artist name is required for music.');
+      return;
+    }
+    const trimmedPoster = formPoster.trim();
+    if (!trimmedPoster) {
+      setErrorBanner('Upload a poster image or paste a valid poster URL.');
+      return;
+    }
+    if (trimmedPoster.length > 500) {
+      setErrorBanner('Poster URL must be 500 characters or fewer (or upload the poster file directly).');
+      return;
+    }
+    if (!sanitizeMediaUrl(trimmedPoster)) {
+      setErrorBanner('Poster link must be a valid https:// URL or an uploaded poster file.');
       return;
     }
 
@@ -1378,15 +1422,28 @@ export function AdminDashboard({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#1c2536]">
-                      {filteredCatalog.map((item) => (
+                      {filteredCatalog.map((item) => {
+                        const thumbKey = `${item.id}:${item.poster}`;
+                        const isThumbFailed = !item.poster || Boolean(failedCatalogThumbs[thumbKey]);
+                        return (
                         <tr key={item.id} className="hover:bg-[#172030]/60">
                           <td className="py-2.5 px-4">
                             <div className="flex items-center gap-3">
-                              <img
-                                src={item.poster}
-                                alt={item.title}
-                                className="w-8 h-12 rounded object-cover bg-[#0f1622] shrink-0"
-                              />
+                              {isThumbFailed ? (
+                                <div className="w-8 h-12 rounded bg-[#0f1622] border border-[#222d40] flex items-center justify-center shrink-0">
+                                  <Film className="w-3.5 h-3.5 text-[#6d778a]" />
+                                </div>
+                              ) : (
+                                <img
+                                  src={item.poster}
+                                  alt={item.title}
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setFailedCatalogThumbs((prev) => ({ ...prev, [thumbKey]: true }))
+                                  }
+                                  className="w-8 h-12 rounded object-cover bg-[#0f1622] shrink-0"
+                                />
+                              )}
                               <div className="min-w-0">
                                 <p className="font-semibold text-white truncate max-w-[180px] sm:max-w-xs">
                                   {item.title}
@@ -1450,7 +1507,8 @@ export function AdminDashboard({
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                       {filteredCatalog.length === 0 && (
                         <tr>
                           <td colSpan={5} className="py-10 text-center text-[#7c869a]">
@@ -1738,6 +1796,7 @@ export function AdminDashboard({
                           <img
                             src={asset.url}
                             alt={asset.name}
+                            referrerPolicy="no-referrer"
                             className="w-11 h-14 rounded-lg object-cover bg-[#0d131d] border border-[#222d40] shrink-0"
                           />
                         ) : asset.kind === 'audio' ? (
@@ -3190,38 +3249,74 @@ export function AdminDashboard({
                   </label>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  {formPoster.trim() && (
+                  {(posterLocalPreview || (formPoster.trim() && !posterPreviewError)) && (
                     <img
-                      src={formPoster.trim()}
+                      src={posterLocalPreview || formPoster.trim()}
                       alt={formTitle || 'Poster preview'}
                       referrerPolicy="no-referrer"
-                      className="w-9 h-12 rounded-lg object-cover border border-[#2c3a54] bg-[#0e151f] shrink-0"
+                      onLoad={() => setPosterPreviewError(false)}
+                      onError={() => {
+                        if (!posterLocalPreview) {
+                          setPosterPreviewError(true);
+                        }
+                      }}
+                      className="w-10 h-14 rounded-lg object-cover border border-[#2c3a54] bg-[#0e151f] shrink-0"
                     />
                   )}
                   <input
                     type="text"
                     value={formPoster}
-                    onChange={(e) => setFormPoster(e.target.value)}
-                    placeholder="https://..."
+                    onChange={(e) => {
+                      setPosterLocalPreview(null);
+                      setFormPoster(e.target.value);
+                    }}
+                    placeholder="Upload a poster or paste https://..."
                     className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                   />
                 </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-                  {POSTER_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setFormPoster(preset)}
-                      className={`w-8 h-12 rounded overflow-hidden shrink-0 border-2 ${
-                        formPoster === preset
-                          ? 'border-[#fb954d]'
-                          : 'border-transparent opacity-65 hover:opacity-100'
-                      }`}
-                    >
-                      <img src={preset} alt="" className="w-full h-full object-cover" />
-                    </button>
-                  ))}
-                </div>
+                {posterPreviewError && !posterLocalPreview && formPoster.trim() && (
+                  <p className="text-[11px] text-[#fca5a5]">
+                    Poster preview could not load — upload a poster image or check the URL.
+                  </p>
+                )}
+                {formPoster.trim() === '/images/wanluo-movies-logo.png' && !posterLocalPreview && (
+                  <p className="text-[11px] text-[#fb954d]">
+                    Currently using the site logo — upload a real poster image above.
+                  </p>
+                )}
+                {mergedStorageAssets.some((asset) => asset.kind === 'image') && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-[#7c869a]">Uploaded posters in storage</p>
+                    <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+                      {mergedStorageAssets
+                        .filter((asset) => asset.kind === 'image')
+                        .slice(0, 16)
+                        .map((asset) => (
+                          <button
+                            key={asset.id}
+                            type="button"
+                            onClick={() => {
+                              setPosterLocalPreview(null);
+                              setFormPoster(asset.url);
+                            }}
+                            title={asset.name}
+                            className={`w-9 h-13 rounded overflow-hidden shrink-0 border-2 bg-[#0e151f] ${
+                              formPoster.trim() === asset.url
+                                ? 'border-[#fb954d]'
+                                : 'border-transparent opacity-75 hover:opacity-100'
+                            }`}
+                          >
+                            <img
+                              src={asset.url}
+                              alt={asset.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1f293b]">

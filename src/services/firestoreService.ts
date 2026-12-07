@@ -784,6 +784,13 @@ export async function upsertCatalogItem(
 
   const safeStreamUrl = sanitizeMediaUrl(item.streamUrl);
   const safeDownloadUrl = sanitizeMediaUrl(item.downloadUrl);
+  const safePoster = sanitizeMediaUrl(item.poster);
+  if (!safePoster) {
+    throw new Error('Upload a poster image or provide a valid poster URL.');
+  }
+  if (safePoster.length > 500) {
+    throw new Error('Poster URL must be 500 characters or fewer. Upload the poster file directly instead.');
+  }
 
   const payload: Record<string, unknown> = {
     title: isMusic ? item.title.trim().slice(0, 120) : item.title.trim().toUpperCase().slice(0, 120),
@@ -799,7 +806,7 @@ export async function upsertCatalogItem(
     genre: item.genre.trim().slice(0, 40),
     duration: item.duration.trim().slice(0, 40),
     rating: item.rating.trim().slice(0, 20),
-    poster: (sanitizeMediaUrl(item.poster) || '/images/wanluo-movies-logo.png').slice(0, 500),
+    poster: safePoster,
     cast: item.cast
       .map((c) => c.trim().slice(0, 80))
       .filter(Boolean)

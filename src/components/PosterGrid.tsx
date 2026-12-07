@@ -89,10 +89,26 @@ export function PosterGrid({
               <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
                 {homeSpotlightItems.slice(0, 8).map((item) => {
                   const durationText = getDisplayDuration(item, resolvedDurations);
+                  const imageKey = `${item.id}:${item.poster}`;
+                  const isStripFailed = !item.poster || Boolean(failedImages[imageKey]);
                   return (
                     <button key={item.id} type="button" onClick={() => onSelectItem(item)} className="group w-[132px] shrink-0 snap-start text-left sm:w-[160px]">
                       <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-panel">
-                        <img src={item.poster} alt={item.title} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                        {isStripFailed ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
+                            <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
+                            <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 uppercase">{item.title}</span>
+                          </div>
+                        ) : (
+                          <img
+                            src={item.poster}
+                            alt={item.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={() => setFailedImages((prev) => ({ ...prev, [imageKey]: true }))}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        )}
                         <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-brand-foreground">New</span>
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-2 pt-8">
                           <span className="text-[11px] font-semibold text-white tabular-nums">
@@ -126,7 +142,10 @@ export function PosterGrid({
                   </span>
                 </div>
                 <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
-                  {musicItems.slice(0, 12).map((song) => (
+                  {musicItems.slice(0, 12).map((song) => {
+                    const songImageKey = `${song.id}:${song.poster}`;
+                    const isSongFailed = !song.poster || Boolean(failedImages[songImageKey]);
+                    return (
                     <button
                       key={song.id}
                       type="button"
@@ -134,13 +153,21 @@ export function PosterGrid({
                       className="group w-[136px] shrink-0 snap-start text-left sm:w-[164px]"
                     >
                       <div className="relative aspect-square overflow-hidden rounded-xl bg-[#0c121b] border border-[#1f293b]">
-                        <img
-                          src={song.poster}
-                          alt={song.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                        />
+                        {isSongFailed ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
+                            <Music className="w-5 h-5 text-[#00e2a1] mb-1.5" aria-hidden="true" />
+                            <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2">{song.title}</span>
+                          </div>
+                        ) : (
+                          <img
+                            src={song.poster}
+                            alt={song.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={() => setFailedImages((prev) => ({ ...prev, [songImageKey]: true }))}
+                            className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
+                          />
+                        )}
                         <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#123027]/95 border border-[#00e2a1]/40 px-2 py-0.5 text-[10px] font-semibold text-[#00e2a1]">
                           Audio
                         </span>
@@ -152,7 +179,8 @@ export function PosterGrid({
                         {song.artist || song.cast[0] || 'Artist'} · {song.year}
                       </p>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </section>
@@ -192,7 +220,8 @@ export function PosterGrid({
 
       <div className="mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
         {gridItems.map((item) => {
-          const isFailed = Boolean(failedImages[item.id]);
+          const imageKey = `${item.id}:${item.poster}`;
+          const isFailed = !item.poster || Boolean(failedImages[imageKey]);
           const isMusic = item.type === 'music';
           const durationText = getDisplayDuration(item, resolvedDurations);
           return (
@@ -229,7 +258,7 @@ export function PosterGrid({
                     loading="lazy"
                     referrerPolicy="no-referrer"
                     onError={() =>
-                      setFailedImages((prev) => ({ ...prev, [item.id]: true }))
+                      setFailedImages((prev) => ({ ...prev, [imageKey]: true }))
                     }
                     className={`w-full h-full transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98] ${
                       isMusic ? 'object-contain bg-[#0c121b]' : 'object-cover'
