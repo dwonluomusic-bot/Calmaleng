@@ -23,7 +23,10 @@ import { getItemPartCode, getSafeVideoSynopsis, isVideoCatalogType } from '../ut
 import {
   formatMediaDuration,
   formatPlaybackClock,
+  isDirectAudioUrl,
   isGenericDurationLabel,
+  isGoogleDriveFileUrl,
+  isYouTubeVideoUrl,
   probeMediaDurationFromUrl,
 } from '../utils/mediaDuration';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -136,6 +139,20 @@ export function DetailModal({
 }: DetailModalProps) {
   const isLiveTv = item?.type === 'live-tv';
   const isMusic = item?.type === 'music';
+  const rawMusicUrl = isMusic
+    ? sanitizeMediaUrl(item?.streamUrl) || sanitizeMediaUrl(item?.downloadUrl)
+    : '';
+  const isMusicVideo = Boolean(
+    isMusic &&
+      rawMusicUrl &&
+      !isDirectAudioUrl(rawMusicUrl) &&
+      (isYouTubeVideoUrl(rawMusicUrl) ||
+        isDirectVideoFile(rawMusicUrl) ||
+        isHlsStream(rawMusicUrl) ||
+        isGoogleDriveFileUrl(rawMusicUrl) ||
+        item?.genre === 'Music Video')
+  );
+  const isAudioOnlyMusic = Boolean(isMusic && !isMusicVideo);
   const isVideoTitle = isVideoCatalogType(item?.type);
   const itemPartCode = getItemPartCode(item);
   const isMovieUnlocked = item ? unlockedMovies.includes(item.id) : false;
@@ -241,14 +258,13 @@ export function DetailModal({
   }, [item, isMini, onClose]);
 
   const currentEpForStream = item?.episodes?.find((ep) => ep.number === activeEpisode);
-  const rawAudioUrl = isMusic
-    ? sanitizeMediaUrl(item?.streamUrl) || sanitizeMediaUrl(item?.downloadUrl)
+  const driveAudioId = isAudioOnlyMusic ? getGoogleDriveFileId(rawMusicUrl) : null;
+  const resolvedAudioUrl = isAudioOnlyMusic
+    ? driveAudioId
+      ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveAudioId)}`
+      : rawMusicUrl
     : '';
-  const driveAudioId = isMusic ? getGoogleDriveFileId(rawAudioUrl) : null;
-  const resolvedAudioUrl = driveAudioId
-    ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveAudioId)}`
-    : rawAudioUrl;
-  const resolvedStreamUrl = isMusic
+  const resolvedStreamUrl = isAudioOnlyMusic
     ? ''
     : sanitizeMediaUrl(currentEpForStream?.streamUrl) ||
       sanitizeMediaUrl(item?.streamUrl) ||
@@ -258,9 +274,9 @@ export function DetailModal({
       (isDirectVideoFile(sanitizeMediaUrl(item?.downloadUrl))
         ? sanitizeMediaUrl(item?.downloadUrl)
         : '');
-  const hasHlsStream = Boolean(!isMusic && resolvedStreamUrl && isHlsStream(resolvedStreamUrl));
-  const hasDirectVideo = Boolean(!isMusic && resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl));
-  const hasExternalStream = Boolean(!isMusic && resolvedStreamUrl && !hasDirectVideo && !hasHlsStream);
+  const hasHlsStream = Boolean(!isAudioOnlyMusic && resolvedStreamUrl && isHlsStream(resolvedStreamUrl));
+  const hasDirectVideo = Boolean(!isAudioOnlyMusic && resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl));
+  const hasExternalStream = Boolean(!isAudioOnlyMusic && resolvedStreamUrl && !hasDirectVideo && !hasHlsStream);
   const needsLiveChannelResolution = Boolean(
     hasExternalStream && isYouTubeChannelLiveUrl(resolvedStreamUrl)
   );
@@ -268,7 +284,11 @@ export function DetailModal({
   // Probe real media duration even before playback starts or when locked
   useEffect(() => {
     if (!item || isLiveTv) return;
-    const targetUrl = isMusic ? resolvedAudioUrl : resolvedStreamUrl;
+    const targetUrl = isAudioOnlyMusic
+      ? resolvedAudioUrl
+      : isMusicVideo && isYouTubeVideoUrl(resolvedStreamUrl)
+      ? ''
+      : resolvedStreamUrl;
     if (!targetUrl) return;
     let active = true;
     void probeMediaDurationFromUrl(targetUrl).then((sec) => {
@@ -290,7 +310,7 @@ export function DetailModal({
     return () => {
       active = false;
     };
-  }, [item, isLiveTv, isMusic, resolvedAudioUrl, resolvedStreamUrl, currentEpForStream, onResolvedDuration]);
+  }, [item, isLiveTv, isAudioOnlyMusic, isMusicVideo, resolvedAudioUrl, resolvedStreamUrl, currentEpForStream, onResolvedDuration]);
 
   // Resolve YouTube channel /live URLs to the active broadcast embed URL
   useEffect(() => {
@@ -346,12 +366,18 @@ export function DetailModal({
     });
 
     const sorted = [...candidates].sort((a, b) => {
-      const aScore =
-        (a.type === item.type ? 2 : 0) +
-        (a.genre.toLowerCase() === item.genre.toLowerCase() ? 1 : 0);
-      const bScore =
-        (b.type === item.type ? 2 : 0) +
-        (b.genre.toLowerCase() === item.genre.toLowerCase() ? 1 : 0);
+      const aScore = isMusic
+        ? a.artist && item.artist && a.artist.toLowerCase() === item.artist.toLowerCase()
+          ? 3
+          : 1
+        : (a.type === item.type ? 2 : 0) +
+          (a.genre.toLowerCase() === item.genre.toLowerCase() ? 1 : 0);
+      const bScore = isMusic
+        ? b.artist && item.artist && b.artist.toLowerCase() === item.artist.toLowerCase()
+          ? 3
+          : 1
+        : (b.type === item.type ? 2 : 0) +
+          (b.genre.toLowerCase() === item.genre.toLowerCase() ? 1 : 0);
       return bScore - aScore;
     });
     return sorted.slice(0, 12);
@@ -456,8 +482,10 @@ export function DetailModal({
     (liveMediaDurationSec ? formatMediaDuration(liveMediaDurationSec) : '') ||
     getDisplayDuration(item, resolvedDurations);
 
+  const musicStreamSanitized = sanitizeMediaUrl(item.streamUrl);
   const resolvedDownloadUrl = isMusic
-    ? sanitizeMediaUrl(item.downloadUrl) || sanitizeMediaUrl(item.streamUrl)
+    ? sanitizeMediaUrl(item.downloadUrl) ||
+      (musicStreamSanitized && !isYouTubeVideoUrl(musicStreamSanitized) ? musicStreamSanitized : '')
     : sanitizeMediaUrl(currentEp?.downloadUrl) ||
       sanitizeMediaUrl(item.downloadUrl) ||
       (isDirectVideoFile(resolvedStreamUrl) ? resolvedStreamUrl : '');
@@ -468,7 +496,7 @@ export function DetailModal({
       onRequireSubscribe(item);
       return;
     }
-    if (isMusic && audioRef.current) {
+    if (isAudioOnlyMusic && audioRef.current) {
       if (audioRef.current.paused) {
         void audioRef.current.play().catch(() => undefined);
         setIsPlaying(true);
@@ -499,7 +527,7 @@ export function DetailModal({
       rawUrl.startsWith('/uploads/') ||
       rawUrl.startsWith('/api/media/r2/') ||
       rawUrl.startsWith('/audio/');
-    let downloadExt = isMusic ? '.mp3' : '';
+    let downloadExt = isMusicVideo ? '.mp4' : isMusic ? '.mp3' : '';
 
     if (rawUrl.startsWith('/uploads/')) {
       const filename = rawUrl.slice('/uploads/'.length);
@@ -640,7 +668,7 @@ export function DetailModal({
         className={
           isMini
             ? 'flex items-center relative'
-            : isTheater && !isMusic
+            : isTheater && !isAudioOnlyMusic
             ? 'w-full pb-12'
             : 'max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-5 pb-12'
         }
@@ -649,26 +677,26 @@ export function DetailModal({
           className={
             isMini
               ? 'flex items-center w-full'
-              : isTheater && !isMusic
+              : isTheater && !isAudioOnlyMusic
               ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
               : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
           }
         >
-          {/* SLOT 1: Single Mounted Media Stage (Video / Theater / Mini Thumbnail OR Music Stage) */}
+          {/* SLOT 1: Single Mounted Media Stage (Video / Theater / Mini Thumbnail OR Audio Music Stage) */}
           <div
             className={
               isMini
-                ? isMusic
+                ? isAudioOnlyMusic
                   ? 'w-16 h-14 shrink-0 bg-[#0d131d] relative overflow-hidden cursor-pointer'
                   : 'w-28 aspect-video shrink-0 bg-black relative overflow-hidden'
-                : isMusic
+                : isAudioOnlyMusic
                 ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#0d131d] overflow-hidden border border-[#20293a]'
                 : isTheater
                 ? 'lg:col-span-2 w-full bg-black border-b border-white/10'
                 : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-xl overflow-hidden border-b sm:border border-white/10'
             }
           >
-            {isMusic ? (
+            {isAudioOnlyMusic ? (
               isMini ? (
                 <button
                   type="button"
@@ -773,8 +801,8 @@ export function DetailModal({
               </div>
             )}
 
-            {/* Keep <audio> mounted for Music across Full & Mini modes */}
-            {isMusic && resolvedAudioUrl && (
+            {/* Keep <audio> mounted for Audio-Only Music across Full & Mini modes */}
+            {isAudioOnlyMusic && resolvedAudioUrl && (
               <div className={isMini ? 'hidden' : 'relative z-10 px-5 sm:px-6 pb-5'}>
                 <div className="rounded-xl bg-[#0b1018]/90 border border-[#242e42] p-3">
                   {driveAudioId && useDriveAudioFallback ? (
@@ -849,6 +877,8 @@ export function DetailModal({
                     ? 'Live TV'
                     : miniProgress.duration > 0
                     ? `${formatPlaybackClock(miniProgress.currentTime)} / ${formatPlaybackClock(miniProgress.duration)}`
+                    : isMusic
+                    ? item.artist || item.cast[0] || 'Music Video'
                     : item.genre}
                 </p>
               </button>
@@ -900,12 +930,12 @@ export function DetailModal({
           {!isMini && (
             <div
               className={
-                isTheater && !isMusic
+                isTheater && !isAudioOnlyMusic
                   ? 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4 px-3 sm:px-6 lg:pr-0 lg:pl-6 max-w-4xl lg:max-w-none w-full'
                   : 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4'
               }
             >
-              {!isMusic && (
+              {!isAudioOnlyMusic && (
                 <div className="space-y-1.5">
                   {isVideoTitle ? (
                     item.type === 'series' && currentEp ? (
@@ -936,13 +966,25 @@ export function DetailModal({
                     </h1>
                   )}
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[#9aa5ba] tabular-nums">
+                    {isMusic && (
+                      <>
+                        <span className="font-semibold text-white">
+                          {item.artist || item.cast[0] || 'Artist'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
                     <span>{item.year}</span>
                     <span aria-hidden="true">·</span>
                     <span className="capitalize">
-                      {item.type === 'live-tv' ? 'Live TV' : item.type}
+                      {item.type === 'live-tv' ? 'Live TV' : isMusicVideo ? 'Music Video' : item.type}
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{item.genre}</span>
+                    {!isMusic && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.genre}</span>
+                      </>
+                    )}
                     {displayDuration ? (
                       <>
                         <span aria-hidden="true">·</span>
@@ -973,7 +1015,7 @@ export function DetailModal({
                     className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
                       canWatch
                         ? isMusic
-                          ? 'bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d]'
+                          ? 'bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-white'
                           : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
                         : 'bg-[#171f2e] border border-[#2c364a] text-[#cfd6e3] hover:border-[#fb954d]/60 hover:text-white'
                     }`}
@@ -986,10 +1028,14 @@ export function DetailModal({
                       <Play className="w-3.5 h-3.5 fill-current" />
                     )}
                     <span>
-                      {isMusic
+                      {isAudioOnlyMusic
                         ? isPlaying
                           ? 'Pause Song'
                           : 'Listen Free'
+                        : isMusicVideo
+                        ? isPlaying
+                          ? 'Pause Video'
+                          : 'Watch Video'
                         : !canWatch
                         ? 'Unlock to Watch'
                         : isPlaying
@@ -1003,11 +1049,11 @@ export function DetailModal({
                   </button>
                 )}
 
-                {item.type !== 'live-tv' && (
+                {item.type !== 'live-tv' && (!isMusic || Boolean(resolvedDownloadUrl)) && (
                   <button
                     type="button"
                     onClick={handleDownloadAttempt}
-                    disabled={downloadPct !== null || (isMusic && !resolvedDownloadUrl)}
+                    disabled={downloadPct !== null}
                     className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                       !canDownload
                         ? 'bg-[#121926] border-[#263147] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
@@ -1159,7 +1205,7 @@ export function DetailModal({
           {!isMini && (
             <aside
               className={
-                isTheater && !isMusic
+                isTheater && !isAudioOnlyMusic
                   ? 'lg:col-start-2 lg:row-start-2 space-y-5 px-3 sm:px-6 lg:pl-0 lg:pr-6'
                   : 'lg:col-start-2 lg:row-start-1 lg:row-span-2 space-y-5'
               }

@@ -84,6 +84,7 @@ const GENERIC_DURATION_LABELS = new Set([
   '1h 30m',
   '45m',
   'audio',
+  'music video',
   'movie',
   'full movie',
   'series',

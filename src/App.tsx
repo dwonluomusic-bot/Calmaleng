@@ -546,6 +546,7 @@ export default function App() {
     return catalogItems.filter((item) => {
       if (showWatchlistOnly && !watchlist.includes(item.id)) return false;
       if (activeTab !== 'live-tv' && !showWatchlistOnly && item.type === 'live-tv') return false;
+      if (activeTab !== 'music' && !showWatchlistOnly && item.type === 'music') return false;
       if (activeTab === 'movies' && item.type !== 'movie') return false;
       if (activeTab === 'series' && item.type !== 'series') return false;
       if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
@@ -555,8 +556,9 @@ export default function App() {
         const matchTitle = item.title.toLowerCase().includes(q);
         const matchArtist = Boolean(item.artist && item.artist.toLowerCase().includes(q));
         const matchGenre = item.genre.toLowerCase().includes(q);
+        const matchYear = String(item.year).includes(q);
         const matchCast = item.cast.some((c) => c.toLowerCase().includes(q));
-        if (!matchTitle && !matchArtist && !matchGenre && !matchCast) return false;
+        if (!matchTitle && !matchArtist && !matchGenre && !matchYear && !matchCast) return false;
       }
       return true;
     });
@@ -568,7 +570,7 @@ export default function App() {
     else if (activeTab === 'movies') parts.push(siteAppearance.navigationLabels.movies || 'Movies');
     else if (activeTab === 'series') parts.push(siteAppearance.navigationLabels.series || 'Series');
     else if (activeTab === 'live-tv') parts.push(siteAppearance.navigationLabels.liveTv || 'Live TV');
-    else if (activeTab === 'music') parts.push(siteAppearance.navigationLabels.music || 'Music');
+    else if (activeTab === 'music') parts.push(siteAppearance.navigationLabels.music || 'Music Video');
     if (selectedGenre !== 'All') parts.push(selectedGenre);
     if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
     if (parts.length === 0) return undefined;
@@ -737,6 +739,8 @@ export default function App() {
         isMusicTab={activeTab === 'music'}
         isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
         activeLabel={activeLabel}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
         isSplashAdOpen={showSplashAd}
       />
 

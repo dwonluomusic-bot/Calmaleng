@@ -5,6 +5,7 @@ import {
   getCachedMediaDuration,
   isGenericDurationLabel,
   isProbeableMediaUrl,
+  isYouTubeVideoUrl,
   probeMediaDurationFromUrl,
   setCachedMediaDuration,
 } from '../utils/mediaDuration';
@@ -12,6 +13,7 @@ import {
 function getItemProbeUrl(item: CatalogItem): string {
   if (item.type === 'live-tv') return '';
   const direct = (item.streamUrl || '').trim();
+  if (item.type === 'music' && direct && isYouTubeVideoUrl(direct)) return '';
   if (direct && isProbeableMediaUrl(direct)) return direct;
   const dl = (item.downloadUrl || '').trim();
   if (dl && isProbeableMediaUrl(dl)) return dl;
