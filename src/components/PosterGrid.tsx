@@ -89,12 +89,12 @@ export function PosterGrid({
                   const durationText = getDisplayDuration(item, resolvedDurations);
                   return (
                     <button key={item.id} type="button" onClick={() => onSelectItem(item)} className="group w-[132px] shrink-0 snap-start text-left sm:w-[160px]">
-                      <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-panel">
+                      <div className="relative overflow-hidden rounded-xl bg-panel">
                         <ResilientPosterImage
                           src={item.poster}
                           alt={item.title}
                           loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          className="w-full h-auto object-cover transition-transform duration-300 group-hover:scale-105"
                           fallback={
                             <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
                               <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
@@ -218,17 +218,13 @@ export function PosterGrid({
               className="group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] rounded-lg"
             >
               <div
-                className={`relative w-full overflow-hidden rounded-lg bg-[#161e2c] ${
-                  isMusic ? 'aspect-square border border-[#1f293b]' : 'aspect-[2/3]'
-                }`}
+                className="relative w-full overflow-hidden rounded-lg bg-[#161e2c]"
               >
                 <ResilientPosterImage
                   src={item.poster}
                   alt={item.title}
                   loading="lazy"
-                  className={`w-full h-full transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98] ${
-                    isMusic ? 'object-contain bg-[#0c121b]' : 'object-cover'
-                  }`}
+                  className="w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]"
                   fallback={
                     <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
                       {isMusic ? (
