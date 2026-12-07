@@ -247,19 +247,36 @@ export function sanitizeMediaUrl(raw?: string | null): string {
   return '';
 }
 
+export function isGoogleDriveFolderUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'drive.google.com' && !host.endsWith('.drive.google.com')) return false;
+    return /\/folders?\//i.test(parsed.pathname) || parsed.pathname.toLowerCase() === '/folderview';
+  } catch {
+    return false;
+  }
+}
+
 export function extractGoogleDriveFileId(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  if (!trimmed) return null;
+  if (!trimmed || isGoogleDriveFolderUrl(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
     let candidate: string | null = null;
-    if (host === 'drive.google.com' || host.endsWith('.drive.google.com') || host === 'drive.usercontent.google.com') {
-      const fileMatch = /\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+    if (
+      host === 'drive.google.com' ||
+      host.endsWith('.drive.google.com') ||
+      host === 'docs.google.com' ||
+      host === 'drive.usercontent.google.com'
+    ) {
+      const fileMatch = /\/file\/(?:[^/]+\/)*d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
       candidate = fileMatch?.[1] || parsed.searchParams.get('id');
     } else if (/^lh\d+\.googleusercontent\.com$/i.test(host)) {
-      const lhMatch = /^\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+      const lhMatch = /^\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
       candidate = lhMatch?.[1] || null;
     }
     if (candidate && /^[a-zA-Z0-9_-]{10,120}$/.test(candidate)) {

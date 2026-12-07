@@ -56,6 +56,7 @@ import {
   fetchServerStorageFiles,
   getPosterProxyUrl,
   isExternalHttpUrl,
+  isGoogleDriveFolderUrl,
   listFirebaseStorageObjects,
   normalizeGoogleDrivePosterUrl,
   PlanAccessType,
@@ -342,6 +343,7 @@ export function AdminDashboard({
   const [posterInputMode, setPosterInputMode] = useState<'url' | 'upload'>('url');
   const [posterLocalPreview, setPosterLocalPreview] = useState<string | null>(null);
   const [posterPreviewError, setPosterPreviewError] = useState(false);
+  const [posterPreviewErrorMessage, setPosterPreviewErrorMessage] = useState<string | null>(null);
   const [posterUseProxy, setPosterUseProxy] = useState(false);
   const [posterResolving, setPosterResolving] = useState(false);
   const [posterResolveNotice, setPosterResolveNotice] = useState<string | null>(null);
@@ -360,11 +362,6 @@ export function AdminDashboard({
       }
     };
   }, [posterLocalPreview]);
-
-  useEffect(() => {
-    setPosterPreviewError(false);
-    setPosterUseProxy(false);
-  }, [formPoster, posterLocalPreview]);
 
   useEffect(() => {
     if (!isFormOpen || formType === 'live-tv') return;
@@ -550,6 +547,7 @@ export function AdminDashboard({
     setPosterInputMode('url');
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
+    setPosterPreviewErrorMessage(null);
     setPosterUseProxy(false);
     setPosterResolving(false);
     setPosterResolveNotice(null);
@@ -579,6 +577,7 @@ export function AdminDashboard({
     );
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
+    setPosterPreviewErrorMessage(null);
     setPosterUseProxy(false);
     setPosterResolving(false);
     setPosterResolveNotice(null);
@@ -659,6 +658,8 @@ export function AdminDashboard({
       onSuccess(url);
       if (target === 'poster') {
         setPosterPreviewError(false);
+        setPosterPreviewErrorMessage(null);
+        setPosterUseProxy(false);
         setPosterLocalPreview(null);
       }
       if (section === 'storage' || isFormOpen) {
@@ -3300,10 +3301,18 @@ export function AdminDashboard({
                         referrerPolicy="no-referrer"
                         onLoad={() => {
                           setPosterPreviewError(false);
+                          setPosterPreviewErrorMessage(null);
                           setPosterResolving(false);
                         }}
                         onError={() => {
                           if (posterLocalPreview) return;
+                          if (isGoogleDriveFolderUrl(trimmedPoster)) {
+                            setPosterPreviewErrorMessage(
+                              'This is a Google Drive folder link. Open the poster image file itself, set sharing to "Anyone with the link", and copy the file link.'
+                            );
+                            setPosterPreviewError(true);
+                            return;
+                          }
                           if (isExternalHttpUrl(trimmedPoster) && !posterUseProxy) {
                             let isValidExternalHost = false;
                             try {
@@ -3327,20 +3336,30 @@ export function AdminDashboard({
                                     resolved.posterUrl !== trimmedPoster
                                   ) {
                                     setFormPoster(resolved.posterUrl);
-                                    setPosterResolveNotice(
-                                      resolved.posterUrl.length > 500
-                                        ? 'Extracted poster URL exceeds 500 chars — previewing, or upload the image directly.'
-                                        : resolved.pageTitle
-                                        ? `Extracted poster from "${resolved.pageTitle}"`
-                                        : 'Extracted poster image from webpage.'
-                                    );
+                                    if (resolved.posterUrl === normalizedPoster) {
+                                      setPosterUseProxy(true);
+                                      setPosterResolveNotice('Preview loaded through media proxy.');
+                                    } else {
+                                      setPosterUseProxy(false);
+                                      setPosterResolveNotice(
+                                        resolved.posterUrl.length > 500
+                                          ? 'Extracted poster URL exceeds 500 chars — previewing, or upload the image directly.'
+                                          : resolved.pageTitle
+                                          ? `Extracted poster from "${resolved.pageTitle}"`
+                                          : 'Extracted poster image from webpage.'
+                                      );
+                                    }
                                     return;
                                   }
                                   setPosterUseProxy(true);
                                   setPosterResolveNotice('Preview loaded through media proxy.');
                                 })
-                                .catch(() => {
+                                .catch((err) => {
                                   if (latestPosterInputRef.current !== trimmedPoster) return;
+                                  const msg = err instanceof Error ? err.message : '';
+                                  if (msg && !/log in|admin|authentication/i.test(msg)) {
+                                    setPosterPreviewErrorMessage(msg);
+                                  }
                                   setPosterUseProxy(true);
                                 })
                                 .finally(() => {
@@ -3354,6 +3373,17 @@ export function AdminDashboard({
                             return;
                           }
                           setPosterPreviewError(true);
+                          if (!posterPreviewErrorMessage && activePreviewSrc.startsWith('/api/media/poster-proxy')) {
+                            void fetch(activePreviewSrc)
+                              .then(async (res) => {
+                                if (res.ok) return;
+                                const payload = (await res.json().catch(() => ({}))) as { error?: string };
+                                if (payload.error && latestPosterInputRef.current === trimmedPoster) {
+                                  setPosterPreviewErrorMessage(payload.error);
+                                }
+                              })
+                              .catch(() => undefined);
+                          }
                         }}
                         className="w-10 h-14 rounded-lg object-cover border border-[#2c3a54] bg-[#0e151f] shrink-0"
                       />
@@ -3368,6 +3398,7 @@ export function AdminDashboard({
                         setPosterLocalPreview(null);
                         setPosterResolveNotice(null);
                         setPosterPreviewError(false);
+                        setPosterPreviewErrorMessage(null);
                         setPosterUseProxy(false);
                         setFormPoster(e.target.value);
                       }}
@@ -3410,7 +3441,8 @@ export function AdminDashboard({
                 )}
                 {posterPreviewError && !posterLocalPreview && !posterResolving && formPoster.trim() && (
                   <p className="text-[11px] text-[#fca5a5]">
-                    Poster preview could not load — upload a poster image or check the URL.
+                    {posterPreviewErrorMessage ||
+                      'Poster preview could not load — upload a poster image or check the URL.'}
                   </p>
                 )}
                 {formPoster.trim() === '/images/wanluo-movies-logo.png' && !posterLocalPreview && (
@@ -3433,6 +3465,7 @@ export function AdminDashboard({
                               setPosterLocalPreview(null);
                               setPosterResolveNotice(null);
                               setPosterPreviewError(false);
+                              setPosterPreviewErrorMessage(null);
                               setPosterUseProxy(false);
                               setFormPoster(asset.url);
                             }}

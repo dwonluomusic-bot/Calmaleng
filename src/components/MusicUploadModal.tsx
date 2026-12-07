@@ -14,6 +14,8 @@ import {
   createMusicCatalogItem,
   getPosterProxyUrl,
   isExternalHttpUrl,
+  isGoogleDriveFolderUrl,
+  normalizeGoogleDrivePosterUrl,
   resolvePosterFromUrl,
   sanitizeMediaUrl,
   sanitizePosterUrl,
@@ -56,6 +58,7 @@ export function MusicUploadModal({
   const [artworkLocalPreview, setArtworkLocalPreview] = useState<string | null>(null);
   const [artworkUseProxy, setArtworkUseProxy] = useState(false);
   const [artworkPreviewError, setArtworkPreviewError] = useState(false);
+  const [artworkPreviewErrorMessage, setArtworkPreviewErrorMessage] = useState<string | null>(null);
   const [artworkResolving, setArtworkResolving] = useState(false);
   const attemptedArtworkResolveRef = useRef<Set<string>>(new Set());
   const latestArtworkInputRef = useRef<string>('');
@@ -76,17 +79,13 @@ export function MusicUploadModal({
   }, [artworkLocalPreview]);
 
   useEffect(() => {
-    setArtworkPreviewError(false);
-    setArtworkUseProxy(false);
-  }, [artworkUrl, artworkLocalPreview]);
-
-  useEffect(() => {
     if (!isOpen) {
       setError('');
       setUploadProgress(null);
       setIsSubmitting(false);
       setArtworkLocalPreview(null);
       setArtworkPreviewError(false);
+      setArtworkPreviewErrorMessage(null);
       setArtworkUseProxy(false);
       setArtworkResolving(false);
     }
@@ -220,7 +219,8 @@ export function MusicUploadModal({
     }
   };
 
-  const normalizedArtworkUrl = sanitizePosterUrl(artworkUrl) || sanitizeMediaUrl(artworkUrl);
+  const normalizedArtworkUrl =
+    normalizeGoogleDrivePosterUrl(artworkUrl) || sanitizeMediaUrl(artworkUrl);
   const previewArtwork =
     artworkLocalPreview ||
     (artworkUseProxy && isExternalHttpUrl(normalizedArtworkUrl)
@@ -470,11 +470,19 @@ export function MusicUploadModal({
                       referrerPolicy="no-referrer"
                       onLoad={() => {
                         setArtworkPreviewError(false);
+                        setArtworkPreviewErrorMessage(null);
                         setArtworkResolving(false);
                       }}
                       onError={() => {
                         if (artworkLocalPreview) return;
                         const trimmedArt = artworkUrl.trim();
+                        if (isGoogleDriveFolderUrl(trimmedArt)) {
+                          setArtworkPreviewErrorMessage(
+                            'This is a Google Drive folder link. Open the image file itself, set sharing to "Anyone with the link", and copy the file link.'
+                          );
+                          setArtworkPreviewError(true);
+                          return;
+                        }
                         if (isExternalHttpUrl(trimmedArt) && !artworkUseProxy) {
                           let isValidExternalHost = false;
                           try {
@@ -498,12 +506,17 @@ export function MusicUploadModal({
                                   resolved.posterUrl !== trimmedArt
                                 ) {
                                   setArtworkUrl(resolved.posterUrl);
+                                  setArtworkUseProxy(resolved.posterUrl === normalizedArtworkUrl);
                                   return;
                                 }
                                 setArtworkUseProxy(true);
                               })
-                              .catch(() => {
+                              .catch((err) => {
                                 if (latestArtworkInputRef.current !== trimmedArt) return;
+                                const msg = err instanceof Error ? err.message : '';
+                                if (msg && !/log in|admin|authentication/i.test(msg)) {
+                                  setArtworkPreviewErrorMessage(msg);
+                                }
                                 setArtworkUseProxy(true);
                               })
                               .finally(() => {
@@ -517,6 +530,17 @@ export function MusicUploadModal({
                           return;
                         }
                         setArtworkPreviewError(true);
+                        if (!artworkPreviewErrorMessage && previewArtwork.startsWith('/api/media/poster-proxy')) {
+                          void fetch(previewArtwork)
+                            .then(async (res) => {
+                              if (res.ok) return;
+                              const payload = (await res.json().catch(() => ({}))) as { error?: string };
+                              if (payload.error && latestArtworkInputRef.current === trimmedArt) {
+                                setArtworkPreviewErrorMessage(payload.error);
+                              }
+                            })
+                            .catch(() => undefined);
+                        }
                       }}
                       className="w-12 h-12 rounded-lg object-cover border border-[#2a364d] shrink-0 bg-[#0b1018]"
                     />
@@ -555,10 +579,11 @@ export function MusicUploadModal({
                         onChange={(e) => {
                           setArtworkLocalPreview(null);
                           setArtworkPreviewError(false);
+                          setArtworkPreviewErrorMessage(null);
                           setArtworkUseProxy(false);
                           setArtworkUrl(e.target.value);
                         }}
-                        placeholder="https://.../cover.jpg or webpage link"
+                        placeholder="https://.../cover.jpg, Google Drive link, or webpage link"
                         className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#00e2a1]"
                       />
                     )}
@@ -566,6 +591,12 @@ export function MusicUploadModal({
                 </div>
                 {artworkResolving && (
                   <p className="text-[11px] text-[#8e98ad]">Resolving artwork preview…</p>
+                )}
+                {artworkPreviewError && !artworkLocalPreview && !artworkResolving && artworkUrl.trim() && (
+                  <p className="text-[11px] text-[#fca5a5]">
+                    {artworkPreviewErrorMessage ||
+                      'Artwork preview could not load — upload an image or check the URL.'}
+                  </p>
                 )}
               </div>
 

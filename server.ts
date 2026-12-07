@@ -437,8 +437,12 @@ async function fetchExternalSafe(
   }
 ): Promise<{ status: number; ok: boolean; contentType: string; finalUrl: string; buffer: Buffer }> {
   let currentUrl = rawUrl.trim();
+  const cookieJar = new Map<string, string>();
   for (let hop = 0; hop < 6; hop += 1) {
     const validatedUrl = await assertPublicExternalUrl(currentUrl);
+    const cookieHeader = Array.from(cookieJar.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join('; ');
     const upstream = await fetch(validatedUrl.toString(), {
       method: 'GET',
       redirect: 'manual',
@@ -447,9 +451,22 @@ async function fetchExternalSafe(
         'Accept-Language': 'en-US,en;q=0.9',
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
       },
       signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
     });
+
+    const setCookies =
+      typeof upstream.headers.getSetCookie === 'function'
+        ? upstream.headers.getSetCookie()
+        : [];
+    for (const rawCookie of setCookies) {
+      const pair = rawCookie.split(';')[0]?.trim();
+      const eqIdx = pair ? pair.indexOf('=') : -1;
+      if (pair && eqIdx > 0) {
+        cookieJar.set(pair.slice(0, eqIdx).trim(), pair.slice(eqIdx + 1).trim());
+      }
+    }
 
     if (upstream.status >= 300 && upstream.status < 400) {
       const location = upstream.headers.get('location');
@@ -554,18 +571,34 @@ function detectImageContentType(buffer: Buffer, headerMime: string): string | nu
   return null;
 }
 
+function isGoogleDriveFolderUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'drive.google.com' && !host.endsWith('.drive.google.com')) return false;
+    return /\/folders?\//i.test(parsed.pathname) || parsed.pathname.toLowerCase() === '/folderview';
+  } catch {
+    return false;
+  }
+}
+
 function extractGoogleDriveFileId(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
-  if (!trimmed) return null;
+  if (!trimmed || isGoogleDriveFolderUrl(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
     let candidate: string | null = null;
-    if (host === 'drive.google.com' || host.endsWith('.drive.google.com') || host === 'drive.usercontent.google.com') {
-      const fileMatch = /\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+    if (
+      host === 'drive.google.com' ||
+      host.endsWith('.drive.google.com') ||
+      host === 'docs.google.com' ||
+      host === 'drive.usercontent.google.com'
+    ) {
+      const fileMatch = /\/file\/(?:[^/]+\/)*d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
       candidate = fileMatch?.[1] || parsed.searchParams.get('id');
     } else if (/^lh\d+\.googleusercontent\.com$/i.test(host)) {
-      const lhMatch = /^\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+      const lhMatch = /^\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
       candidate = lhMatch?.[1] || null;
     }
     if (candidate && /^[a-zA-Z0-9_-]{10,120}$/.test(candidate)) {
@@ -581,17 +614,20 @@ function getGoogleDrivePosterCandidates(fileId: string): string[] {
   const encoded = encodeURIComponent(fileId);
   return [
     `https://drive.google.com/thumbnail?id=${encoded}&sz=w1600`,
+    `https://drive.google.com/thumbnail?id=${encoded}&sz=w1000`,
     `https://lh3.googleusercontent.com/d/${encoded}=w1600`,
-    `https://drive.usercontent.google.com/download?id=${encoded}&export=view`,
-    `https://drive.google.com/uc?export=view&id=${encoded}`,
+    `https://drive.usercontent.google.com/download?id=${encoded}&export=view&confirm=t`,
+    `https://drive.google.com/uc?export=view&id=${encoded}&confirm=t`,
   ];
 }
 
 async function fetchGoogleDriveImage(
   fileId: string,
-  timeoutMs = 9000
+  timeoutMs = 5500
 ): Promise<{ buffer: Buffer; detectedMime: string; finalUrl: string; canonicalUrl: string }> {
   const candidates = getGoogleDrivePosterCandidates(fileId);
+  let sawLoginWall = false;
+
   for (const candidateUrl of candidates) {
     try {
       const fetched = await fetchExternalSafe(candidateUrl, {
@@ -599,6 +635,10 @@ async function fetchGoogleDriveImage(
         maxBytes: MAX_IMAGE_BYTES,
         timeoutMs,
       });
+      if (fetched.finalUrl.includes('accounts.google.com')) {
+        sawLoginWall = true;
+        break;
+      }
       if (!fetched.ok) continue;
       const detectedMime = detectImageContentType(fetched.buffer, fetched.contentType);
       if (detectedMime) {
@@ -613,8 +653,58 @@ async function fetchGoogleDriveImage(
       // Try next Google Drive image endpoint
     }
   }
+
+  if (!sawLoginWall) {
+    try {
+      const viewPage = await fetchExternalSafe(
+        `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`,
+        {
+          accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+          maxBytes: 512 * 1024,
+          timeoutMs,
+          allowTruncateHtml: true,
+        }
+      );
+      if (viewPage.finalUrl.includes('accounts.google.com')) {
+        sawLoginWall = true;
+      } else if (viewPage.ok) {
+        const html = viewPage.buffer.toString('utf8');
+        const extracted = extractPosterFromHtml(html, viewPage.finalUrl);
+        if (
+          extracted.posterUrl &&
+          !extracted.posterUrl.includes('ssl.gstatic.com/docs/doclist/images/') &&
+          !extracted.posterUrl.includes('drive_2020q4')
+        ) {
+          const imgFetched = await fetchExternalSafe(extracted.posterUrl, {
+            accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+            maxBytes: MAX_IMAGE_BYTES,
+            timeoutMs,
+          });
+          if (imgFetched.ok) {
+            const detectedMime = detectImageContentType(imgFetched.buffer, imgFetched.contentType);
+            if (detectedMime) {
+              return {
+                buffer: imgFetched.buffer,
+                detectedMime,
+                finalUrl: imgFetched.finalUrl,
+                canonicalUrl: candidates[0],
+              };
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall through to descriptive error
+    }
+  }
+
+  if (sawLoginWall) {
+    throw new Error(
+      'This Google Drive file is private. In Google Drive, click Share and set General access to "Anyone with the link".'
+    );
+  }
   throw new Error(
-    'Google Drive image could not be loaded. Make sure the file is an image shared with "Anyone with the link".'
+    'Google Drive image could not be loaded. Make sure the file is an image (JPG/PNG/WebP) shared with "Anyone with the link".'
   );
 }
 
@@ -2412,9 +2502,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
 
     try {
+      if (isGoogleDriveFolderUrl(rawUrl)) {
+        res.status(400).json({
+          error:
+            'This is a Google Drive folder link. Open the poster image file itself, set sharing to "Anyone with the link", and copy the file link.',
+        });
+        return;
+      }
+
       const driveFileId = extractGoogleDriveFileId(rawUrl);
       if (driveFileId) {
-        const driveImage = await fetchGoogleDriveImage(driveFileId, 9000);
+        const driveImage = await fetchGoogleDriveImage(driveFileId, 5500);
         res.setHeader('Content-Type', driveImage.detectedMime);
         res.setHeader('Content-Length', String(driveImage.buffer.length));
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -5434,9 +5532,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
+      if (isGoogleDriveFolderUrl(rawUrl)) {
+        res.status(400).json({
+          error:
+            'This is a Google Drive folder link. Open the poster image file itself, set sharing to "Anyone with the link", and copy the file link.',
+        });
+        return;
+      }
+
       const driveFileId = extractGoogleDriveFileId(rawUrl);
       if (driveFileId) {
-        const driveImage = await fetchGoogleDriveImage(driveFileId, 9000);
+        const driveImage = await fetchGoogleDriveImage(driveFileId, 5500);
         res.json({
           posterUrl: driveImage.canonicalUrl,
           sourceType: 'webpage',
