@@ -932,40 +932,47 @@ export function DetailModal({
 
               {/* Single-Line Actions Row */}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePlayAttempt}
-                  className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
-                    canWatch
-                      ? isMusic
-                        ? 'bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d]'
-                        : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
-                      : 'bg-[#171f2e] border border-[#2c364a] text-[#cfd6e3] hover:border-[#fb954d]/60 hover:text-white'
-                  }`}
-                >
-                  {!canWatch ? (
-                    <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
-                  ) : isPlaying ? (
-                    <Pause className="w-3.5 h-3.5 fill-current" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                  )}
-                  <span>
-                    {isMusic
-                      ? isPlaying
-                        ? 'Pause Song'
-                        : 'Listen Free'
-                      : !canWatch
-                      ? 'Unlock to Watch'
-                      : isPlaying
-                      ? 'Pause'
-                      : item.type === 'series'
-                      ? `Watch Ep ${activeEpisode}`
-                      : item.type === 'live-tv'
-                      ? 'Watch Live'
-                      : 'Play Movie'}
+                {isLiveTv && !resolvedStreamUrl ? (
+                  <span className="min-h-[44px] px-4 rounded-full bg-[#171f2e] border border-[#2c364a] text-[#d4dce8] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                    <Tv className="w-3.5 h-3.5 text-[#fb954d]" aria-hidden="true" />
+                    <span>DStv Channel Guide</span>
                   </span>
-                </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handlePlayAttempt}
+                    className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
+                      canWatch
+                        ? isMusic
+                          ? 'bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d]'
+                          : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
+                        : 'bg-[#171f2e] border border-[#2c364a] text-[#cfd6e3] hover:border-[#fb954d]/60 hover:text-white'
+                    }`}
+                  >
+                    {!canWatch ? (
+                      <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
+                    ) : isPlaying ? (
+                      <Pause className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    )}
+                    <span>
+                      {isMusic
+                        ? isPlaying
+                          ? 'Pause Song'
+                          : 'Listen Free'
+                        : !canWatch
+                        ? 'Unlock to Watch'
+                        : isPlaying
+                        ? 'Pause'
+                        : item.type === 'series'
+                        ? `Watch Ep ${activeEpisode}`
+                        : item.type === 'live-tv'
+                        ? 'Watch Live'
+                        : 'Play Movie'}
+                    </span>
+                  </button>
+                )}
 
                 {item.type !== 'live-tv' && (
                   <button

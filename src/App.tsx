@@ -22,6 +22,9 @@ import {
   DEFAULT_PRICING_PLANS,
   deleteCatalogItem,
   ensureUserProfile,
+  fetchCatalogOnce,
+  fetchPricingPlansOnce,
+  fetchSiteAppearanceOnce,
   PricingPlan,
   pricingPlansToPriceMap,
   StorageAssetRecord,
@@ -119,15 +122,33 @@ export default function App() {
   const pricing = useMemo(() => pricingPlansToPriceMap(pricingPlans), [pricingPlans]);
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
-  // Subscribe to public Firestore catalog & live Uganda pricing plans
+  // Load public catalog, pricing, and appearance once on mount; attach live listeners only when authenticated
   useEffect(() => {
+    let active = true;
+    void fetchCatalogOnce().then((items) => {
+      if (active) setFirestoreCatalog(items);
+    });
+    void fetchPricingPlansOnce().then(({ plans, requiresMigration }) => {
+      if (!active) return;
+      setPricingPlans(plans);
+      setPricingRequiresMigration(requiresMigration);
+    });
+    void fetchSiteAppearanceOnce().then((settings) => {
+      if (active) setSiteAppearance(settings);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !currentUser) return;
     const unsubCatalog = subscribeToCatalog(
       (items) => {
         setFirestoreCatalog(items);
       },
       () => {
-        // Keep bundled fallback visible if offline or before rules deploy
-        setFirestoreCatalog(null);
+        // Keep current catalog if offline or permission-limited
       }
     );
     const unsubPricing = subscribeToPricingPlans(
@@ -150,7 +171,7 @@ export default function App() {
       unsubPricing();
       unsubAppearance();
     };
-  }, []);
+  }, [authReady, currentUser]);
 
   // Listen to Firebase Auth state
   useEffect(() => {

@@ -187,7 +187,8 @@ export function YouTubeVideoPlayer({
   const skipTimerRef = useRef<number | null>(null);
 
   const isFallbackPreview = !hasDirectVideo && !hasHlsStream && !hasExternalStream;
-  const activeDuration = isFallbackPreview ? PREVIEW_DURATION_SEC : duration;
+  const isGuideOnlyLiveTv = isLiveTv && isFallbackPreview;
+  const activeDuration = isFallbackPreview ? (isGuideOnlyLiveTv ? 0 : PREVIEW_DURATION_SEC) : duration;
   const activeTime = isFallbackPreview ? previewTime : currentTime;
 
   const scheduleControlsHide = useCallback(() => {
@@ -340,18 +341,18 @@ export function YouTubeVideoPlayer({
     };
   }, [canWatch, hasHlsStream, resolvedStreamUrl, streamRetryNonce, onStreamError]);
 
-  // Fallback preview timer when no video URL is attached
+  // Fallback preview timer when no video URL is attached (movies/series preview only)
   useEffect(() => {
-    if (!isPlaying || !canWatch || !isFallbackPreview) return;
+    if (!isPlaying || !canWatch || !isFallbackPreview || isGuideOnlyLiveTv) return;
     const timer = window.setInterval(() => {
       setPreviewTime((prev) => (prev >= PREVIEW_DURATION_SEC ? 0 : +(prev + 0.25).toFixed(2)));
     }, 250);
     return () => window.clearInterval(timer);
-  }, [isPlaying, canWatch, isFallbackPreview]);
+  }, [isPlaying, canWatch, isFallbackPreview, isGuideOnlyLiveTv]);
 
   // Draw fallback poster canvas animation
   useEffect(() => {
-    if (!isFallbackPreview) return;
+    if (!isFallbackPreview || isGuideOnlyLiveTv) return;
     let rafId = 0;
 
     const drawFrame = () => {
@@ -674,7 +675,11 @@ export function YouTubeVideoPlayer({
     Boolean(document.pictureInPictureEnabled) &&
     (hasDirectVideo || hasHlsStream);
   const controlsVisible =
-    !isMini && canWatch && !hasExternalStream && (showControls || !isPlaying || isSettingsOpen || isScrubbing);
+    !isMini &&
+    canWatch &&
+    !hasExternalStream &&
+    !isGuideOnlyLiveTv &&
+    (showControls || !isPlaying || isSettingsOpen || isScrubbing);
   const activeQualityLabel =
     hlsLevels.length > 0
       ? selectedHlsLevel === -1
@@ -800,6 +805,37 @@ export function YouTubeVideoPlayer({
             className="w-full h-full border-0 bg-black"
           />
         )
+      ) : isGuideOnlyLiveTv ? (
+        <div className="relative w-full h-full bg-[#090d14] flex items-center justify-center overflow-hidden">
+          <ResilientPosterImage
+            src={item.poster}
+            alt={item.title}
+            className="absolute inset-0 w-full h-full object-cover opacity-25 blur-xl scale-110"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#070b09]/95 via-[#090d14]/70 to-[#070b09]/80" />
+          {!isMini && (
+            <div className="relative z-10 flex items-center gap-4 px-5 py-4 max-w-lg mx-4 rounded-2xl bg-[#111824]/85 backdrop-blur-md border border-white/10 shadow-2xl">
+              <div className="w-16 h-24 sm:w-20 sm:h-28 rounded-lg overflow-hidden bg-[#0b1018] border border-white/10 shrink-0 shadow-lg">
+                <ResilientPosterImage
+                  src={item.poster}
+                  alt={item.title}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 text-left space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#fb954d]">
+                  {item.duration} · {item.genre}
+                </p>
+                <h2 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                  {item.title}
+                </h2>
+                <p className="text-xs text-[#b7c0d1] leading-relaxed">
+                  DStv subscription channel guide. Live video is available for free-to-air feeds or when an authorized .m3u8 stream link is configured in Admin.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
       ) : (
         <>
           <ResilientPosterImage
@@ -818,7 +854,7 @@ export function YouTubeVideoPlayer({
       )}
 
       {/* Gesture Layer (Double-tap left/right 10s skip & play/wake controls) */}
-      {(canWatch && !hasExternalStream) || isMini ? (
+      {(canWatch && !hasExternalStream && !isGuideOnlyLiveTv) || isMini ? (
         <div
           onPointerDown={handleStageTapOrClick}
           className="absolute inset-0 z-10"
@@ -841,16 +877,18 @@ export function YouTubeVideoPlayer({
         isLiveTv ? (
           <>
             <div
-              className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-600/90 text-[11px] font-bold uppercase tracking-wider text-white shadow transition-opacity duration-200 ${
-                hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider text-white shadow transition-opacity duration-200 ${
+                isGuideOnlyLiveTv
+                  ? 'bg-[#172030]/95 border border-white/15 opacity-100'
+                  : `bg-red-600/90 ${hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'}`
               }`}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-              Live TV
+              {!isGuideOnlyLiveTv && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
+              {isGuideOnlyLiveTv ? 'DStv Guide' : 'Live TV'}
             </div>
-            {isFallbackPreview && (
-              <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-md bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-medium text-[#b7c0d1]">
-                {item.duration} · Stream URL not attached
+            {isGuideOnlyLiveTv && (
+              <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-md bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-medium text-[#d4dce8]">
+                {item.duration}
               </div>
             )}
           </>
@@ -1004,7 +1042,13 @@ export function YouTubeVideoPlayer({
       )}
 
       {/* Center Play Overlay when Paused (Direct / HLS / Preview) */}
-      {!isMini && canWatch && !hasExternalStream && !isPlaying && upNextCountdown === null && !streamError && (
+      {!isMini &&
+        canWatch &&
+        !hasExternalStream &&
+        !isGuideOnlyLiveTv &&
+        !isPlaying &&
+        upNextCountdown === null &&
+        !streamError && (
         <button
           type="button"
           onClick={togglePlayPause}
@@ -1016,7 +1060,7 @@ export function YouTubeVideoPlayer({
       )}
 
       {/* YouTube-Style Controls Chrome */}
-      {!isMini && canWatch && !hasExternalStream && (
+      {!isMini && canWatch && !hasExternalStream && !isGuideOnlyLiveTv && (
         <div
           className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/55 to-transparent pt-10 pb-2 px-2.5 sm:px-4 transition-opacity duration-200 ${
             controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'

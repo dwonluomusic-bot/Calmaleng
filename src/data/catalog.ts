@@ -185,6 +185,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 103,
     genre: 'Entertainment',
     synopsis: 'DStv Ch 103 bringing bold African dramas, reality hits, and gripping local and international storytelling.',
+    streamUrl: 'https://www.youtube.com/@1Magic/live',
   }),
   dstvChannel({
     slug: 'studio-universal',
@@ -213,6 +214,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 120,
     genre: 'Entertainment',
     synopsis: 'DStv Ch 120 home of British factual entertainment, Top Gear, comedy, and unscripted originals.',
+    streamUrl: 'https://www.youtube.com/@BBC/live',
   }),
   dstvChannel({
     slug: 'comedy-central',
@@ -220,6 +222,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 122,
     genre: 'Entertainment',
     synopsis: 'DStv Ch 122 packed with stand-up specials, late-night satire, sitcoms, and animated comedy.',
+    streamUrl: 'https://www.youtube.com/@ComedyCentral/live',
   }),
   dstvChannel({
     slug: 'e-entertainment',
@@ -227,6 +230,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 124,
     genre: 'Entertainment',
     synopsis: 'DStv Ch 124 covering pop culture, celebrity news, red carpets, and reality television.',
+    streamUrl: 'https://www.youtube.com/@eentertainment/live',
   }),
   dstvChannel({
     slug: 'bet',
@@ -234,6 +238,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 129,
     genre: 'Entertainment',
     synopsis: 'DStv Ch 129 celebrating Black culture with music awards, original dramas, comedy, and reality series.',
+    streamUrl: 'https://www.youtube.com/@BETNetworks/live',
   }),
   dstvChannel({
     slug: 'tlc',
@@ -241,6 +246,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 135,
     genre: 'Entertainment',
     synopsis: 'DStv Ch 135 featuring real-life stories, weddings, transformations, and lifestyle reality shows.',
+    streamUrl: 'https://www.youtube.com/@TLC/live',
   }),
   dstvChannel({
     slug: 'africa-magic-showcase',
@@ -248,6 +254,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 151,
     genre: 'Entertainment',
     synopsis: 'DStv Ch 151 premiering top-tier African series, original dramas, and Nollywood blockbusters.',
+    streamUrl: 'https://www.youtube.com/@AfricaMagic/live',
   }),
   dstvChannel({
     slug: 'africa-magic-epic',
@@ -292,6 +299,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 104,
     genre: 'Movies',
     synopsis: 'DStv Ch 104 premiering the newest Hollywood blockbusters, award winners, and Sunday night premieres.',
+    streamUrl: 'https://www.youtube.com/@MNetMovies/live',
   }),
   dstvChannel({
     slug: 'mnet-movies-2',
@@ -334,6 +342,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 137,
     genre: 'Movies',
     synopsis: 'DStv Ch 137 broadcasting Hollywood action, thriller, and blockbuster feature films 24/7.',
+    streamUrl: 'https://www.youtube.com/@TNT/live',
   }),
   dstvChannel({
     slug: 'rok',
@@ -350,6 +359,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 118,
     genre: 'Drama & Novelas',
     synopsis: 'DStv Ch 118 bringing passionate Latin telenovelas, romantic dramas, and thrilling sagas.',
+    streamUrl: 'https://www.youtube.com/@Telemundo/live',
   }),
   dstvChannel({
     slug: 'tlnovelas',
@@ -357,6 +367,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 133,
     genre: 'Drama & Novelas',
     synopsis: 'DStv Ch 133 featuring iconic Mexican and Latin American drama serials dubbed in English.',
+    streamUrl: 'https://www.youtube.com/@tlnovelas/live',
   }),
   dstvChannel({
     slug: 'eva-plus',
@@ -371,6 +382,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 145,
     genre: 'Drama & Novelas',
     synopsis: 'DStv Ch 145 delivering popular soapies, drama series, comedies, and lifestyle shows.',
+    streamUrl: 'https://www.youtube.com/@kykNET/live',
   }),
   dstvChannel({
     slug: 'novela-magic',
@@ -385,6 +397,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 166,
     genre: 'Drama & Novelas',
     synopsis: 'DStv Ch 166 presenting Bollywood movies and hit Indian drama series tailored for African audiences.',
+    streamUrl: 'https://www.youtube.com/@ZeeWorldOfficial/live',
   }),
   dstvChannel({
     slug: 'star-life',
@@ -392,6 +405,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 167,
     genre: 'Drama & Novelas',
     synopsis: 'DStv Ch 167 broadcasting top Indian family dramas, romances, and entertainment specials.',
+    streamUrl: 'https://www.youtube.com/@StarLifeAfrica/live',
   }),
 
   // --- DStv SuperSport & Sports (Ch 200–219) ---
@@ -401,6 +415,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 200,
     genre: 'Sports',
     synopsis: 'DStv Ch 200 delivering 24/7 breaking sports news, live scores, highlights, and match analysis.',
+    streamUrl: 'https://www.youtube.com/@SuperSport/live',
   }),
   dstvChannel({
     slug: 'supersport-grandstand',
@@ -513,6 +528,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 218,
     genre: 'Sports',
     synopsis: 'DStv Ch 218 featuring NBA basketball, NFL, MLB, college sports, and SportsCenter.',
+    streamUrl: 'https://www.youtube.com/@ESPN/live',
   }),
   dstvChannel({
     slug: 'espn-2',
@@ -520,6 +536,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 219,
     genre: 'Sports',
     synopsis: 'DStv Ch 219 airing live international football, boxing, basketball, and ESPN documentaries.',
+    streamUrl: 'https://www.youtube.com/@ESPNFC/live',
   }),
 
   // --- DStv Local & East Africa (Ch 141–292) ---
@@ -529,6 +546,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 141,
     genre: 'Local & East Africa',
     synopsis: 'DStv Ch 141 dedicated to East African cinema, Swahili films, and Ugandan/Kenyan movie premieres.',
+    streamUrl: 'https://www.youtube.com/@MaishaMagicMovies/live',
   }),
   dstvChannel({
     slug: 'pearl-magic-loko',
@@ -557,6 +575,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 161,
     genre: 'Local & East Africa',
     synopsis: 'DStv Ch 161 celebrating Ugandan entertainment with local dramas, music, and family shows.',
+    streamUrl: 'https://www.youtube.com/@PearlMagicTV/live',
   }),
   dstvChannel({
     slug: 'maisha-magic-plus',
@@ -564,6 +583,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 163,
     genre: 'Local & East Africa',
     synopsis: 'DStv Ch 163 showcasing premium East African telenovelas, reality TV, and original series.',
+    streamUrl: 'https://www.youtube.com/@MaishaMagicPlus/live',
   }),
   dstvChannel({
     slug: 'ktn-home',
@@ -571,6 +591,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 275,
     genre: 'Local & East Africa',
     synopsis: 'DStv Ch 275 featuring Kenyan family entertainment, talk shows, drama, and weekend shows.',
+    streamUrl: 'https://www.youtube.com/@KTNHome/live',
   }),
   dstvChannel({
     slug: 'ktn-news',
@@ -630,6 +651,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 289,
     genre: 'Local & East Africa',
     synopsis: 'DStv Ch 289 inspirational Ugandan programming, community news, music, and family broadcasts.',
+    streamUrl: 'https://www.youtube.com/@salttv/live',
   }),
   dstvChannel({
     slug: 'urban-tv',
@@ -637,6 +659,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 290,
     genre: 'Local & East Africa',
     synopsis: 'DStv Ch 290 youth-focused Ugandan television featuring urban music, entertainment, and talk.',
+    streamUrl: 'https://www.youtube.com/@UrbanTVUG/live',
   }),
   dstvChannel({
     slug: 'tv-west',
@@ -644,6 +667,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 292,
     genre: 'Local & East Africa',
     synopsis: 'DStv Ch 292 Western Uganda news, Runyankore-Rukiga programming, culture, and community stories.',
+    streamUrl: 'https://www.youtube.com/@tvwestuganda/live',
   }),
 
   // --- DStv News & Business (Ch 400–446) ---
@@ -653,6 +677,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 400,
     genre: 'News & Business',
     synopsis: 'DStv Ch 400 providing trusted 24-hour global breaking news, Focus on Africa, and current affairs.',
+    streamUrl: 'https://www.youtube.com/@BBCNews/live',
   }),
   dstvChannel({
     slug: 'cnn',
@@ -660,6 +685,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 401,
     genre: 'News & Business',
     synopsis: 'DStv Ch 401 broadcasting live global news, business updates, and African Voices features.',
+    streamUrl: 'https://www.youtube.com/@CNN/live',
   }),
   dstvChannel({
     slug: 'sky-news',
@@ -675,6 +701,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 404,
     genre: 'News & Business',
     synopsis: 'DStv Ch 404 South African and continental news, business reports, and live parliamentary coverage.',
+    streamUrl: 'https://www.youtube.com/@sabcdigitalnews/live',
   }),
   dstvChannel({
     slug: 'newzroom-afrika',
@@ -682,6 +709,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 405,
     genre: 'News & Business',
     synopsis: 'DStv Ch 405 delivering 24-hour African news, investigative journalism, and live debate.',
+    streamUrl: 'https://www.youtube.com/@NewzroomAfrika405/live',
   }),
   dstvChannel({
     slug: 'al-jazeera',
@@ -712,7 +740,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 411,
     genre: 'News & Business',
     synopsis: 'DStv Ch 411 live global financial markets, tech coverage, and economic news.',
-    streamUrl: 'https://www.youtube.com/@BloombergOriginals/live',
+    streamUrl: 'https://www.youtube.com/@markets/live',
   }),
   dstvChannel({
     slug: 'france-24',
@@ -770,6 +798,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 121,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 121 exploring engineering marvels, survival adventures, and real-world science.',
+    streamUrl: 'https://www.youtube.com/@Discovery/live',
   }),
   dstvChannel({
     slug: 'discovery-family',
@@ -784,6 +813,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 171,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 171 true-crime documentaries, forensic mysteries, and real-life investigations.',
+    streamUrl: 'https://www.youtube.com/@InvestigationDiscovery/live',
   }),
   dstvChannel({
     slug: 'food-network',
@@ -791,6 +821,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 175,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 175 cooking competitions, celebrity chefs, baking shows, and global cuisine.',
+    streamUrl: 'https://www.youtube.com/@FoodNetwork/live',
   }),
   dstvChannel({
     slug: 'hgtv',
@@ -798,6 +829,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 177,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 177 home renovation, interior design, architecture, and real estate series.',
+    streamUrl: 'https://www.youtube.com/@HGTV/live',
   }),
   dstvChannel({
     slug: 'travel-channel',
@@ -805,6 +837,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 179,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 179 discovering world destinations, expeditions, and hidden cultural wonders.',
+    streamUrl: 'https://www.youtube.com/@TravelChannel/live',
   }),
   dstvChannel({
     slug: 'national-geographic',
@@ -812,6 +845,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 181,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 181 acclaimed nature documentaries, space exploration, and global science specials.',
+    streamUrl: 'https://www.youtube.com/@NatGeo/live',
   }),
   dstvChannel({
     slug: 'nat-geo-wild',
@@ -819,6 +853,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 182,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 182 celebrating African and global wildlife with breathtaking safari documentaries.',
+    streamUrl: 'https://www.youtube.com/@NatGeoAnimals/live',
   }),
   dstvChannel({
     slug: 'curiosity-channel',
@@ -833,6 +868,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 186,
     genre: 'Docs & Lifestyle',
     synopsis: 'DStv Ch 186 bringing ancient mysteries, world wars, biographies, and Pawn Stars.',
+    streamUrl: 'https://www.youtube.com/@HISTORY/live',
   }),
 
   // --- DStv Kids & Family (Ch 301–319) ---
@@ -842,6 +878,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 301,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 301 packed with animated favorites including Ben 10, Teen Titans Go!, and Gumball.',
+    streamUrl: 'https://www.youtube.com/@CartoonNetworkAfrica/live',
   }),
   dstvChannel({
     slug: 'cartoonito',
@@ -849,6 +886,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 302,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 302 playful preschool cartoons, Tom & Jerry, and gentle learning adventures.',
+    streamUrl: 'https://www.youtube.com/@Cartoonito/live',
   }),
   dstvChannel({
     slug: 'disney-channel',
@@ -856,6 +894,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 303,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 303 featuring Disney animated series, original movies, and family comedies.',
+    streamUrl: 'https://www.youtube.com/@DisneyChannel/live',
   }),
   dstvChannel({
     slug: 'dreamworks',
@@ -870,6 +909,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 305,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 305 home of SpongeBob SquarePants, The Loud House, and live-action kids hits.',
+    streamUrl: 'https://www.youtube.com/@Nickelodeon/live',
   }),
   dstvChannel({
     slug: 'cbeebies',
@@ -877,6 +917,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 306,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 306 BBC preschool programming designed to inspire creativity and early learning.',
+    streamUrl: 'https://www.youtube.com/@CBeebies/live',
   }),
   dstvChannel({
     slug: 'nick-jr',
@@ -884,6 +925,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 307,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 307 featuring PAW Patrol, Blaze, and interactive preschool adventures.',
+    streamUrl: 'https://www.youtube.com/@NickJr/live',
   }),
   dstvChannel({
     slug: 'nicktoons',
@@ -891,6 +933,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 308,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 308 nonstop animated classics and high-energy cartoons for kids.',
+    streamUrl: 'https://www.youtube.com/@Nicktoons/live',
   }),
   dstvChannel({
     slug: 'disney-junior',
@@ -912,6 +955,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 319,
     genre: 'Kids & Family',
     synopsis: 'DStv Ch 319 educational channel supporting high school math, science, and exam preparation.',
+    streamUrl: 'https://www.youtube.com/@MindsetLearn/live',
   }),
 
   // --- DStv Music (Ch 320–332) ---
@@ -921,6 +965,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 320,
     genre: 'Music',
     synopsis: 'DStv Ch 320 showcasing African hip-hop, Amapiano, Afrobeats, and urban music videos.',
+    streamUrl: 'https://www.youtube.com/@ChannelO/live',
   }),
   dstvChannel({
     slug: 'mtv-base',
@@ -958,6 +1003,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 341,
     genre: 'Faith',
     synopsis: 'DStv Ch 341 Christian lifestyle, sermons, gospel music, and family ministry.',
+    streamUrl: 'https://www.youtube.com/@FaithBroadcastingNetwork/live',
   }),
   dstvChannel({
     slug: 'daystar',
@@ -965,6 +1011,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 342,
     genre: 'Faith',
     synopsis: 'DStv Ch 342 faith-based programming, live worship services, and inspirational teaching.',
+    streamUrl: 'https://www.youtube.com/@Daystar/live',
   }),
   dstvChannel({
     slug: 'tbn-africa',
@@ -980,6 +1027,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 348,
     genre: 'Faith',
     synopsis: 'DStv Ch 348 global Catholic television network broadcasting live Mass, devotions, and teaching.',
+    streamUrl: 'https://www.youtube.com/@EWTN/live',
   }),
   dstvChannel({
     slug: 'emmanuel-tv',
@@ -987,6 +1035,7 @@ export const DEFAULT_LIVE_TV_CHANNELS: CatalogItem[] = [
     channelNumber: 390,
     genre: 'Faith',
     synopsis: 'DStv Ch 390 24/7 Christian ministry broadcasts, prayer services, and faith outreach.',
+    streamUrl: 'https://www.youtube.com/@EmmanuelTV/live',
   }),
 ];
 

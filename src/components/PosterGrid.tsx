@@ -256,10 +256,16 @@ export function PosterGrid({
                   }
                 />
                 {item.type === 'live-tv' && (
-                  <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-red-600/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
-                    <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                    Live
-                  </span>
+                  item.streamUrl ? (
+                    <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-red-600/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                      Live
+                    </span>
+                  ) : (
+                    <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded-full bg-[#101721]/90 border border-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#cbd5e1] shadow">
+                      DStv
+                    </span>
+                  )
                 )}
                 {isMusic && (
                   <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#381519]/95 border border-[#ef4444]/40 px-2 py-0.5 text-[10px] font-semibold text-[#ef4444] shadow">

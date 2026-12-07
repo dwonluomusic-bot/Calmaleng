@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -13,6 +14,7 @@ import {
   Timestamp,
   updateDoc,
   writeBatch,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
 import {
@@ -517,57 +519,69 @@ function sanitizeId(raw: string): string {
   return cleaned || `item-${Date.now()}`;
 }
 
+function mapCatalogDoc(d: QueryDocumentSnapshot): CatalogItem {
+  const data = d.data();
+  return {
+    id: String(data.id ?? d.id),
+    title: String(data.title ?? ''),
+    year: Number(data.year ?? 2026),
+    type:
+      data.type === 'series'
+        ? 'series'
+        : data.type === 'live-tv'
+        ? 'live-tv'
+        : data.type === 'music'
+        ? 'music'
+        : 'movie',
+    genre: String(data.genre ?? 'Action'),
+    duration: String(data.duration ?? '1h 30m'),
+    rating: String(data.rating ?? 'PG-13'),
+    poster: String(data.poster ?? ''),
+    cast: Array.isArray(data.cast) ? data.cast.map(String) : [],
+    synopsis: String(data.synopsis ?? ''),
+    artist: typeof data.artist === 'string' ? data.artist : undefined,
+    uploadedBy: typeof data.uploadedBy === 'string' ? data.uploadedBy : undefined,
+    streamUrl: typeof data.streamUrl === 'string' ? sanitizeMediaUrl(data.streamUrl) : undefined,
+    downloadUrl:
+      typeof data.downloadUrl === 'string' ? sanitizeMediaUrl(data.downloadUrl) : undefined,
+    episodes: Array.isArray(data.episodes)
+      ? data.episodes.map((ep: Record<string, unknown>, idx: number): Episode => ({
+          number: Number(ep.number ?? idx + 1),
+          title: String(ep.title ?? `Episode ${idx + 1}`),
+          duration: String(ep.duration ?? '45m'),
+          synopsis: String(ep.synopsis ?? ''),
+          streamUrl:
+            typeof ep.streamUrl === 'string' ? sanitizeMediaUrl(ep.streamUrl) : undefined,
+          downloadUrl:
+            typeof ep.downloadUrl === 'string'
+              ? sanitizeMediaUrl(ep.downloadUrl)
+              : undefined,
+        }))
+      : undefined,
+  };
+}
+
+export async function fetchCatalogOnce(): Promise<CatalogItem[] | null> {
+  const path = 'catalog';
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(200));
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(mapCatalogDoc);
+  } catch {
+    return null;
+  }
+}
+
 export function subscribeToCatalog(
   onData: (items: CatalogItem[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'catalog';
-  const q = query(collection(db, path), orderBy('createdAt', 'asc'));
+  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
-      const items: CatalogItem[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: String(data.id ?? d.id),
-          title: String(data.title ?? ''),
-          year: Number(data.year ?? 2026),
-          type:
-            data.type === 'series'
-              ? 'series'
-              : data.type === 'live-tv'
-              ? 'live-tv'
-              : data.type === 'music'
-              ? 'music'
-              : 'movie',
-          genre: String(data.genre ?? 'Action'),
-          duration: String(data.duration ?? '1h 30m'),
-          rating: String(data.rating ?? 'PG-13'),
-          poster: String(data.poster ?? ''),
-          cast: Array.isArray(data.cast) ? data.cast.map(String) : [],
-          synopsis: String(data.synopsis ?? ''),
-          artist: typeof data.artist === 'string' ? data.artist : undefined,
-          uploadedBy: typeof data.uploadedBy === 'string' ? data.uploadedBy : undefined,
-          streamUrl: typeof data.streamUrl === 'string' ? sanitizeMediaUrl(data.streamUrl) : undefined,
-          downloadUrl:
-            typeof data.downloadUrl === 'string' ? sanitizeMediaUrl(data.downloadUrl) : undefined,
-          episodes: Array.isArray(data.episodes)
-            ? data.episodes.map((ep: Record<string, unknown>, idx: number): Episode => ({
-                number: Number(ep.number ?? idx + 1),
-                title: String(ep.title ?? `Episode ${idx + 1}`),
-                duration: String(ep.duration ?? '45m'),
-                synopsis: String(ep.synopsis ?? ''),
-                streamUrl:
-                  typeof ep.streamUrl === 'string' ? sanitizeMediaUrl(ep.streamUrl) : undefined,
-                downloadUrl:
-                  typeof ep.downloadUrl === 'string'
-                    ? sanitizeMediaUrl(ep.downloadUrl)
-                    : undefined,
-              }))
-            : undefined,
-        };
-      });
-      onData(items);
+      onData(snapshot.docs.map(mapCatalogDoc));
     },
     (error) => {
       if (onError) onError(error);
@@ -1123,7 +1137,7 @@ export function subscribeToAllUsers(
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'users';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1141,7 +1155,7 @@ export function subscribeToAllSubscriptions(
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'subscriptions';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1426,6 +1440,27 @@ function parsePricingPlansFromDoc(data: Record<string, unknown>): {
   };
 }
 
+export async function fetchPricingPlansOnce(): Promise<{
+  plans: PricingPlan[];
+  requiresMigration: boolean;
+}> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'pricing'));
+    if (!snap.exists()) {
+      return {
+        plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
+        requiresMigration: false,
+      };
+    }
+    return parsePricingPlansFromDoc(snap.data() as Record<string, unknown>);
+  } catch {
+    return {
+      plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
+      requiresMigration: false,
+    };
+  }
+}
+
 export function subscribeToPricingPlans(
   onData: (plans: PricingPlan[]) => void,
   onError?: (err: unknown) => void,
@@ -1575,11 +1610,19 @@ export function subscribeToPaymentSettings(
   );
 }
 
+export async function fetchSiteAppearanceOnce(): Promise<SiteAppearanceSettings> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'appearance'));
+    return snap.exists() ? sanitizeSiteAppearance(snap.data()) : DEFAULT_SITE_APPEARANCE;
+  } catch {
+    return DEFAULT_SITE_APPEARANCE;
+  }
+}
+
 export function subscribeToSiteAppearance(
   onData: (settings: SiteAppearanceSettings) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const path = 'settings/appearance';
   return onSnapshot(
     doc(db, 'settings', 'appearance'),
     (snap) => {
@@ -2998,7 +3041,7 @@ export function subscribeToStorageAssets(
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'storage_files';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {

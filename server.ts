@@ -5706,13 +5706,36 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         if (vidMatch?.[1]) {
           videoId = vidMatch[1];
         }
-        const cidMatch = /channel_id=(UC[a-zA-Z0-9_-]+)/.exec(html);
+        const cidMatch =
+          /channel_id=(UC[a-zA-Z0-9_-]+)/.exec(html) ||
+          /"externalId":"(UC[a-zA-Z0-9_-]+)"/.exec(html) ||
+          /<link[^>]+rel="canonical"[^>]+href="https:\/\/www\.youtube\.com\/channel\/(UC[a-zA-Z0-9_-]+)"/.exec(
+            html
+          );
         if (cidMatch?.[1]) {
           channelId = cidMatch[1];
         }
       }
     } catch {
       // Use verified fallback below
+    }
+
+    if (!videoId && channelId) {
+      try {
+        const rss = await fetch(
+          `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`,
+          { signal: AbortSignal.timeout(3000) }
+        );
+        if (rss.ok) {
+          const xml = await rss.text();
+          const rssVidMatch = /<yt:videoId>([a-zA-Z0-9_-]{11})<\/yt:videoId>/.exec(xml);
+          if (rssVidMatch?.[1]) {
+            videoId = rssVidMatch[1];
+          }
+        }
+      } catch {
+        // Fall through to live_stream channel embed
+      }
     }
 
     const resolvedVideoId = videoId || fallback?.videoId || null;
