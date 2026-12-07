@@ -393,22 +393,11 @@ export function MusicUploadModal({
                 )}
               </div>
 
-              {/* Artwork (Direct Upload or Link) */}
+              {/* Artwork (External URL or Upload) */}
               <div className="p-3.5 rounded-xl bg-[#0f1622] border border-[#222b3d] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-white">Artwork</span>
+                  <span className="text-xs font-medium text-white">Poster / Artwork (External URL or Upload)</span>
                   <div className="inline-flex rounded-lg bg-[#131a26] border border-[#242e42] p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      disabled={!canUpload}
-                      onClick={() => setArtworkMode('direct')}
-                      className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        artworkMode === 'direct' ? 'bg-[#1b2436] text-[#00e2a1]' : 'text-[#8e98ad]'
-                      }`}
-                    >
-                      <Upload className="w-3 h-3" aria-hidden="true" />
-                      <span>Direct upload</span>
-                    </button>
                     <button
                       type="button"
                       disabled={!canUpload}
@@ -418,7 +407,18 @@ export function MusicUploadModal({
                       }`}
                     >
                       <Link2 className="w-3 h-3" aria-hidden="true" />
-                      <span>Link</span>
+                      <span>External URL</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canUpload}
+                      onClick={() => setArtworkMode('direct')}
+                      className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
+                        artworkMode === 'direct' ? 'bg-[#1b2436] text-[#00e2a1]' : 'text-[#8e98ad]'
+                      }`}
+                    >
+                      <Upload className="w-3 h-3" aria-hidden="true" />
+                      <span>Upload</span>
                     </button>
                   </div>
                 </div>

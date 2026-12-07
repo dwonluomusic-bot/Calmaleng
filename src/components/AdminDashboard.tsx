@@ -333,6 +333,7 @@ export function AdminDashboard({
   const [formStreamUrl, setFormStreamUrl] = useState('');
   const [formDownloadUrl, setFormDownloadUrl] = useState('');
   const [formEpisodes, setFormEpisodes] = useState<Episode[]>([]);
+  const [posterInputMode, setPosterInputMode] = useState<'url' | 'upload'>('url');
   const [posterLocalPreview, setPosterLocalPreview] = useState<string | null>(null);
   const [posterPreviewError, setPosterPreviewError] = useState(false);
   const [failedCatalogThumbs, setFailedCatalogThumbs] = useState<Record<string, boolean>>({});
@@ -534,6 +535,7 @@ export function AdminDashboard({
     setFormStreamUrl('');
     setFormDownloadUrl('');
     setFormEpisodes([]);
+    setPosterInputMode('url');
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
     setUploadStatus(null);
@@ -555,6 +557,11 @@ export function AdminDashboard({
     setFormStreamUrl(item.streamUrl ?? '');
     setFormDownloadUrl(item.downloadUrl ?? '');
     setFormEpisodes(item.episodes ? item.episodes.map((ep) => ({ ...ep })) : []);
+    setPosterInputMode(
+      item.poster.startsWith('/uploads/') || item.poster.startsWith('/api/media/r2/')
+        ? 'upload'
+        : 'url'
+    );
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
     setUploadStatus(null);
@@ -3223,30 +3230,38 @@ export function AdminDashboard({
                 />
               </div>
 
-              <div className="sm:col-span-2 space-y-2">
+              <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1f293b]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="block text-xs text-[#9aa5ba]">Poster URL or Upload</label>
-                  <label
-                    className={`h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                      uploadStatus ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-                    }`}
-                  >
-                    <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
-                    <span>
-                      {uploadStatus?.target === 'poster'
-                        ? `Uploading ${uploadStatus.percent}%`
-                        : 'Upload Poster'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif"
-                      className="sr-only"
-                      disabled={Boolean(uploadStatus)}
-                      onChange={(e) =>
-                        void handleFileUpload(e, 'image', 'poster', (url) => setFormPoster(url))
-                      }
-                    />
+                  <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-[#fb954d]" />
+                    <span>Poster (External URL or Upload)</span>
                   </label>
+                  <div className="inline-flex rounded-lg bg-[#0e151f] border border-[#242d3e] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setPosterInputMode('url')}
+                      className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
+                        posterInputMode === 'url'
+                          ? 'bg-[#1a2436] text-[#fb954d]'
+                          : 'text-[#8e98ad] hover:text-white'
+                      }`}
+                    >
+                      <Link2 className="w-3 h-3" />
+                      <span>External URL</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPosterInputMode('upload')}
+                      className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
+                        posterInputMode === 'upload'
+                          ? 'bg-[#1a2436] text-[#fb954d]'
+                          : 'text-[#8e98ad] hover:text-white'
+                      }`}
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>Upload</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2.5">
                   {(posterLocalPreview || (formPoster.trim() && !posterPreviewError)) && (
@@ -3263,16 +3278,45 @@ export function AdminDashboard({
                       className="w-10 h-14 rounded-lg object-cover border border-[#2c3a54] bg-[#0e151f] shrink-0"
                     />
                   )}
-                  <input
-                    type="text"
-                    value={formPoster}
-                    onChange={(e) => {
-                      setPosterLocalPreview(null);
-                      setFormPoster(e.target.value);
-                    }}
-                    placeholder="Upload a poster or paste https://..."
-                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
-                  />
+                  {posterInputMode === 'url' ? (
+                    <input
+                      type="text"
+                      aria-label="External poster URL"
+                      value={formPoster}
+                      onChange={(e) => {
+                        setPosterLocalPreview(null);
+                        setFormPoster(e.target.value);
+                      }}
+                      placeholder="https://.../poster.jpg"
+                      className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                    />
+                  ) : (
+                    <label
+                      className={`flex-1 h-11 px-3 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
+                        uploadStatus
+                          ? 'border-[#242e42] bg-[#0e151f] text-[#6d778a] opacity-60 cursor-not-allowed'
+                          : 'border-[#2f3d59] bg-[#0e151f] hover:border-[#fb954d] text-white cursor-pointer'
+                      }`}
+                    >
+                      <Upload className="w-4 h-4 text-[#fb954d]" />
+                      <span className="truncate">
+                        {uploadStatus?.target === 'poster'
+                          ? `Uploading poster ${uploadStatus.percent}%`
+                          : formPoster.trim()
+                          ? 'Replace Uploaded Poster'
+                          : 'Choose Poster Image (.jpg, .png, .webp)'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif"
+                        className="sr-only"
+                        disabled={Boolean(uploadStatus)}
+                        onChange={(e) =>
+                          void handleFileUpload(e, 'image', 'poster', (url) => setFormPoster(url))
+                        }
+                      />
+                    </label>
+                  )}
                 </div>
                 {posterPreviewError && !posterLocalPreview && formPoster.trim() && (
                   <p className="text-[11px] text-[#fca5a5]">
