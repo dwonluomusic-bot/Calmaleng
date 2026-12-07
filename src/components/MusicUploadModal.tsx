@@ -245,7 +245,7 @@ export function MusicUploadModal({
               id="music-upload-modal-title"
               className="font-display text-lg sm:text-xl font-bold text-white flex items-center gap-2"
             >
-              <Music className="w-5 h-5 text-[#00e2a1]" aria-hidden="true" />
+              <Music className="w-5 h-5 text-[#ef4444]" aria-hidden="true" />
               <span>Upload Song (Audio Only)</span>
             </h2>
             <p className="mt-1 text-xs text-[#8e98ad]">
@@ -264,7 +264,7 @@ export function MusicUploadModal({
 
         {!user ? (
           <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-5 text-center space-y-3">
-            <div className="mx-auto w-11 h-11 rounded-full bg-[#182235] border border-[#2f3d59] text-[#00e2a1] flex items-center justify-center">
+            <div className="mx-auto w-11 h-11 rounded-full bg-[#182235] border border-[#2f3d59] text-[#ef4444] flex items-center justify-center">
               <Lock className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="space-y-1">
@@ -276,7 +276,7 @@ export function MusicUploadModal({
             <button
               type="button"
               onClick={onRequireLogin}
-              className="w-full h-11 rounded-full bg-gradient-to-b from-[#00e2a1] to-[#00c48c] text-[#06120d] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95"
+              className="w-full h-11 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95"
             >
               <LogIn className="w-4 h-4" aria-hidden="true" />
               <span>Log in to Upload Song</span>
@@ -286,14 +286,14 @@ export function MusicUploadModal({
           <>
             {isAdmin ? (
               <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#6ee7b7]">
+                <span className="font-semibold text-[#fca5a5]">
                   Admin Account · Free Unlimited Song Uploads (Cloudflare R2)
                 </span>
-                <Check className="w-4 h-4 text-[#6ee7b7] shrink-0" aria-hidden="true" />
+                <Check className="w-4 h-4 text-[#fca5a5] shrink-0" aria-hidden="true" />
               </div>
             ) : hasMusicUploadPass ? (
               <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#6ee7b7]">Upload Pass Active</span>
+                <span className="font-semibold text-[#fca5a5]">Upload Pass Active</span>
                 <span className="text-[#94c9b0] tabular-nums">Valid until {expiryLabel}</span>
               </div>
             ) : (
@@ -321,7 +321,7 @@ export function MusicUploadModal({
                     value={artist}
                     onChange={(e) => setArtist(e.target.value)}
                     placeholder="e.g. Eddy Kenzo"
-                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#00e2a1]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
                   />
                 </div>
 
@@ -338,7 +338,7 @@ export function MusicUploadModal({
                     disabled={!canUpload}
                     value={year}
                     onChange={(e) => setYear(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white tabular-nums disabled:opacity-50 focus:outline-none focus:border-[#00e2a1]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white tabular-nums disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
                   />
                 </div>
               </div>
@@ -355,7 +355,7 @@ export function MusicUploadModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Exact song name"
-                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#00e2a1]"
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
                 />
               </div>
 
@@ -369,7 +369,7 @@ export function MusicUploadModal({
                       disabled={!canUpload}
                       onClick={() => setAudioMode('direct')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        audioMode === 'direct' ? 'bg-[#1b2436] text-[#00e2a1]' : 'text-[#8e98ad]'
+                        audioMode === 'direct' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
                       }`}
                     >
                       <Upload className="w-3 h-3" aria-hidden="true" />
@@ -380,7 +380,7 @@ export function MusicUploadModal({
                       disabled={!canUpload}
                       onClick={() => setAudioMode('link')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        audioMode === 'link' ? 'bg-[#1b2436] text-[#00e2a1]' : 'text-[#8e98ad]'
+                        audioMode === 'link' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
                       }`}
                     >
                       <Link2 className="w-3 h-3" aria-hidden="true" />
@@ -394,11 +394,11 @@ export function MusicUploadModal({
                     <label
                       className={`w-full h-11 px-3 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
                         canUpload
-                          ? 'border-[#2f3d59] bg-[#131a26] hover:border-[#00e2a1] text-white cursor-pointer'
+                          ? 'border-[#2f3d59] bg-[#131a26] hover:border-[#ef4444] text-white cursor-pointer'
                           : 'border-[#242e42] bg-[#131a26] text-[#6d778a] opacity-50 cursor-not-allowed'
                       }`}
                     >
-                      <Upload className="w-4 h-4 text-[#00e2a1]" aria-hidden="true" />
+                      <Upload className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
                       <span className="truncate">
                         {uploadProgress?.target === 'audio'
                           ? `Uploading audio ${uploadProgress.percent}%`
@@ -415,7 +415,7 @@ export function MusicUploadModal({
                       />
                     </label>
                     {audioUrl && (
-                      <p className="text-[11px] text-[#6ee7b7] truncate">Audio ready: {audioFileName || audioUrl}</p>
+                      <p className="text-[11px] text-[#fca5a5] truncate">Audio ready: {audioFileName || audioUrl}</p>
                     )}
                   </div>
                 ) : (
@@ -426,7 +426,7 @@ export function MusicUploadModal({
                     value={audioUrl}
                     onChange={(e) => setAudioUrl(e.target.value)}
                     placeholder="https://.../song.mp3"
-                    className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#00e2a1]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
                   />
                 )}
               </div>
@@ -441,7 +441,7 @@ export function MusicUploadModal({
                       disabled={!canUpload}
                       onClick={() => setArtworkMode('link')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        artworkMode === 'link' ? 'bg-[#1b2436] text-[#00e2a1]' : 'text-[#8e98ad]'
+                        artworkMode === 'link' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
                       }`}
                     >
                       <Link2 className="w-3 h-3" aria-hidden="true" />
@@ -452,7 +452,7 @@ export function MusicUploadModal({
                       disabled={!canUpload}
                       onClick={() => setArtworkMode('direct')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        artworkMode === 'direct' ? 'bg-[#1b2436] text-[#00e2a1]' : 'text-[#8e98ad]'
+                        artworkMode === 'direct' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
                       }`}
                     >
                       <Upload className="w-3 h-3" aria-hidden="true" />
@@ -550,11 +550,11 @@ export function MusicUploadModal({
                       <label
                         className={`w-full h-11 px-3 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
                           canUpload
-                            ? 'border-[#2f3d59] bg-[#131a26] hover:border-[#00e2a1] text-white cursor-pointer'
+                            ? 'border-[#2f3d59] bg-[#131a26] hover:border-[#ef4444] text-white cursor-pointer'
                             : 'border-[#242e42] bg-[#131a26] text-[#6d778a] opacity-50 cursor-not-allowed'
                         }`}
                       >
-                        <ImageIcon className="w-4 h-4 text-[#00e2a1]" aria-hidden="true" />
+                        <ImageIcon className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
                         <span className="truncate">
                           {uploadProgress?.target === 'artwork'
                             ? `Uploading artwork ${uploadProgress.percent}%`
@@ -584,7 +584,7 @@ export function MusicUploadModal({
                           setArtworkUrl(e.target.value);
                         }}
                         placeholder="https://.../cover.jpg, Google Drive link, or webpage link"
-                        className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#00e2a1]"
+                        className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
                       />
                     )}
                   </div>
@@ -609,7 +609,7 @@ export function MusicUploadModal({
               <button
                 type="submit"
                 disabled={!canUpload || Boolean(uploadProgress) || isSubmitting}
-                className="w-full h-11 rounded-full bg-gradient-to-b from-[#00e2a1] to-[#00c48c] disabled:opacity-50 text-[#06120d] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity"
+                className="w-full h-11 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] disabled:opacity-50 text-[#06120d] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity"
               >
                 <Check className="w-4 h-4" aria-hidden="true" />
                 <span>{isSubmitting ? 'Publishing Song…' : 'Publish Song'}</span>

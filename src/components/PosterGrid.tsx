@@ -26,7 +26,7 @@ export function PosterGrid({
   if (items.length === 0) {
     return (
       <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-[calc(96px+env(safe-area-inset-bottom))] flex flex-col items-center justify-center text-center">
-        <div className="w-12 h-12 rounded-2xl bg-[#161e2c] border border-[#242e42] flex items-center justify-center text-[#00e2a1] mb-4">
+        <div className="w-12 h-12 rounded-2xl bg-[#161e2c] border border-[#242e42] flex items-center justify-center text-[#ef4444] mb-4">
           {isMusicTab ? <Music className="w-6 h-6" /> : <Film className="w-6 h-6 text-[#7c869a]" />}
         </div>
         <h2 className="text-base font-semibold text-white">
@@ -42,7 +42,7 @@ export function PosterGrid({
             <button
               type="button"
               onClick={onUploadMusic}
-              className="h-11 px-5 rounded-full bg-gradient-to-b from-[#00e2a1] to-[#00c48c] text-[#06120d] text-xs font-semibold inline-flex items-center gap-1.5"
+              className="h-11 px-5 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d] text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Upload Song</span>
@@ -123,7 +123,7 @@ export function PosterGrid({
               <div className="mx-auto max-w-7xl">
                 <div className="mb-4 flex items-end justify-between">
                   <div>
-                    <p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-[#00e2a1]">
+                    <p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-[#ef4444]">
                       <Music className="h-3.5 w-3.5" aria-hidden="true" /> Free Audio
                     </p>
                     <h2 id="latest-music-heading" className="font-display text-xl font-bold text-foreground sm:text-2xl">
@@ -151,16 +151,16 @@ export function PosterGrid({
                           className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
                           fallback={
                             <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                              <Music className="w-5 h-5 text-[#00e2a1] mb-1.5" aria-hidden="true" />
+                              <Music className="w-5 h-5 text-[#ef4444] mb-1.5" aria-hidden="true" />
                               <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2">{song.title}</span>
                             </div>
                           }
                         />
-                        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#123027]/95 border border-[#00e2a1]/40 px-2 py-0.5 text-[10px] font-semibold text-[#00e2a1]">
+                        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#381519]/95 border border-[#ef4444]/40 px-2 py-0.5 text-[10px] font-semibold text-[#ef4444]">
                           Audio
                         </span>
                       </div>
-                      <h3 className="mt-2 truncate text-sm font-semibold text-foreground group-hover:text-[#00e2a1]">
+                      <h3 className="mt-2 truncate text-sm font-semibold text-foreground group-hover:text-[#ef4444]">
                         {song.title}
                       </h3>
                       <p className="text-[11px] text-[#8e98ad] truncate">
@@ -189,7 +189,7 @@ export function PosterGrid({
               <button
                 type="button"
                 onClick={onUploadMusic}
-                className="h-9 px-3.5 rounded-full bg-[#123027] hover:bg-[#184034] border border-[#00e2a1]/40 text-xs font-semibold text-[#00e2a1] inline-flex items-center gap-1.5 transition-colors"
+                className="h-9 px-3.5 rounded-full bg-[#381519] hover:bg-[#184034] border border-[#ef4444]/40 text-xs font-semibold text-[#ef4444] inline-flex items-center gap-1.5 transition-colors"
               >
                 <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Upload Song</span>
@@ -198,7 +198,7 @@ export function PosterGrid({
             <button
               type="button"
               onClick={onResetFilters}
-              className="min-h-[44px] px-2 text-xs font-medium text-[#00e2a1] hover:text-[#fca86b] transition-colors"
+              className="min-h-[44px] px-2 text-xs font-medium text-[#ef4444] hover:text-[#fca86b] transition-colors"
             >
               Clear filter
             </button>
@@ -215,7 +215,7 @@ export function PosterGrid({
               key={item.id}
               type="button"
               onClick={() => onSelectItem(item)}
-              className="group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1] rounded-lg"
+              className="group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] rounded-lg"
             >
               <div
                 className={`relative w-full overflow-hidden rounded-lg bg-[#161e2c] ${
@@ -232,7 +232,7 @@ export function PosterGrid({
                   fallback={
                     <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
                       {isMusic ? (
-                        <Music className="w-5 h-5 text-[#00e2a1] mb-1.5" aria-hidden="true" />
+                        <Music className="w-5 h-5 text-[#ef4444] mb-1.5" aria-hidden="true" />
                       ) : (
                         <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
                       )}
@@ -253,7 +253,7 @@ export function PosterGrid({
                   </span>
                 )}
                 {isMusic && (
-                  <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#123027]/95 border border-[#00e2a1]/40 px-2 py-0.5 text-[10px] font-semibold text-[#00e2a1] shadow">
+                  <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#381519]/95 border border-[#ef4444]/40 px-2 py-0.5 text-[10px] font-semibold text-[#ef4444] shadow">
                     Audio
                   </span>
                 )}
@@ -262,7 +262,7 @@ export function PosterGrid({
 
               <div className="mt-1.5 px-0.5">
                 <h3
-                  className={`text-[11.5px] sm:text-[13px] font-semibold leading-[1.25] tracking-tight text-white truncate group-hover:text-[#00e2a1] transition-colors ${
+                  className={`text-[11.5px] sm:text-[13px] font-semibold leading-[1.25] tracking-tight text-white truncate group-hover:text-[#ef4444] transition-colors ${
                     isMusic ? '' : 'uppercase'
                   }`}
                 >

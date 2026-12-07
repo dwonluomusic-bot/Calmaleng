@@ -674,7 +674,7 @@ export function DetailModal({
                     className="w-full h-full object-cover"
                     fallback={
                       <div className="w-full h-full flex items-center justify-center bg-[#0d131d]">
-                        <Music className="w-6 h-6 text-[#00e2a1]" />
+                        <Music className="w-6 h-6 text-[#ef4444]" />
                       </div>
                     }
                   />
@@ -696,13 +696,13 @@ export function DetailModal({
                           className="w-full h-full object-contain"
                           fallback={
                             <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                              <Music className="w-10 h-10 text-[#00e2a1]" />
+                              <Music className="w-10 h-10 text-[#ef4444]" />
                             </div>
                           }
                         />
                       </div>
                       <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00e2a1]">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#ef4444]">
                           <Music className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{item.artist || item.cast[0] || 'Artist'} · Audio Only</span>
                         </div>
@@ -938,7 +938,7 @@ export function DetailModal({
                   className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
                     canWatch
                       ? isMusic
-                        ? 'bg-gradient-to-b from-[#00e2a1] to-[#00c48c] text-[#06120d]'
+                        ? 'bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d]'
                         : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
                       : 'bg-[#171f2e] border border-[#2c364a] text-[#cfd6e3] hover:border-[#fb954d]/60 hover:text-white'
                   }`}
@@ -976,9 +976,9 @@ export function DetailModal({
                       !canDownload
                         ? 'bg-[#121926] border-[#263147] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
                         : isMusic
-                        ? 'bg-[#121926] border-[#00e2a1]/40 text-white hover:bg-[#1a2335]'
+                        ? 'bg-[#121926] border-[#ef4444]/40 text-white hover:bg-[#1a2335]'
                         : isDownloaded
-                        ? 'bg-[#14251f] border-[#2a5440] text-[#6ee7b7]'
+                        ? 'bg-[#14251f] border-[#2a5440] text-[#fca5a5]'
                         : 'bg-[#121926] border-[#263147] text-white hover:bg-[#1a2335]'
                     }`}
                   >
@@ -987,7 +987,7 @@ export function DetailModal({
                     ) : !isMusic && isDownloaded ? (
                       <Check className="w-3.5 h-3.5" />
                     ) : (
-                      <Download className="w-3.5 h-3.5 text-[#00e2a1]" />
+                      <Download className="w-3.5 h-3.5 text-[#ef4444]" />
                     )}
                     <span>
                       {isMusic

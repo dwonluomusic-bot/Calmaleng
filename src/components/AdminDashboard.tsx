@@ -1329,7 +1329,7 @@ export function AdminDashboard({
 
                 <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
                   <p className="text-xs text-[#8e98ad]">Active Passes</p>
-                  <p className="text-2xl font-bold text-[#6ee7b7] tabular-nums mt-1">
+                  <p className="text-2xl font-bold text-[#fca5a5] tabular-nums mt-1">
                     {stats.activeSubsCount}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
@@ -1378,7 +1378,7 @@ export function AdminDashboard({
                           <td className="py-3 px-4 text-right tabular-nums text-[#b7c0d1]">
                             {tier.price.toLocaleString()} UGX
                           </td>
-                          <td className="py-3 px-4 text-right tabular-nums text-[#6ee7b7]">
+                          <td className="py-3 px-4 text-right tabular-nums text-[#fca5a5]">
                             {tier.activeCount}
                           </td>
                           <td className="py-3 px-4 text-right tabular-nums text-[#b7c0d1]">
@@ -1575,7 +1575,7 @@ export function AdminDashboard({
 
                 <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
                   <p className="text-xs text-[#8e98ad]">Poster Images</p>
-                  <p className="text-2xl font-bold text-[#6ee7b7] tabular-nums mt-1">
+                  <p className="text-2xl font-bold text-[#fca5a5] tabular-nums mt-1">
                     {storageSummary.imagesCount}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1">Cover artwork</p>
@@ -1692,7 +1692,7 @@ export function AdminDashboard({
                   </label>
 
                   <label className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <ImageIcon className="w-3.5 h-3.5 text-[#6ee7b7]" />
+                    <ImageIcon className="w-3.5 h-3.5 text-[#fca5a5]" />
                     <span>
                       {uploadStatus?.target === 'storage-poster'
                         ? `Uploading Poster ${uploadStatus.percent}%`
@@ -1710,7 +1710,7 @@ export function AdminDashboard({
                   </label>
 
                   <label className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <Music className="w-3.5 h-3.5 text-[#00e2a1]" />
+                    <Music className="w-3.5 h-3.5 text-[#ef4444]" />
                     <span>
                       {uploadStatus?.target === 'storage-audio'
                         ? `Uploading Audio ${uploadStatus.percent}%`
@@ -1826,7 +1826,7 @@ export function AdminDashboard({
                           />
                         ) : asset.kind === 'audio' ? (
                           <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
-                            <Music className="w-5 h-5 text-[#00e2a1]" />
+                            <Music className="w-5 h-5 text-[#ef4444]" />
                           </div>
                         ) : (
                           <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
@@ -1865,7 +1865,7 @@ export function AdminDashboard({
                           onClick={() => void handleCopyAssetUrl(asset)}
                           className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                             isCopied
-                              ? 'bg-[#162721] border-[#2a5440] text-[#6ee7b7]'
+                              ? 'bg-[#162721] border-[#2a5440] text-[#fca5a5]'
                               : 'bg-[#1a2436] hover:bg-[#233048] border-[#29364f] text-white'
                           }`}
                         >
@@ -1999,13 +1999,13 @@ export function AdminDashboard({
                             </td>
                             <td className="py-3 px-4">
                               {u.role === 'admin' ? (
-                                <span className="text-[#6ee7b7] font-medium">
+                                <span className="text-[#fca5a5] font-medium">
                                   Free (Admin)
                                 </span>
                               ) : (
                                 <div className="space-y-0.5">
                                   {u.isSubscribed ? (
-                                    <span className="block text-[#6ee7b7] font-medium tabular-nums">
+                                    <span className="block text-[#fca5a5] font-medium tabular-nums">
                                       {u.activePlanLabel || 'Active Pass'}
                                     </span>
                                   ) : (
@@ -2013,7 +2013,7 @@ export function AdminDashboard({
                                   )}
                                   {typeof u.musicUploadExpiresAtMs === 'number' &&
                                     u.musicUploadExpiresAtMs > Date.now() && (
-                                      <span className="block text-[11px] text-[#00e2a1] font-medium tabular-nums">
+                                      <span className="block text-[11px] text-[#ef4444] font-medium tabular-nums">
                                         Music Upload · until {new Date(u.musicUploadExpiresAtMs).toLocaleDateString()}
                                       </span>
                                     )}
@@ -2022,7 +2022,7 @@ export function AdminDashboard({
                             </td>
                             <td className="py-3 px-4 text-right">
                               {u.role === 'admin' ? (
-                                <span className="text-[11px] text-[#6ee7b7] font-medium">
+                                <span className="text-[11px] text-[#fca5a5] font-medium">
                                   All Free · No Pass Needed
                                 </span>
                               ) : (
@@ -2183,7 +2183,7 @@ export function AdminDashboard({
                             <span
                               className={`capitalize font-medium ${
                                 sub.status === 'active'
-                                  ? 'text-[#6ee7b7]'
+                                  ? 'text-[#fca5a5]'
                                   : sub.status === 'paused'
                                   ? 'text-[#fbbf24]'
                                   : 'text-[#fca5a5]'
@@ -2202,7 +2202,7 @@ export function AdminDashboard({
                                       adminUpdateSubscriptionStatus(sub, 'active')
                                     )
                                   }
-                                  className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#6ee7b7] hover:bg-[#1e372e]"
+                                  className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#fca5a5] hover:bg-[#1e372e]"
                                 >
                                   Activate
                                 </button>
@@ -2298,7 +2298,7 @@ export function AdminDashboard({
               </div>
 
               {pricingNotice && (
-                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] text-xs text-[#6ee7b7]">
+                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] text-xs text-[#fca5a5]">
                   {pricingNotice}
                 </div>
               )}
@@ -2693,7 +2693,7 @@ export function AdminDashboard({
                 </div>
 
                 {r2Notice && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#6ee7b7]">
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#fca5a5]">
                     {r2Notice}
                   </div>
                 )}
@@ -2706,7 +2706,7 @@ export function AdminDashboard({
                         Saving tests connection against your R2 bucket before saving.
                       </p>
                     </div>
-                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${r2AdminStatus?.configured ? 'border-[#2a5440] text-[#6ee7b7]' : 'border-[#2a364d] text-[#8e98ad]'}`}>
+                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${r2AdminStatus?.configured ? 'border-[#2a5440] text-[#fca5a5]' : 'border-[#2a364d] text-[#8e98ad]'}`}>
                       {r2AdminStatus?.configured ? `Configured (${r2AdminStatus.source})` : 'Not configured'}
                     </span>
                   </div>
@@ -2826,7 +2826,7 @@ export function AdminDashboard({
                 </div>
 
                 {auth.currentUser && !auth.currentUser.emailVerified && isGatewaySetupUnlocked && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#6ee7b7]">
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#fca5a5]">
                     First-time setup is unlocked — validate and save your first built-in gateway’s API keys below; setup locks automatically after saving.
                   </div>
                 )}
@@ -2852,7 +2852,7 @@ export function AdminDashboard({
                 )}
 
                 {gatewayNotice && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#6ee7b7]">
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#fca5a5]">
                     {gatewayNotice}
                   </div>
                 )}
@@ -2898,7 +2898,7 @@ export function AdminDashboard({
                                 active
                                   ? 'border-[#fb954d]/60 text-[#ffc18e]'
                                   : configured
-                                  ? 'border-[#2a5440] text-[#6ee7b7]'
+                                  ? 'border-[#2a5440] text-[#fca5a5]'
                                   : 'border-[#2a364d] text-[#8e98ad]'
                               }`}
                             >
@@ -3078,7 +3078,7 @@ export function AdminDashboard({
                     )}
 
                     {gatewayNotice && (
-                      <div role="status" className="rounded-lg border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#6ee7b7]">
+                      <div role="status" className="rounded-lg border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#fca5a5]">
                         {gatewayNotice}
                       </div>
                     )}
@@ -3437,7 +3437,7 @@ export function AdminDashboard({
                   <p className="text-[11px] text-[#8e98ad]">Resolving poster preview…</p>
                 )}
                 {!posterResolving && posterResolveNotice && !posterPreviewError && (
-                  <p className="text-[11px] text-[#6ee7b7]">{posterResolveNotice}</p>
+                  <p className="text-[11px] text-[#fca5a5]">{posterResolveNotice}</p>
                 )}
                 {posterPreviewError && !posterLocalPreview && !posterResolving && formPoster.trim() && (
                   <p className="text-[11px] text-[#fca5a5]">
@@ -3681,7 +3681,7 @@ export function AdminDashboard({
                             className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-[11px] text-white"
                           />
                           <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
-                            <Upload className="w-3 h-3 text-[#6ee7b7]" />
+                            <Upload className="w-3 h-3 text-[#fca5a5]" />
                             <span>
                               {uploadStatus?.target === `ep-dl-${idx}`
                                 ? `${uploadStatus.percent}%`

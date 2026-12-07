@@ -628,7 +628,7 @@ export function SubscribeModal({
                 className="h-9 px-3 rounded-full bg-[#1b2436] hover:bg-[#24304a] border border-[#fb954d]/50 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors tabular-nums"
               >
                 {phoneCopied ? (
-                  <Check className="w-3.5 h-3.5 text-[#6ee7b7] shrink-0" />
+                  <Check className="w-3.5 h-3.5 text-[#fca5a5] shrink-0" />
                 ) : (
                   <Copy className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
                 )}
@@ -754,7 +754,7 @@ export function SubscribeModal({
         {confirmedReceipt ? (
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] space-y-2">
-              <p className="text-xs font-semibold text-[#6ee7b7]">
+              <p className="text-xs font-semibold text-[#fca5a5]">
                 {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
                   ? `Verified across ${confirmedReceipt.completedPaymentIds.length} Installments`
                   : 'Verified Transaction'}
@@ -825,7 +825,7 @@ export function SubscribeModal({
             {isAdmin && (
               <div className="space-y-4">
                 <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1">
-                  <p className="text-xs font-semibold text-[#6ee7b7]">
+                  <p className="text-xs font-semibold text-[#fca5a5]">
                     Admin Free Access Active
                   </p>
                   <p className="text-[11px] leading-relaxed text-[#94c9b0]">
@@ -845,7 +845,7 @@ export function SubscribeModal({
             {!isAdmin && hasFullCatalogPass && (
               <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[#6ee7b7]">
+                  <p className="text-xs font-semibold text-[#fca5a5]">
                     Active Unlimited Pass
                   </p>
                   <p className="text-sm font-bold text-white tabular-nums">
@@ -879,7 +879,7 @@ export function SubscribeModal({
                 {hasActiveTimedPass && remainingTimedText && (
                   <>
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#6ee7b7] inline-flex items-center gap-1.5">
+                      <span className="font-semibold text-[#fca5a5] inline-flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                         {activePlanLabel || 'Streaming Pass Active'}
                       </span>
@@ -894,7 +894,7 @@ export function SubscribeModal({
                 )}
                 {unlockedMovies.length > 0 && (
                   <p className="text-xs text-[#94c9b0] flex items-center gap-1.5">
-                    <Film className="w-3.5 h-3.5 shrink-0 text-[#6ee7b7]" aria-hidden="true" />
+                    <Film className="w-3.5 h-3.5 shrink-0 text-[#fca5a5]" aria-hidden="true" />
                     <span>
                       {unlockedMovies.length} {unlockedMovies.length === 1 ? 'title' : 'titles'} unlocked for watching &amp; download. Upgrade anytime.
                     </span>
@@ -905,7 +905,7 @@ export function SubscribeModal({
 
             {!isAdmin && hasMusicUploadPass && musicUploadExpiresAtMs > nowMs && (
               <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#6ee7b7]">
+                <span className="font-semibold text-[#fca5a5]">
                   Music Upload Pass Active
                 </span>
                 <span className="text-[#94c9b0] tabular-nums">

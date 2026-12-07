@@ -67,9 +67,9 @@ export function PWAInstallButton({
           onClick={() => void handleInstallAction()}
           aria-label="Download WANLUOMOVIES app"
           title="Download App for Android, Tablet & iPhone"
-          className="hidden sm:inline-flex h-11 px-3.5 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#00e2a1]/50 text-white text-sm font-semibold whitespace-nowrap shrink-0 items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+          className="hidden sm:inline-flex h-11 px-3.5 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#ef4444]/50 text-white text-sm font-semibold whitespace-nowrap shrink-0 items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
         >
-          <Download className="w-4 h-4 text-[#00e2a1]" aria-hidden="true" />
+          <Download className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
           <span>Get App</span>
         </button>
       )}
@@ -96,7 +96,7 @@ export function PWAInstallButton({
               <button
                 type="button"
                 onClick={() => void handleInstallAction()}
-                className="inline-flex h-9 items-center gap-1 rounded-full bg-[#00e2a1] px-3.5 text-xs font-bold text-[#06120d] transition-transform active:scale-95"
+                className="inline-flex h-9 items-center gap-1 rounded-full bg-[#ef4444] px-3.5 text-xs font-bold text-[#06120d] transition-transform active:scale-95"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download</span>
@@ -117,7 +117,7 @@ export function PWAInstallButton({
       )}
 
       {isTriggerVisible && variant === 'card' && (
-        <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#00e2a1]/30 flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#ef4444]/30 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/pwa-192x192.png"
@@ -136,7 +136,7 @@ export function PWAInstallButton({
           <button
             type="button"
             onClick={() => void handleInstallAction()}
-            className="h-9 px-3.5 rounded-full bg-[#00e2a1] hover:bg-[#19eab0] text-[#06120d] text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95"
+            className="h-9 px-3.5 rounded-full bg-[#ef4444] hover:bg-[#19eab0] text-[#06120d] text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Install</span>
@@ -189,7 +189,7 @@ export function PWAInstallButton({
               <button
                 type="button"
                 onClick={() => void handleInstallAction()}
-                className="w-full h-11 rounded-full bg-gradient-to-b from-[#00e2a1] to-[#00c48c] text-[#06120d] text-sm font-bold inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                className="w-full h-11 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d] text-sm font-bold inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
                 <span>Install Now</span>
@@ -226,7 +226,7 @@ export function PWAInstallButton({
             {guideTab === 'ios' ? (
               <ol className="space-y-2.5 rounded-xl bg-[#0e151f] border border-[#222c40] p-4 text-xs text-[#cbd5e1]">
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00e2a1]/20 text-[11px] font-bold text-[#00e2a1]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444]/20 text-[11px] font-bold text-[#ef4444]">
                     1
                   </span>
                   <span>
@@ -234,15 +234,15 @@ export function PWAInstallButton({
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00e2a1]/20 text-[11px] font-bold text-[#00e2a1]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444]/20 text-[11px] font-bold text-[#ef4444]">
                     2
                   </span>
                   <span className="inline-flex flex-wrap items-center gap-1">
-                    Tap the <strong className="text-white inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-[#00e2a1]" /> Share</strong> button in the Safari toolbar.
+                    Tap the <strong className="text-white inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-[#ef4444]" /> Share</strong> button in the Safari toolbar.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00e2a1]/20 text-[11px] font-bold text-[#00e2a1]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444]/20 text-[11px] font-bold text-[#ef4444]">
                     3
                   </span>
                   <span>
@@ -253,7 +253,7 @@ export function PWAInstallButton({
             ) : (
               <ol className="space-y-2.5 rounded-xl bg-[#0e151f] border border-[#222c40] p-4 text-xs text-[#cbd5e1]">
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00e2a1]/20 text-[11px] font-bold text-[#00e2a1]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444]/20 text-[11px] font-bold text-[#ef4444]">
                     1
                   </span>
                   <span>
@@ -261,7 +261,7 @@ export function PWAInstallButton({
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00e2a1]/20 text-[11px] font-bold text-[#00e2a1]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444]/20 text-[11px] font-bold text-[#ef4444]">
                     2
                   </span>
                   <span>
@@ -269,7 +269,7 @@ export function PWAInstallButton({
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00e2a1]/20 text-[11px] font-bold text-[#00e2a1]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444]/20 text-[11px] font-bold text-[#ef4444]">
                     3
                   </span>
                   <span>

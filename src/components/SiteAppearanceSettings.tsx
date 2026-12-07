@@ -70,7 +70,7 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
         </p>
       </div>
 
-      {notice && <p role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-sm text-[#6ee7b7]">{notice}</p>}
+      {notice && <p role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-sm text-[#fca5a5]">{notice}</p>}
       {error && <p role="alert" className="rounded-xl border border-[#6b2d39] bg-[#2a151b] p-3.5 text-sm text-[#fda4af]">{error}</p>}
 
       <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5">
@@ -115,7 +115,7 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
         <button
           type="submit"
           disabled={isSaving}
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#00e2a1] px-5 text-sm font-semibold text-[#06120d] transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#ef4444] px-5 text-sm font-semibold text-[#06120d] transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
         >
           <Check className="size-4" aria-hidden="true" />
           <span>{isSaving ? 'Saving…' : 'Save appearance'}</span>

@@ -224,7 +224,7 @@ export function AuthModal({
         {user ? (
           <div className="space-y-3.5">
             {error && <p className="text-xs text-[#fb7185]">{error}</p>}
-            {notice && <p className="text-xs text-[#6ee7b7]">{notice}</p>}
+            {notice && <p className="text-xs text-[#fca5a5]">{notice}</p>}
 
             {!user.emailVerified && user.email && (
               <div className="p-3.5 rounded-xl bg-[#1a2232] border border-[#2f3a52] space-y-2">
@@ -411,7 +411,7 @@ export function AuthModal({
               </div>
 
               {error && <p className="text-xs text-[#fb7185]">{error}</p>}
-              {notice && <p className="text-xs text-[#6ee7b7]">{notice}</p>}
+              {notice && <p className="text-xs text-[#fca5a5]">{notice}</p>}
 
               <button
                 type="submit"

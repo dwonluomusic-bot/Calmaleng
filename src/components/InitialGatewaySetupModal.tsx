@@ -204,7 +204,7 @@ export function InitialGatewaySetupModal({
               role="status"
               className="rounded-xl border border-[#2a5440] bg-[#162721] p-4 space-y-1.5"
             >
-              <p className="text-sm font-semibold text-[#6ee7b7]">
+              <p className="text-sm font-semibold text-[#fca5a5]">
                 {completedGatewayName} is active for checkout
               </p>
               <p className="text-xs leading-relaxed text-[#b7e4cf]">
@@ -334,7 +334,7 @@ export function InitialGatewaySetupModal({
             {notice && (
               <div
                 role="status"
-                className="rounded-xl border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#6ee7b7]"
+                className="rounded-xl border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#fca5a5]"
               >
                 {notice}
               </div>

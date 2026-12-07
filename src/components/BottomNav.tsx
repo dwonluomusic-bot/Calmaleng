@@ -51,11 +51,11 @@ export function BottomNav({
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`mx-0.5 my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00e2a1] ${
+              className={`mx-0.5 my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ef4444] ${
                 isActive
                   ? navigationStyle === 'floating'
-                    ? 'bg-[#123027] text-[#00e2a1]'
-                    : 'text-[#00e2a1]'
+                    ? 'bg-[#381519] text-[#ef4444]'
+                    : 'text-[#ef4444]'
                   : 'text-[#687285] hover:text-[#a2acc0]'
               }`}
             >

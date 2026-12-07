@@ -63,7 +63,7 @@ export function Header({
         <button
           type="button"
           onClick={onLogoClick}
-          className="order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+          className="order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
           aria-label="WANLUOMOVIES home"
         >
           <img
@@ -90,9 +90,9 @@ export function Header({
             onClick={onUploadClick}
             aria-label="Upload Song"
             title="Upload Song (Audio Only)"
-            className="h-10 sm:h-11 px-3.5 sm:px-4 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] hover:border-[#00e2a1]/60 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1]"
+            className="h-10 sm:h-11 px-3.5 sm:px-4 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] hover:border-[#ef4444]/60 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
           >
-            <Upload className="w-4 h-4 text-[#00e2a1]" aria-hidden="true" />
+            <Upload className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
             <span>Upload</span>
           </button>
 
@@ -104,7 +104,7 @@ export function Header({
               title="Admin Dashboard"
               className="h-10 sm:h-11 px-3.5 sm:px-4 rounded-full bg-[#1b2438] hover:bg-[#24304a] border border-[#00c8d7]/50 text-[#c7cbff] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95"
             >
-              <Shield className="w-4 h-4 text-[#00e2a1]" aria-hidden="true" />
+              <Shield className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
               <span>Admin</span>
             </button>
           ) : (
@@ -113,7 +113,7 @@ export function Header({
               onClick={onSubscribeClick}
               className={`h-10 sm:h-11 px-3.5 sm:px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 ${
                 isSubscribed
-                  ? 'bg-[#1a2b23] text-[#6ee7b7] border border-[#2c5e44]'
+                  ? 'bg-[#2d1417] text-[#fca5a5] border border-[#5e2c33]'
                   : 'bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 shadow-sm shadow-yellow-500/20'
               }`}
             >
@@ -143,7 +143,7 @@ export function Header({
                 }}
                 placeholder="Search movies..."
                 aria-label="Search movies and series"
-                className="w-full h-10 sm:h-11 pl-10 pr-10 rounded-full bg-[#0e151f] border border-[#222a3a] text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#00e2a1]/70 focus:ring-1 focus:ring-[#00e2a1]/40 transition-colors"
+                className="w-full h-10 sm:h-11 pl-10 pr-10 rounded-full bg-[#0e151f] border border-[#222a3a] text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#ef4444]/70 focus:ring-1 focus:ring-[#ef4444]/40 transition-colors"
               />
               <button
                 type="button"
@@ -165,11 +165,11 @@ export function Header({
             aria-label={isSearchExpanded ? 'Focus search' : 'Search movies and series'}
             aria-expanded={isSearchExpanded}
             title="Search"
-            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e2a1] ${
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] ${
               isSearchExpanded ? 'sm:hidden ' : ''
             }${
               searchQuery.trim()
-                ? 'bg-[#123027] border border-[#00e2a1]/70 text-[#00e2a1]'
+                ? 'bg-[#381519] border border-[#ef4444]/70 text-[#ef4444]'
                 : 'bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] text-white'
             }`}
           >
