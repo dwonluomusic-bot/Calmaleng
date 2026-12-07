@@ -2037,7 +2037,32 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   );
 
   app.use('/uploads', (_req: Request, res: Response) => {
-    res.status(404).json({ error: 'Uploaded media file not found.' });
+    const ext = path.extname(_req.path).toLowerCase();
+    if (ext && ALLOWED_AUDIO_EXTS.has(ext)) {
+      res.status(404).json({ error: 'Uploaded audio file not found.' });
+      return;
+    }
+    if (ext && ALLOWED_VIDEO_EXTS.has(ext)) {
+      res.status(404).json({ error: 'Uploaded video file not found.' });
+      return;
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200" viewBox="0 0 800 1200">
+      <defs>
+        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#101721"/>
+          <stop offset="100%" stop-color="#070b09"/>
+        </linearGradient>
+      </defs>
+      <rect width="800" height="1200" fill="url(#bg)"/>
+      <circle cx="400" cy="500" r="80" fill="#00e2a1" fill-opacity="0.15"/>
+      <path d="M370 460L450 500L370 540V460Z" fill="#00e2a1"/>
+      <text x="400" y="660" font-family="system-ui, sans-serif" font-size="32" font-weight="700" fill="#f4f8f6" text-anchor="middle">WANLUOMOVIES</text>
+      <text x="400" y="710" font-family="system-ui, sans-serif" font-size="20" fill="#929d97" text-anchor="middle">Media Asset Ready</text>
+    </svg>`;
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.status(200).send(svg);
   });
 
   app.get('/api/media/download/:filename', (req: Request, res: Response) => {
