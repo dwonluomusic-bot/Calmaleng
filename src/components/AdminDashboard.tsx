@@ -30,7 +30,6 @@ import {
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
-import { SiteAppearanceSettings as SiteAppearancePanel } from './SiteAppearanceSettings';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -48,7 +47,6 @@ import {
   fetchR2Status,
   fetchR2StorageObjects,
   fetchServerStorageFiles,
-  leaveOnlyTheMechanicCatalog,
   listFirebaseStorageObjects,
   PlanAccessType,
   PricingPlan,
@@ -214,8 +212,8 @@ export function AdminDashboard({
   storageAssets,
   prices,
   pricingPlans,
-  siteAppearance,
-  onSaveSiteAppearance,
+  siteAppearance: _siteAppearance,
+  onSaveSiteAppearance: _onSaveSiteAppearance,
   syncError,
   onClose,
 }: AdminDashboardProps) {
@@ -240,7 +238,6 @@ export function AdminDashboard({
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [confirmTrimOthers, setConfirmTrimOthers] = useState(false);
 
   // Pricing Editor State
   const [planDrafts, setPlanDrafts] = useState<PricingPlanDraft[]>(() =>
@@ -611,10 +608,6 @@ export function AdminDashboard({
       setErrorBanner('Artist name is required for music.');
       return;
     }
-    if (!isMusic && !formSynopsis.trim()) {
-      setErrorBanner('Synopsis is required.');
-      return;
-    }
 
     let resolvedStreamUrl = formStreamUrl.trim();
     let resolvedDownloadUrl = formDownloadUrl.trim();
@@ -639,6 +632,10 @@ export function AdminDashboard({
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
+    const resolvedYear = Number(formYear) || 2026;
+    const fallbackSynopsis = isMusic
+      ? `${formTitle.trim()} by ${cleanArtist} (${resolvedYear})`
+      : `${formTitle.trim()} (${resolvedYear}) · ${formGenre || 'Action'}`;
 
     await runAction(editingItem ? 'Updating title...' : 'Adding title...', async () => {
       await upsertCatalogItem(
@@ -647,7 +644,7 @@ export function AdminDashboard({
           title: formTitle,
           artist: isMusic ? cleanArtist : undefined,
           uploadedBy: editingItem?.uploadedBy ?? adminUid,
-          year: Number(formYear) || 2026,
+          year: resolvedYear,
           type: formType,
           genre: isMusic ? formGenre || 'Music' : formGenre || 'Action',
           duration:
@@ -662,9 +659,7 @@ export function AdminDashboard({
           rating: isMusic ? 'FREE' : formRating || 'PG-13',
           poster: formPoster,
           cast: castList,
-          synopsis:
-            formSynopsis.trim() ||
-            (isMusic ? `${formTitle.trim()} by ${cleanArtist} (${Number(formYear) || 2026})` : ''),
+          synopsis: formSynopsis.trim() || fallbackSynopsis,
           streamUrl: resolvedStreamUrl,
           downloadUrl: resolvedDownloadUrl,
           episodes: formType === 'series' ? formEpisodes : undefined,
@@ -1268,43 +1263,6 @@ export function AdminDashboard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {(catalog.length > 1 ||
-                    (catalog.length === 1 && catalog[0].id !== 'the-mechanic')) && (
-                    confirmTrimOthers ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction('Deleting other titles...', async () => {
-                              await leaveOnlyTheMechanicCatalog();
-                              setConfirmTrimOthers(false);
-                            })
-                          }
-                          className="h-10 px-3.5 rounded-xl bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold whitespace-nowrap shrink-0"
-                        >
-                          Confirm Delete Others
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmTrimOthers(false)}
-                          aria-label="Cancel cleanup"
-                          className="h-10 w-10 rounded-xl bg-[#1a2436] hover:bg-[#233048] text-[#9aa5ba] hover:text-white flex items-center justify-center shrink-0"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmTrimOthers(true)}
-                        className="h-10 px-3.5 rounded-xl bg-[#25171c] hover:bg-[#3a1f26] border border-[#59262f] text-[#fca5a5] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Leave Only THE MECHANIC</span>
-                      </button>
-                    )
-                  )}
-
                   <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
                     {(['all', 'movie', 'series', 'live-tv', 'music'] as const).map((typeOpt) => (
                       <button
@@ -2561,9 +2519,7 @@ export function AdminDashboard({
 
           {section === 'settings' && (
             <div className="max-w-4xl space-y-6">
-              <SiteAppearancePanel settings={siteAppearance} onSave={onSaveSiteAppearance} />
-
-              <section className="border-t border-[#1f293b] pt-6 space-y-5" aria-labelledby="r2-heading">
+              <section className="space-y-5" aria-labelledby="r2-heading">
                 <div>
                   <h2 id="r2-heading" className="text-base font-semibold text-white">Cloudflare R2 Storage</h2>
                   <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
@@ -3113,28 +3069,6 @@ export function AdminDashboard({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs text-[#9aa5ba] mb-1">Rating</label>
-                <input
-                  type="text"
-                  value={formRating}
-                  onChange={(e) => setFormRating(e.target.value)}
-                  placeholder="PG-13"
-                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-[#9aa5ba] mb-1">Cast (comma-separated)</label>
-                <input
-                  type="text"
-                  value={formCast}
-                  onChange={(e) => setFormCast(e.target.value)}
-                  placeholder="Actor One, Actor Two"
-                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
-                />
-              </div>
-
               <div className="sm:col-span-2 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs text-[#9aa5ba]">Poster URL or Upload</label>
@@ -3238,55 +3172,6 @@ export function AdminDashboard({
                       : 'https://... (YouTube, MP4, stream URL) or /api/media/r2?...'
                   }
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
-                />
-              </div>
-
-              {formType !== 'music' && (
-                <div className="sm:col-span-2 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
-                      <Link2 className="w-3.5 h-3.5 text-[#6ee7b7]" />
-                      <span>Direct Download Link (File URL or Upload)</span>
-                    </label>
-                    <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                      <Upload className="w-3.5 h-3.5 text-[#6ee7b7]" />
-                      <span>
-                        {uploadStatus?.target === 'download'
-                          ? `Uploading ${uploadStatus.percent}%`
-                          : 'Upload Direct File'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
-                        className="sr-only"
-                        onChange={(e) =>
-                          void handleFileUpload(e, 'video', 'download', (url) =>
-                            setFormDownloadUrl(url)
-                          )
-                        }
-                      />
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    value={formDownloadUrl}
-                    onChange={(e) => setFormDownloadUrl(e.target.value)}
-                    placeholder="https://.../movie.mp4"
-                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
-                  />
-                </div>
-              )}
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs text-[#9aa5ba] mb-1">
-                  Synopsis{formType === 'music' ? ' (optional)' : ''}
-                </label>
-                <textarea
-                  rows={3}
-                  required={formType !== 'music'}
-                  value={formSynopsis}
-                  onChange={(e) => setFormSynopsis(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 />
               </div>
 
