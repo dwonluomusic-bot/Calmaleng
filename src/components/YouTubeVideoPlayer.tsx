@@ -17,7 +17,12 @@ import {
   Check,
 } from 'lucide-react';
 import { CatalogItem, Episode } from '../data/catalog';
-import { getPosterProxyUrl, isExternalHttpUrl, PricingPlan } from '../services/firestoreService';
+import {
+  getPosterProxyUrl,
+  isExternalHttpUrl,
+  normalizeGoogleDrivePosterUrl,
+  PricingPlan,
+} from '../services/firestoreService';
 import { formatPlaybackClock } from '../utils/mediaDuration';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
@@ -218,6 +223,7 @@ export function YouTubeVideoPlayer({
     setPreviewTime(0);
     setShowControls(true);
 
+    const posterSrc = normalizeGoogleDrivePosterUrl(item.poster);
     const img = new Image();
     img.referrerPolicy = 'no-referrer';
     let triedProxy = false;
@@ -225,14 +231,14 @@ export function YouTubeVideoPlayer({
       imgRef.current = img;
     };
     img.onerror = () => {
-      if (!triedProxy && isExternalHttpUrl(item.poster)) {
+      if (!triedProxy && isExternalHttpUrl(posterSrc)) {
         triedProxy = true;
-        img.src = getPosterProxyUrl(item.poster);
+        img.src = getPosterProxyUrl(posterSrc);
         return;
       }
       imgRef.current = null;
     };
-    img.src = item.poster;
+    img.src = posterSrc;
   }, [item.id, item.poster, currentEp?.number, resolvedStreamUrl]);
 
   // Report ticks upward for the Mini-player progress & clock

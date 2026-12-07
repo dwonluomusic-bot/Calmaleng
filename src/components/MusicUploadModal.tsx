@@ -16,6 +16,7 @@ import {
   isExternalHttpUrl,
   resolvePosterFromUrl,
   sanitizeMediaUrl,
+  sanitizePosterUrl,
   uploadMusicMediaFile,
   validateAudioUrlInput,
 } from '../services/firestoreService';
@@ -189,7 +190,7 @@ export function MusicUploadModal({
         return;
       }
       const safeAudio = validateAudioUrlInput(audioUrl);
-      const safeArtwork = sanitizeMediaUrl(artworkUrl);
+      const safeArtwork = sanitizePosterUrl(artworkUrl);
       if (!safeArtwork) {
         setError('Upload artwork or paste an artwork image link.');
         return;
@@ -219,11 +220,12 @@ export function MusicUploadModal({
     }
   };
 
+  const normalizedArtworkUrl = sanitizePosterUrl(artworkUrl) || sanitizeMediaUrl(artworkUrl);
   const previewArtwork =
     artworkLocalPreview ||
-    (artworkUseProxy && isExternalHttpUrl(artworkUrl)
-      ? getPosterProxyUrl(artworkUrl)
-      : sanitizeMediaUrl(artworkUrl));
+    (artworkUseProxy && isExternalHttpUrl(normalizedArtworkUrl)
+      ? getPosterProxyUrl(normalizedArtworkUrl)
+      : normalizedArtworkUrl);
 
   return (
     <div

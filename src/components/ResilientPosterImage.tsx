@@ -1,5 +1,9 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
-import { getPosterProxyUrl, isExternalHttpUrl } from '../services/firestoreService';
+import {
+  getPosterProxyUrl,
+  isExternalHttpUrl,
+  normalizeGoogleDrivePosterUrl,
+} from '../services/firestoreService';
 
 type LoadStage = 'direct' | 'proxy' | 'cache-bust' | 'failed';
 
@@ -24,7 +28,7 @@ export function ResilientPosterImage({
   onResolvedLoad,
   onAllFailed,
 }: ResilientPosterImageProps) {
-  const trimmedSrc = (src || '').trim();
+  const trimmedSrc = normalizeGoogleDrivePosterUrl(src);
   const [stageState, setStageState] = useState<{
     src: string;
     stage: LoadStage;

@@ -247,6 +247,45 @@ export function sanitizeMediaUrl(raw?: string | null): string {
   return '';
 }
 
+export function extractGoogleDriveFileId(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    let candidate: string | null = null;
+    if (host === 'drive.google.com' || host.endsWith('.drive.google.com') || host === 'drive.usercontent.google.com') {
+      const fileMatch = /\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+      candidate = fileMatch?.[1] || parsed.searchParams.get('id');
+    } else if (/^lh\d+\.googleusercontent\.com$/i.test(host)) {
+      const lhMatch = /^\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+      candidate = lhMatch?.[1] || null;
+    }
+    if (candidate && /^[a-zA-Z0-9_-]{10,120}$/.test(candidate)) {
+      return candidate;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function normalizeGoogleDrivePosterUrl(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const driveId = extractGoogleDriveFileId(trimmed);
+  if (driveId) {
+    return `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w1600`;
+  }
+  return trimmed;
+}
+
+export function sanitizePosterUrl(raw?: string | null): string {
+  const normalized = normalizeGoogleDrivePosterUrl(raw);
+  return sanitizeMediaUrl(normalized);
+}
+
 export function isExternalHttpUrl(raw?: string | null): boolean {
   if (!raw) return false;
   const trimmed = raw.trim();
@@ -866,7 +905,7 @@ export async function upsertCatalogItem(
 
   const safeStreamUrl = sanitizeMediaUrl(item.streamUrl);
   const safeDownloadUrl = sanitizeMediaUrl(item.downloadUrl);
-  const safePoster = sanitizeMediaUrl(item.poster);
+  const safePoster = sanitizePosterUrl(item.poster);
   if (!safePoster) {
     throw new Error('Upload a poster image or provide a valid poster URL.');
   }
@@ -950,7 +989,7 @@ export async function createMusicCatalogItem(input: {
   if (!cleanTitle) throw new Error('Enter the song title.');
 
   const safeAudioUrl = validateAudioUrlInput(input.audioUrl);
-  const safeArtworkUrl = sanitizeMediaUrl(input.artworkUrl);
+  const safeArtworkUrl = sanitizePosterUrl(input.artworkUrl);
   if (!safeArtworkUrl) {
     throw new Error('Provide artwork (upload an image or paste an artwork link).');
   }

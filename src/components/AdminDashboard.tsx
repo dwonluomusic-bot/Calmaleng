@@ -57,12 +57,14 @@ import {
   getPosterProxyUrl,
   isExternalHttpUrl,
   listFirebaseStorageObjects,
+  normalizeGoogleDrivePosterUrl,
   PlanAccessType,
   PricingPlan,
   R2CredentialAdminStatus,
   R2Status,
   resolvePosterFromUrl,
   sanitizeMediaUrl,
+  sanitizePosterUrl,
   sanitizePricingPlanId,
   saveR2AdminCredentials,
   StorageAssetRecord,
@@ -725,11 +727,12 @@ export function AdminDashboard({
       setErrorBanner('Artist name is required for music.');
       return;
     }
-    const trimmedPoster = formPoster.trim();
-    if (!trimmedPoster) {
+    const rawPoster = formPoster.trim();
+    if (!rawPoster) {
       setErrorBanner('Upload a poster image or paste a valid poster URL.');
       return;
     }
+    const trimmedPoster = sanitizePosterUrl(rawPoster) || normalizeGoogleDrivePosterUrl(rawPoster);
     if (trimmedPoster.length > 500) {
       setErrorBanner('Poster URL must be 500 characters or fewer (or upload the poster file directly).');
       return;
@@ -802,7 +805,7 @@ export function AdminDashboard({
               ? 'Audio'
               : 'Full Movie'),
           rating: isMusic ? 'FREE' : formRating || 'PG-13',
-          poster: formPoster,
+          poster: trimmedPoster,
           cast: castList,
           synopsis: formSynopsis.trim() || fallbackSynopsis,
           streamUrl: resolvedStreamUrl,
@@ -3280,11 +3283,12 @@ export function AdminDashboard({
                 <div className="flex items-center gap-2.5">
                   {(() => {
                     const trimmedPoster = formPoster.trim();
+                    const normalizedPoster = normalizeGoogleDrivePosterUrl(trimmedPoster);
                     const activePreviewSrc =
                       posterLocalPreview ||
-                      (posterUseProxy && isExternalHttpUrl(trimmedPoster)
-                        ? getPosterProxyUrl(trimmedPoster)
-                        : trimmedPoster);
+                      (posterUseProxy && isExternalHttpUrl(normalizedPoster)
+                        ? getPosterProxyUrl(normalizedPoster)
+                        : normalizedPoster);
                     if (!activePreviewSrc || (posterPreviewError && !posterLocalPreview)) {
                       return null;
                     }
@@ -3367,7 +3371,7 @@ export function AdminDashboard({
                         setPosterUseProxy(false);
                         setFormPoster(e.target.value);
                       }}
-                      placeholder="https://.../poster.jpg or movie webpage link"
+                      placeholder="https://.../poster.jpg, Google Drive link, or movie webpage link"
                       className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                     />
                   ) : (
