@@ -71,9 +71,51 @@
   animation: splash-ad-progress 5s linear forwards;
 }
 
+@keyframes header-logo-wobble {
+  0%,
+  8%,
+  34%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  12% {
+    transform: translate3d(-1.5px, 0, 0) rotate(-5deg);
+  }
+  16% {
+    transform: translate3d(1.5px, 0, 0) rotate(5deg);
+  }
+  20% {
+    transform: translate3d(-1.25px, 0, 0) rotate(-3.5deg);
+  }
+  24% {
+    transform: translate3d(1px, 0, 0) rotate(2.5deg);
+  }
+  28% {
+    transform: translate3d(-0.5px, 0, 0) rotate(-1deg);
+  }
+}
+
+.animate-header-logo-wobble {
+  transform-origin: center center;
+  will-change: transform;
+  animation: header-logo-wobble 5s ease-in-out infinite;
+}
+
+.animate-header-logo-wobble-paused,
+.group:hover .animate-header-logo-wobble,
+.group:focus-visible .animate-header-logo-wobble {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-splash-ad-progress {
     animation: none;
     transform: scaleX(1);
+  }
+
+  .animate-header-logo-wobble {
+    animation: none;
+    transform: none;
+    will-change: auto;
   }
 }

@@ -63,7 +63,7 @@ export function Header({
         <button
           type="button"
           onClick={onLogoClick}
-          className="order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
+          className="group order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
           aria-label="WANLUOMOVIES home"
         >
           <img
@@ -74,7 +74,9 @@ export function Header({
             }}
             alt="WANLUOMOVIES logo"
             decoding="async"
-            className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain mix-blend-screen bg-transparent"
+            className={`h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain mix-blend-screen bg-transparent animate-header-logo-wobble${
+              isSplashAdOpen ? ' animate-header-logo-wobble-paused' : ''
+            }`}
           />
         </button>
 
