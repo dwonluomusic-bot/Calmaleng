@@ -199,7 +199,7 @@ export function PosterGrid({
                   }`}
                 >
                   {category === 'All' && <Radio className="w-3.5 h-3.5 text-[#ef4444]" aria-hidden="true" />}
-                  <span>{category === 'All' ? 'All DStv Channels' : category}</span>
+                  <span>{category === 'All' ? 'All Live Channels' : category}</span>
                   <span className={`tabular-nums text-[10px] ${active ? 'text-[#fca5a5]' : 'text-[#6d778a]'}`}>
                     {count}
                   </span>
@@ -212,14 +212,14 @@ export function PosterGrid({
 
       {isLiveTvTab && gridItems.length === 0 ? (
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 text-center">
-          <p className="text-sm text-[#9aa5ba]">No channels match this DStv category filter.</p>
+          <p className="text-sm text-[#9aa5ba]">No live channels match this category filter.</p>
           <button
             type="button"
             onClick={() => setSelectedLiveCategory('All')}
             className="mt-3 h-10 px-4 rounded-full bg-[#1a2232] hover:bg-[#232d42] border border-[#2f3541] text-xs font-medium text-white inline-flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Show all DStv channels</span>
+            <span>Show all live channels</span>
           </button>
         </div>
       ) : (

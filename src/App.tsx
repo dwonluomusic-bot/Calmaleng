@@ -345,13 +345,18 @@ export default function App() {
   const catalogItems = useMemo(() => {
     const retiredSet = new Set(RETIRED_DEFAULT_CATALOG_IDS);
     const base = (firestoreCatalog ?? CATALOG_ITEMS).filter(
-      (item) => !retiredSet.has(item.id)
+      (item) =>
+        !retiredSet.has(item.id) &&
+        (item.type !== 'live-tv' || Boolean(item.streamUrl?.trim()))
     );
     const existingIds = new Set(base.map((item) => item.id));
     const existingTitles = new Set(base.map((item) => item.title.trim().toUpperCase()));
     const dismissedSongs = new Set(dismissedDefaultSongIds);
     const fallbackChannels = DEFAULT_LIVE_TV_CHANNELS.filter(
-      (ch) => !existingIds.has(ch.id) && !existingTitles.has(ch.title.trim().toUpperCase())
+      (ch) =>
+        Boolean(ch.streamUrl?.trim()) &&
+        !existingIds.has(ch.id) &&
+        !existingTitles.has(ch.title.trim().toUpperCase())
     );
     const fallbackKampalaSongs = DEFAULT_KAMPALA_SONGS.filter(
       (song) =>
