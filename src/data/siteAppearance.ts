@@ -14,7 +14,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     movies: 'Movies',
     series: 'Series',
     liveTv: 'Live TV',
-    music: 'Music',
+    music: 'Music Video',
     login: 'Login',
   },
   navigationStyle: 'bar',

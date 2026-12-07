@@ -1346,9 +1346,9 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              {/* Tier Breakdown Table */}
-              <div className="rounded-xl bg-[#131a26] border border-[#1f293b] overflow-hidden">
-                <div className="px-4 py-3.5 border-b border-[#1f293b] flex items-center justify-between">
+              {/* Tier Breakdown Grid */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-white">
                     Uganda Pass Plan Breakdown
                   </h2>
@@ -1360,37 +1360,29 @@ export function AdminDashboard({
                     Add a title
                   </button>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#0f1622] text-[#7c869a] border-b border-[#1f293b]">
-                      <tr>
-                        <th className="py-2.5 px-4 font-medium">Plan</th>
-                        <th className="py-2.5 px-4 font-medium text-right">Price</th>
-                        <th className="py-2.5 px-4 font-medium text-right">Active</th>
-                        <th className="py-2.5 px-4 font-medium text-right">Total Sales</th>
-                        <th className="py-2.5 px-4 font-medium text-right">Revenue</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1c2536]">
-                      {tierBreakdown.map((tier) => (
-                        <tr key={tier.id} className="hover:bg-[#172030]/60">
-                          <td className="py-3 px-4 font-medium text-white">{tier.label}</td>
-                          <td className="py-3 px-4 text-right tabular-nums text-[#b7c0d1]">
-                            {tier.price.toLocaleString()} UGX
-                          </td>
-                          <td className="py-3 px-4 text-right tabular-nums text-[#fca5a5]">
-                            {tier.activeCount}
-                          </td>
-                          <td className="py-3 px-4 text-right tabular-nums text-[#b7c0d1]">
-                            {tier.count}
-                          </td>
-                          <td className="py-3 px-4 text-right tabular-nums font-semibold text-white">
-                            {tier.revenue.toLocaleString()} UGX
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {tierBreakdown.map((tier) => (
+                    <div key={tier.id} className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b] space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white uppercase tracking-wider">{tier.label}</span>
+                        <span className="text-sm font-extrabold text-[#ef4444] tabular-nums">{tier.price.toLocaleString()} UGX</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#1f293b] text-center">
+                        <div className="bg-[#0f1622] p-2 rounded-lg">
+                          <p className="text-[10px] text-[#7c869a]">Active</p>
+                          <p className="text-xs font-bold text-[#fca5a5] tabular-nums mt-0.5">{tier.activeCount}</p>
+                        </div>
+                        <div className="bg-[#0f1622] p-2 rounded-lg">
+                          <p className="text-[10px] text-[#7c869a]">Sales</p>
+                          <p className="text-xs font-bold text-white tabular-nums mt-0.5">{tier.count}</p>
+                        </div>
+                        <div className="bg-[#0f1622] p-2 rounded-lg">
+                          <p className="text-[10px] text-[#7c869a]">Revenue</p>
+                          <p className="text-xs font-bold text-[#34d399] tabular-nums mt-0.5">{tier.revenue.toLocaleString()}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

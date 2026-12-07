@@ -118,61 +118,7 @@ export function PosterGrid({
             </div>
           </section>
 
-          {musicItems.length > 0 && (
-            <section className="px-4 pb-6 sm:px-6" aria-labelledby="latest-music-heading">
-              <div className="mx-auto max-w-7xl">
-                <div className="mb-4 flex items-end justify-between">
-                  <div>
-                    <p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-[#ef4444]">
-                      <Music className="h-3.5 w-3.5" aria-hidden="true" /> Free Audio
-                    </p>
-                    <h2 id="latest-music-heading" className="font-display text-xl font-bold text-foreground sm:text-2xl">
-                      Music
-                    </h2>
-                  </div>
-                  <span className="pb-1 text-xs font-semibold uppercase tracking-widest text-muted">
-                    {musicItems.length} {musicItems.length === 1 ? 'song' : 'songs'}
-                  </span>
-                </div>
-                <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
-                  {musicItems.slice(0, 12).map((song) => {
-                    return (
-                    <button
-                      key={song.id}
-                      type="button"
-                      onClick={() => onSelectItem(song)}
-                      className="group w-[136px] shrink-0 snap-start text-left sm:w-[164px]"
-                    >
-                      <div className="relative aspect-square overflow-hidden rounded-xl bg-[#0c121b] border border-[#1f293b]">
-                        <ResilientPosterImage
-                          src={song.poster}
-                          alt={song.title}
-                          loading="lazy"
-                          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                          fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                              <Music className="w-5 h-5 text-[#ef4444] mb-1.5" aria-hidden="true" />
-                              <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2">{song.title}</span>
-                            </div>
-                          }
-                        />
-                        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#381519]/95 border border-[#ef4444]/40 px-2 py-0.5 text-[10px] font-semibold text-[#ef4444]">
-                          Audio
-                        </span>
-                      </div>
-                      <h3 className="mt-2 truncate text-sm font-semibold text-foreground group-hover:text-[#ef4444]">
-                        {song.title}
-                      </h3>
-                      <p className="text-[11px] text-[#8e98ad] truncate">
-                        {song.artist || song.cast[0] || 'Artist'} · {song.year}
-                      </p>
-                    </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          )}
+
 
           <div className="mx-4 border-t border-foreground/10 sm:mx-6" />
           <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6">

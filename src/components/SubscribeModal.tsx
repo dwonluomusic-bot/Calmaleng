@@ -920,7 +920,7 @@ export function SubscribeModal({
                   No subscription prices are currently available. Ask an admin to add a price plan.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {plans.map((plan) => {
                     const selected = plan.id === currentPassPlan?.id;
                     return (
@@ -928,27 +928,27 @@ export function SubscribeModal({
                         key={plan.id}
                         type="button"
                         onClick={() => setSelectedPlan(plan.id)}
-                        className={`p-3.5 rounded-xl border text-left transition-colors min-h-[84px] flex flex-col justify-between ${
+                        className={`p-4 rounded-xl border text-left transition-all min-h-[96px] flex flex-col justify-between ${
                           selected
-                            ? 'bg-[#1b2436] border-[#fb954d]'
-                            : 'bg-[#0f1622] border-[#222b3d] hover:border-[#34415a]'
+                            ? 'bg-[#1e1719] border-[#ef4444] shadow-lg shadow-red-500/15 ring-1 ring-[#ef4444]/40'
+                            : 'bg-[#0f1622] border-[#222b3d] hover:border-[#ef4444]/60'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-semibold text-white">
+                          <span className="text-xs font-bold text-white uppercase tracking-wider">
                             {plan.label}
                           </span>
                           {plan.tag && (
-                            <span className="text-[10px] font-medium text-[#fb954d]">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#381519] border border-[#ef4444]/40 text-[#ef4444]">
                               {plan.tag}
                             </span>
                           )}
                         </div>
                         <div>
-                          <p className="text-base font-bold text-white tabular-nums mt-1.5">
-                            {plan.priceUgx.toLocaleString()} UGX
+                          <p className="text-lg font-extrabold text-white tabular-nums mt-1">
+                            {plan.priceUgx.toLocaleString()} <span className="text-xs font-semibold text-[#ef4444]">UGX</span>
                           </p>
-                          <p className="text-[11px] text-[#6d778a] mt-0.5">
+                          <p className="text-[11px] text-[#8e98ad] mt-0.5 line-clamp-1">
                             {plan.subtitle}
                           </p>
                         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, X, Check, User, Shield, Upload } from 'lucide-react';
+import { Search, X, Check, User, Shield } from 'lucide-react';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -85,16 +85,7 @@ export function Header({
             autoCycle
             cyclePaused={isSplashAdOpen}
           />
-          <button
-            type="button"
-            onClick={onUploadClick}
-            aria-label="Upload Song"
-            title="Upload Song (Audio Only)"
-            className="h-10 sm:h-11 px-3.5 sm:px-4 rounded-full bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] hover:border-[#ef4444]/60 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
-          >
-            <Upload className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
-            <span>Upload</span>
-          </button>
+
 
           {isAdmin ? (
             <button

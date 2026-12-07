@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   X,
@@ -7,19 +7,11 @@ import {
   Link2,
   Lock,
   Check,
-  Image as ImageIcon,
   LogIn,
 } from 'lucide-react';
 import {
   createMusicCatalogItem,
-  getPosterProxyUrl,
-  isExternalHttpUrl,
-  isGoogleDriveFolderUrl,
-  normalizeGoogleDrivePosterUrl,
-  resolvePosterFromUrl,
-  sanitizeMediaUrl,
-  sanitizePosterUrl,
-  uploadMusicMediaFile,
+  uploadAdminMediaFile,
   validateAudioUrlInput,
 } from '../services/firestoreService';
 
@@ -39,9 +31,6 @@ export function MusicUploadModal({
   isOpen,
   user,
   isAdmin,
-  hasMusicUploadPass,
-  musicUploadExpiresAtMs,
-  nowMs,
   onRequireLogin,
   onUploaded,
   onClose,
@@ -49,117 +38,56 @@ export function MusicUploadModal({
   const [artist, setArtist] = useState('');
   const [title, setTitle] = useState('');
   const [year, setYear] = useState(() => String(new Date().getFullYear()));
-  const [audioMode, setAudioMode] = useState<'direct' | 'link'>('direct');
-  const [artworkMode, setArtworkMode] = useState<'direct' | 'link'>('direct');
-  const [audioUrl, setAudioUrl] = useState('');
-  const [artworkUrl, setArtworkUrl] = useState('');
-  const [audioFileName, setAudioFileName] = useState('');
-  const [artworkFileName, setArtworkFileName] = useState('');
-  const [artworkLocalPreview, setArtworkLocalPreview] = useState<string | null>(null);
-  const [artworkUseProxy, setArtworkUseProxy] = useState(false);
-  const [artworkPreviewError, setArtworkPreviewError] = useState(false);
-  const [artworkPreviewErrorMessage, setArtworkPreviewErrorMessage] = useState<string | null>(null);
-  const [artworkResolving, setArtworkResolving] = useState(false);
-  const attemptedArtworkResolveRef = useRef<Set<string>>(new Set());
-  const latestArtworkInputRef = useRef<string>('');
-  latestArtworkInputRef.current = artworkUrl.trim();
-  const [uploadProgress, setUploadProgress] = useState<{
-    target: 'audio' | 'artwork';
-    percent: number;
-  } | null>(null);
+  const [videoMode, setVideoMode] = useState<'direct' | 'link'>('direct');
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoFileName, setVideoFileName] = useState('');
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    return () => {
-      if (artworkLocalPreview) {
-        URL.revokeObjectURL(artworkLocalPreview);
-      }
-    };
-  }, [artworkLocalPreview]);
 
   useEffect(() => {
     if (!isOpen) {
       setError('');
       setUploadProgress(null);
       setIsSubmitting(false);
-      setArtworkLocalPreview(null);
-      setArtworkPreviewError(false);
-      setArtworkPreviewErrorMessage(null);
-      setArtworkUseProxy(false);
-      setArtworkResolving(false);
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const canUpload = Boolean(user && (isAdmin || hasMusicUploadPass));
-  const expiryLabel =
-    hasMusicUploadPass && musicUploadExpiresAtMs > nowMs
-      ? new Date(musicUploadExpiresAtMs).toLocaleDateString()
-      : '';
+  const canUpload = Boolean(user && isAdmin);
 
   const resetForm = () => {
     setArtist('');
     setTitle('');
     setYear(String(new Date().getFullYear()));
-    setAudioUrl('');
-    setArtworkUrl('');
-    setAudioFileName('');
-    setArtworkFileName('');
+    setVideoUrl('');
+    setVideoFileName('');
     setError('');
   };
 
-  const handleAudioFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleVideoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !canUpload) return;
 
     setError('');
-    setUploadProgress({ target: 'audio', percent: 0 });
+    setUploadProgress(0);
     try {
-      const uploadedUrl = await uploadMusicMediaFile(
+      const uploadedUrl = await uploadAdminMediaFile(
         file,
-        'audio',
-        (percent) => setUploadProgress({ target: 'audio', percent }),
-        { isAdmin }
+        'video',
+        (percent) => setUploadProgress(percent),
+        { preferredProvider: 'auto' }
       );
-      setAudioUrl(uploadedUrl);
-      setAudioFileName(file.name);
+      setVideoUrl(uploadedUrl);
+      setVideoFileName(file.name);
       if (!title.trim()) {
         const cleanName = file.name.replace(/\.[^.]+$/, '').trim();
         if (cleanName) setTitle(cleanName);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to upload song file.');
-    } finally {
-      setUploadProgress(null);
-    }
-  };
-
-  const handleArtworkFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !canUpload) return;
-
-    setError('');
-    setArtworkLocalPreview(URL.createObjectURL(file));
-    setArtworkPreviewError(false);
-    setArtworkUseProxy(false);
-    setUploadProgress({ target: 'artwork', percent: 0 });
-    try {
-      const uploadedUrl = await uploadMusicMediaFile(
-        file,
-        'image',
-        (percent) => setUploadProgress({ target: 'artwork', percent }),
-        { isAdmin }
-      );
-      setArtworkUrl(uploadedUrl);
-      setArtworkFileName(file.name);
-      setArtworkLocalPreview(null);
-    } catch (err) {
-      setArtworkLocalPreview(null);
-      setError(err instanceof Error ? err.message : 'Unable to upload artwork.');
+      setError(err instanceof Error ? err.message : 'Unable to upload music video file.');
     } finally {
       setUploadProgress(null);
     }
@@ -171,8 +99,8 @@ export function MusicUploadModal({
       onRequireLogin();
       return;
     }
-    if (!isAdmin && !hasMusicUploadPass) {
-      setError('Admin approval or an active upload pass is required to publish songs.');
+    if (!isAdmin) {
+      setError('Only admin users can upload music videos.');
       return;
     }
 
@@ -185,15 +113,10 @@ export function MusicUploadModal({
         return;
       }
       if (!cleanTitle) {
-        setError('Enter the song title.');
+        setError('Enter the music video title.');
         return;
       }
-      const safeAudio = validateAudioUrlInput(audioUrl);
-      const safeArtwork = sanitizePosterUrl(artworkUrl);
-      if (!safeArtwork) {
-        setError('Upload artwork or paste an artwork image link.');
-        return;
-      }
+      const safeVideo = validateAudioUrlInput(videoUrl);
       const parsedYear = Number(year);
       if (!Number.isFinite(parsedYear) || parsedYear < 1900 || parsedYear > 2100) {
         setError('Enter a valid release year.');
@@ -204,8 +127,8 @@ export function MusicUploadModal({
       const createdId = await createMusicCatalogItem({
         artist: cleanArtist,
         title: cleanTitle,
-        audioUrl: safeAudio,
-        artworkUrl: safeArtwork,
+        audioUrl: safeVideo,
+        artworkUrl: '/images/wanluo-movies-logo.png',
         year: parsedYear,
         uploadedBy: user.uid,
       });
@@ -213,19 +136,11 @@ export function MusicUploadModal({
       onUploaded(createdId);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to publish song.');
+      setError(err instanceof Error ? err.message : 'Unable to publish music video.');
     } finally {
       setIsSubmitting(false);
     }
   };
-
-  const normalizedArtworkUrl =
-    normalizeGoogleDrivePosterUrl(artworkUrl) || sanitizeMediaUrl(artworkUrl);
-  const previewArtwork =
-    artworkLocalPreview ||
-    (artworkUseProxy && isExternalHttpUrl(normalizedArtworkUrl)
-      ? getPosterProxyUrl(normalizedArtworkUrl)
-      : normalizedArtworkUrl);
 
   return (
     <div
@@ -246,16 +161,16 @@ export function MusicUploadModal({
               className="font-display text-lg sm:text-xl font-bold text-white flex items-center gap-2"
             >
               <Music className="w-5 h-5 text-[#ef4444]" aria-hidden="true" />
-              <span>Upload Song (Audio Only)</span>
+              <span>Upload Music Video</span>
             </h2>
             <p className="mt-1 text-xs text-[#8e98ad]">
-              Users upload audio songs only. Listeners can play and download songs for free with exact name &amp; artwork.
+              Admin-only upload for music videos with direct file upload or Google Drive video links. No poster needed.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close music upload modal"
+            aria-label="Close music video upload modal"
             className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
@@ -268,44 +183,37 @@ export function MusicUploadModal({
               <Lock className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-white">Log in before uploading songs</p>
+              <p className="text-sm font-semibold text-white">Log in as admin to upload music videos</p>
               <p className="text-xs leading-relaxed text-[#9aa5ba]">
-                You must log in to your account before uploading audio songs.
+                You must log in to your admin account before uploading music videos.
               </p>
             </div>
             <button
               type="button"
               onClick={onRequireLogin}
-              className="w-full h-11 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-[#06120d] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95"
+              className="w-full h-11 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95"
             >
               <LogIn className="w-4 h-4" aria-hidden="true" />
-              <span>Log in to Upload Song</span>
+              <span>Log in to Admin Account</span>
             </button>
+          </div>
+        ) : !isAdmin ? (
+          <div className="p-4 rounded-xl bg-[#241c13] border border-[#fb954d]/50 space-y-2 text-center">
+            <p className="text-xs font-semibold text-[#fb954d]">
+              Admin Access Required
+            </p>
+            <p className="text-[11px] leading-relaxed text-[#d9c4aa]">
+              Only site administrators are permitted to upload music videos.
+            </p>
           </div>
         ) : (
           <>
-            {isAdmin ? (
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#fca5a5]">
-                  Admin Account · Free Unlimited Song Uploads (Cloudflare R2)
-                </span>
-                <Check className="w-4 h-4 text-[#fca5a5] shrink-0" aria-hidden="true" />
-              </div>
-            ) : hasMusicUploadPass ? (
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#fca5a5]">Upload Pass Active</span>
-                <span className="text-[#94c9b0] tabular-nums">Valid until {expiryLabel}</span>
-              </div>
-            ) : (
-              <div className="p-4 rounded-xl bg-[#241c13] border border-[#fb954d]/50 space-y-1.5">
-                <p className="text-xs font-semibold text-[#fb954d]">
-                  Admin Upload Permission Required
-                </p>
-                <p className="text-[11px] leading-relaxed text-[#d9c4aa]">
-                  Song publishing is currently restricted to site admins. Listening and downloading remain free for everyone.
-                </p>
-              </div>
-            )}
+            <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#fca5a5]">
+                Admin Account · Music Video Upload Active
+              </span>
+              <Check className="w-4 h-4 text-[#fca5a5] shrink-0" aria-hidden="true" />
+            </div>
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -345,7 +253,7 @@ export function MusicUploadModal({
 
               <div>
                 <label htmlFor="music-title" className="block text-xs text-[#9aa5ba] mb-1">
-                  Song title <span className="text-[#6d778a]">(kept exact on playback &amp; download)</span>
+                  Music video title
                 </label>
                 <input
                   id="music-title"
@@ -354,22 +262,22 @@ export function MusicUploadModal({
                   disabled={!canUpload}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Exact song name"
+                  placeholder="Exact music video name"
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
                 />
               </div>
 
-              {/* Song File (Direct Upload or Link) */}
+              {/* Video File Source (Direct Upload or Google Drive Link) */}
               <div className="p-3.5 rounded-xl bg-[#0f1622] border border-[#222b3d] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-white">Song file (Audio Only)</span>
+                  <span className="text-xs font-medium text-white">Music Video Source (Direct Upload or Google Drive)</span>
                   <div className="inline-flex rounded-lg bg-[#131a26] border border-[#242e42] p-0.5 text-[11px]">
                     <button
                       type="button"
                       disabled={!canUpload}
-                      onClick={() => setAudioMode('direct')}
+                      onClick={() => setVideoMode('direct')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        audioMode === 'direct' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
+                        videoMode === 'direct' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
                       }`}
                     >
                       <Upload className="w-3 h-3" aria-hidden="true" />
@@ -378,18 +286,18 @@ export function MusicUploadModal({
                     <button
                       type="button"
                       disabled={!canUpload}
-                      onClick={() => setAudioMode('link')}
+                      onClick={() => setVideoMode('link')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        audioMode === 'link' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
+                        videoMode === 'link' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
                       }`}
                     >
                       <Link2 className="w-3 h-3" aria-hidden="true" />
-                      <span>Link</span>
+                      <span>Google Drive Link</span>
                     </button>
                   </div>
                 </div>
 
-                {audioMode === 'direct' ? (
+                {videoMode === 'direct' ? (
                   <div className="space-y-2">
                     <label
                       className={`w-full h-11 px-3 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
@@ -400,203 +308,34 @@ export function MusicUploadModal({
                     >
                       <Upload className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
                       <span className="truncate">
-                        {uploadProgress?.target === 'audio'
-                          ? `Uploading audio ${uploadProgress.percent}%`
-                          : audioFileName
-                          ? `Uploaded: ${audioFileName}`
-                          : 'Choose audio file (.mp3, .wav, .aac, .m4a, .ogg, .flac)'}
+                        {uploadProgress !== null
+                          ? `Uploading music video ${uploadProgress}%`
+                          : videoFileName
+                          ? `Uploaded: ${videoFileName}`
+                          : 'Choose video file (.mp4, .webm, .mov, .m4v)'}
                       </span>
                       <input
                         type="file"
-                        accept=".mp3,.wav,.aac,.m4a,.ogg,.flac,audio/*"
+                        accept=".mp4,.webm,.mov,.m4v,video/*"
                         className="sr-only"
-                        disabled={!canUpload || Boolean(uploadProgress)}
-                        onChange={(e) => void handleAudioFileChange(e)}
+                        disabled={!canUpload || uploadProgress !== null}
+                        onChange={(e) => void handleVideoFileChange(e)}
                       />
                     </label>
-                    {audioUrl && (
-                      <p className="text-[11px] text-[#fca5a5] truncate">Audio ready: {audioFileName || audioUrl}</p>
+                    {videoUrl && (
+                      <p className="text-[11px] text-[#fca5a5] truncate">Video ready: {videoFileName || videoUrl}</p>
                     )}
                   </div>
                 ) : (
                   <input
                     type="url"
-                    aria-label="Audio file link"
+                    aria-label="Google Drive video link"
                     disabled={!canUpload}
-                    value={audioUrl}
-                    onChange={(e) => setAudioUrl(e.target.value)}
-                    placeholder="https://.../song.mp3"
+                    value={videoUrl}
+                    onChange={(e) => setVideoUrl(e.target.value)}
+                    placeholder="https://drive.google.com/file/d/... or video link"
                     className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
                   />
-                )}
-              </div>
-
-              {/* Artwork (External URL or Upload) */}
-              <div className="p-3.5 rounded-xl bg-[#0f1622] border border-[#222b3d] space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-white">Poster / Artwork (External URL or Upload)</span>
-                  <div className="inline-flex rounded-lg bg-[#131a26] border border-[#242e42] p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      disabled={!canUpload}
-                      onClick={() => setArtworkMode('link')}
-                      className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        artworkMode === 'link' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
-                      }`}
-                    >
-                      <Link2 className="w-3 h-3" aria-hidden="true" />
-                      <span>External URL</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canUpload}
-                      onClick={() => setArtworkMode('direct')}
-                      className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
-                        artworkMode === 'direct' ? 'bg-[#1b2436] text-[#ef4444]' : 'text-[#8e98ad]'
-                      }`}
-                    >
-                      <Upload className="w-3 h-3" aria-hidden="true" />
-                      <span>Upload</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  {previewArtwork && !(artworkPreviewError && !artworkLocalPreview) && (
-                    <img
-                      key={previewArtwork}
-                      src={previewArtwork}
-                      alt={title || 'Song artwork preview'}
-                      referrerPolicy="no-referrer"
-                      onLoad={() => {
-                        setArtworkPreviewError(false);
-                        setArtworkPreviewErrorMessage(null);
-                        setArtworkResolving(false);
-                      }}
-                      onError={() => {
-                        if (artworkLocalPreview) return;
-                        const trimmedArt = artworkUrl.trim();
-                        if (isGoogleDriveFolderUrl(trimmedArt)) {
-                          setArtworkPreviewErrorMessage(
-                            'This is a Google Drive folder link. Open the image file itself, set sharing to "Anyone with the link", and copy the file link.'
-                          );
-                          setArtworkPreviewError(true);
-                          return;
-                        }
-                        if (isExternalHttpUrl(trimmedArt) && !artworkUseProxy) {
-                          let isValidExternalHost = false;
-                          try {
-                            isValidExternalHost = new URL(trimmedArt).hostname.includes('.');
-                          } catch {
-                            isValidExternalHost = false;
-                          }
-                          if (!isValidExternalHost) {
-                            setArtworkPreviewError(true);
-                            return;
-                          }
-                          if (!attemptedArtworkResolveRef.current.has(trimmedArt)) {
-                            attemptedArtworkResolveRef.current.add(trimmedArt);
-                            setArtworkResolving(true);
-                            void resolvePosterFromUrl(trimmedArt)
-                              .then((resolved) => {
-                                if (latestArtworkInputRef.current !== trimmedArt) return;
-                                if (
-                                  resolved.sourceType === 'webpage' &&
-                                  resolved.posterUrl &&
-                                  resolved.posterUrl !== trimmedArt
-                                ) {
-                                  setArtworkUrl(resolved.posterUrl);
-                                  setArtworkUseProxy(resolved.posterUrl === normalizedArtworkUrl);
-                                  return;
-                                }
-                                setArtworkUseProxy(true);
-                              })
-                              .catch((err) => {
-                                if (latestArtworkInputRef.current !== trimmedArt) return;
-                                const msg = err instanceof Error ? err.message : '';
-                                if (msg && !/log in|admin|authentication/i.test(msg)) {
-                                  setArtworkPreviewErrorMessage(msg);
-                                }
-                                setArtworkUseProxy(true);
-                              })
-                              .finally(() => {
-                                if (latestArtworkInputRef.current === trimmedArt) {
-                                  setArtworkResolving(false);
-                                }
-                              });
-                            return;
-                          }
-                          setArtworkUseProxy(true);
-                          return;
-                        }
-                        setArtworkPreviewError(true);
-                        if (!artworkPreviewErrorMessage && previewArtwork.startsWith('/api/media/poster-proxy')) {
-                          void fetch(previewArtwork)
-                            .then(async (res) => {
-                              if (res.ok) return;
-                              const payload = (await res.json().catch(() => ({}))) as { error?: string };
-                              if (payload.error && latestArtworkInputRef.current === trimmedArt) {
-                                setArtworkPreviewErrorMessage(payload.error);
-                              }
-                            })
-                            .catch(() => undefined);
-                        }
-                      }}
-                      className="w-12 h-12 rounded-lg object-cover border border-[#2a364d] shrink-0 bg-[#0b1018]"
-                    />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    {artworkMode === 'direct' ? (
-                      <label
-                        className={`w-full h-11 px-3 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
-                          canUpload
-                            ? 'border-[#2f3d59] bg-[#131a26] hover:border-[#ef4444] text-white cursor-pointer'
-                            : 'border-[#242e42] bg-[#131a26] text-[#6d778a] opacity-50 cursor-not-allowed'
-                        }`}
-                      >
-                        <ImageIcon className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
-                        <span className="truncate">
-                          {uploadProgress?.target === 'artwork'
-                            ? `Uploading artwork ${uploadProgress.percent}%`
-                            : artworkFileName
-                            ? `Uploaded: ${artworkFileName}`
-                            : 'Choose cover image (Any Format)'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*,.jpg,.jpeg,.png,.webp,.jfif,.gif,.avif,.bmp,.ico,.svg,.tif,.tiff,.heic,.heif,.apng,.jp2"
-                          className="sr-only"
-                          disabled={!canUpload || Boolean(uploadProgress)}
-                          onChange={(e) => void handleArtworkFileChange(e)}
-                        />
-                      </label>
-                    ) : (
-                      <input
-                        type="text"
-                        aria-label="Artwork image link"
-                        disabled={!canUpload}
-                        value={artworkUrl}
-                        onChange={(e) => {
-                          setArtworkLocalPreview(null);
-                          setArtworkPreviewError(false);
-                          setArtworkPreviewErrorMessage(null);
-                          setArtworkUseProxy(false);
-                          setArtworkUrl(e.target.value);
-                        }}
-                        placeholder="https://.../cover.jpg, Google Drive link, or webpage link"
-                        className="w-full h-10 px-3 rounded-xl bg-[#131a26] border border-[#242d3e] text-xs text-white placeholder-[#6d778a] disabled:opacity-50 focus:outline-none focus:border-[#ef4444]"
-                      />
-                    )}
-                  </div>
-                </div>
-                {artworkResolving && (
-                  <p className="text-[11px] text-[#8e98ad]">Resolving artwork preview…</p>
-                )}
-                {artworkPreviewError && !artworkLocalPreview && !artworkResolving && artworkUrl.trim() && (
-                  <p className="text-[11px] text-[#fca5a5]">
-                    {artworkPreviewErrorMessage ||
-                      'Artwork preview could not load — upload an image or check the URL.'}
-                  </p>
                 )}
               </div>
 
@@ -608,11 +347,11 @@ export function MusicUploadModal({
 
               <button
                 type="submit"
-                disabled={!canUpload || Boolean(uploadProgress) || isSubmitting}
-                className="w-full h-11 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] disabled:opacity-50 text-[#06120d] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity"
+                disabled={!canUpload || uploadProgress !== null || isSubmitting}
+                className="w-full h-11 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-opacity"
               >
                 <Check className="w-4 h-4" aria-hidden="true" />
-                <span>{isSubmitting ? 'Publishing Song…' : 'Publish Song'}</span>
+                <span>{isSubmitting ? 'Publishing Music Video…' : 'Publish Music Video'}</span>
               </button>
             </form>
           </>
