@@ -59,7 +59,7 @@ export function Header({
         <button
           type="button"
           onClick={onLogoClick}
-          className="group order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] sm:col-start-1 sm:justify-self-start"
+          className="group order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] sm:col-start-1 sm:justify-self-start"
           aria-label="Wanluomovies home"
         >
           <img
@@ -70,7 +70,7 @@ export function Header({
             }}
             alt="Wanluomovies logo"
             decoding="async"
-            className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain mix-blend-screen bg-transparent animate-header-logo-wobble"
+            className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain bg-transparent animate-header-logo-wobble"
           />
         </button>
 
