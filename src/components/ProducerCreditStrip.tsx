@@ -1,83 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Phone } from 'lucide-react';
 
 const PRODUCERS = [
   { name: 'Producer Robinson', phone: '0783018655' },
   { name: 'Producer Tommis Brown', phone: '0786037459' },
 ] as const;
-const VISIBLE_DURATION_MS = 60_000;
-const COOLDOWN_DURATION_MS = 30_000;
-const STORAGE_KEY = 'wanluomovies-producer-strip-cycle-v3';
-
-type CyclePhase = 'visible' | 'hidden';
-
-interface StoredCycleState {
-  phase: CyclePhase;
-  endsAtMs: number;
-}
-
-function readStoredCycleState(): StoredCycleState | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredCycleState>;
-    if (
-      (parsed.phase === 'visible' || parsed.phase === 'hidden') &&
-      typeof parsed.endsAtMs === 'number' &&
-      Number.isFinite(parsed.endsAtMs)
-    ) {
-      return { phase: parsed.phase, endsAtMs: parsed.endsAtMs };
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return null;
-}
-
-function writeStoredCycleState(state: StoredCycleState): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage write errors
-  }
-}
-
-function resolveInitialCycleState(nowMs: number): StoredCycleState {
-  const stored = readStoredCycleState();
-  if (!stored) {
-    const initial: StoredCycleState = {
-      phase: 'visible',
-      endsAtMs: nowMs + VISIBLE_DURATION_MS,
-    };
-    writeStoredCycleState(initial);
-    return initial;
-  }
-
-  if (nowMs < stored.endsAtMs) {
-    return stored;
-  }
-
-  if (stored.phase === 'visible') {
-    const cooldownEndsAtMs = stored.endsAtMs + COOLDOWN_DURATION_MS;
-    if (nowMs < cooldownEndsAtMs) {
-      const hiddenState: StoredCycleState = {
-        phase: 'hidden',
-        endsAtMs: cooldownEndsAtMs,
-      };
-      writeStoredCycleState(hiddenState);
-      return hiddenState;
-    }
-  }
-
-  const freshVisible: StoredCycleState = {
-    phase: 'visible',
-    endsAtMs: nowMs + VISIBLE_DURATION_MS,
-  };
-  writeStoredCycleState(freshVisible);
-  return freshVisible;
-}
 
 function MarqueePhrase({ hiddenFromScreenReaders = false }: { hiddenFromScreenReaders?: boolean }) {
   return (
@@ -113,32 +39,6 @@ function MarqueePhrase({ hiddenFromScreenReaders = false }: { hiddenFromScreenRe
 }
 
 export function ProducerCreditStrip() {
-  const [cycle, setCycle] = useState<StoredCycleState>(() =>
-    resolveInitialCycleState(Date.now())
-  );
-
-  useEffect(() => {
-    const remainingMs = Math.max(0, cycle.endsAtMs - Date.now());
-    const timer = window.setTimeout(() => {
-      const now = Date.now();
-      const nextPhase: CyclePhase = cycle.phase === 'visible' ? 'hidden' : 'visible';
-      const nextDuration =
-        nextPhase === 'visible' ? VISIBLE_DURATION_MS : COOLDOWN_DURATION_MS;
-      const nextState: StoredCycleState = {
-        phase: nextPhase,
-        endsAtMs: now + nextDuration,
-      };
-      writeStoredCycleState(nextState);
-      setCycle(nextState);
-    }, remainingMs);
-
-    return () => window.clearTimeout(timer);
-  }, [cycle]);
-
-  if (cycle.phase !== 'visible') {
-    return null;
-  }
-
   return (
     <div className="border-y border-foreground/10 bg-panel/85">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
