@@ -208,7 +208,7 @@ export default function App() {
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
           let draftToStart: AutoStartCheckoutDraft = {
-            planId: isAdminUser ? 'custom-amount' : 'all-1-week',
+            planId: isAdminUser ? 'custom-amount' : 'watch-1-week',
           };
           let targetMovie: { id: string; title: string } | null = null;
           try {

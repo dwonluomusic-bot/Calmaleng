@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
-import { PlanAccessType, PricingPlan, UgandaPlanId } from '../services/firestoreService';
+import {
+  isWatchOnlyPlan,
+  PlanAccessType,
+  PricingPlan,
+  UgandaPlanId,
+} from '../services/firestoreService';
 import type { ActivePaymentGateway } from '../data/paymentGateways';
 import {
   startPaymentGatewayCheckout,
@@ -103,7 +108,7 @@ function formatCountdown(msRemaining: number): string {
 const PLAN_BENEFITS = [
   'Unlimited movie streaming',
   'HD quality videos',
-  'Offline downloads (Per Movie & 1 Week)',
+  'Offline downloads (Per Movie)',
   'No ads interruption',
   'Access to all TV series',
   'Early access to new releases',
@@ -115,6 +120,13 @@ function getPlanIcon(plan: PricingPlan, index: number) {
   if (plan.tag || plan.accessType === 'all-movies' || index >= 2) return Crown;
   if (index === 0) return Zap;
   return Star;
+}
+
+function getCompactPlanAccessNote(plan: PricingPlan): string {
+  if (plan.accessType === 'per-movie') return '1 movie + DL';
+  if (isWatchOnlyPlan(plan)) return 'Watch only';
+  if (plan.accessType === 'music-upload') return 'Upload music';
+  return 'Watch & DL all';
 }
 
 interface SubscribeModalProps {
@@ -204,6 +216,7 @@ export function SubscribeModal({
     return defaultPlan?.id ?? '';
   });
   const [modalStep, setModalStep] = useState<'plans' | 'phone'>('plans');
+  const [paymentMethod, setPaymentMethod] = useState<'mobile' | 'card'>('mobile');
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [phone, setPhone] = useState(() => readSavedPhone());
   const [phoneCopied, setPhoneCopied] = useState(false);
@@ -221,7 +234,7 @@ export function SubscribeModal({
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
   const splitTokenRef = useRef<string | null>(null);
-  const activePlanIdRef = useRef<CheckoutPlanId>('all-1-week');
+  const activePlanIdRef = useRef<CheckoutPlanId>('watch-1-week');
   const phoneRef = useRef(phone);
   const networkRef = useRef(network);
   const activeGatewayRef = useRef(activeGateway);
@@ -254,6 +267,7 @@ export function SubscribeModal({
       clearPendingCheckoutState();
       setConfirmedReceipt(null);
       setModalStep('plans');
+      setPaymentMethod('mobile');
       return;
     }
     if (externalReceipt) {
@@ -521,7 +535,11 @@ export function SubscribeModal({
         setError('Choose a movie or series to unlock for Per Movie checkout.');
         return;
       }
-      const cleanPhone = phone.trim();
+      const supportsCardToggle = Boolean(
+        activeGateway.checkoutMode === 'redirect' && !activeGateway.phoneRequired
+      );
+      const effectiveMethod = supportsCardToggle ? paymentMethod : 'mobile';
+      const cleanPhone = effectiveMethod === 'mobile' ? phone.trim() : '';
       if (activeGateway.phoneRequired && !cleanPhone) {
         setError('Enter the mobile-money phone number for this payment.');
         return;
@@ -544,7 +562,8 @@ export function SubscribeModal({
       try {
         const payment = await startPaymentGatewayCheckout(planId, {
           phone: cleanPhone || undefined,
-          network: activeGateway.networks.length ? network : undefined,
+          network:
+            effectiveMethod === 'mobile' && activeGateway.networks.length ? network : undefined,
           movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : undefined,
           movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : undefined,
         });
@@ -591,6 +610,7 @@ export function SubscribeModal({
       user,
       activeGateway,
       gatewayError,
+      paymentMethod,
       phone,
       network,
       resolvedSelectedMovie,
@@ -738,9 +758,17 @@ export function SubscribeModal({
   const handleCloseModal = () => {
     setConfirmedReceipt(null);
     setModalStep('plans');
+    setPaymentMethod('mobile');
     onDismissReceipt?.();
     onClose();
   };
+
+  const isPhoneStep =
+    !confirmedReceipt && !isWaitingForPayment && !isAdmin && modalStep === 'phone';
+  const supportsCardToggle = Boolean(
+    activeGateway && activeGateway.checkoutMode === 'redirect' && !activeGateway.phoneRequired
+  );
+  const effectivePaymentMethod = supportsCardToggle ? paymentMethod : 'mobile';
 
   return (
     <div
@@ -751,7 +779,9 @@ export function SubscribeModal({
       aria-labelledby="subscribe-modal-title"
     >
       <div
-        className="w-full max-w-md sm:max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
+        className={`w-full ${
+          isPhoneStep ? 'max-w-md' : 'max-w-2xl'
+        } max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-3 sm:space-y-4 transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
         {confirmedReceipt ? (
@@ -903,7 +933,7 @@ export function SubscribeModal({
           </>
         ) : modalStep === 'plans' ? (
           <div className="space-y-3 sm:space-y-4">
-            <div className="relative pr-10 sm:px-10 text-center">
+            <div className="relative px-11 text-center">
               <h2 id="subscribe-modal-title" className="font-display text-xl sm:text-2xl font-bold text-white text-balance">
                 Choose Your Plan
               </h2>
@@ -921,7 +951,7 @@ export function SubscribeModal({
                 type="button"
                 onClick={handleCloseModal}
                 aria-label="Close subscription modal"
-                className="absolute right-0 top-0 w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors"
+                className="absolute right-0 top-0 w-11 h-11 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -974,7 +1004,7 @@ export function SubscribeModal({
                     </div>
                     <p className="text-[11px] text-[#94c9b0]">
                       {isWatchOnlyTimedPass
-                        ? 'Watch-only streaming is active across all movies and series. Choose Per Movie or 1 Week All Access for downloads.'
+                        ? 'Watch-only streaming is active across all movies and series. Choose Per Movie (5,000 UGX) to download any title.'
                         : 'Full HD watching and offline downloads are unlocked across all movies and series.'}
                     </p>
                   </>
@@ -1001,7 +1031,7 @@ export function SubscribeModal({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-1.5 sm:gap-2 py-2.5 sm:py-3.5 border-b border-[#242e42]">
+            <div className="grid grid-cols-2 gap-1.5 sm:gap-2 py-2 sm:py-3.5 border-b border-[#242e42]">
               {PLAN_BENEFITS.map((benefit) => (
                 <div key={benefit} className="flex items-center gap-1.5 text-[11px] sm:text-sm leading-tight text-[#d8e0ee]">
                   <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#fb954d] shrink-0" aria-hidden="true" />
@@ -1015,10 +1045,11 @@ export function SubscribeModal({
                 No subscription prices are currently available. Ask an admin to add a price plan.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 py-1 sm:py-2">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 py-2 sm:py-3">
                 {plans.map((plan, index) => {
                   const Icon = getPlanIcon(plan, index);
                   const isHighlighted = Boolean(plan.tag);
+                  const compactAccessNote = getCompactPlanAccessNote(plan);
                   return (
                     <button
                       key={plan.id}
@@ -1029,29 +1060,25 @@ export function SubscribeModal({
                         setModalStep('phone');
                       }}
                       title={plan.subtitle}
-                      className={`relative flex flex-row sm:flex-col items-center justify-between sm:justify-center gap-3 sm:gap-0 text-left sm:text-center rounded-xl border px-3.5 py-3 sm:p-4 min-h-[72px] sm:min-h-[144px] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
+                      className={`relative flex flex-col items-center justify-center text-center rounded-xl border p-2 sm:p-4 min-h-[116px] sm:min-h-[144px] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
                         isHighlighted
                           ? 'bg-[#191520] border-[#ef4444]/60 hover:border-[#ef4444] hover:bg-[#211824] shadow-lg shadow-red-500/10'
                           : 'bg-[#0f1622] border-[#222b3d] hover:border-[#fb954d]/70 hover:bg-[#151e2e]'
                       }`}
                     >
                       {plan.tag && (
-                        <span className="absolute -top-2 right-3 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 rounded-full bg-[#ef4444] px-2 py-0.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wide text-white whitespace-nowrap leading-none shadow-sm">
+                        <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#ef4444] px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wide text-white whitespace-nowrap leading-none shadow-sm">
                           {plan.tag}
                         </span>
                       )}
-                      <div className="flex items-center sm:flex-col gap-2.5 sm:gap-0 min-w-0">
-                        <Icon className="w-5 h-5 sm:w-6 sm:h-6 sm:mb-2 text-[#fb954d] shrink-0" aria-hidden="true" />
-                        <div className="min-w-0">
-                          <span className="block text-xs font-semibold text-white leading-tight">
-                            {plan.label}
-                          </span>
-                          <span className="block text-[10px] sm:text-[11px] text-[#8e98ad] leading-snug mt-0.5 line-clamp-2">
-                            {plan.subtitle}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="text-sm sm:text-base font-extrabold text-[#fb954d] tabular-nums sm:mt-2 whitespace-nowrap shrink-0">
+                      <Icon className="w-5 h-5 sm:w-6 sm:h-6 mb-1.5 sm:mb-2 text-[#fb954d] shrink-0" aria-hidden="true" />
+                      <span className="text-[11px] sm:text-xs font-semibold text-white leading-tight line-clamp-1">
+                        {plan.label}
+                      </span>
+                      <span className="text-[10px] sm:text-[11px] text-[#8e98ad] leading-tight mt-0.5 line-clamp-1 whitespace-nowrap">
+                        {compactAccessNote}
+                      </span>
+                      <span className="text-xs sm:text-base font-extrabold text-[#fb954d] tabular-nums mt-1 sm:mt-1.5 whitespace-nowrap">
                         UGX {formatAmountText(plan.priceUgx)}
                       </span>
                     </button>
@@ -1071,7 +1098,7 @@ export function SubscribeModal({
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-10 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
+                  className="h-11 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
                 >
                   Set up payment gateway
                 </button>
@@ -1083,9 +1110,9 @@ export function SubscribeModal({
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
+          <div className="space-y-3 sm:space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -1093,9 +1120,9 @@ export function SubscribeModal({
                     setModalStep('plans');
                   }}
                   aria-label="Back to plans"
-                  className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#cbd5e1] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                  className="w-11 h-11 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#cbd5e1] hover:text-white flex items-center justify-center transition-colors shrink-0"
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-5 h-5" />
                 </button>
                 <div className="min-w-0">
                   <h2 id="subscribe-modal-title" className="font-display text-lg sm:text-xl font-bold text-white truncate">
@@ -1112,14 +1139,14 @@ export function SubscribeModal({
                 type="button"
                 onClick={handleCloseModal}
                 aria-label="Close subscription modal"
-                className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                className="w-11 h-11 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {currentPassPlan && (
-              <div className="rounded-xl border border-[#222b3d] bg-[#0f1622] p-3.5 sm:p-4 text-center space-y-1">
+              <div className="rounded-xl border border-[#222b3d] bg-[#0f1622] p-3 sm:p-4 text-center space-y-1">
                 <p className="text-xs sm:text-sm font-medium text-[#9aa5ba]">
                   {currentPassPlan.label} Plan
                 </p>
@@ -1140,43 +1167,96 @@ export function SubscribeModal({
             )}
 
             {user && activeGateway && (
-              <div className="space-y-3 rounded-xl border border-[#222b3d] bg-[#0f1622] p-3.5">
-                <div className="space-y-1.5">
-                  <label htmlFor="payment-phone" className="text-xs font-medium text-white">
-                    Phone Number (Mobile Money)
-                  </label>
-                  <input
-                    id="payment-phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    value={phone}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      setPhone(next);
-                      savePhone(next);
-                    }}
-                    placeholder="e.g. 0772 123 456"
-                    className="h-11 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
-                  />
-                  <p className="text-[11px] text-[#8e98ad]">
-                    {activeGateway.phoneRequired
-                      ? 'Enter your MTN MoMo or Airtel Money number.'
-                      : `Enter your number to auto-copy and pre-fill it in ${activeGateway.name}.`}
-                  </p>
-                </div>
-                {activeGateway.networks.length > 0 && (
-                  <div className="space-y-1.5">
-                    <label htmlFor="payment-network" className="text-xs font-medium text-white">Mobile network</label>
-                    <select
-                      id="payment-network"
-                      value={network}
-                      onChange={(event) => setNetwork(event.target.value as 'mtn' | 'airtel')}
-                      className="h-11 w-full rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
-                    >
-                      {activeGateway.networks.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                    </select>
+              <div className="space-y-3">
+                {supportsCardToggle && (
+                  <div>
+                    <span className="block text-xs sm:text-sm font-medium text-white">
+                      Payment Method
+                    </span>
+                    <div className="grid grid-cols-2 gap-2 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setPaymentMethod('mobile');
+                        }}
+                        className={`min-h-[44px] rounded-lg border-2 px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                          effectivePaymentMethod === 'mobile'
+                            ? 'border-[#fb954d] bg-[#fb954d]/10 text-white'
+                            : 'border-[#242e42] bg-[#0f1622] text-[#9aa5ba] hover:border-[#fb954d]/50 hover:text-white'
+                        }`}
+                      >
+                        Mobile Money
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setPaymentMethod('card');
+                        }}
+                        className={`min-h-[44px] rounded-lg border-2 px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                          effectivePaymentMethod === 'card'
+                            ? 'border-[#fb954d] bg-[#fb954d]/10 text-white'
+                            : 'border-[#242e42] bg-[#0f1622] text-[#9aa5ba] hover:border-[#fb954d]/50 hover:text-white'
+                        }`}
+                      >
+                        Card
+                      </button>
+                    </div>
                   </div>
+                )}
+
+                {effectivePaymentMethod === 'mobile' ? (
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="payment-phone" className="block text-xs sm:text-sm font-medium text-white">
+                        Phone Number (Mobile Money)
+                      </label>
+                      <input
+                        id="payment-phone"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel-national"
+                        value={phone}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          setPhone(next);
+                          savePhone(next);
+                        }}
+                        placeholder="e.g. 0771234567"
+                        className="mt-1.5 h-11 sm:h-12 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-base sm:text-lg text-white placeholder-[#6d778a] tabular-nums focus:outline-none focus:border-[#fb954d]"
+                      />
+                      <p className="text-xs text-[#8e98ad] mt-1">
+                        {activeGateway.phoneRequired
+                          ? 'Enter your MTN MoMo or Airtel Money number.'
+                          : `Enter your MTN MoMo or Airtel Money number to pre-fill in ${gatewayDisplayName}.`}
+                      </p>
+                    </div>
+
+                    {activeGateway.networks.length > 0 && (
+                      <div>
+                        <label htmlFor="payment-network" className="block text-xs sm:text-sm font-medium text-white">
+                          Mobile network
+                        </label>
+                        <select
+                          id="payment-network"
+                          value={network}
+                          onChange={(event) => setNetwork(event.target.value as 'mtn' | 'airtel')}
+                          className="mt-1.5 h-11 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                        >
+                          {activeGateway.networks.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-[#242e42] bg-[#0f1622] px-3.5 py-3 text-xs text-[#9aa5ba]">
+                    You will enter your card details securely on the {gatewayDisplayName} checkout page.
+                  </p>
                 )}
               </div>
             )}
@@ -1194,7 +1274,7 @@ export function SubscribeModal({
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-10 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
+                  className="h-11 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
                 >
                   Set up payment gateway
                 </button>
@@ -1210,19 +1290,19 @@ export function SubscribeModal({
                 (currentPassPlan.accessType === 'per-movie' && !resolvedSelectedMovie)
               }
               onClick={() => currentPassPlan && void startCheckoutForPlan(currentPassPlan.id)}
-              className="w-full h-11 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-semibold tabular-nums transition-all active:scale-[0.98]"
+              className="sticky bottom-0 z-10 w-full h-11 sm:h-12 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-bold tabular-nums shadow-lg shadow-amber-500/20 transition-all active:scale-[0.98]"
             >
               {!currentPassPlan
                 ? 'No price plans available'
                 : !user
-                ? `Continue to Login · ${formattedActivePrice}`
+                ? `Continue to Login · UGX ${formatAmountText(activeAmount)}`
                 : isLoading
                 ? `Starting ${gatewayDisplayName} checkout…`
                 : isGatewayLoading
                 ? 'Loading payment option…'
                 : !activeGateway
                 ? 'Payments unavailable'
-                : `Pay ${formattedActivePrice}`}
+                : `Pay UGX ${formatAmountText(activeAmount)}`}
             </button>
           </div>
         )}

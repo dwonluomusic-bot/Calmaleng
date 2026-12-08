@@ -78,6 +78,9 @@ export const PREVIOUS_DEFAULT_PLAN_IDS = new Set<string>([
   '3-days',
   '1-week',
   '1-month',
+  'watch-4h',
+  'single-movie',
+  'all-1-week',
 ]);
 
 export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
@@ -97,10 +100,10 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     accessType: 'per-movie',
   },
   {
-    id: 'all-1-week',
-    label: '1 Week All Access',
-    priceUgx: 50000,
-    subtitle: 'Watch & download all movies & series for 1 week',
+    id: 'watch-1-week',
+    label: 'Watch Only (1 Week)',
+    priceUgx: 10000,
+    subtitle: 'Watch all movies & series for 1 week (no download)',
     accessType: 'timed',
     durationMinutes: 10080,
     tag: 'Best value',
@@ -110,7 +113,7 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
 export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
   'watch-4h': 1000,
   'single-movie': 5000,
-  'all-1-week': 50000,
+  'watch-1-week': 10000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
@@ -123,7 +126,12 @@ export function isWatchOnlyPlan(
     typeof planOrId === 'string'
       ? planOrId.trim().toLowerCase()
       : (planOrId?.id ?? '').trim().toLowerCase();
-  if (id === 'watch-4h' || id === 'watch-only' || id.startsWith('watch-only-')) {
+  if (
+    id === 'watch-4h' ||
+    id === 'watch-1-week' ||
+    id === 'watch-only' ||
+    id.startsWith('watch-only-')
+  ) {
     return true;
   }
   const combinedText = [
@@ -171,6 +179,7 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
   if (planId === 'music-upload') return 'music-upload';
   if (
     planId === 'watch-4h' ||
+    planId === 'watch-1-week' ||
     planId === 'all-1-week' ||
     planId === '1-day' ||
     planId === '3-days' ||
@@ -185,7 +194,7 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
 
 export function getDefaultDurationMinutesForPlan(planId: string): number {
   if (planId === 'watch-4h') return 240;
-  if (planId === 'all-1-week' || planId === '1-week') return 10080;
+  if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
   if (planId === '3-days') return 4320;
   if (planId === '1-month') return 43200;
@@ -214,6 +223,7 @@ export function formatUgandaPlanLabel(
   const titleMap: Record<string, string> = {
     'watch-4h': 'Watch Only (4h)',
     'single-movie': 'Per Movie',
+    'watch-1-week': 'Watch Only (1 Week)',
     'all-1-week': '1 Week All Access',
     '1-day': '1 Day',
     '3-days': '3 Days',

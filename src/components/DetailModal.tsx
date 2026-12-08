@@ -1059,7 +1059,7 @@ export function DetailModal({
                     disabled={downloadPct !== null}
                     title={
                       !canDownload && canWatch
-                        ? 'Your 4-hour pass is watch-only. Unlock Per Movie or 1 Week for downloads.'
+                        ? 'Your active pass is watch-only. Unlock Per Movie to download this title.'
                         : undefined
                     }
                     className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
@@ -1158,7 +1158,7 @@ export function DetailModal({
               {gateNotice && (
                 <p className="text-xs text-[#fb954d]">
                   {gateNotice === 'download-upgrade'
-                    ? 'Offline downloads require unlocking this title or an unlimited pass.'
+                    ? 'Offline downloads require unlocking this title with Per Movie.'
                     : !user
                     ? 'Select a price first, then log in to watch or download titles.'
                     : 'Choose a streaming pass to unlock.'}

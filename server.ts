@@ -151,7 +151,7 @@ interface ServerPricingPlan {
 }
 
 const DEFAULT_PLAN_CATALOG: Record<
-  'watch-4h' | 'single-movie' | 'all-1-week',
+  'watch-4h' | 'single-movie' | 'watch-1-week',
   { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes?: number }
 > = {
   'watch-4h': {
@@ -165,9 +165,9 @@ const DEFAULT_PLAN_CATALOG: Record<
     amountUgx: 5000,
     accessType: 'per-movie',
   },
-  'all-1-week': {
-    title: '1 Week All Access',
-    amountUgx: 50000,
+  'watch-1-week': {
+    title: 'Watch Only (1 Week)',
+    amountUgx: 10000,
     accessType: 'timed',
     durationMinutes: 10080,
   },
@@ -185,11 +185,14 @@ const PREVIOUS_DEFAULT_SERVER_PLAN_IDS = new Set([
   '3-days',
   '1-week',
   '1-month',
+  'watch-4h',
+  'single-movie',
+  'all-1-week',
 ]);
 
 function getServerDefaultDurationMinutes(planId: string): number {
   if (planId === 'watch-4h') return 240;
-  if (planId === 'all-1-week' || planId === '1-week') return 10080;
+  if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
   if (planId === '3-days') return 4320;
   if (planId === '1-month') return 43200;
@@ -210,6 +213,7 @@ function inferServerPlanAccessType(planId: string, rawAccessType?: unknown): Pla
   if (planId === 'music-upload') return 'music-upload';
   if (
     planId === 'watch-4h' ||
+    planId === 'watch-1-week' ||
     planId === 'all-1-week' ||
     planId === '1-day' ||
     planId === '3-days' ||
@@ -246,6 +250,7 @@ interface PendingOrder {
 const PESAPAL_PLAN_CODES: Record<string, CheckoutPlanId> = {
   W4: 'watch-4h',
   SM: 'single-movie',
+  W1W: 'watch-1-week',
   W7: 'all-1-week',
   D1: '1-day',
   D3: '3-days',
@@ -1847,13 +1852,13 @@ async function getLiveUgandaPlanCatalog(): Promise<
       amountUgx: DEFAULT_PLAN_CATALOG['single-movie'].amountUgx,
       accessType: 'per-movie',
     },
-    'all-1-week': {
-      id: 'all-1-week',
-      title: DEFAULT_PLAN_CATALOG['all-1-week'].title,
-      label: `${DEFAULT_PLAN_CATALOG['all-1-week'].title} · ${DEFAULT_PLAN_CATALOG['all-1-week'].amountUgx.toLocaleString()} UGX`,
-      amountUgx: DEFAULT_PLAN_CATALOG['all-1-week'].amountUgx,
+    'watch-1-week': {
+      id: 'watch-1-week',
+      title: DEFAULT_PLAN_CATALOG['watch-1-week'].title,
+      label: `${DEFAULT_PLAN_CATALOG['watch-1-week'].title} · ${DEFAULT_PLAN_CATALOG['watch-1-week'].amountUgx.toLocaleString()} UGX`,
+      amountUgx: DEFAULT_PLAN_CATALOG['watch-1-week'].amountUgx,
       accessType: 'timed',
-      durationMinutes: DEFAULT_PLAN_CATALOG['all-1-week'].durationMinutes,
+      durationMinutes: DEFAULT_PLAN_CATALOG['watch-1-week'].durationMinutes,
     },
   });
 
