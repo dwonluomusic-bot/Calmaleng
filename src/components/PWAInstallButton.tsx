@@ -73,7 +73,7 @@ export function PWAInstallButton({
       )}
 
       {isTriggerVisible && variant === 'banner' && (
-        <div className="sm:hidden border-b border-white/10 bg-[#0d141d] px-3 py-2">
+        <div className="border-b border-white/10 bg-[#0d141d] px-3 py-2 sm:px-6">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <img
