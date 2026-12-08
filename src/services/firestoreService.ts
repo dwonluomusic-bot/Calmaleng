@@ -73,50 +73,72 @@ export const LEGACY_DEFAULT_PLAN_IDS = new Set<string>([
   'music-upload',
 ]);
 
+export const PREVIOUS_DEFAULT_PLAN_IDS = new Set<string>([
+  '1-day',
+  '3-days',
+  '1-week',
+  '1-month',
+]);
+
 export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
   {
-    id: '1-day',
-    label: '1 Day',
+    id: 'watch-4h',
+    label: 'Watch Only (4h)',
     priceUgx: 1000,
-    subtitle: 'Full movies & series for 24 hours',
+    subtitle: 'Watch all movies & series for 4 hours (no download)',
     accessType: 'timed',
-    durationMinutes: 1440,
+    durationMinutes: 240,
   },
   {
-    id: '3-days',
-    label: '3 Days',
-    priceUgx: 4000,
-    subtitle: 'Full movies & series for 3 days',
-    accessType: 'timed',
-    durationMinutes: 4320,
+    id: 'single-movie',
+    label: 'Per Movie',
+    priceUgx: 5000,
+    subtitle: 'Watch & download 1 selected movie',
+    accessType: 'per-movie',
   },
   {
-    id: '1-week',
-    label: '1 Week',
-    priceUgx: 15000,
-    subtitle: 'Full movies & series for 7 days',
+    id: 'all-1-week',
+    label: '1 Week All Access',
+    priceUgx: 50000,
+    subtitle: 'Watch & download all movies & series for 1 week',
     accessType: 'timed',
     durationMinutes: 10080,
-  },
-  {
-    id: '1-month',
-    label: '1 Month',
-    priceUgx: 25000,
-    subtitle: 'Full movies & series for 30 days',
-    accessType: 'timed',
-    durationMinutes: 43200,
     tag: 'Best value',
   },
 ];
 
 export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
-  '1-day': 1000,
-  '3-days': 4000,
-  '1-week': 15000,
-  '1-month': 25000,
+  'watch-4h': 1000,
+  'single-movie': 5000,
+  'all-1-week': 50000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
+
+export function isWatchOnlyPlan(
+  planOrId?: PricingPlan | string | null,
+  planLabel?: string | null
+): boolean {
+  const id =
+    typeof planOrId === 'string'
+      ? planOrId.trim().toLowerCase()
+      : (planOrId?.id ?? '').trim().toLowerCase();
+  if (id === 'watch-4h' || id === 'watch-only' || id.startsWith('watch-only-')) {
+    return true;
+  }
+  const combinedText = [
+    typeof planOrId === 'object' && planOrId ? `${planOrId.label} ${planOrId.subtitle}` : '',
+    planLabel ?? '',
+  ]
+    .join(' ')
+    .toLowerCase();
+  if (!combinedText) return false;
+  return (
+    combinedText.includes('no download') ||
+    combinedText.includes('without download') ||
+    (combinedText.includes('watch only') && !combinedText.includes('watch & download'))
+  );
+}
 
 export function sanitizePricingPlanId(raw: string): string {
   const cleaned = raw
@@ -145,7 +167,11 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
   ) {
     return accessType;
   }
+  if (planId === 'single-movie' || planId === 'per-movie') return 'per-movie';
+  if (planId === 'music-upload') return 'music-upload';
   if (
+    planId === 'watch-4h' ||
+    planId === 'all-1-week' ||
     planId === '1-day' ||
     planId === '3-days' ||
     planId === '1-week' ||
@@ -154,18 +180,17 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
   ) {
     return 'timed';
   }
-  if (planId === 'per-movie') return 'per-movie';
-  if (planId === 'music-upload') return 'music-upload';
   return 'timed';
 }
 
 export function getDefaultDurationMinutesForPlan(planId: string): number {
+  if (planId === 'watch-4h') return 240;
+  if (planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
   if (planId === '3-days') return 4320;
-  if (planId === '1-week') return 10080;
   if (planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
-  return 1440;
+  return 240;
 }
 
 export function calculateTwoMonthExpiryMs(fromMs = Date.now()): number {
@@ -187,6 +212,9 @@ export function formatUgandaPlanLabel(
     return `${cleanTitle} · ${planOrId.priceUgx.toLocaleString()} UGX`.slice(0, 80);
   }
   const titleMap: Record<string, string> = {
+    'watch-4h': 'Watch Only (4h)',
+    'single-movie': 'Per Movie',
+    'all-1-week': '1 Week All Access',
     '1-day': '1 Day',
     '3-days': '3 Days',
     '1-week': '1 Week',
@@ -821,14 +849,23 @@ export async function activateUgandaSubscription(
         Boolean(userData.activePlanId) &&
         userData.activePlanId !== 'none' &&
         userData.activePlanId !== 'per-movie' &&
+        userData.activePlanId !== 'single-movie' &&
         userData.activePlanId !== 'music-upload' &&
         !(typeof userData.passExpiresAtMs === 'number' && userData.passExpiresAtMs > 0);
+      const hasActiveTimed =
+        Boolean(userData.isSubscribed) &&
+        typeof userData.passExpiresAtMs === 'number' &&
+        userData.passExpiresAtMs > Date.now();
+      const preserveExistingPassMeta =
+        accessType === 'per-movie' &&
+        (hasExistingUnlimited || hasActiveTimed) &&
+        Boolean(userData.activePlanId);
       const nextActivePlanId =
-        accessType === 'per-movie' && hasExistingUnlimited && userData.activePlanId
+        preserveExistingPassMeta && userData.activePlanId
           ? userData.activePlanId
           : safePlanId;
       const nextPlanLabel =
-        accessType === 'per-movie' && hasExistingUnlimited && userData.activePlanLabel
+        preserveExistingPassMeta && userData.activePlanLabel
           ? userData.activePlanLabel
           : planLabel.slice(0, 80);
       const nextExpiresAtMs =
@@ -1407,7 +1444,9 @@ function isLegacyPricingDocument(data: Record<string, unknown>, parsedPlans?: Pr
   }
   const plans = parsedPlans ?? [];
   const hasLegacyPlanIds = plans.some((p) => LEGACY_DEFAULT_PLAN_IDS.has(p.id));
-  return hasLegacyScalarFields || hasLegacyPlanIds;
+  const isPreviousDefaultBundle =
+    plans.length > 0 && plans.every((p) => PREVIOUS_DEFAULT_PLAN_IDS.has(p.id));
+  return hasLegacyScalarFields || hasLegacyPlanIds || isPreviousDefaultBundle;
 }
 
 function parsePricingPlansFromDoc(data: Record<string, unknown>): {

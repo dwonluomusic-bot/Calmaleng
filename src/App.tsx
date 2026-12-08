@@ -26,6 +26,7 @@ import {
   fetchCatalogOnce,
   fetchPricingPlansOnce,
   fetchSiteAppearanceOnce,
+  isWatchOnlyPlan,
   PricingPlan,
   pricingPlansToPriceMap,
   StorageAssetRecord,
@@ -207,7 +208,7 @@ export default function App() {
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
           let draftToStart: AutoStartCheckoutDraft = {
-            planId: isAdminUser ? 'custom-amount' : '1-month',
+            planId: isAdminUser ? 'custom-amount' : 'all-1-week',
           };
           let targetMovie: { id: string; title: string } | null = null;
           try {
@@ -395,6 +396,7 @@ export default function App() {
         Boolean(userProfile.activePlanId) &&
         userProfile.activePlanId !== 'none' &&
         userProfile.activePlanId !== 'per-movie' &&
+        userProfile.activePlanId !== 'single-movie' &&
         userProfile.activePlanId !== 'music-upload' &&
         activePlanObj?.accessType !== 'per-movie' &&
         activePlanObj?.accessType !== 'music-upload')
@@ -405,6 +407,11 @@ export default function App() {
       hasActiveTimedExpiry &&
       passExpiresAtMs > nowMs
   );
+  const isWatchOnlyTimedPass = Boolean(
+    hasActiveTimedPass &&
+      isWatchOnlyPlan(activePlanObj ?? userProfile?.activePlanId, userProfile?.activePlanLabel)
+  );
+  const hasTimedDownloadPass = Boolean(hasActiveTimedPass && !isWatchOnlyTimedPass);
   const unlockedMovies = userProfile?.unlockedMovies ?? [];
   const musicUploadExpiresAtMs = userProfile?.musicUploadExpiresAtMs ?? 0;
   const hasMusicUploadPass = Boolean(
@@ -495,7 +502,7 @@ export default function App() {
   };
 
   const handleDownloadComplete = async (id: string) => {
-    if (!currentUser || (!hasFullCatalogPass && !hasActiveTimedPass && !unlockedMovies.includes(id))) {
+    if (!currentUser || (!hasFullCatalogPass && !hasTimedDownloadPass && !unlockedMovies.includes(id))) {
       return;
     }
     if (downloads.includes(id)) return;
@@ -839,6 +846,7 @@ export default function App() {
         isAdmin={isAdmin}
         hasFullCatalogPass={hasFullCatalogPass}
         hasActiveTimedPass={hasActiveTimedPass}
+        isWatchOnlyTimedPass={isWatchOnlyTimedPass}
         passExpiresAtMs={passExpiresAtMs}
         unlockedMovies={unlockedMovies}
         pricingPlans={pricingPlans}
@@ -848,7 +856,7 @@ export default function App() {
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={
           activeSelectedItem
-            ? (hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.includes(activeSelectedItem.id)) &&
+            ? (hasFullCatalogPass || hasTimedDownloadPass || unlockedMovies.includes(activeSelectedItem.id)) &&
               downloads.includes(activeSelectedItem.id)
             : false
         }
@@ -910,6 +918,7 @@ export default function App() {
         isAdmin={isAdmin}
         hasFullCatalogPass={hasFullCatalogPass}
         hasActiveTimedPass={hasActiveTimedPass}
+        isWatchOnlyTimedPass={isWatchOnlyTimedPass}
         passExpiresAtMs={passExpiresAtMs}
         hasMusicUploadPass={hasMusicUploadPass}
         musicUploadExpiresAtMs={musicUploadExpiresAtMs}

@@ -151,13 +151,26 @@ interface ServerPricingPlan {
 }
 
 const DEFAULT_PLAN_CATALOG: Record<
-  '1-day' | '3-days' | '1-week' | '1-month',
-  { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes: number }
+  'watch-4h' | 'single-movie' | 'all-1-week',
+  { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes?: number }
 > = {
-  '1-day': { title: '1 Day', amountUgx: 1000, accessType: 'timed', durationMinutes: 1440 },
-  '3-days': { title: '3 Days', amountUgx: 4000, accessType: 'timed', durationMinutes: 4320 },
-  '1-week': { title: '1 Week', amountUgx: 15000, accessType: 'timed', durationMinutes: 10080 },
-  '1-month': { title: '1 Month', amountUgx: 25000, accessType: 'timed', durationMinutes: 43200 },
+  'watch-4h': {
+    title: 'Watch Only (4h)',
+    amountUgx: 1000,
+    accessType: 'timed',
+    durationMinutes: 240,
+  },
+  'single-movie': {
+    title: 'Per Movie',
+    amountUgx: 5000,
+    accessType: 'per-movie',
+  },
+  'all-1-week': {
+    title: '1 Week All Access',
+    amountUgx: 50000,
+    accessType: 'timed',
+    durationMinutes: 10080,
+  },
 };
 
 const LEGACY_SERVER_PLAN_IDS = new Set([
@@ -167,13 +180,21 @@ const LEGACY_SERVER_PLAN_IDS = new Set([
   'music-upload',
 ]);
 
+const PREVIOUS_DEFAULT_SERVER_PLAN_IDS = new Set([
+  '1-day',
+  '3-days',
+  '1-week',
+  '1-month',
+]);
+
 function getServerDefaultDurationMinutes(planId: string): number {
+  if (planId === 'watch-4h') return 240;
+  if (planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
   if (planId === '3-days') return 4320;
-  if (planId === '1-week') return 10080;
   if (planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
-  return 1440;
+  return 240;
 }
 
 function inferServerPlanAccessType(planId: string, rawAccessType?: unknown): PlanAccessType {
@@ -185,7 +206,11 @@ function inferServerPlanAccessType(planId: string, rawAccessType?: unknown): Pla
   ) {
     return rawAccessType;
   }
+  if (planId === 'single-movie' || planId === 'per-movie') return 'per-movie';
+  if (planId === 'music-upload') return 'music-upload';
   if (
+    planId === 'watch-4h' ||
+    planId === 'all-1-week' ||
     planId === '1-day' ||
     planId === '3-days' ||
     planId === '1-week' ||
@@ -194,8 +219,6 @@ function inferServerPlanAccessType(planId: string, rawAccessType?: unknown): Pla
   ) {
     return 'timed';
   }
-  if (planId === 'per-movie') return 'per-movie';
-  if (planId === 'music-upload') return 'music-upload';
   return 'timed';
 }
 
@@ -221,6 +244,9 @@ interface PendingOrder {
 }
 
 const PESAPAL_PLAN_CODES: Record<string, CheckoutPlanId> = {
+  W4: 'watch-4h',
+  SM: 'single-movie',
+  W7: 'all-1-week',
   D1: '1-day',
   D3: '3-days',
   W1: '1-week',
@@ -1806,37 +1832,28 @@ async function getLiveUgandaPlanCatalog(): Promise<
   Record<string, ServerPricingPlan>
 > {
   const buildDefaultCatalog = (): Record<string, ServerPricingPlan> => ({
-    '1-day': {
-      id: '1-day',
-      title: DEFAULT_PLAN_CATALOG['1-day'].title,
-      label: `${DEFAULT_PLAN_CATALOG['1-day'].title} · ${DEFAULT_PLAN_CATALOG['1-day'].amountUgx.toLocaleString()} UGX`,
-      amountUgx: DEFAULT_PLAN_CATALOG['1-day'].amountUgx,
+    'watch-4h': {
+      id: 'watch-4h',
+      title: DEFAULT_PLAN_CATALOG['watch-4h'].title,
+      label: `${DEFAULT_PLAN_CATALOG['watch-4h'].title} · ${DEFAULT_PLAN_CATALOG['watch-4h'].amountUgx.toLocaleString()} UGX`,
+      amountUgx: DEFAULT_PLAN_CATALOG['watch-4h'].amountUgx,
       accessType: 'timed',
-      durationMinutes: DEFAULT_PLAN_CATALOG['1-day'].durationMinutes,
+      durationMinutes: DEFAULT_PLAN_CATALOG['watch-4h'].durationMinutes,
     },
-    '3-days': {
-      id: '3-days',
-      title: DEFAULT_PLAN_CATALOG['3-days'].title,
-      label: `${DEFAULT_PLAN_CATALOG['3-days'].title} · ${DEFAULT_PLAN_CATALOG['3-days'].amountUgx.toLocaleString()} UGX`,
-      amountUgx: DEFAULT_PLAN_CATALOG['3-days'].amountUgx,
-      accessType: 'timed',
-      durationMinutes: DEFAULT_PLAN_CATALOG['3-days'].durationMinutes,
+    'single-movie': {
+      id: 'single-movie',
+      title: DEFAULT_PLAN_CATALOG['single-movie'].title,
+      label: `${DEFAULT_PLAN_CATALOG['single-movie'].title} · ${DEFAULT_PLAN_CATALOG['single-movie'].amountUgx.toLocaleString()} UGX`,
+      amountUgx: DEFAULT_PLAN_CATALOG['single-movie'].amountUgx,
+      accessType: 'per-movie',
     },
-    '1-week': {
-      id: '1-week',
-      title: DEFAULT_PLAN_CATALOG['1-week'].title,
-      label: `${DEFAULT_PLAN_CATALOG['1-week'].title} · ${DEFAULT_PLAN_CATALOG['1-week'].amountUgx.toLocaleString()} UGX`,
-      amountUgx: DEFAULT_PLAN_CATALOG['1-week'].amountUgx,
+    'all-1-week': {
+      id: 'all-1-week',
+      title: DEFAULT_PLAN_CATALOG['all-1-week'].title,
+      label: `${DEFAULT_PLAN_CATALOG['all-1-week'].title} · ${DEFAULT_PLAN_CATALOG['all-1-week'].amountUgx.toLocaleString()} UGX`,
+      amountUgx: DEFAULT_PLAN_CATALOG['all-1-week'].amountUgx,
       accessType: 'timed',
-      durationMinutes: DEFAULT_PLAN_CATALOG['1-week'].durationMinutes,
-    },
-    '1-month': {
-      id: '1-month',
-      title: DEFAULT_PLAN_CATALOG['1-month'].title,
-      label: `${DEFAULT_PLAN_CATALOG['1-month'].title} · ${DEFAULT_PLAN_CATALOG['1-month'].amountUgx.toLocaleString()} UGX`,
-      amountUgx: DEFAULT_PLAN_CATALOG['1-month'].amountUgx,
-      accessType: 'timed',
-      durationMinutes: DEFAULT_PLAN_CATALOG['1-month'].durationMinutes,
+      durationMinutes: DEFAULT_PLAN_CATALOG['all-1-week'].durationMinutes,
     },
   });
 
@@ -1884,12 +1901,14 @@ async function getLiveUgandaPlanCatalog(): Promise<
       const dynamicCatalog: Record<string, ServerPricingPlan> = {};
       const values = docData.fields.plans.arrayValue.values || [];
       let hasLegacyPlanIds = false;
+      const parsedIds: string[] = [];
       for (const entry of values) {
         const f = entry.mapValue?.fields;
         const id = (f?.id?.stringValue || '').trim();
         const title = (f?.label?.stringValue || '').trim().slice(0, 60);
         const rawAmount = Number(f?.priceUgx?.integerValue ?? f?.priceUgx?.doubleValue);
         if (!id || !title || !Number.isInteger(rawAmount) || rawAmount < 1) continue;
+        parsedIds.push(id);
         if (LEGACY_SERVER_PLAN_IDS.has(id)) {
           hasLegacyPlanIds = true;
         }
@@ -1912,7 +1931,9 @@ async function getLiveUgandaPlanCatalog(): Promise<
           ...(durationMinutes ? { durationMinutes } : {}),
         };
       }
-      if (hasLegacyScalarFields || hasLegacyPlanIds) {
+      const isPreviousDefaultBundle =
+        parsedIds.length > 0 && parsedIds.every((id) => PREVIOUS_DEFAULT_SERVER_PLAN_IDS.has(id));
+      if (hasLegacyScalarFields || hasLegacyPlanIds || isPreviousDefaultBundle) {
         return buildDefaultCatalog();
       }
       return dynamicCatalog;

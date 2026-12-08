@@ -103,7 +103,7 @@ function formatCountdown(msRemaining: number): string {
 const PLAN_BENEFITS = [
   'Unlimited movie streaming',
   'HD quality videos',
-  'Download for offline viewing',
+  'Offline downloads (Per Movie & 1 Week)',
   'No ads interruption',
   'Access to all TV series',
   'Early access to new releases',
@@ -122,6 +122,7 @@ interface SubscribeModalProps {
   isAdmin?: boolean;
   hasFullCatalogPass: boolean;
   hasActiveTimedPass: boolean;
+  isWatchOnlyTimedPass?: boolean;
   passExpiresAtMs: number;
   hasMusicUploadPass?: boolean;
   musicUploadExpiresAtMs?: number;
@@ -167,6 +168,7 @@ export function SubscribeModal({
   isAdmin = false,
   hasFullCatalogPass,
   hasActiveTimedPass,
+  isWatchOnlyTimedPass = false,
   passExpiresAtMs,
   hasMusicUploadPass = false,
   musicUploadExpiresAtMs = 0,
@@ -219,7 +221,7 @@ export function SubscribeModal({
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
   const splitTokenRef = useRef<string | null>(null);
-  const activePlanIdRef = useRef<CheckoutPlanId>('1-month');
+  const activePlanIdRef = useRef<CheckoutPlanId>('all-1-week');
   const phoneRef = useRef(phone);
   const networkRef = useRef(network);
   const activeGatewayRef = useRef(activeGateway);
@@ -913,7 +915,7 @@ export function SubscribeModal({
                         ? `Choose a pass to unlock ${partCode}`
                         : 'Choose a pass to unlock this title';
                     })()
-                  : 'Get unlimited access to all movies and TV series'}
+                  : 'Watch movies & series or unlock offline downloads'}
               </p>
               <button
                 type="button"
@@ -971,7 +973,9 @@ export function SubscribeModal({
                       </span>
                     </div>
                     <p className="text-[11px] text-[#94c9b0]">
-                      Full HD watching and offline downloads are unlocked across all movies and series.
+                      {isWatchOnlyTimedPass
+                        ? 'Watch-only streaming is active across all movies and series. Choose Per Movie or 1 Week All Access for downloads.'
+                        : 'Full HD watching and offline downloads are unlocked across all movies and series.'}
                     </p>
                   </>
                 )}
@@ -1011,7 +1015,7 @@ export function SubscribeModal({
                 No subscription prices are currently available. Ask an admin to add a price plan.
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 py-1 sm:py-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 py-1 sm:py-2">
                 {plans.map((plan, index) => {
                   const Icon = getPlanIcon(plan, index);
                   const isHighlighted = Boolean(plan.tag);
@@ -1025,22 +1029,29 @@ export function SubscribeModal({
                         setModalStep('phone');
                       }}
                       title={plan.subtitle}
-                      className={`relative flex flex-col items-center justify-center text-center rounded-xl border p-2.5 sm:p-4 min-h-[104px] sm:min-h-[120px] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
+                      className={`relative flex flex-row sm:flex-col items-center justify-between sm:justify-center gap-3 sm:gap-0 text-left sm:text-center rounded-xl border px-3.5 py-3 sm:p-4 min-h-[72px] sm:min-h-[144px] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
                         isHighlighted
                           ? 'bg-[#191520] border-[#ef4444]/60 hover:border-[#ef4444] hover:bg-[#211824] shadow-lg shadow-red-500/10'
                           : 'bg-[#0f1622] border-[#222b3d] hover:border-[#fb954d]/70 hover:bg-[#151e2e]'
                       }`}
                     >
                       {plan.tag && (
-                        <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#ef4444] px-1.5 py-0.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wide text-white whitespace-nowrap leading-none shadow-sm">
+                        <span className="absolute -top-2 right-3 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 rounded-full bg-[#ef4444] px-2 py-0.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wide text-white whitespace-nowrap leading-none shadow-sm">
                           {plan.tag}
                         </span>
                       )}
-                      <Icon className="w-5 h-5 sm:w-6 sm:h-6 mb-1.5 sm:mb-2 text-[#fb954d] shrink-0" aria-hidden="true" />
-                      <span className="text-[11px] sm:text-xs font-medium text-[#9aa5ba] leading-tight line-clamp-1">
-                        {plan.label}
-                      </span>
-                      <span className="text-xs sm:text-base font-bold text-white tabular-nums mt-0.5 sm:mt-1 whitespace-nowrap">
+                      <div className="flex items-center sm:flex-col gap-2.5 sm:gap-0 min-w-0">
+                        <Icon className="w-5 h-5 sm:w-6 sm:h-6 sm:mb-2 text-[#fb954d] shrink-0" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <span className="block text-xs font-semibold text-white leading-tight">
+                            {plan.label}
+                          </span>
+                          <span className="block text-[10px] sm:text-[11px] text-[#8e98ad] leading-snug mt-0.5 line-clamp-2">
+                            {plan.subtitle}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-sm sm:text-base font-extrabold text-[#fb954d] tabular-nums sm:mt-2 whitespace-nowrap shrink-0">
                         UGX {formatAmountText(plan.priceUgx)}
                       </span>
                     </button>

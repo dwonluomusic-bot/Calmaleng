@@ -44,6 +44,7 @@ interface DetailModalProps {
   isAdmin?: boolean;
   hasFullCatalogPass: boolean;
   hasActiveTimedPass: boolean;
+  isWatchOnlyTimedPass?: boolean;
   passExpiresAtMs: number;
   unlockedMovies: string[];
   pricingPlans?: PricingPlan[];
@@ -122,6 +123,7 @@ export function DetailModal({
   isAdmin = false,
   hasFullCatalogPass,
   hasActiveTimedPass,
+  isWatchOnlyTimedPass = false,
   passExpiresAtMs,
   unlockedMovies,
   pricingPlans = [],
@@ -159,8 +161,9 @@ export function DetailModal({
   const canWatch = Boolean(
     isLiveTv || isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))
   );
+  const hasTimedDownloadPass = Boolean(hasActiveTimedPass && !isWatchOnlyTimedPass);
   const canDownload = Boolean(
-    isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))
+    isMusic || (user && (hasFullCatalogPass || hasTimedDownloadPass || isMovieUnlocked))
   );
   const canDeleteMusic = Boolean(
     isMusic && user && (isAdmin || item?.uploadedBy === user.uid) && onDeleteMusic
@@ -581,8 +584,8 @@ export function DetailModal({
 
   const handleDownloadAttempt = () => {
     if (!canDownload) {
-      setGateNotice('watch');
-      onRequireSubscribe(item);
+      setGateNotice(canWatch ? 'download-upgrade' : 'watch');
+      onRequireSubscribe(item, canWatch ? 'single-movie' : undefined);
       return;
     }
     if (isMusic) {
@@ -1054,6 +1057,11 @@ export function DetailModal({
                     type="button"
                     onClick={handleDownloadAttempt}
                     disabled={downloadPct !== null}
+                    title={
+                      !canDownload && canWatch
+                        ? 'Your 4-hour pass is watch-only. Unlock Per Movie or 1 Week for downloads.'
+                        : undefined
+                    }
                     className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                       !canDownload
                         ? 'bg-[#121926] border-[#263147] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'

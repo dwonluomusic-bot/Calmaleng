@@ -973,14 +973,14 @@ export function YouTubeVideoPlayer({
           <div className="w-12 h-12 rounded-full bg-[#131a26]/90 border border-[#fb954d]/50 text-[#fb954d] flex items-center justify-center mb-3 shadow-lg">
             <Lock className="w-5 h-5" aria-hidden="true" />
           </div>
-          <p className="text-sm font-semibold text-white">Unlock to Watch &amp; Download</p>
+          <p className="text-sm font-semibold text-white">Unlock to Watch</p>
           <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
             {(() => {
               const watchPlans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
               if (watchPlans.length === 0) {
                 return isVideoCatalogType(item.type)
-                  ? 'Choose a pass to watch and download this title.'
-                  : `Choose a pass to watch and download ${item.title}.`;
+                  ? 'Choose a pass to watch or download this title.'
+                  : `Choose a pass to watch or download ${item.title}.`;
               }
               return watchPlans
                 .slice(0, 4)
