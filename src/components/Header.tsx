@@ -77,13 +77,30 @@ export function Header({
         {/* Centered Action Cluster: Subscribe/Admin + Expandable Search + Login */}
         <div className="contents sm:col-start-2 sm:row-start-1 sm:flex sm:items-center sm:justify-center sm:gap-2.5 sm:justify-self-center">
           <div className="order-2 flex flex-wrap items-center justify-center gap-2 sm:contents">
+            <button
+              type="button"
+              onClick={handleSearchToggle}
+              aria-label={isSearchExpanded ? 'Focus search' : 'Search movies and series'}
+              aria-expanded={isSearchExpanded}
+              title="Search"
+              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] sm:order-1 ${
+                isSearchExpanded ? 'sm:hidden ' : ''
+              }${
+                searchQuery.trim()
+                  ? 'bg-[#381519] border border-[#ef4444]/70 text-[#ef4444]'
+                  : 'bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] text-white'
+              }`}
+            >
+              <Search className="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
+            </button>
+
             {isAdmin ? (
               <button
                 type="button"
                 onClick={onAdminClick}
                 aria-label="Open Admin Dashboard"
                 title="Admin Dashboard"
-                className="h-11 px-3.5 sm:px-4 rounded-full bg-[#1b2438] hover:bg-[#24304a] border border-[#00c8d7]/50 text-[#c7cbff] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 sm:order-1"
+                className="h-11 px-3.5 sm:px-4 rounded-full bg-[#1b2438] hover:bg-[#24304a] border border-[#00c8d7]/50 text-[#c7cbff] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 sm:order-2"
               >
                 <Shield className="w-4 h-4 text-[#ef4444]" aria-hidden="true" />
                 <span>Admin</span>
@@ -92,7 +109,7 @@ export function Header({
               <button
                 type="button"
                 onClick={onSubscribeClick}
-                className={`h-11 px-3.5 sm:px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 sm:order-1 ${
+                className={`h-11 px-3.5 sm:px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400 sm:order-2 ${
                   isSubscribed
                     ? 'bg-[#2d1417] text-[#fca5a5] border border-[#5e2c33]'
                     : 'bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 shadow-sm shadow-yellow-500/20'
@@ -105,27 +122,10 @@ export function Header({
 
             <button
               type="button"
-              onClick={handleSearchToggle}
-              aria-label={isSearchExpanded ? 'Focus search' : 'Search movies and series'}
-              aria-expanded={isSearchExpanded}
-              title="Search"
-              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] sm:order-2 ${
-                isSearchExpanded ? 'sm:hidden ' : ''
-              }${
-                searchQuery.trim()
-                  ? 'bg-[#381519] border border-[#ef4444]/70 text-[#ef4444]'
-                  : 'bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] text-white'
-              }`}
-            >
-              <Search className="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
               onClick={onLoginClick}
               aria-label={userEmail ? `Account: ${userEmail}` : 'Log in'}
               title={userEmail ? userEmail : 'Log in'}
-              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00c8d7] sm:order-4 ${
+              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00c8d7] sm:order-3 ${
                 userEmail
                   ? 'bg-[#1c2438] border border-[#00c8d7] text-[#00c8d7] text-sm font-bold uppercase'
                   : 'bg-[#131925] hover:bg-[#1a2232] border border-[#2f3541] text-white'

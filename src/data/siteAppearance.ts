@@ -62,7 +62,6 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
   { id: 'cartoons', label: 'Cartoons', icon: 'cartoon', actionType: 'genre', genreFilter: 'Cartoons' },
-  { id: 'live-tv', label: 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
   { id: 'music', label: 'Music Video', icon: 'music', actionType: 'music' },
   { id: 'login', label: 'Login', icon: 'login', actionType: 'login' },
 ];
