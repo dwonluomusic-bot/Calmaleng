@@ -3,7 +3,6 @@ import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music } from 
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
-  isWatchOnlyPlan,
   PlanAccessType,
   PricingPlan,
   UgandaPlanId,
@@ -108,25 +107,20 @@ function formatCountdown(msRemaining: number): string {
 const PLAN_BENEFITS = [
   'Unlimited movie streaming',
   'HD quality videos',
-  'Offline downloads (Per Movie)',
+  'Download for offline viewing',
   'No ads interruption',
   'Access to all TV series',
   'Early access to new releases',
 ] as const;
 
-function getPlanIcon(plan: PricingPlan, index: number) {
+function getPlanIcon(plan: PricingPlan, index: number, totalCount: number) {
   if (plan.accessType === 'per-movie') return Film;
   if (plan.accessType === 'music-upload') return Music;
-  if (plan.tag || plan.accessType === 'all-movies' || index >= 2) return Crown;
-  if (index === 0) return Zap;
-  return Star;
-}
-
-function getCompactPlanAccessNote(plan: PricingPlan): string {
-  if (plan.accessType === 'per-movie') return '1 movie + DL';
-  if (isWatchOnlyPlan(plan)) return 'Watch only';
-  if (plan.accessType === 'music-upload') return 'Upload music';
-  return 'Watch & DL all';
+  if (plan.accessType === 'all-movies' || (totalCount >= 4 && index >= Math.max(2, totalCount - 2))) {
+    return Crown;
+  }
+  if (plan.tag || index >= 2) return Star;
+  return Zap;
 }
 
 interface SubscribeModalProps {
@@ -773,45 +767,44 @@ export function SubscribeModal({
   if (modalStep === 'plans' && !confirmedReceipt && !isWaitingForPayment && !isAdmin) {
     return (
       <div
-        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto"
+        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
         onClick={handleCloseModal}
         role="dialog"
         aria-modal="true"
         aria-labelledby="subscribe-modal-title"
       >
         <div
-          className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl bg-white text-gray-900 p-6 shadow-2xl space-y-4 relative"
+          className="w-full max-w-[440px] sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-[28px] bg-[#f4f5f8] text-slate-900 border border-white/80 p-5 sm:p-6 shadow-2xl space-y-4 relative"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-start justify-between gap-4 border-b border-gray-100 pb-4">
-            <div>
-              <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-gray-900">
-                Choose Your Plan
-              </h2>
-              <p className="mt-0.5 text-xs text-gray-500">
-                {targetMovie
-                  ? (() => {
-                      const partCode = extractPartCode(targetMovie.title);
-                      return partCode
-                        ? `Choose a pass to unlock ${partCode}`
-                        : 'Choose a pass to unlock this title';
-                    })()
-                  : 'Watch movies & series or unlock offline downloads'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleCloseModal}
-              aria-label="Close subscription modal"
-              className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center transition-colors shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <button
+            type="button"
+            onClick={handleCloseModal}
+            aria-label="Close subscription modal"
+            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          <div className="pt-1 px-8 text-center">
+            <h2 id="subscribe-modal-title" className="font-display text-2xl font-bold tracking-tight text-slate-900">
+              Choose Your Plan
+            </h2>
+            <p className="mt-1.5 text-xs sm:text-[13px] text-slate-500">
+              {targetMovie
+                ? (() => {
+                    const partCode = extractPartCode(targetMovie.title);
+                    return partCode
+                      ? `Choose a pass to unlock ${partCode}`
+                      : 'Choose a pass to unlock this title';
+                  })()
+                : 'Get unlimited access to all movies and TV series'}
+            </p>
           </div>
 
           {hasFullCatalogPass && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1">
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
                 <p className="text-xs font-semibold text-emerald-800">
                   Active Unlimited Pass
                 </p>
@@ -834,7 +827,7 @@ export function SubscribeModal({
                     setIsLoading(false);
                   }
                 }}
-                className="h-9 px-3.5 rounded-full bg-white hover:bg-gray-50 border border-emerald-300 text-xs font-medium text-emerald-800 whitespace-nowrap shrink-0 transition-colors shadow-sm"
+                className="h-9 px-3.5 rounded-full bg-white hover:bg-slate-50 border border-emerald-300 text-xs font-medium text-emerald-800 whitespace-nowrap shrink-0 transition-colors shadow-sm"
               >
                 {isLoading ? 'Updating...' : 'Cancel Subscription'}
               </button>
@@ -842,7 +835,7 @@ export function SubscribeModal({
           )}
 
           {(hasActiveTimedPass || unlockedMovies.length > 0) && !hasFullCatalogPass && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
               {hasActiveTimedPass && remainingTimedText && (
                 <>
                   <div className="flex items-center justify-between gap-2 text-xs">
@@ -856,7 +849,7 @@ export function SubscribeModal({
                   </div>
                   <p className="text-[11px] text-emerald-700">
                     {isWatchOnlyTimedPass
-                      ? 'Watch-only streaming is active across all movies and series. Choose Per Movie (5,000 UGX) to download any title.'
+                      ? 'Watch-only streaming is active across all movies and series. Choose Per Movie to download any title.'
                       : 'Full HD watching and offline downloads are unlocked across all movies and series.'}
                   </p>
                 </>
@@ -873,7 +866,7 @@ export function SubscribeModal({
           )}
 
           {hasMusicUploadPass && musicUploadExpiresAtMs > nowMs && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-emerald-800">
                 Music Upload Pass Active
               </span>
@@ -883,26 +876,25 @@ export function SubscribeModal({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 py-2 border-b border-gray-100">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1">
             {PLAN_BENEFITS.map((benefit) => (
-              <div key={benefit} className="flex items-center gap-1.5 text-xs text-gray-700">
-                <Check className="w-3.5 h-3.5 text-orange-500 shrink-0" aria-hidden="true" />
+              <div key={benefit} className="flex items-start gap-1.5 text-[11px] sm:text-xs text-slate-700 leading-snug">
+                <Check className="w-3.5 h-3.5 text-[#0284c7] shrink-0 mt-0.5" strokeWidth={2.5} aria-hidden="true" />
                 <span>{benefit}</span>
               </div>
             ))}
           </div>
 
           {plans.length === 0 ? (
-            <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-center text-xs text-gray-500">
+            <div className="p-4 rounded-2xl bg-white border border-slate-200/80 text-center text-xs text-slate-500 shadow-sm">
               No subscription prices are currently available. Ask an admin to add a price plan.
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 py-1">
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-3">
               {plans.map((plan, index) => {
-                const Icon = getPlanIcon(plan, index);
-                const isHighlighted = Boolean(plan.tag);
-                const compactAccessNote = getCompactPlanAccessNote(plan);
+                const Icon = getPlanIcon(plan, index, plans.length);
                 const isSelected = selectedPlan === plan.id;
+                const isHighlighted = Boolean(plan.tag);
                 return (
                   <button
                     key={plan.id}
@@ -913,39 +905,31 @@ export function SubscribeModal({
                       setModalStep('phone');
                     }}
                     title={plan.subtitle}
-                    className={`relative flex flex-col items-start text-left rounded-xl border p-3.5 transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
-                      isHighlighted
-                        ? 'bg-gradient-to-b from-red-50 to-amber-50/50 border-red-300 hover:border-red-400 shadow-md shadow-red-500/5'
-                        : isSelected
-                        ? 'bg-orange-50/70 border-orange-400 shadow-md shadow-orange-500/5'
-                        : 'bg-gray-50/80 border-gray-200 hover:border-gray-300 hover:bg-gray-100/60'
+                    aria-label={`${plan.label} — UGX ${formatAmountText(plan.priceUgx)}${plan.subtitle ? `. ${plan.subtitle}` : ''}`}
+                    className={`relative min-h-[104px] flex flex-col items-center justify-center text-center rounded-2xl bg-white px-2 py-3.5 sm:px-3 sm:py-4 border transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7] ${
+                      isSelected
+                        ? 'border-[#0284c7] ring-1 ring-[#0284c7]/30 shadow-md'
+                        : isHighlighted
+                        ? 'border-slate-200/90 shadow-sm hover:border-[#0284c7]/50 hover:shadow-md'
+                        : 'border-slate-200/80 shadow-sm hover:border-slate-300 hover:shadow-md'
                     }`}
                   >
                     {plan.tag && (
-                      <span className="absolute -top-2.5 right-3 rounded-full bg-gradient-to-r from-red-600 to-amber-600 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white whitespace-nowrap leading-none shadow-sm">
+                      <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-[#0284c7] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white whitespace-nowrap leading-none shadow-sm">
                         {plan.tag}
                       </span>
                     )}
-                    <div className="flex items-center justify-between w-full mb-2">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isHighlighted ? 'bg-red-100 text-red-600' : 'bg-orange-100 text-orange-600'}`}>
-                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      </div>
-                      <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
-                        {compactAccessNote}
-                      </span>
-                    </div>
-                    <span className="text-sm font-bold text-gray-900 leading-tight">
+                    <Icon
+                      className="w-5 h-5 text-[#0284c7] shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    <span className="mt-2 text-[11px] sm:text-xs font-medium text-slate-600 leading-tight line-clamp-2">
                       {plan.label}
                     </span>
-                    <p className="text-[11px] text-gray-500 line-clamp-1 mt-0.5">
-                      {plan.subtitle || PLAN_BENEFITS[index % PLAN_BENEFITS.length]}
-                    </p>
-                    <div className="mt-3 pt-2 border-t border-gray-200/60 flex items-baseline justify-between w-full">
-                      <span className="text-[10px] text-gray-400">Price</span>
-                      <span className="text-xs sm:text-sm font-extrabold text-orange-600 tabular-nums whitespace-nowrap">
-                        UGX {formatAmountText(plan.priceUgx)}
-                      </span>
-                    </div>
+                    <span className="mt-1 text-[13px] sm:text-sm font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+                      UGX {formatAmountText(plan.priceUgx)}
+                    </span>
                   </button>
                 );
               })}
@@ -953,25 +937,25 @@ export function SubscribeModal({
           )}
 
           {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
-            <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 flex items-center justify-between gap-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-3 flex items-center justify-between gap-3 shadow-sm">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-900">First-time payment setup</p>
-                <p className="text-[11px] text-gray-500">
+                <p className="text-xs font-semibold text-slate-900">First-time payment setup</p>
+                <p className="text-[11px] text-slate-500">
                   Connect your payment provider’s API keys to enable checkout.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onOpenGatewaySetup}
-                className="h-9 px-3 rounded-lg border border-orange-300 bg-white hover:bg-orange-50 text-xs font-semibold text-orange-600 whitespace-nowrap shrink-0 shadow-sm"
+                className="h-9 px-3 rounded-xl border border-[#0284c7]/30 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-[#0284c7] whitespace-nowrap shrink-0 transition-colors"
               >
                 Set up gateway
               </button>
             </div>
           )}
 
-          <p className="text-[11px] text-center text-gray-400 pt-1">
-            Powered by {gatewayDisplayName} · MTN MoMo &amp; Airtel Money accepted
+          <p className="text-[11px] sm:text-xs text-center text-slate-500 pt-1">
+            Powered by {gatewayDisplayName} &bull; MTN MoMo &amp; Airtel Money accepted
           </p>
         </div>
       </div>
@@ -980,7 +964,7 @@ export function SubscribeModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 md:p-6"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-0 sm:p-4 md:p-6"
       onClick={handleCloseModal}
       role="dialog"
       aria-modal="true"
@@ -988,18 +972,18 @@ export function SubscribeModal({
     >
       <div
         className={`w-full ${
-          isPhoneStep ? 'max-w-md' : 'max-w-2xl'
-        } max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-3 sm:space-y-4 transition-[max-width] duration-200`}
+          isPhoneStep ? 'max-w-[440px]' : 'max-w-lg'
+        } max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[#f4f5f8] text-slate-900 border border-white/80 p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4 transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
         {confirmedReceipt ? (
           <>
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-white">
+                <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-slate-900">
                   Payment Confirmed
                 </h2>
-                <p className="mt-1 text-xs text-[#8e98ad]">
+                <p className="mt-0.5 text-xs text-slate-500">
                   Your transaction has been verified with {gatewayDisplayName}.
                 </p>
               </div>
@@ -1007,25 +991,26 @@ export function SubscribeModal({
                 type="button"
                 onClick={handleCloseModal}
                 aria-label="Close subscription modal"
-                className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-[#162721] border border-[#2a5440] space-y-2">
-                <p className="text-xs font-semibold text-[#fca5a5]">
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                <p className="text-xs font-semibold text-emerald-800 inline-flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.5} aria-hidden="true" />
                   {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
                     ? `Verified across ${confirmedReceipt.completedPaymentIds.length} Installments`
                     : 'Verified Transaction'}
                 </p>
-                <p className="text-2xl font-bold text-white tabular-nums">
+                <p className="text-2xl font-extrabold text-slate-950 tabular-nums">
                   {formatAmountText(confirmedReceipt.amount)} {confirmedReceipt.currency}
                 </p>
-                <p className="text-xs text-[#c7eedb]">
+                <p className="text-xs font-medium text-emerald-900">
                   {confirmedReceipt.planLabel}
                 </p>
-                <p className="text-[11px] font-mono text-[#94c9b0] break-all pt-1">
+                <p className="text-[11px] font-mono text-emerald-700 break-all pt-1">
                   {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
                     ? `References: ${confirmedReceipt.completedPaymentIds.join(', ')}`
                     : `Reference: ${confirmedReceipt.paymentId}`}
@@ -1039,14 +1024,14 @@ export function SubscribeModal({
                     setModalStep('plans');
                     onDismissReceipt?.();
                   }}
-                  className="w-full h-11 rounded-full bg-[#1a2232] hover:bg-[#242e42] border border-[#2f3541] text-xs font-semibold text-white transition-colors"
+                  className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 shadow-sm transition-colors"
                 >
                   New Payment
                 </button>
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="w-full h-11 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 text-sm font-semibold transition-all active:scale-[0.98]"
+                  className="w-full h-11 rounded-full bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
                 >
                   Done
                 </button>
@@ -1057,30 +1042,33 @@ export function SubscribeModal({
           <>
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-white">
+                <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-slate-900">
                   Waiting for payment
                 </h2>
-                <p className="mt-1 text-xs text-[#8e98ad]">
-                  {activeGateway?.name || gatewayDisplayName} · {activeCheckoutLabel} · {formattedActivePrice}
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {activeGateway?.name || gatewayDisplayName} &middot; {activeCheckoutLabel} &middot; {formattedActivePrice}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleCloseModal}
                 aria-label="Close subscription modal"
-                className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-4">
-              <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-4 space-y-2">
-                <p className="text-sm font-semibold text-white">
-                  {splitProgress
-                    ? `Approve payment ${splitProgress.currentPart} of ${splitProgress.totalParts} on your phone`
-                    : 'Approve the request on your phone'}
-                </p>
-                <p className="text-xs leading-relaxed text-[#9aa5ba]">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0284c7] border-t-transparent shrink-0" />
+                  <p className="text-sm font-semibold text-slate-900">
+                    {splitProgress
+                      ? `Approve payment ${splitProgress.currentPart} of ${splitProgress.totalParts} on your phone`
+                      : 'Approve the request on your phone'}
+                  </p>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-600">
                   {activeGateway?.name} sent a payment prompt for{' '}
                   {splitProgress
                     ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
@@ -1088,14 +1076,14 @@ export function SubscribeModal({
                   to {phone}. Keep this window open while we confirm the provider response.
                 </p>
               </div>
-              {error && <p className="text-xs text-[#fb7185]" role="alert">{error}</p>}
+              {error && <p className="text-xs text-rose-600 font-medium" role="alert">{error}</p>}
               <button
                 type="button"
                 onClick={() => {
                   clearPendingCheckoutState();
                   setModalStep('plans');
                 }}
-                className="w-full h-11 rounded-full bg-[#1a2232] hover:bg-[#242e42] border border-[#2f3541] text-xs font-medium text-[#b7c0d1] transition-colors"
+                className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 shadow-sm transition-colors"
               >
                 Back to plans
               </button>
@@ -1105,44 +1093,44 @@ export function SubscribeModal({
           <>
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-white">
+                <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-slate-900">
                   Wanluomovies Pass
                 </h2>
-                <p className="mt-1 text-xs text-[#8e98ad]">
-                  Admin account · All titles are unlocked.
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Admin account &middot; All titles are unlocked.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleCloseModal}
                 aria-label="Close subscription modal"
-                className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-4">
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1">
-                <p className="text-xs font-semibold text-[#fca5a5]">
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1">
+                <p className="text-xs font-semibold text-emerald-800">
                   Admin Free Access Active
                 </p>
-                <p className="text-[11px] leading-relaxed text-[#94c9b0]">
+                <p className="text-[11px] leading-relaxed text-emerald-700">
                   All movies, series episodes, and downloads are free on your admin account.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleCloseModal}
-                className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-sm font-semibold transition-all active:scale-[0.98]"
+                className="w-full h-11 rounded-full bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
               >
                 Done
               </button>
             </div>
           </>
         ) : (
-          <div className="space-y-3 sm:space-y-4">
+          <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -1150,15 +1138,15 @@ export function SubscribeModal({
                     setModalStep('plans');
                   }}
                   aria-label="Back to plans"
-                  className="w-11 h-11 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#cbd5e1] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                  className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
                 >
-                  <ArrowLeft className="w-5 h-5" />
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
                 <div className="min-w-0">
-                  <h2 id="subscribe-modal-title" className="font-display text-lg sm:text-xl font-bold text-white truncate">
+                  <h2 id="subscribe-modal-title" className="font-display text-lg sm:text-xl font-bold text-slate-900 truncate">
                     {user ? 'Enter Phone Number' : 'Confirm Plan'}
                   </h2>
-                  <p className="text-xs text-[#8e98ad] truncate">
+                  <p className="text-xs text-slate-500 truncate">
                     {user
                       ? `Secured by ${gatewayDisplayName} · ${activeCurrency}`
                       : 'Sign in next to complete your payment'}
@@ -1169,21 +1157,21 @@ export function SubscribeModal({
                 type="button"
                 onClick={handleCloseModal}
                 aria-label="Close subscription modal"
-                className="w-11 h-11 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {currentPassPlan && (
-              <div className="rounded-xl border border-[#222b3d] bg-[#0f1622] p-3 sm:p-4 text-center space-y-1">
-                <p className="text-xs sm:text-sm font-medium text-[#9aa5ba]">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 text-center shadow-sm space-y-1">
+                <p className="text-xs sm:text-sm font-medium text-slate-500">
                   {currentPassPlan.label} Plan
                 </p>
-                <p className="text-2xl font-extrabold text-[#fb954d] tabular-nums">
+                <p className="text-2xl font-extrabold text-slate-950 tabular-nums">
                   UGX {formatAmountText(currentPassPlan.priceUgx)}
                 </p>
-                <p className="text-[11px] text-[#8e98ad]">
+                <p className="text-[11px] text-slate-500">
                   {currentPassPlan.accessType === 'per-movie'
                     ? (() => {
                         const partCode = extractPartCode(resolvedSelectedMovie?.title);
@@ -1200,7 +1188,7 @@ export function SubscribeModal({
               <div className="space-y-3">
                 {supportsCardToggle && (
                   <div>
-                    <span className="block text-xs sm:text-sm font-medium text-white">
+                    <span className="block text-xs sm:text-sm font-semibold text-slate-800">
                       Payment Method
                     </span>
                     <div className="grid grid-cols-2 gap-2 mt-1.5">
@@ -1210,10 +1198,10 @@ export function SubscribeModal({
                           setError('');
                           setPaymentMethod('mobile');
                         }}
-                        className={`min-h-[44px] rounded-lg border-2 px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                        className={`min-h-[44px] rounded-xl border-2 px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${
                           effectivePaymentMethod === 'mobile'
-                            ? 'border-[#fb954d] bg-[#fb954d]/10 text-white'
-                            : 'border-[#242e42] bg-[#0f1622] text-[#9aa5ba] hover:border-[#fb954d]/50 hover:text-white'
+                            ? 'border-[#0284c7] bg-sky-50 text-[#0284c7]'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                         }`}
                       >
                         Mobile Money
@@ -1224,10 +1212,10 @@ export function SubscribeModal({
                           setError('');
                           setPaymentMethod('card');
                         }}
-                        className={`min-h-[44px] rounded-lg border-2 px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                        className={`min-h-[44px] rounded-xl border-2 px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${
                           effectivePaymentMethod === 'card'
-                            ? 'border-[#fb954d] bg-[#fb954d]/10 text-white'
-                            : 'border-[#242e42] bg-[#0f1622] text-[#9aa5ba] hover:border-[#fb954d]/50 hover:text-white'
+                            ? 'border-[#0284c7] bg-sky-50 text-[#0284c7]'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                         }`}
                       >
                         Card
@@ -1239,7 +1227,7 @@ export function SubscribeModal({
                 {effectivePaymentMethod === 'mobile' ? (
                   <div className="space-y-3">
                     <div>
-                      <label htmlFor="payment-phone" className="block text-xs sm:text-sm font-medium text-white">
+                      <label htmlFor="payment-phone" className="block text-xs sm:text-sm font-semibold text-slate-800">
                         Phone Number (Mobile Money)
                       </label>
                       <input
@@ -1254,9 +1242,9 @@ export function SubscribeModal({
                           savePhone(next);
                         }}
                         placeholder="e.g. 0771234567"
-                        className="mt-1.5 h-11 sm:h-12 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-base sm:text-lg text-white placeholder-[#6d778a] tabular-nums focus:outline-none focus:border-[#fb954d]"
+                        className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base sm:text-lg text-slate-900 placeholder-slate-400 tabular-nums shadow-sm focus:outline-none focus:border-[#0284c7] focus:ring-2 focus:ring-[#0284c7]/20"
                       />
-                      <p className="text-xs text-[#8e98ad] mt-1">
+                      <p className="text-xs text-slate-500 mt-1.5">
                         {activeGateway.phoneRequired
                           ? 'Enter your MTN MoMo or Airtel Money number.'
                           : `Enter your MTN MoMo or Airtel Money number to pre-fill in ${gatewayDisplayName}.`}
@@ -1265,14 +1253,14 @@ export function SubscribeModal({
 
                     {activeGateway.networks.length > 0 && (
                       <div>
-                        <label htmlFor="payment-network" className="block text-xs sm:text-sm font-medium text-white">
+                        <label htmlFor="payment-network" className="block text-xs sm:text-sm font-semibold text-slate-800">
                           Mobile network
                         </label>
                         <select
                           id="payment-network"
                           value={network}
                           onChange={(event) => setNetwork(event.target.value as 'mtn' | 'airtel')}
-                          className="mt-1.5 h-11 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white focus:outline-none focus:border-[#fb954d]"
+                          className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 shadow-sm focus:outline-none focus:border-[#0284c7] focus:ring-2 focus:ring-[#0284c7]/20"
                         >
                           {activeGateway.networks.map((item) => (
                             <option key={item.id} value={item.id}>
@@ -1284,27 +1272,27 @@ export function SubscribeModal({
                     )}
                   </div>
                 ) : (
-                  <p className="rounded-lg border border-[#242e42] bg-[#0f1622] px-3.5 py-3 text-xs text-[#9aa5ba]">
+                  <p className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-xs text-slate-600 shadow-sm">
                     You will enter your card details securely on the {gatewayDisplayName} checkout page.
                   </p>
                 )}
               </div>
             )}
 
-            {(gatewayError || error) && <p className="text-xs text-[#fb7185]" role="alert">{error || gatewayError}</p>}
+            {(gatewayError || error) && <p className="text-xs text-rose-600 font-medium" role="alert">{error || gatewayError}</p>}
 
             {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
-              <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-3.5 flex items-center justify-between gap-3">
+              <div className="rounded-2xl border border-slate-200 bg-white p-3.5 flex items-center justify-between gap-3 shadow-sm">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-white">First-time payment setup</p>
-                  <p className="text-[11px] text-[#8e98ad]">
+                  <p className="text-xs font-semibold text-slate-900">First-time payment setup</p>
+                  <p className="text-[11px] text-slate-500">
                     Connect your payment provider’s API keys to enable checkout.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-11 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
+                  className="h-10 px-3.5 rounded-xl border border-[#0284c7]/30 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-[#0284c7] whitespace-nowrap shrink-0 transition-colors"
                 >
                   Set up payment gateway
                 </button>
@@ -1320,7 +1308,7 @@ export function SubscribeModal({
                 (currentPassPlan.accessType === 'per-movie' && !resolvedSelectedMovie)
               }
               onClick={() => currentPassPlan && void startCheckoutForPlan(currentPassPlan.id)}
-              className="sticky bottom-0 z-10 w-full h-11 sm:h-12 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 disabled:opacity-70 text-gray-950 text-sm font-bold tabular-nums shadow-lg shadow-amber-500/20 transition-all active:scale-[0.98]"
+              className="sticky bottom-0 z-10 w-full h-11 sm:h-12 rounded-full bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-60 text-white text-sm font-bold tabular-nums shadow-lg shadow-sky-600/20 transition-all active:scale-[0.98]"
             >
               {!currentPassPlan
                 ? 'No price plans available'
