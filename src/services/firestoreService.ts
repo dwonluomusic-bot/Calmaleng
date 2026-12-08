@@ -13,6 +13,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
@@ -41,11 +42,12 @@ import {
 export const BOOTSTRAPPED_ADMIN_EMAILS = [
   'dwonluomusic@gmail.com',
   'rubangakenerobinson96@gmail.com',
+  'wanluomovies555@gmail.com',
 ] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAILS[0];
 
-function isBootstrappedAdminEmail(email?: string | null): boolean {
+export function isBootstrappedAdminEmail(email?: string | null): boolean {
   return BOOTSTRAPPED_ADMIN_EMAILS.includes(
     (email || '').trim().toLowerCase() as (typeof BOOTSTRAPPED_ADMIN_EMAILS)[number]
   );
@@ -78,8 +80,6 @@ export const PREVIOUS_DEFAULT_PLAN_IDS = new Set<string>([
   '3-days',
   '1-week',
   '1-month',
-  'watch-4h',
-  'single-movie',
   'all-1-week',
 ]);
 
@@ -631,15 +631,17 @@ export function subscribeToCatalog(
 export async function ensureUserProfile(user: User): Promise<boolean> {
   const userPath = `users/${user.uid}`;
   const isBootstrapped = Boolean(
-    isBootstrappedAdminEmail(user.email)
+    user.emailVerified && isBootstrappedAdminEmail(user.email)
   );
 
   let isInAdminCollection = false;
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    isInAdminCollection = Boolean(adminSnap.exists());
-  } catch {
-    isInAdminCollection = false;
+  if (user.emailVerified) {
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      isInAdminCollection = Boolean(adminSnap.exists());
+    } catch {
+      isInAdminCollection = false;
+    }
   }
 
   const isVerifiedAdmin = Boolean(isBootstrapped || isInAdminCollection);
@@ -688,9 +690,12 @@ export function subscribeToAdminStatus(
   user: User,
   onStatus: (isAdmin: boolean) => void
 ): () => void {
-  const isBootstrapped = Boolean(
-    isBootstrappedAdminEmail(user.email)
-  );
+  if (!user.emailVerified) {
+    onStatus(false);
+    return () => {};
+  }
+
+  const isBootstrapped = Boolean(isBootstrappedAdminEmail(user.email));
   if (isBootstrapped) {
     onStatus(true);
     return () => {};
@@ -1358,44 +1363,172 @@ export async function adminGrantUserPass(
   }
 }
 
+export async function adminRevokeUserMusicUploadPass(targetUser: UserProfile) {
+  const path = `users/${targetUser.uid}`;
+  try {
+    const userSubsSnap = await getDocs(
+      query(collection(db, 'subscriptions'), where('userId', '==', targetUser.uid))
+    );
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', targetUser.uid), {
+      musicUploadExpiresAtMs: 0,
+      updatedAt: serverTimestamp(),
+    });
+    for (const subDoc of userSubsSnap.docs) {
+      const data = subDoc.data();
+      if (
+        data.status === 'active' &&
+        inferPlanAccessType(String(data.planId || '')) === 'music-upload'
+      ) {
+        batch.update(subDoc.ref, {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function adminUpdateSubscriptionStatus(
   sub: SubscriptionRecord,
   status: 'active' | 'paused' | 'revoked'
 ) {
   const path = `subscriptions/${sub.id}`;
   try {
+    const userRef = doc(db, 'users', sub.userId);
+    const [userSnap, userSubsSnap] = await Promise.all([
+      getDoc(userRef),
+      getDocs(query(collection(db, 'subscriptions'), where('userId', '==', sub.userId))),
+    ]);
+
+    const otherSubs = userSubsSnap.docs
+      .filter((d) => d.id !== sub.id)
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          planId: String(data.planId ?? ''),
+          planLabel: String(data.planLabel ?? ''),
+          movieId: typeof data.movieId === 'string' ? data.movieId : undefined,
+          expiresAtMs: typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined,
+          status:
+            data.status === 'active' || data.status === 'paused'
+              ? data.status
+              : ('revoked' as const),
+        };
+      });
+
     const batch = writeBatch(db);
     batch.update(doc(db, 'subscriptions', sub.id), {
       status,
       updatedAt: serverTimestamp(),
     });
+
     const accessType = inferPlanAccessType(sub.planId);
     if (accessType === 'music-upload') {
-      batch.update(doc(db, 'users', sub.userId), {
-        musicUploadExpiresAtMs:
-          status === 'active'
-            ? typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
-              ? sub.expiresAtMs
-              : calculateTwoMonthExpiryMs()
-            : 0,
+      const now = Date.now();
+      const activeMusicExpiries = otherSubs
+        .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+        .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
+        .filter((ms) => ms > now);
+      const thisExpiry =
+        status === 'active'
+          ? typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > now
+            ? sub.expiresAtMs
+            : calculateTwoMonthExpiryMs()
+          : 0;
+      const nextMusicExpiry = Math.max(0, thisExpiry, ...activeMusicExpiries);
+      batch.update(userRef, {
+        musicUploadExpiresAtMs: nextMusicExpiry,
         updatedAt: serverTimestamp(),
       });
     } else {
+      const userData = userSnap.exists() ? (userSnap.data() as UserProfile) : null;
+      const existingUnlocked = Array.isArray(userData?.unlockedMovies)
+        ? userData.unlockedMovies.filter(
+            (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
+          )
+        : [];
+      const unlockedSet = new Set(existingUnlocked);
+      if (accessType === 'per-movie' && sub.movieId) {
+        if (status === 'active') {
+          unlockedSet.add(sub.movieId);
+        } else {
+          const stillCoveredByAnother = otherSubs.some(
+            (item) =>
+              item.status === 'active' &&
+              inferPlanAccessType(item.planId) === 'per-movie' &&
+              item.movieId === sub.movieId
+          );
+          if (!stillCoveredByAnother) {
+            unlockedSet.delete(sub.movieId);
+          }
+        }
+      }
+      const nextUnlocked = Array.from(unlockedSet).slice(0, 200);
+
+      const now = Date.now();
+      const remainingActiveWatchSubs = otherSubs.filter((item) => {
+        if (item.status !== 'active') return false;
+        const itemType = inferPlanAccessType(item.planId);
+        if (itemType === 'music-upload') return false;
+        if (itemType === 'timed' && typeof item.expiresAtMs === 'number' && item.expiresAtMs > 0 && item.expiresAtMs <= now) {
+          return false;
+        }
+        return true;
+      });
+
       const userPatch: Record<string, unknown> = {
-        isSubscribed: status === 'active',
-        activePlanId: status === 'active' ? sub.planId : 'none',
-        activePlanLabel: status === 'active' ? sub.planLabel : '',
+        unlockedMovies: nextUnlocked,
         updatedAt: serverTimestamp(),
       };
-      if (status !== 'active') {
-        userPatch.passExpiresAtMs = 0;
-      } else if (accessType === 'timed' || (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0)) {
-        userPatch.passExpiresAtMs =
-          typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > Date.now()
-            ? sub.expiresAtMs
-            : Date.now() + getDefaultDurationMinutesForPlan(sub.planId) * 60 * 1000;
+
+      if (status === 'active') {
+        userPatch.isSubscribed = true;
+        if (accessType === 'timed' || accessType === 'all-movies' || !userData?.isSubscribed || userData.activePlanId === 'none') {
+          userPatch.activePlanId = sub.planId;
+          userPatch.activePlanLabel = sub.planLabel;
+          if (accessType === 'timed' || (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0)) {
+            userPatch.passExpiresAtMs =
+              typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > now
+                ? sub.expiresAtMs
+                : now + getDefaultDurationMinutesForPlan(sub.planId) * 60 * 1000;
+          } else {
+            userPatch.passExpiresAtMs = 0;
+          }
+        }
+      } else {
+        const fallbackWatchSub =
+          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
+          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+          remainingActiveWatchSubs[0];
+
+        if (fallbackWatchSub) {
+          userPatch.isSubscribed = true;
+          userPatch.activePlanId = fallbackWatchSub.planId;
+          userPatch.activePlanLabel = fallbackWatchSub.planLabel;
+          userPatch.passExpiresAtMs =
+            inferPlanAccessType(fallbackWatchSub.planId) === 'timed' &&
+            typeof fallbackWatchSub.expiresAtMs === 'number'
+              ? fallbackWatchSub.expiresAtMs
+              : 0;
+        } else if (nextUnlocked.length > 0) {
+          userPatch.isSubscribed = true;
+          userPatch.activePlanId = 'single-movie';
+          userPatch.activePlanLabel = `${nextUnlocked.length} Unlocked Movie${nextUnlocked.length > 1 ? 's' : ''}`;
+          userPatch.passExpiresAtMs = 0;
+        } else {
+          userPatch.isSubscribed = false;
+          userPatch.activePlanId = 'none';
+          userPatch.activePlanLabel = '';
+          userPatch.passExpiresAtMs = 0;
+        }
       }
-      batch.update(doc(db, 'users', sub.userId), userPatch);
+
+      batch.update(userRef, userPatch);
     }
     await batch.commit();
   } catch (error) {
@@ -2322,6 +2455,16 @@ export async function saveR2AdminCredentials(credentials: {
   );
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new Error(data.error || 'Failed to save R2 credentials.');
+}
+
+export async function deleteR2AdminCredentials(): Promise<void> {
+  const res = await fetchAdminApiWithRetry(
+    '/api/admin/r2/credentials',
+    { method: 'DELETE' },
+    'Log in as admin to remove R2 credentials.'
+  );
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(data.error || 'Failed to remove R2 credentials.');
 }
 
 export async function fetchR2Status(): Promise<R2Status> {

@@ -985,6 +985,15 @@ export default function App() {
         isAdmin={isAdmin}
         isGatewaySetupUnlocked={Boolean(gatewaySetupState?.unlocked)}
         onOpenGatewaySetup={handleOpenGatewaySetup}
+        onVerificationRefreshed={async (reloadedUser) => {
+          setCurrentUser(reloadedUser);
+          try {
+            const adminFlag = await ensureUserProfile(reloadedUser);
+            setIsAdmin(adminFlag);
+          } catch (err) {
+            console.error('Failed to refresh admin profile:', err);
+          }
+        }}
         onOpenAdmin={() => setIsAdminOpen(true)}
         onClose={() => {
           if (!currentUser && typeof window !== 'undefined') {

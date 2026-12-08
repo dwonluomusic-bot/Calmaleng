@@ -12,7 +12,7 @@ import {
   User,
 } from 'firebase/auth';
 import { auth } from '../firebase';
-import { updateUserDisplayName } from '../services/firestoreService';
+import { isBootstrappedAdminEmail, updateUserDisplayName } from '../services/firestoreService';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -22,6 +22,7 @@ interface AuthModalProps {
   isAdmin: boolean;
   isGatewaySetupUnlocked?: boolean;
   onOpenGatewaySetup?: () => void;
+  onVerificationRefreshed?: (user: User) => Promise<void>;
   onOpenAdmin: () => void;
   onClose: () => void;
 }
@@ -65,6 +66,7 @@ export function AuthModal({
   isAdmin,
   isGatewaySetupUnlocked,
   onOpenGatewaySetup,
+  onVerificationRefreshed,
   onOpenAdmin,
   onClose,
 }: AuthModalProps) {
@@ -174,6 +176,30 @@ export function AuthModal({
     }
   };
 
+  const handleRefreshVerification = async () => {
+    if (!user) return;
+    setError('');
+    setNotice('');
+    setIsLoading(true);
+    try {
+      await user.reload();
+      await user.getIdToken(true);
+      const reloaded = auth.currentUser;
+      if (reloaded?.emailVerified) {
+        if (onVerificationRefreshed) {
+          await onVerificationRefreshed(reloaded);
+        }
+        setNotice('Email verified! Admin and account permissions are now updated.');
+      } else {
+        setNotice('Email is not verified yet. Open the verification link in your inbox, or log in with Google.');
+      }
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleSignOut = async () => {
     setError('');
     setNotice('');
@@ -229,17 +255,30 @@ export function AuthModal({
             {!user.emailVerified && user.email && (
               <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-2">
                 <p className="text-xs text-slate-600">
-                  Verify <span className="text-slate-900 font-semibold">{user.email}</span> via the link in your inbox.
+                  Verify <span className="text-slate-900 font-semibold">{user.email}</span> via the link in your inbox
+                  {isBootstrappedAdminEmail(user.email)
+                    ? ' (or log in with Google) to unlock Admin Console access.'
+                    : '.'}
                 </p>
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={handleResendVerification}
-                  className="text-xs font-semibold text-[#ea580c] hover:text-[#c2410c] inline-flex items-center gap-1.5"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>Resend verification email</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={handleResendVerification}
+                    className="text-xs font-semibold text-[#ea580c] hover:text-[#c2410c] inline-flex items-center gap-1.5"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Resend verification email</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={handleRefreshVerification}
+                    className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-2"
+                  >
+                    I&apos;ve verified — Refresh
+                  </button>
+                </div>
               </div>
             )}
 

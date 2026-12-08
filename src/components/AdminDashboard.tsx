@@ -44,12 +44,14 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   adminDeleteSubscription,
   adminGrantUserPass,
+  adminRevokeUserMusicUploadPass,
   adminSavePricingPlans,
   adminSetUserRole,
   adminUpdateSubscriptionStatus,
   BOOTSTRAPPED_ADMIN_EMAILS,
   DEFAULT_PRICING_PLANS,
   deleteCatalogItem,
+  deleteR2AdminCredentials,
   deleteStorageAsset,
   fetchR2CredentialAdminStatus,
   fetchR2Status,
@@ -88,6 +90,7 @@ import {
   activatePaymentGateway,
   createPaymentGateway,
   deletePaymentGateway,
+  disconnectPaymentGatewayCredentials,
   fetchPaymentGatewayAdminStatus,
   fetchPaymentGatewaySetupState,
   savePaymentGatewayCredentials,
@@ -302,6 +305,17 @@ export function AdminDashboard({
     publicUrl: '',
   });
   const [r2Notice, setR2Notice] = useState<string | null>(null);
+  const [r2Error, setR2Error] = useState<string | null>(null);
+
+  const [assetTargetPicker, setAssetTargetPicker] = useState<StorageAssetRecord | null>(null);
+  const [assetTargetCatalogId, setAssetTargetCatalogId] = useState('');
+  const [assetTargetField, setAssetTargetField] = useState<'both' | 'stream' | 'download'>('both');
+
+  const [perMovieGrantTarget, setPerMovieGrantTarget] = useState<{
+    user: UserProfile;
+    plan: PricingPlan;
+  } | null>(null);
+  const [perMovieSelectedId, setPerMovieSelectedId] = useState('');
 
   const refreshR2Credentials = async () => {
     try {
@@ -322,11 +336,35 @@ export function AdminDashboard({
   const handleSaveR2Credentials = async (e: FormEvent) => {
     e.preventDefault();
     setR2Notice(null);
+    setR2Error(null);
     await runAction('Testing and saving Cloudflare R2 credentials...', async () => {
-      await saveR2AdminCredentials(r2Draft);
-      await refreshR2Credentials();
-      await refreshStorageDiscovery();
-      setR2Notice('Cloudflare R2 credentials validated and saved successfully.');
+      try {
+        await saveR2AdminCredentials(r2Draft);
+        await refreshR2Credentials();
+        await refreshStorageDiscovery();
+        setR2Notice('Cloudflare R2 credentials validated and saved successfully.');
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to save R2 credentials.';
+        setR2Error(message);
+        throw err;
+      }
+    });
+  };
+
+  const handleDisconnectR2Credentials = async () => {
+    setR2Notice(null);
+    setR2Error(null);
+    await runAction('Removing admin Cloudflare R2 credentials...', async () => {
+      try {
+        await deleteR2AdminCredentials();
+        await refreshR2Credentials();
+        await refreshStorageDiscovery();
+        setR2Notice('Admin Cloudflare R2 credentials removed.');
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to remove R2 credentials.';
+        setR2Error(message);
+        throw err;
+      }
     });
   };
 
@@ -420,12 +458,13 @@ export function AdminDashboard({
   }, [catalog, subscriptions, users]);
 
   const tierBreakdown = useMemo(() => {
-    return pricingPlans.map((tier) => {
+    const knownPlanIds = new Set(pricingPlans.map((p) => p.id));
+    const cards = pricingPlans.map((tier) => {
       const matching = subscriptions.filter(
         (s) => s.planId === tier.id && s.status !== 'revoked'
       );
       const activeCount = matching.filter((s) => s.status === 'active').length;
-      const revenue = matching.reduce((sum, s) => sum + s.amountUgx, 0);
+      const revenue = matching.reduce((sum, s) => sum + (Number(s.amountUgx) || 0), 0);
       return {
         id: tier.id,
         label: tier.label,
@@ -435,6 +474,21 @@ export function AdminDashboard({
         revenue,
       };
     });
+
+    const otherMatching = subscriptions.filter(
+      (s) => s.status !== 'revoked' && !knownPlanIds.has(s.planId)
+    );
+    if (otherMatching.length > 0) {
+      cards.push({
+        id: '__other__',
+        label: 'Custom / Archived Plans',
+        price: 0,
+        count: otherMatching.length,
+        activeCount: otherMatching.filter((s) => s.status === 'active').length,
+        revenue: otherMatching.reduce((sum, s) => sum + (Number(s.amountUgx) || 0), 0),
+      });
+    }
+    return cards;
   }, [subscriptions, pricingPlans]);
 
   const filteredCatalog = useMemo(() => {
@@ -702,9 +756,8 @@ export function AdminDashboard({
   };
 
   const handleUseAssetInTitle = (asset: StorageAssetRecord) => {
-    if (catalog.length === 1) {
-      const target = catalog[0];
-      openEditForm(target);
+    if (catalog.length === 0) {
+      openCreateForm();
       if (asset.kind === 'image') {
         setFormPoster(asset.url);
       } else {
@@ -714,13 +767,44 @@ export function AdminDashboard({
       return;
     }
 
-    openCreateForm();
+    const defaultTarget =
+      asset.kind === 'audio'
+        ? catalog.find((c) => c.type === 'music') ?? catalog[0]
+        : catalog.find((c) => c.type !== 'music' && c.type !== 'live-tv') ?? catalog[0];
+    setAssetTargetCatalogId(defaultTarget?.id || catalog[0].id);
+    setAssetTargetField('both');
+    setAssetTargetPicker(asset);
+  };
+
+  const applyAssetToTitleTarget = (mode: 'existing' | 'new') => {
+    const asset = assetTargetPicker;
+    if (!asset) return;
+    if (mode === 'existing') {
+      const target = catalog.find((c) => c.id === assetTargetCatalogId) ?? catalog[0];
+      if (target) {
+        openEditForm(target);
+      } else {
+        openCreateForm();
+      }
+    } else {
+      openCreateForm();
+      if (asset.kind === 'audio') {
+        setFormType('music');
+        setFormGenre('Music');
+        setFormRating('FREE');
+      }
+    }
     if (asset.kind === 'image') {
       setFormPoster(asset.url);
     } else {
-      setFormStreamUrl(asset.url);
-      setFormDownloadUrl(asset.url);
+      if (assetTargetField === 'both' || assetTargetField === 'stream') {
+        setFormStreamUrl(asset.url);
+      }
+      if (assetTargetField === 'both' || assetTargetField === 'download') {
+        setFormDownloadUrl(asset.url);
+      }
     }
+    setAssetTargetPicker(null);
   };
 
   const handleSaveCatalogForm = async (e: FormEvent) => {
@@ -1117,6 +1201,29 @@ export function AdminDashboard({
     });
   };
 
+  const handleDisconnectGatewayCredentials = async (provider: PaymentGatewayId) => {
+    const targetName = gatewayList.find((gateway) => gateway.id === provider)?.name || provider;
+    setGatewayNotice(null);
+    setGatewayError(null);
+    await runAction(`Disconnecting ${targetName} credentials...`, async () => {
+      try {
+        await disconnectPaymentGatewayCredentials(provider);
+        await refreshGatewayStatus();
+        setGatewayCredentialDraft(
+          selectedGateway ? buildInitialCredentialDraft(selectedGateway) : { mode: 'live' }
+        );
+        setGatewayNotice(
+          `${targetName} credentials were removed from the server vault and Firestore.`
+        );
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : `Unable to disconnect ${targetName}.`;
+        setGatewayError(message);
+        throw err;
+      }
+    });
+  };
+
   const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog', icon: Film },
@@ -1341,7 +1448,7 @@ export function AdminDashboard({
 
                 <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
                   <p className="text-xs text-[#8e98ad]">Active Passes</p>
-                  <p className="text-2xl font-bold text-[#fca5a5] tabular-nums mt-1">
+                  <p className="text-2xl font-bold text-[#34d399] tabular-nums mt-1">
                     {stats.activeSubsCount}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
@@ -1377,12 +1484,14 @@ export function AdminDashboard({
                     <div key={tier.id} className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b] space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-white uppercase tracking-wider">{tier.label}</span>
-                        <span className="text-sm font-extrabold text-[#ef4444] tabular-nums">{tier.price.toLocaleString()} UGX</span>
+                        <span className="text-sm font-extrabold text-[#fb954d] tabular-nums">
+                          {tier.price > 0 ? `${tier.price.toLocaleString()} UGX` : 'Variable'}
+                        </span>
                       </div>
                       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#1f293b] text-center">
                         <div className="bg-[#0f1622] p-2 rounded-lg">
                           <p className="text-[10px] text-[#7c869a]">Active</p>
-                          <p className="text-xs font-bold text-[#fca5a5] tabular-nums mt-0.5">{tier.activeCount}</p>
+                          <p className="text-xs font-bold text-[#34d399] tabular-nums mt-0.5">{tier.activeCount}</p>
                         </div>
                         <div className="bg-[#0f1622] p-2 rounded-lg">
                           <p className="text-[10px] text-[#7c869a]">Sales</p>
@@ -1579,7 +1688,7 @@ export function AdminDashboard({
 
                 <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b]">
                   <p className="text-xs text-[#8e98ad]">Poster Images</p>
-                  <p className="text-2xl font-bold text-[#fca5a5] tabular-nums mt-1">
+                  <p className="text-2xl font-bold text-[#38bdf8] tabular-nums mt-1">
                     {storageSummary.imagesCount}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1">Cover artwork</p>
@@ -1696,7 +1805,7 @@ export function AdminDashboard({
                   </label>
 
                   <label className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <ImageIcon className="w-3.5 h-3.5 text-[#fca5a5]" />
+                    <ImageIcon className="w-3.5 h-3.5 text-[#fb954d]" />
                     <span>
                       {uploadStatus?.target === 'storage-poster'
                         ? `Uploading Poster ${uploadStatus.percent}%`
@@ -1714,7 +1823,7 @@ export function AdminDashboard({
                   </label>
 
                   <label className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <Music className="w-3.5 h-3.5 text-[#ef4444]" />
+                    <Music className="w-3.5 h-3.5 text-[#38bdf8]" />
                     <span>
                       {uploadStatus?.target === 'storage-audio'
                         ? `Uploading Audio ${uploadStatus.percent}%`
@@ -1869,7 +1978,7 @@ export function AdminDashboard({
                           onClick={() => void handleCopyAssetUrl(asset)}
                           className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                             isCopied
-                              ? 'bg-[#162721] border-[#2a5440] text-[#fca5a5]'
+                              ? 'bg-[#162721] border-[#2a5440] text-[#a7f3d0]'
                               : 'bg-[#1a2436] hover:bg-[#233048] border-[#29364f] text-white'
                           }`}
                         >
@@ -1892,9 +2001,7 @@ export function AdminDashboard({
                           className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#29364f] text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
                           <Link2 className="w-3.5 h-3.5" />
-                          <span>
-                            {catalog.length === 1 ? `Use in ${catalog[0].title}` : 'Use in Title'}
-                          </span>
+                          <span>Use in Title</span>
                         </button>
 
                         {isConfirmingDelete ? (
@@ -2003,30 +2110,48 @@ export function AdminDashboard({
                             </td>
                             <td className="py-3 px-4">
                               {u.role === 'admin' ? (
-                                <span className="text-[#fca5a5] font-medium">
+                                <span className="text-[#a7f3d0] font-medium">
                                   Free (Admin)
                                 </span>
                               ) : (
-                                <div className="space-y-0.5">
+                                <div className="space-y-1">
                                   {u.isSubscribed ? (
-                                    <span className="block text-[#fca5a5] font-medium tabular-nums">
+                                    <span className="block text-[#a7f3d0] font-medium tabular-nums">
                                       {u.activePlanLabel || 'Active Pass'}
                                     </span>
                                   ) : (
                                     <span className="block text-[#6d778a]">No watch pass</span>
                                   )}
+                                  {Array.isArray(u.unlockedMovies) && u.unlockedMovies.length > 0 && (
+                                    <span className="block text-[11px] text-[#9aa5ba] tabular-nums">
+                                      {u.unlockedMovies.length} unlocked movie{u.unlockedMovies.length > 1 ? 's' : ''}
+                                    </span>
+                                  )}
                                   {typeof u.musicUploadExpiresAtMs === 'number' &&
                                     u.musicUploadExpiresAtMs > Date.now() && (
-                                      <span className="block text-[11px] text-[#ef4444] font-medium tabular-nums">
-                                        Music Upload · until {new Date(u.musicUploadExpiresAtMs).toLocaleDateString()}
-                                      </span>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-[11px] text-[#38bdf8] font-medium tabular-nums">
+                                          Music Upload · until {new Date(u.musicUploadExpiresAtMs).toLocaleDateString()}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            runAction(`Revoking ${u.displayName}'s music pass...`, () =>
+                                              adminRevokeUserMusicUploadPass(u)
+                                            )
+                                          }
+                                          className="text-[10px] font-medium text-[#fca5a5] hover:underline"
+                                        >
+                                          Revoke Music
+                                        </button>
+                                      </div>
                                     )}
                                 </div>
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
                               {u.role === 'admin' ? (
-                                <span className="text-[11px] text-[#fca5a5] font-medium">
+                                <span className="text-[11px] text-[#a7f3d0] font-medium">
                                   All Free · No Pass Needed
                                 </span>
                               ) : (
@@ -2046,6 +2171,9 @@ export function AdminDashboard({
                                     u.isSubscribed && u.activePlanId && u.activePlanId !== 'none'
                                       ? u.activePlanId
                                       : 'none';
+                                  const selectableMovies = catalog.filter(
+                                    (c) => c.type !== 'music' && c.type !== 'live-tv'
+                                  );
                                   return (
                                     <select
                                       aria-label={`Set Uganda pass for ${u.email}`}
@@ -2053,23 +2181,20 @@ export function AdminDashboard({
                                       onChange={(e) => {
                                         const nextPlan = e.target.value as UgandaPlanId | 'none';
                                         const matchedPlan = pricingPlans.find((p) => p.id === nextPlan);
-                                        const firstMovie =
-                                          catalog.find((c) => c.type !== 'music' && c.type !== 'live-tv') ??
-                                          catalog[0];
+                                        if (matchedPlan?.accessType === 'per-movie') {
+                                          const defaultMovie = selectableMovies[0] ?? catalog[0];
+                                          if (defaultMovie) {
+                                            setPerMovieSelectedId(defaultMovie.id);
+                                            setPerMovieGrantTarget({ user: u, plan: matchedPlan });
+                                            return;
+                                          }
+                                        }
                                         return runAction(`Updating ${u.displayName}'s pass...`, () =>
                                           adminGrantUserPass(
                                             u,
                                             nextPlan,
                                             matchedPlan ?? prices,
-                                            matchedPlan?.accessType === 'per-movie' && firstMovie
-                                              ? {
-                                                  movieId: firstMovie.id,
-                                                  movieTitle: firstMovie.title,
-                                                  plan: matchedPlan,
-                                                }
-                                              : matchedPlan
-                                              ? { plan: matchedPlan }
-                                              : undefined
+                                            matchedPlan ? { plan: matchedPlan } : undefined
                                           )
                                         );
                                       }}
@@ -2179,7 +2304,14 @@ export function AdminDashboard({
                       {filteredSubscriptions.map((sub) => (
                         <tr key={sub.id} className="hover:bg-[#172030]/60">
                           <td className="py-3 px-4 text-white font-medium">{sub.userEmail}</td>
-                          <td className="py-3 px-4 text-[#b7c0d1]">{sub.planLabel}</td>
+                          <td className="py-3 px-4 text-[#b7c0d1]">
+                            <span>{sub.planLabel}</span>
+                            {sub.movieTitle && (
+                              <span className="block text-[11px] text-[#7c869a] mt-0.5">
+                                Title: {sub.movieTitle}
+                              </span>
+                            )}
+                          </td>
                           <td className="py-3 px-4 text-right tabular-nums font-semibold text-white">
                             {sub.amountUgx.toLocaleString()} UGX
                           </td>
@@ -2187,7 +2319,7 @@ export function AdminDashboard({
                             <span
                               className={`capitalize font-medium ${
                                 sub.status === 'active'
-                                  ? 'text-[#fca5a5]'
+                                  ? 'text-[#34d399]'
                                   : sub.status === 'paused'
                                   ? 'text-[#fbbf24]'
                                   : 'text-[#fca5a5]'
@@ -2206,7 +2338,7 @@ export function AdminDashboard({
                                       adminUpdateSubscriptionStatus(sub, 'active')
                                     )
                                   }
-                                  className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#fca5a5] hover:bg-[#1e372e]"
+                                  className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#a7f3d0] hover:bg-[#1e372e]"
                                 >
                                   Activate
                                 </button>
@@ -2302,7 +2434,7 @@ export function AdminDashboard({
               </div>
 
               {pricingNotice && (
-                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] text-xs text-[#fca5a5]">
+                <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] text-xs text-[#a7f3d0]">
                   {pricingNotice}
                 </div>
               )}
@@ -2705,8 +2837,22 @@ export function AdminDashboard({
                 </div>
 
                 {r2Notice && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#fca5a5]">
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#a7f3d0]">
                     {r2Notice}
+                  </div>
+                )}
+
+                {r2Error && (
+                  <div role="alert" className="rounded-xl border border-[#ef4444]/40 bg-[#2a151b] p-3.5 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
+                    <span>{r2Error}</span>
+                    <button
+                      type="button"
+                      onClick={() => setR2Error(null)}
+                      className="text-white/70 hover:text-white shrink-0"
+                      aria-label="Dismiss R2 error"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
                 )}
 
@@ -2718,7 +2864,7 @@ export function AdminDashboard({
                         Saving tests connection against your R2 bucket before saving.
                       </p>
                     </div>
-                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${r2AdminStatus?.configured ? 'border-[#2a5440] text-[#fca5a5]' : 'border-[#2a364d] text-[#8e98ad]'}`}>
+                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${r2AdminStatus?.configured ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]' : 'border-[#2a364d] text-[#8e98ad]'}`}>
                       {r2AdminStatus?.configured ? `Configured (${r2AdminStatus.source})` : 'Not configured'}
                     </span>
                   </div>
@@ -2797,7 +2943,18 @@ export function AdminDashboard({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end border-t border-[#1f293b] pt-3">
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#1f293b] pt-3">
+                    {r2AdminStatus?.source === 'admin' && (
+                      <button
+                        type="button"
+                        disabled={Boolean(busyMessage)}
+                        onClick={() => void handleDisconnectR2Credentials()}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#59262f] bg-[#25171c] hover:bg-[#351f26] px-4 text-xs font-medium text-[#fca5a5] disabled:opacity-60"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Disconnect R2
+                      </button>
+                    )}
                     <button
                       type="submit"
                       disabled={Boolean(busyMessage)}
@@ -2838,7 +2995,7 @@ export function AdminDashboard({
                 </div>
 
                 {auth.currentUser && !auth.currentUser.emailVerified && isGatewaySetupUnlocked && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#fca5a5]">
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#a7f3d0]">
                     First-time setup is unlocked — validate and save your first built-in gateway’s API keys below; setup locks automatically after saving.
                   </div>
                 )}
@@ -2846,6 +3003,19 @@ export function AdminDashboard({
                 {auth.currentUser && !auth.currentUser.emailVerified && !isGatewaySetupUnlocked && (
                   <div role="alert" className="rounded-xl border border-[#fb954d]/40 bg-[#231b15] p-3.5 text-xs text-[#ffd0a6]">
                     Initial gateway setup is locked. Verify your email address (check your inbox or log in with Google) to update or add payment gateways.
+                  </div>
+                )}
+
+                {gatewayStatus?.staleConfigured && gatewayStatus.staleConfigured.length > 0 && (
+                  <div role="alert" className="rounded-xl border border-[#fb954d]/40 bg-[#231b15] p-3.5 text-xs text-[#fde68a]">
+                    Saved gateway credentials for{' '}
+                    <span className="font-semibold text-white">
+                      {gatewayStatus.staleConfigured.join(', ')}
+                    </span>{' '}
+                    need to be re-entered below on this server before checkout will process payments
+                    {!gatewayStatus.persistentKeyConfigured
+                      ? ' (set GATEWAY_SECRETS_KEY in environment to persist vault keys across server restarts).'
+                      : '.'}
                   </div>
                 )}
 
@@ -2864,7 +3034,7 @@ export function AdminDashboard({
                 )}
 
                 {gatewayNotice && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#fca5a5]">
+                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#a7f3d0]">
                     {gatewayNotice}
                   </div>
                 )}
@@ -2872,6 +3042,7 @@ export function AdminDashboard({
                 <div className="grid gap-3 sm:grid-cols-2">
                   {gatewayList.map((gateway) => {
                     const configured = Boolean(gatewayStatus?.configured[gateway.id]);
+                    const isStale = Boolean(gatewayStatus?.staleConfigured?.includes(gateway.id));
                     const active = gatewayStatus?.activeGateway === gateway.id;
                     const isSelected = selectedGateway?.id === gateway.id;
                     const modeLabel =
@@ -2907,14 +3078,24 @@ export function AdminDashboard({
                             </div>
                             <span
                               className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-medium whitespace-nowrap ${
-                                active
+                                isStale
+                                  ? 'border-[#fb954d]/60 bg-[#231b15] text-[#fde68a]'
+                                  : active
                                   ? 'border-[#fb954d]/60 text-[#ffc18e]'
                                   : configured
-                                  ? 'border-[#2a5440] text-[#fca5a5]'
+                                  ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
                                   : 'border-[#2a364d] text-[#8e98ad]'
                               }`}
                             >
-                              {active ? 'Active' : configured ? 'Ready' : 'Not configured'}
+                              {isStale
+                                ? active
+                                  ? 'Active · Re-enter keys'
+                                  : 'Re-enter keys'
+                                : active
+                                ? 'Active'
+                                : configured
+                                ? 'Ready'
+                                : 'Not configured'}
                             </span>
                           </div>
                         </button>
@@ -3090,14 +3271,16 @@ export function AdminDashboard({
                     )}
 
                     {gatewayNotice && (
-                      <div role="status" className="rounded-lg border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#fca5a5]">
+                      <div role="status" className="rounded-lg border border-[#2a5440] bg-[#162721] p-3 text-xs text-[#a7f3d0]">
                         {gatewayNotice}
                       </div>
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f293b] pt-3">
                       <p className="max-w-xl text-[11px] leading-relaxed text-[#7c869a]">
-                        {gatewayStatus?.activeGateway === selectedGateway.id
+                        {gatewayStatus?.staleConfigured?.includes(selectedGateway.id)
+                          ? 'Credentials need to be re-entered on this server to restore checkout.'
+                          : gatewayStatus?.activeGateway === selectedGateway.id
                           ? 'This is the active checkout gateway. Saving valid credentials keeps it active.'
                           : gatewayStatus?.configured[selectedGateway.id]
                           ? 'Credentials are saved. Choose “Make active gateway” above to use this gateway for checkout.'
@@ -3106,6 +3289,18 @@ export function AdminDashboard({
                           : 'Valid credentials are encrypted and saved to Firestore.'}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {(gatewayStatus?.configured[selectedGateway.id] ||
+                          gatewayStatus?.staleConfigured?.includes(selectedGateway.id)) && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyMessage)}
+                            onClick={() => void handleDisconnectGatewayCredentials(selectedGateway.id)}
+                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#59262f] bg-[#25171c] hover:bg-[#351f26] px-4 text-xs font-medium text-[#fca5a5] disabled:opacity-60 whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Disconnect keys
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={Boolean(busyMessage)}
@@ -3449,7 +3644,7 @@ export function AdminDashboard({
                   <p className="text-[11px] text-[#8e98ad]">Resolving poster preview…</p>
                 )}
                 {!posterResolving && posterResolveNotice && !posterPreviewError && (
-                  <p className="text-[11px] text-[#fca5a5]">{posterResolveNotice}</p>
+                  <p className="text-[11px] text-[#a7f3d0]">{posterResolveNotice}</p>
                 )}
                 {posterPreviewError && !posterLocalPreview && !posterResolving && formPoster.trim() && (
                   <p className="text-[11px] text-[#fca5a5]">
@@ -3693,7 +3888,7 @@ export function AdminDashboard({
                             className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-[11px] text-white"
                           />
                           <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
-                            <Upload className="w-3 h-3 text-[#fca5a5]" />
+                            <Upload className="w-3 h-3 text-[#fb954d]" />
                             <span>
                               {uploadStatus?.target === `ep-dl-${idx}`
                                 ? `${uploadStatus.percent}%`
@@ -3742,6 +3937,179 @@ export function AdminDashboard({
           setEditingGateway(null);
         }}
       />
+
+      {assetTargetPicker && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setAssetTargetPicker(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Attach stored file to title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-white">
+                  Use File in Catalog Title
+                </h3>
+                <p className="text-xs text-[#8e98ad] truncate mt-0.5">{assetTargetPicker.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssetTargetPicker(null)}
+                aria-label="Close file attachment modal"
+                className="w-8 h-8 rounded-full bg-[#1b2333] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label htmlFor="asset-target-title" className="text-xs font-medium text-white">
+                  Attach to Existing Title
+                </label>
+                <select
+                  id="asset-target-title"
+                  value={assetTargetCatalogId}
+                  onChange={(e) => setAssetTargetCatalogId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#fb954d]"
+                >
+                  {catalog.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title} ({item.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {assetTargetPicker.kind !== 'image' && (
+                <div className="space-y-1.5">
+                  <label htmlFor="asset-target-field" className="text-xs font-medium text-white">
+                    Target Field
+                  </label>
+                  <select
+                    id="asset-target-field"
+                    value={assetTargetField}
+                    onChange={(e) =>
+                      setAssetTargetField(e.target.value as 'both' | 'stream' | 'download')
+                    }
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#fb954d]"
+                  >
+                    <option value="both">Stream &amp; Download URL</option>
+                    <option value="stream">Stream URL only</option>
+                    <option value="download">Download URL only</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-[#1f293b]">
+              <button
+                type="button"
+                onClick={() => applyAssetToTitleTarget('existing')}
+                className="flex-1 h-10 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold"
+              >
+                Attach &amp; Edit Title
+              </button>
+              <button
+                type="button"
+                onClick={() => applyAssetToTitleTarget('new')}
+                className="flex-1 h-10 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium"
+              >
+                Create New Title
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {perMovieGrantTarget && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setPerMovieGrantTarget(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select title for Per Movie pass"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-white">
+                  Unlock Movie for {perMovieGrantTarget.user.displayName}
+                </h3>
+                <p className="text-xs text-[#8e98ad] mt-0.5">
+                  Choose which title to unlock with {perMovieGrantTarget.plan.label}.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPerMovieGrantTarget(null)}
+                aria-label="Cancel movie pass grant"
+                className="w-8 h-8 rounded-full bg-[#1b2333] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="per-movie-grant-select" className="text-xs font-medium text-white">
+                Movie or Series
+              </label>
+              <select
+                id="per-movie-grant-select"
+                value={perMovieSelectedId}
+                onChange={(e) => setPerMovieSelectedId(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#fb954d]"
+              >
+                {catalog
+                  .filter((c) => c.type !== 'music' && c.type !== 'live-tv')
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title} ({item.type})
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f293b]">
+              <button
+                type="button"
+                onClick={() => setPerMovieGrantTarget(null)}
+                className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-[#b7c0d1]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen =
+                    catalog.find((c) => c.id === perMovieSelectedId) ?? catalog[0];
+                  const target = perMovieGrantTarget;
+                  setPerMovieGrantTarget(null);
+                  if (!chosen) return;
+                  void runAction(`Unlocking ${chosen.title} for ${target.user.displayName}...`, () =>
+                    adminGrantUserPass(target.user, target.plan.id, target.plan, {
+                      movieId: chosen.id,
+                      movieTitle: chosen.title,
+                      plan: target.plan,
+                    })
+                  );
+                }}
+                className="h-10 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold"
+              >
+                Grant Movie Pass
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -265,6 +265,19 @@ export async function activatePaymentGateway(provider: PaymentGatewayId): Promis
   await readJson(response, 'Unable to activate payment gateway.');
 }
 
+export async function disconnectPaymentGatewayCredentials(
+  provider: PaymentGatewayId
+): Promise<void> {
+  const response = await fetchWithAuthRetry(
+    `/api/admin/payment-gateways/${encodeURIComponent(provider)}/credentials`,
+    {
+      method: 'DELETE',
+    },
+    'Log in as an admin to manage payment gateways.'
+  );
+  await readJson(response, 'Unable to disconnect payment gateway credentials.');
+}
+
 export async function fetchActivePaymentGateway(): Promise<ActivePaymentGateway | null> {
   const response = await fetch('/api/payments/config');
   const data = await readJson<{ gateway: ActivePaymentGateway | null }>(response, 'Payment settings are unavailable.');

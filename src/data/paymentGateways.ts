@@ -154,6 +154,8 @@ export const BUILTIN_GATEWAY_DEFINITIONS: PaymentGatewayDefinition[] = PAYMENT_G
 export interface PaymentGatewayStatus {
   activeGateway: PaymentGatewayId | null;
   configured: Record<string, boolean>;
+  staleConfigured?: string[];
+  persistentKeyConfigured?: boolean;
   gateways?: PaymentGatewayDefinition[];
 }
 

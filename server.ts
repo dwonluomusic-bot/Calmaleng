@@ -109,6 +109,7 @@ fs.mkdirSync(R2_CHUNK_STAGING_ROOT, { recursive: true });
 const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'dwonluomusic@gmail.com',
   'rubangakenerobinson96@gmail.com',
+  'wanluomovies555@gmail.com',
 ]);
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
@@ -185,8 +186,6 @@ const PREVIOUS_DEFAULT_SERVER_PLAN_IDS = new Set([
   '3-days',
   '1-week',
   '1-month',
-  'watch-4h',
-  'single-movie',
   'all-1-week',
 ]);
 
@@ -3301,6 +3300,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
+      const normalizedPublicUrl = publicUrl ? validatePaymentBackendUrl(publicUrl) : null;
+      if (publicUrl && !normalizedPublicUrl) {
+        res.status(400).json({ error: 'Public CDN Domain URL must be a valid public https:// URL.' });
+        return;
+      }
+
       const candidates: Array<'default' | 'eu' | 'fedramp'> = requestedJurisdiction
         ? [requestedJurisdiction]
         : ['default', 'eu'];
@@ -3318,7 +3323,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           bucket,
           jurisdiction,
           host: buildR2Host(accountId, jurisdiction),
-          publicUrl: publicUrl ? validatePaymentBackendUrl(publicUrl) : null,
+          publicUrl: normalizedPublicUrl,
         };
         const signed = buildR2SignedHeaders({
           config: testConfig,
@@ -3364,6 +3369,40 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save R2 credentials.';
       res.status(500).json({ error: message });
+    }
+  });
+
+  app.delete('/api/admin/r2/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      if (fs.existsSync(R2_CREDENTIALS_FILE)) {
+        fs.unlinkSync(R2_CREDENTIALS_FILE);
+      }
+
+      const hasEnv = Boolean(
+        process.env.R2_ACCOUNT_ID &&
+        process.env.R2_ACCESS_KEY_ID &&
+        process.env.R2_SECRET_ACCESS_KEY &&
+        process.env.R2_BUCKET_NAME
+      );
+
+      res.json({
+        deleted: true,
+        configured: hasEnv,
+        source: hasEnv ? 'environment' : 'none',
+      });
+    } catch {
+      res.status(500).json({ error: 'Failed to remove R2 credentials.' });
     }
   });
 
@@ -4110,42 +4149,23 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     try {
       let activeGateway: PaymentGatewayId | null = null;
       let extraGateways: PaymentGatewayDefinition[] = [];
+      let hasStoreCreds = false;
       try {
         const store = await readGatewayStore();
-        activeGateway = store.activeGateway;
         extraGateways = store.gateways;
-      } catch {
-        // Fallback to Firestore/environment when local vault is unavailable
-      }
-
-      if (!activeGateway) {
-        const fsSettings = await firestoreGetDoc('settings', 'payment');
-        const fsId = typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId : '';
-        const fsName = typeof fsSettings?.activeGatewayName === 'string' ? fsSettings.activeGatewayName : '';
-        if (fsId && fsName) {
-          const checkoutMode = fsSettings?.activeCheckoutMode === 'push' ? 'push' : 'redirect';
-          const phoneRequired = Boolean(fsSettings?.activePhoneRequired);
-          const networks =
-            fsSettings?.activeNetworks === 'mtn-airtel'
-              ? [
-                  { id: 'mtn' as const, label: 'MTN MoMo' },
-                  { id: 'airtel' as const, label: 'Airtel Money' },
-                ]
-              : [];
-          res.json({
-            gateway: {
-              id: fsId,
-              name: fsName,
-              checkoutMode,
-              phoneRequired,
-              networks,
-            },
-          });
-          return;
+        if (
+          store.activeGateway &&
+          store.credentials[store.activeGateway] &&
+          store.validatedAt[store.activeGateway]
+        ) {
+          activeGateway = store.activeGateway;
+          hasStoreCreds = true;
         }
+      } catch {
+        // Fallback to environment when local vault is unavailable
       }
 
-      if (!activeGateway) {
+      if (!hasStoreCreds) {
         const pesapalState = await getPesapalCredentialState();
         if (pesapalState.credentials) {
           activeGateway = 'pesapal';
@@ -4277,13 +4297,42 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         adminUid: authResult.user.uid,
         idToken: authResult.idToken,
       });
-      const { store, allGateways } = hydrated;
+      const { store, allGateways, fsGateways, fsSecrets, fsPaymentSettings } = hydrated;
+      const fsActiveId =
+        typeof fsPaymentSettings?.activeGatewayId === 'string'
+          ? fsPaymentSettings.activeGatewayId
+          : '';
+      const fsConfiguredIds = new Set(
+        fsGateways
+          .filter((docItem) => docItem.configured === true && typeof docItem.id === 'string')
+          .map((docItem) => String(docItem.id))
+      );
+      const fsSecretIds = new Set(
+        fsSecrets
+          .map((docItem) => (typeof docItem.id === 'string' ? docItem.id : ''))
+          .filter(Boolean)
+      );
       const configured = Object.fromEntries(
         allGateways.map(({ id }) => [id, Boolean(store.credentials[id] && store.validatedAt[id])])
       );
+      const staleConfigured = allGateways
+        .filter(
+          ({ id }) =>
+            !configured[id] &&
+            (fsConfiguredIds.has(id) || fsSecretIds.has(id) || fsActiveId === id)
+        )
+        .map(({ id }) => id);
+      const persistentKeyConfigured = Boolean(
+        (process.env.GATEWAY_SECRETS_KEY || '').trim() ||
+          ((process.env.SUPABASE_URL || '').trim() &&
+            (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim())
+      );
+
       res.json({
-        activeGateway: store.activeGateway,
+        activeGateway: store.activeGateway || (fsActiveId ? fsActiveId : null),
         configured,
+        staleConfigured,
+        persistentKeyConfigured,
         validatedAt: store.validatedAt,
         gateways: allGateways,
       });
@@ -4433,6 +4482,75 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({ deleted: true, id: provider });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to delete payment gateway.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.delete('/api/admin/payment-gateways/:provider/credentials', async (req: Request, res: Response) => {
+    try {
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
+      const provider = String(req.params.provider || '').trim();
+      const { store, allGateways, fsPaymentSettings } = await hydrateGatewayStoreFromFirestore(
+        authResult.idToken
+      );
+      const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+      if (!gatewayDef) {
+        res.status(404).json({ error: 'Payment gateway not found.' });
+        return;
+      }
+
+      delete store.credentials[provider];
+      delete store.validatedAt[provider];
+      const fsActiveId =
+        typeof fsPaymentSettings?.activeGatewayId === 'string'
+          ? fsPaymentSettings.activeGatewayId
+          : '';
+      const wasActive = store.activeGateway === provider || fsActiveId === provider;
+      if (store.activeGateway === provider) {
+        store.activeGateway = null;
+      }
+
+      await writeGatewayStore(store, authResult.user.uid);
+      const tasks: Array<Promise<void>> = [
+        firestoreDeleteDoc('payment_gateway_secrets', provider, authResult.idToken),
+        syncGatewayDocToFirestore({
+          gateway: gatewayDef,
+          configured: false,
+          validatedAt: '',
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        }),
+      ];
+
+      if (wasActive) {
+        const existingPaymentDoc = await firestoreGetDoc('settings', 'payment', authResult.idToken);
+        const clearFields = {
+          activeGatewayId: '',
+          activeGatewayName: '',
+          updatedBy: authResult.user.uid,
+        };
+        tasks.push(
+          firestoreCommitWrite({
+            collectionPath: 'settings',
+            docId: 'payment',
+            fields: clearFields,
+            timestampFields: ['updatedAt'],
+            updateMaskFields: existingPaymentDoc ? Object.keys(clearFields) : undefined,
+            idToken: authResult.idToken,
+          })
+        );
+      }
+
+      await Promise.all(tasks);
+      res.json({
+        disconnected: true,
+        id: provider,
+        activeGateway: store.activeGateway,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to disconnect payment gateway credentials.';
       res.status(400).json({ error: message });
     }
   });
