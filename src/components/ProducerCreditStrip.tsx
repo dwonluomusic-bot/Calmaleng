@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Phone } from 'lucide-react';
 
-const PRODUCER_NAME = 'Producer Tommis Brown';
-const PRODUCER_PHONE = '0786037459';
+const PRODUCERS = [
+  { name: 'Producer Robinson', phone: '0783018655' },
+  { name: 'Producer Tommis Brown', phone: '0786037459' },
+] as const;
 const VISIBLE_DURATION_MS = 60_000;
 const COOLDOWN_DURATION_MS = 30_000;
 const STORAGE_KEY = 'wanluomovies-producer-strip-cycle-v3';
@@ -79,17 +81,34 @@ function resolveInitialCycleState(nowMs: number): StoredCycleState {
 
 function MarqueePhrase({ hiddenFromScreenReaders = false }: { hiddenFromScreenReaders?: boolean }) {
   return (
-    <span
+    <div
       aria-hidden={hiddenFromScreenReaders || undefined}
-      className="inline-flex shrink-0 items-center gap-2.5 px-6 text-[13px] sm:text-sm font-semibold tracking-[0.01em] text-foreground whitespace-nowrap"
+      className="inline-flex shrink-0 items-center gap-3 px-6 text-[13px] sm:text-sm font-semibold tracking-[0.01em] text-foreground whitespace-nowrap"
     >
-      <Phone className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
-      <span>{PRODUCER_NAME}</span>
-      <span className="text-muted" aria-hidden="true">
-        ·
-      </span>
-      <span className="tabular-nums text-foreground">{PRODUCER_PHONE}</span>
-    </span>
+      {PRODUCERS.map((producer, index) => (
+        <span key={producer.phone} className="inline-flex items-center gap-3">
+          {index > 0 && (
+            <span className="text-muted" aria-hidden="true">
+              /
+            </span>
+          )}
+          <a
+            href={`tel:${producer.phone}`}
+            tabIndex={hiddenFromScreenReaders ? -1 : undefined}
+            aria-label={
+              hiddenFromScreenReaders
+                ? undefined
+                : `Call ${producer.name} on ${producer.phone}`
+            }
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-sm transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <Phone className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
+            <span>{producer.name}</span>
+            <span className="tabular-nums">{producer.phone}</span>
+          </a>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -123,11 +142,7 @@ export function ProducerCreditStrip() {
   return (
     <div className="border-y border-foreground/10 bg-panel/85">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <a
-          href={`tel:${PRODUCER_PHONE}`}
-          aria-label={`Call ${PRODUCER_NAME} on ${PRODUCER_PHONE}`}
-          className="group relative flex min-h-[44px] w-full items-center overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-        >
+        <div className="group relative flex min-h-[44px] w-full items-center overflow-hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-panel to-transparent sm:w-10"
@@ -136,7 +151,7 @@ export function ProducerCreditStrip() {
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-panel to-transparent sm:w-10"
           />
-          <div className="animate-producer-marquee flex w-max items-center group-hover:[animation-play-state:paused] group-focus-visible:[animation-play-state:paused]">
+          <div className="animate-producer-marquee flex w-max items-center group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused]">
             <div className="flex shrink-0 items-center">
               <MarqueePhrase />
               <MarqueePhrase hiddenFromScreenReaders />
@@ -148,7 +163,7 @@ export function ProducerCreditStrip() {
               <MarqueePhrase hiddenFromScreenReaders />
             </div>
           </div>
-        </a>
+        </div>
       </div>
     </div>
   );

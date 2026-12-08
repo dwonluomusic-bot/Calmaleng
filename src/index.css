@@ -104,7 +104,7 @@
 
 .animate-producer-marquee {
   will-change: transform;
-  animation: producer-marquee 16s linear infinite;
+  animation: producer-marquee 45s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
