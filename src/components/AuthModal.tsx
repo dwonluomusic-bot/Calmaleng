@@ -187,26 +187,26 @@ export function AuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-0 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
       <div
-        className="w-full max-w-sm sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#131a26] border border-[#242e42] p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
+        className="w-full max-w-sm sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[#f4f5f8] text-slate-900 border border-white/80 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
               id="auth-modal-title"
-              className="font-display text-xl font-bold text-white"
+              className="font-display text-xl font-bold text-slate-900"
             >
               {user ? 'Account' : authMode === 'login' ? 'Log in to Wanluomovies' : 'Create Account'}
             </h2>
             {!user && (
-              <p className="text-xs text-[#8e98ad] mt-1">
+              <p className="text-xs text-slate-500 mt-1">
                 Log in with Google or email to access your watchlist and pass.
               </p>
             )}
@@ -215,7 +215,7 @@ export function AuthModal({
             type="button"
             onClick={onClose}
             aria-label="Close account modal"
-            className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+            className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -223,19 +223,19 @@ export function AuthModal({
 
         {user ? (
           <div className="space-y-3.5">
-            {error && <p className="text-xs text-[#fb7185]">{error}</p>}
-            {notice && <p className="text-xs text-[#fca5a5]">{notice}</p>}
+            {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
+            {notice && <p className="text-xs text-[#ea580c] font-medium">{notice}</p>}
 
             {!user.emailVerified && user.email && (
-              <div className="p-3.5 rounded-xl bg-[#1a2232] border border-[#2f3a52] space-y-2">
-                <p className="text-xs text-[#b7c0d1]">
-                  Verify <span className="text-white font-medium">{user.email}</span> via the link in your inbox.
+              <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-2">
+                <p className="text-xs text-slate-600">
+                  Verify <span className="text-slate-900 font-semibold">{user.email}</span> via the link in your inbox.
                 </p>
                 <button
                   type="button"
                   disabled={isLoading}
                   onClick={handleResendVerification}
-                  className="text-xs font-semibold text-[#fb954d] hover:text-[#fca86b] inline-flex items-center gap-1.5"
+                  className="text-xs font-semibold text-[#ea580c] hover:text-[#c2410c] inline-flex items-center gap-1.5"
                 >
                   <Mail className="w-3.5 h-3.5" />
                   <span>Resend verification email</span>
@@ -250,7 +250,7 @@ export function AuthModal({
                   onClose();
                   onOpenAdmin();
                 }}
-                className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                className="w-full h-11 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
               >
                 <Shield className="w-4 h-4" />
                 <span>Open Admin Dashboard</span>
@@ -258,17 +258,17 @@ export function AuthModal({
             )}
 
             {!user.emailVerified && isGatewaySetupUnlocked && onOpenGatewaySetup && (
-              <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#242e42] flex items-center justify-between gap-3">
+              <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-white">First-time payment setup</p>
-                  <p className="text-[11px] text-[#7c869a]">
+                  <p className="text-xs font-semibold text-slate-900">First-time payment setup</p>
+                  <p className="text-[11px] text-slate-500">
                     Unlocked until the first gateway key is saved.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#131a26] hover:border-[#fb954d] text-xs font-medium text-[#fb954d] whitespace-nowrap shrink-0"
+                  className="h-9 px-3 rounded-xl border border-[#ea580c]/30 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-[#ea580c] whitespace-nowrap shrink-0 transition-colors"
                 >
                   Set up gateway
                 </button>
@@ -280,7 +280,7 @@ export function AuthModal({
             <button
               type="button"
               onClick={handleSignOut}
-              className="w-full h-11 rounded-full bg-[#1b2333] hover:bg-[#253045] border border-[#2f3541] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
             >
               <LogOut className="w-4 h-4" />
               <span>Log out</span>
@@ -289,7 +289,7 @@ export function AuthModal({
         ) : (
           <div className="space-y-4">
             {/* Login / Create Account Mode Switcher */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0e151f] border border-[#20293b]">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 border border-slate-200">
               <button
                 type="button"
                 onClick={() => {
@@ -299,8 +299,8 @@ export function AuthModal({
                 }}
                 className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
                   authMode === 'login'
-                    ? 'bg-[#1c2538] text-white'
-                    : 'text-[#7c869a] hover:text-white'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Login
@@ -314,8 +314,8 @@ export function AuthModal({
                 }}
                 className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
                   authMode === 'signup'
-                    ? 'bg-[#1c2538] text-white'
-                    : 'text-[#7c869a] hover:text-white'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Create Account
@@ -330,17 +330,17 @@ export function AuthModal({
             />
 
             <div className="flex items-center gap-3" aria-hidden="true">
-              <span className="h-px flex-1 bg-[#283247]" />
-              <span className="text-[11px] font-medium uppercase tracking-wider text-[#7c869a]">
+              <span className="h-px flex-1 bg-slate-200" />
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
                 or use email
               </span>
-              <span className="h-px flex-1 bg-[#283247]" />
+              <span className="h-px flex-1 bg-slate-200" />
             </div>
 
             <form onSubmit={handleEmailAuth} className="space-y-3">
               {authMode === 'signup' && (
                 <div>
-                  <label htmlFor="auth-name" className="block text-xs text-[#9aa5ba] mb-1">
+                  <label htmlFor="auth-name" className="block text-xs font-medium text-slate-700 mb-1">
                     Full Name
                   </label>
                   <input
@@ -350,13 +350,13 @@ export function AuthModal({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full h-11 px-3.5 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#5f6b82] focus:outline-none focus:border-[#fb954d]"
+                    className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/20"
                   />
                 </div>
               )}
 
               <div>
-                <label htmlFor="auth-email" className="block text-xs text-[#9aa5ba] mb-1">
+                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700 mb-1">
                   Email Address
                 </label>
                 <input
@@ -367,13 +367,13 @@ export function AuthModal({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#5f6b82] focus:outline-none focus:border-[#fb954d]"
+                  className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/20"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="auth-password" className="block text-xs text-[#9aa5ba]">
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700">
                     Password
                   </label>
                   {authMode === 'login' && (
@@ -381,7 +381,7 @@ export function AuthModal({
                       type="button"
                       disabled={isLoading}
                       onClick={handlePasswordReset}
-                      className="text-[11px] font-medium text-[#fb954d] hover:text-[#fca86b]"
+                      className="text-[11px] font-semibold text-[#ea580c] hover:text-[#c2410c]"
                     >
                       Forgot password?
                     </button>
@@ -397,26 +397,26 @@ export function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={authMode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
-                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white placeholder-[#5f6b82] focus:outline-none focus:border-[#fb954d]"
+                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/20"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-[#7c869a] hover:text-white flex items-center justify-center"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
-              {error && <p className="text-xs text-[#fb7185]">{error}</p>}
-              {notice && <p className="text-xs text-[#fca5a5]">{notice}</p>}
+              {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
+              {notice && <p className="text-xs text-[#ea580c] font-medium">{notice}</p>}
 
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] disabled:opacity-70 text-white text-sm font-semibold transition-all active:scale-[0.98]"
+                className="w-full h-11 rounded-full bg-[#ea580c] hover:bg-[#c2410c] disabled:opacity-70 text-white text-sm font-bold shadow-lg shadow-[#ea580c]/20 transition-all active:scale-[0.98]"
               >
                 {isLoading
                   ? authMode === 'login'
@@ -429,17 +429,17 @@ export function AuthModal({
             </form>
 
             {isGatewaySetupUnlocked && onOpenGatewaySetup && (
-              <div className="pt-3 border-t border-[#1e2738] flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-white">First-time payment setup</p>
-                  <p className="text-[11px] text-[#7c869a]">
+                  <p className="text-xs font-semibold text-slate-900">First-time payment setup</p>
+                  <p className="text-[11px] text-slate-500">
                     Add your first gateway API key without logging in.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-10 px-3.5 rounded-lg border border-[#2a364d] bg-[#0e151f] hover:border-[#fb954d] text-xs font-medium text-[#fb954d] whitespace-nowrap shrink-0"
+                  className="h-10 px-3.5 rounded-xl border border-[#ea580c]/30 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-[#ea580c] whitespace-nowrap shrink-0 transition-colors"
                 >
                   Set up payment gateway
                 </button>

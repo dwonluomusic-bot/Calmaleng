@@ -40,7 +40,7 @@ export function BottomNav({
           ? isDenseGrid
             ? 'bg-transparent px-1.5 sm:px-3 pb-[env(safe-area-inset-bottom)]'
             : 'bg-transparent px-3 pb-[env(safe-area-inset-bottom)]'
-          : 'border-t border-foreground/10 bg-background/95 pb-[env(safe-area-inset-bottom)]'
+          : 'border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)]'
       }`}
     >
       <div
@@ -49,8 +49,8 @@ export function BottomNav({
         } ${
           navigationStyle === 'floating'
             ? isDenseGrid
-              ? 'mb-2 h-[58px] max-w-2xl rounded-full border border-foreground/10 bg-background/95 px-1 sm:px-2 shadow-2xl'
-              : 'mb-2 h-[58px] max-w-xl rounded-full border border-foreground/10 bg-background/95 px-2 shadow-2xl'
+              ? 'mb-2 h-[58px] max-w-2xl rounded-full border border-slate-200 bg-white/95 px-1 sm:px-2 shadow-xl shadow-slate-900/10'
+              : 'mb-2 h-[58px] max-w-xl rounded-full border border-slate-200 bg-white/95 px-2 shadow-xl shadow-slate-900/10'
             : 'h-[54px] w-full max-w-3xl'
         }`}
         style={
@@ -69,14 +69,14 @@ export function BottomNav({
 
           const baseClassName = `${
             isDenseGrid ? 'mx-0 px-[1px] sm:mx-0.5 sm:px-1' : 'mx-0.5'
-          } my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ef4444] ${
+          } my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ea580c] ${
             isScrollable ? 'min-w-[72px] flex-1 shrink-0 px-2' : 'min-w-0'
           } ${
             isActive
               ? navigationStyle === 'floating'
-                ? 'bg-[#381519] text-[#ef4444]'
-                : 'text-[#ef4444]'
-              : 'text-[#687285] hover:text-[#a2acc0]'
+                ? 'bg-orange-50 text-[#ea580c]'
+                : 'text-[#ea580c]'
+              : 'text-slate-500 hover:text-slate-900'
           }`;
 
           if (item.actionType === 'external-url' && item.url) {

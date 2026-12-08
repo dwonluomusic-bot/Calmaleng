@@ -621,31 +621,31 @@ export function DetailModal({
       aria-labelledby="detail-modal-title"
       className={
         isMini
-          ? 'fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-[390px] z-40 rounded-xl bg-[#131a26]/95 backdrop-blur-md border border-[#263147] shadow-2xl overflow-hidden'
-          : 'fixed inset-0 z-50 bg-[#070b09] text-white overflow-y-auto'
+          ? 'fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-[390px] z-40 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 text-slate-900 shadow-2xl overflow-hidden'
+          : 'fixed inset-0 z-50 bg-white text-slate-900 overflow-y-auto'
       }
     >
       {/* Watch Page Top Bar (Full Mode Only) */}
       {!isMini && (
-        <header className="sticky top-0 z-40 h-12 sm:h-14 bg-[#070b09]/95 backdrop-blur-md border-b border-white/10 px-2 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-40 h-12 sm:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-2 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setWatchMode('mini')}
               aria-label="Minimize to mini-player"
               title="Minimize to mini-player"
-              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#d4dce8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors shrink-0"
             >
               <ChevronDown className="w-5 h-5" />
             </button>
             <div className="min-w-0 flex items-center gap-2">
-              <span className="font-display text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+              <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
                 Wanluomovies
               </span>
-              <span className="text-[#4a5568] hidden sm:inline" aria-hidden="true">
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
               </span>
-              <span className="text-xs text-[#9aa5ba] truncate hidden sm:inline tabular-nums">
+              <span className="text-xs text-slate-500 truncate hidden sm:inline tabular-nums">
                 {isVideoTitle
                   ? item.type === 'series' && currentEp
                     ? `P${currentEp.number}`
@@ -659,7 +659,7 @@ export function DetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close player"
-            className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#d4dce8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -690,13 +690,13 @@ export function DetailModal({
             className={
               isMini
                 ? isAudioOnlyMusic
-                  ? 'w-16 h-14 shrink-0 bg-[#0d131d] relative overflow-hidden cursor-pointer'
+                  ? 'w-16 h-14 shrink-0 bg-[#121216] relative overflow-hidden cursor-pointer'
                   : 'w-28 aspect-video shrink-0 bg-black relative overflow-hidden'
                 : isAudioOnlyMusic
-                ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#0d131d] overflow-hidden border border-[#20293a]'
+                ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#121216] overflow-hidden border border-slate-200 shadow-sm'
                 : isTheater
-                ? 'lg:col-span-2 w-full bg-black border-b border-white/10'
-                : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-xl overflow-hidden border-b sm:border border-white/10'
+                ? 'lg:col-span-2 w-full bg-black border-b border-slate-200'
+                : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-xl overflow-hidden border-b sm:border border-slate-200 shadow-sm'
             }
           >
             {isAudioOnlyMusic ? (
@@ -712,8 +712,8 @@ export function DetailModal({
                     alt={item.title}
                     className="w-full h-full object-cover"
                     fallback={
-                      <div className="w-full h-full flex items-center justify-center bg-[#0d131d]">
-                        <Music className="w-6 h-6 text-[#ef4444]" />
+                      <div className="w-full h-full flex items-center justify-center bg-[#121216]">
+                        <Music className="w-6 h-6 text-[#f97316]" />
                       </div>
                     }
                   />
@@ -726,22 +726,22 @@ export function DetailModal({
                     ariaHidden
                     className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110 pointer-events-none"
                   />
-                  <div className="relative z-10 p-5 sm:p-6 flex flex-col gap-5 bg-gradient-to-b from-black/40 to-[#0d131d]/95">
+                  <div className="relative z-10 p-5 sm:p-6 flex flex-col gap-5 bg-gradient-to-b from-black/40 to-[#121216]/95">
                     <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-5">
-                      <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#0b1018] border border-white/10 shadow-2xl shrink-0">
+                      <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#09090b] border border-white/10 shadow-2xl shrink-0">
                         <ResilientPosterImage
                           src={item.poster}
                           alt={item.title}
                           className="w-full h-full object-contain"
                           fallback={
-                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                              <Music className="w-10 h-10 text-[#ef4444]" />
+                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#1a1a20] to-[#09090b]">
+                              <Music className="w-10 h-10 text-[#f97316]" />
                             </div>
                           }
                         />
                       </div>
                       <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#ef4444]">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f97316]">
                           <Music className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{item.artist || item.cast[0] || 'Artist'} · Audio Only</span>
                         </div>
@@ -751,7 +751,7 @@ export function DetailModal({
                         >
                           {item.title}
                         </h1>
-                        <p className="text-xs text-[#8e98ad] tabular-nums">
+                        <p className="text-xs text-zinc-400 tabular-nums">
                           {item.year} · {displayDuration || 'Audio'}
                         </p>
                       </div>
@@ -807,13 +807,13 @@ export function DetailModal({
             {/* Keep <audio> mounted for Audio-Only Music across Full & Mini modes */}
             {isAudioOnlyMusic && resolvedAudioUrl && (
               <div className={isMini ? 'hidden' : 'relative z-10 px-5 sm:px-6 pb-5'}>
-                <div className="rounded-xl bg-[#0b1018]/90 border border-[#242e42] p-3">
+                <div className="rounded-xl bg-[#09090b]/90 border border-white/10 p-3">
                   {driveAudioId && useDriveAudioFallback ? (
                     <iframe
                       src={`https://drive.google.com/file/d/${encodeURIComponent(driveAudioId)}/preview`}
                       title={item.title}
                       allow="autoplay"
-                      className="w-full h-20 border-0 rounded-lg bg-[#0b1018]"
+                      className="w-full h-20 border-0 rounded-lg bg-[#09090b]"
                     />
                   ) : (
                     <audio
@@ -851,7 +851,7 @@ export function DetailModal({
                       className="w-full h-10"
                     />
                   )}
-                  {streamError && <p className="mt-2 text-xs text-[#fb7185]">{streamError}</p>}
+                  {streamError && <p className="mt-2 text-xs text-rose-400">{streamError}</p>}
                 </div>
               </div>
             )}
@@ -863,11 +863,11 @@ export function DetailModal({
               <button
                 type="button"
                 onClick={handleExpandFromMini}
-                className="flex-1 min-w-0 px-3 py-2 text-left hover:bg-white/5 transition-colors"
+                className="flex-1 min-w-0 px-3 py-2 text-left hover:bg-slate-50 transition-colors"
               >
                 <p
                   id="detail-modal-title"
-                  className="text-xs font-semibold text-white truncate tabular-nums"
+                  className="text-xs font-semibold text-slate-900 truncate tabular-nums"
                 >
                   {isVideoTitle
                     ? item.type === 'series' && currentEp
@@ -875,7 +875,7 @@ export function DetailModal({
                       : itemPartCode || item.genre
                     : item.title}
                 </p>
-                <p className="text-[11px] text-[#9aa5ba] truncate tabular-nums mt-0.5">
+                <p className="text-[11px] text-slate-500 truncate tabular-nums mt-0.5">
                   {isLiveTv
                     ? 'Live TV'
                     : miniProgress.duration > 0
@@ -891,10 +891,10 @@ export function DetailModal({
                   type="button"
                   onClick={handlePlayAttempt}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-white flex items-center justify-center transition-colors"
+                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-900 flex items-center justify-center transition-colors"
                 >
                   {!canWatch ? (
-                    <Lock className="w-4 h-4 text-[#fb954d]" />
+                    <Lock className="w-4 h-4 text-[#ea580c]" />
                   ) : isPlaying ? (
                     <Pause className="w-4 h-4 fill-current" />
                   ) : (
@@ -905,7 +905,7 @@ export function DetailModal({
                   type="button"
                   onClick={handleExpandFromMini}
                   aria-label="Expand player"
-                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#cfd6e3] hover:text-white hidden sm:flex items-center justify-center transition-colors"
+                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-500 hover:text-slate-900 hidden sm:flex items-center justify-center transition-colors"
                 >
                   <Maximize2 className="w-4 h-4" />
                 </button>
@@ -913,16 +913,16 @@ export function DetailModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close mini-player"
-                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-[#cfd6e3] hover:text-white flex items-center justify-center transition-colors"
+                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Orange Mini-Player Progress Line */}
-              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/10 pointer-events-none">
+              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-slate-200 pointer-events-none">
                 <div
-                  className="h-full bg-[#fb954d] transition-[width] duration-150"
+                  className="h-full bg-[#ea580c] transition-[width] duration-150"
                   style={{ width: `${isLiveTv ? 100 : miniPercent}%` }}
                 />
               </div>
@@ -944,14 +944,14 @@ export function DetailModal({
                     item.type === 'series' && currentEp ? (
                       <h1
                         id="detail-modal-title"
-                        className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight tabular-nums"
+                        className="font-display text-lg sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums"
                       >
                         {`P${currentEp.number}`}
                       </h1>
                     ) : itemPartCode ? (
                       <h1
                         id="detail-modal-title"
-                        className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight tabular-nums"
+                        className="font-display text-lg sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums"
                       >
                         {itemPartCode}
                       </h1>
@@ -963,15 +963,15 @@ export function DetailModal({
                   ) : (
                     <h1
                       id="detail-modal-title"
-                      className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight [text-wrap:balance]"
+                      className="font-display text-lg sm:text-2xl font-bold text-slate-900 tracking-tight [text-wrap:balance]"
                     >
                       {item.title}
                     </h1>
                   )}
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#9aa5ba] tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
                     {isMusic && (
                       <>
-                        <span className="font-semibold text-white">
+                        <span className="font-semibold text-slate-900">
                           {item.artist || item.cast[0] || 'Artist'}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -1007,8 +1007,8 @@ export function DetailModal({
               {/* Single-Line Actions Row */}
               <div className="flex flex-wrap items-center gap-2">
                 {isLiveTv && !resolvedStreamUrl ? (
-                  <span className="min-h-[44px] px-4 rounded-full bg-[#171f2e] border border-[#2c364a] text-[#d4dce8] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                    <Tv className="w-3.5 h-3.5 text-[#fb954d]" aria-hidden="true" />
+                  <span className="min-h-[44px] px-4 rounded-full bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                    <Tv className="w-3.5 h-3.5 text-[#ea580c]" aria-hidden="true" />
                     <span>DStv Channel Guide</span>
                   </span>
                 ) : (
@@ -1017,14 +1017,12 @@ export function DetailModal({
                     onClick={handlePlayAttempt}
                     className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
                       canWatch
-                        ? isMusic
-                          ? 'bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-white'
-                          : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white'
-                        : 'bg-[#171f2e] border border-[#2c364a] text-[#cfd6e3] hover:border-[#fb954d]/60 hover:text-white'
+                        ? 'bg-[#ea580c] hover:bg-[#c2410c] text-white shadow-sm shadow-[#ea580c]/25'
+                        : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800'
                     }`}
                   >
                     {!canWatch ? (
-                      <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <Lock className="w-3.5 h-3.5 text-[#ea580c]" />
                     ) : isPlaying ? (
                       <Pause className="w-3.5 h-3.5 fill-current" />
                     ) : (
@@ -1064,20 +1062,20 @@ export function DetailModal({
                     }
                     className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                       !canDownload
-                        ? 'bg-[#121926] border-[#263147] text-[#9aa5ba] hover:border-[#fb954d]/60 hover:text-white'
+                        ? 'bg-slate-100 border-slate-200 text-slate-600 hover:border-[#ea580c]/50 hover:text-slate-900'
                         : isMusic
-                        ? 'bg-[#121926] border-[#ef4444]/40 text-white hover:bg-[#1a2335]'
+                        ? 'bg-white border-orange-200 text-slate-900 hover:bg-orange-50'
                         : isDownloaded
-                        ? 'bg-[#14251f] border-[#2a5440] text-[#fca5a5]'
-                        : 'bg-[#121926] border-[#263147] text-white hover:bg-[#1a2335]'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
                     }`}
                   >
                     {!canDownload ? (
-                      <Lock className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <Lock className="w-3.5 h-3.5 text-[#ea580c]" />
                     ) : !isMusic && isDownloaded ? (
-                      <Check className="w-3.5 h-3.5" />
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
                     ) : (
-                      <Download className="w-3.5 h-3.5 text-[#ef4444]" />
+                      <Download className="w-3.5 h-3.5 text-[#ea580c]" />
                     )}
                     <span>
                       {isMusic
@@ -1098,8 +1096,8 @@ export function DetailModal({
                   onClick={() => onToggleWatchlist(item.id)}
                   className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     isInWatchlist
-                      ? 'bg-[#1a2438] border-[#fb954d]/60 text-[#fb954d]'
-                      : 'bg-[#121926] border-[#263147] text-white hover:bg-[#1a2335]'
+                      ? 'bg-orange-50 border-[#ea580c] text-[#ea580c]'
+                      : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
                   }`}
                 >
                   {isInWatchlist ? (
@@ -1131,14 +1129,14 @@ export function DetailModal({
                             setIsDeletingMusic(false);
                           }
                         }}
-                        className="min-h-[44px] px-4 rounded-full bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                        className="min-h-[44px] px-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         {isDeletingMusic ? 'Deleting…' : 'Confirm Delete'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteMusic(false)}
-                        className="min-h-[44px] px-3 rounded-full bg-[#1a2436] text-[#b7c0d1] text-xs font-medium whitespace-nowrap shrink-0"
+                        className="min-h-[44px] px-3 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
                       >
                         Cancel
                       </button>
@@ -1147,7 +1145,7 @@ export function DetailModal({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteMusic(true)}
-                      className="min-h-[44px] px-4 rounded-full bg-[#25171c] hover:bg-[#3a1f26] border border-[#59262f] text-[#fca5a5] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      className="min-h-[44px] px-4 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Delete Song</span>
@@ -1156,7 +1154,7 @@ export function DetailModal({
               </div>
 
               {gateNotice && (
-                <p className="text-xs text-[#fb954d]">
+                <p className="text-xs font-medium text-[#ea580c]">
                   {gateNotice === 'download-upgrade'
                     ? 'Offline downloads require unlocking this title with Per Movie.'
                     : !user
@@ -1167,11 +1165,11 @@ export function DetailModal({
 
               {/* YouTube-Style Description Box */}
               {(isMusic || safeSynopsis || item.cast.length > 0) && (
-                <div className="rounded-xl bg-[#101722] border border-[#1f293b] p-4 space-y-2">
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
                   {!isMusic && safeSynopsis && (
                     <>
                       <p
-                        className={`text-sm leading-relaxed text-[#cfd6e3] ${
+                        className={`text-sm leading-relaxed text-slate-700 ${
                           !isSynopsisExpanded ? 'line-clamp-3' : ''
                         }`}
                       >
@@ -1181,7 +1179,7 @@ export function DetailModal({
                         <button
                           type="button"
                           onClick={() => setIsSynopsisExpanded((prev) => !prev)}
-                          className="text-xs font-semibold text-white hover:text-[#fb954d] inline-flex items-center gap-1"
+                          className="text-xs font-semibold text-slate-900 hover:text-[#ea580c] inline-flex items-center gap-1 transition-colors"
                         >
                           <span>{isSynopsisExpanded ? 'Show less' : 'Show more'}</span>
                           {isSynopsisExpanded ? (
@@ -1194,8 +1192,8 @@ export function DetailModal({
                     </>
                   )}
 
-                  <div className="text-xs text-[#8e98ad] pt-1">
-                    <span className="text-[#cfd6e3] font-medium">
+                  <div className="text-xs text-slate-500 pt-1">
+                    <span className="text-slate-900 font-medium">
                       {isMusic ? 'Artist: ' : 'Cast: '}
                     </span>
                     {isMusic
@@ -1220,11 +1218,11 @@ export function DetailModal({
             >
               {/* Series Episodes Selector */}
               {item.episodes && item.episodes.length > 0 && (
-                <div className="rounded-xl bg-[#101722] border border-[#1f293b] p-3.5 space-y-3">
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-white">Episodes</h2>
+                    <h2 className="text-sm font-semibold text-slate-900">Episodes</h2>
                     {currentEp && (
-                      <span className="text-xs text-[#9aa5ba] tabular-nums">
+                      <span className="text-xs text-slate-500 tabular-nums">
                         {activeEpisode}/{item.episodes.length}
                       </span>
                     )}
@@ -1251,28 +1249,28 @@ export function DetailModal({
                           }}
                           className={`w-full min-h-[48px] text-left p-2.5 rounded-lg border transition-colors flex items-start justify-between gap-2.5 ${
                             selected
-                              ? 'bg-[#1a2232] border-[#fb954d]/60'
-                              : 'bg-[#0c121b] border-[#1c2536] hover:border-[#2e3a52]'
+                              ? 'bg-orange-50 border-[#ea580c]'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
                           }`}
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                            <p className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1.5">
                               {!canWatch ? (
-                                <Lock className="w-3 h-3 text-[#fb954d] shrink-0" aria-hidden="true" />
+                                <Lock className="w-3 h-3 text-[#ea580c] shrink-0" aria-hidden="true" />
                               ) : selected ? (
-                                <Play className="w-3 h-3 text-[#fb954d] fill-current shrink-0" aria-hidden="true" />
+                                <Play className="w-3 h-3 text-[#ea580c] fill-current shrink-0" aria-hidden="true" />
                               ) : null}
                               <span className="truncate tabular-nums">
                                 {`P${ep.number}`}
                               </span>
                             </p>
                             {ep.synopsis && (
-                              <p className="text-[11px] text-[#7c869a] mt-0.5 line-clamp-1">
+                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
                                 {ep.synopsis}
                               </p>
                             )}
                           </div>
-                          <span className="text-[11px] text-[#8e98ad] tabular-nums shrink-0">
+                          <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
                             {epDisplayDuration}
                           </span>
                         </button>
@@ -1286,8 +1284,8 @@ export function DetailModal({
               {upNextItems.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-white">Up Next</h2>
-                    <span className="text-xs text-[#8e98ad] tabular-nums">
+                    <h2 className="text-sm font-semibold text-slate-900">Up Next</h2>
+                    <span className="text-xs text-slate-500 tabular-nums">
                       {upNextItems.length} titles
                     </span>
                   </div>
@@ -1317,9 +1315,9 @@ export function DetailModal({
                               onSelectItem(nextItem);
                             }
                           }}
-                          className="w-full min-h-[48px] group text-left flex items-start gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-[#121926] transition-colors"
+                          className="w-full min-h-[48px] group text-left flex items-start gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-slate-100 transition-colors"
                         >
-                          <div className="relative w-36 aspect-video rounded-lg overflow-hidden bg-[#0e151f] border border-white/10 shrink-0">
+                          <div className="relative w-36 aspect-video rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
                             <ResilientPosterImage
                               src={nextItem.poster}
                               alt={
@@ -1331,13 +1329,13 @@ export function DetailModal({
                               }
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                               fallback={
-                                <div className="w-full h-full flex items-center justify-center bg-[#121926]">
-                                  <Film className="w-5 h-5 text-[#6d778a]" />
+                                <div className="w-full h-full flex items-center justify-center bg-slate-100">
+                                  <Film className="w-5 h-5 text-slate-400" />
                                 </div>
                               }
                             />
                             {isNextLive ? (
-                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-red-600/95 text-[10px] font-bold uppercase text-white inline-flex items-center gap-1">
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#ea580c] text-[10px] font-bold uppercase text-white inline-flex items-center gap-1">
                                 <Tv className="w-2.5 h-2.5" />
                                 Live
                               </span>
@@ -1349,7 +1347,7 @@ export function DetailModal({
                             {!isNextUnlocked && (
                               <span
                                 aria-label="Locked"
-                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#fb954d] flex items-center justify-center"
+                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#f97316] flex items-center justify-center"
                               >
                                 <Lock className="w-2.5 h-2.5" />
                               </span>
@@ -1360,20 +1358,20 @@ export function DetailModal({
                             {isNextVideo ? (
                               <>
                                 {nextPartCode && (
-                                  <p className="text-xs font-semibold text-white tabular-nums group-hover:text-[#fb954d] transition-colors">
+                                  <p className="text-xs font-semibold text-slate-900 tabular-nums group-hover:text-[#ea580c] transition-colors">
                                     {nextPartCode}
                                   </p>
                                 )}
-                                <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
+                                <p className="text-[11px] text-slate-500 truncate tabular-nums">
                                   {nextDuration || `${nextItem.year} · ${nextItem.genre}`}
                                 </p>
                               </>
                             ) : (
                               <>
-                                <p className="text-xs font-semibold text-white line-clamp-2 group-hover:text-[#fb954d] transition-colors">
+                                <p className="text-xs font-semibold text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
                                   {nextItem.title}
                                 </p>
-                                <p className="text-[11px] text-[#8e98ad] truncate tabular-nums">
+                                <p className="text-[11px] text-slate-500 truncate tabular-nums">
                                   {nextItem.type === 'music'
                                     ? `${nextItem.artist || nextItem.cast[0] || 'Artist'} · ${nextItem.year}`
                                     : `${nextItem.year} · ${nextItem.genre}`}

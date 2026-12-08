@@ -767,16 +767,16 @@ export function YouTubeVideoPlayer({
         />
       ) : canWatch && hasExternalStream && (isPlaying || isLiveTv) ? (
         needsLiveChannelResolution && isResolvingLive ? (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-[#090d14] text-center p-4">
-            <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent mb-2.5" />
+          <div className="w-full h-full flex flex-col items-center justify-center bg-[#09090b] text-center p-4">
+            <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#ea580c] border-t-transparent mb-2.5" />
             {!isMini && (
-              <p className="text-xs font-medium text-[#b7c0d1]">
+              <p className="text-xs font-medium text-zinc-300">
                 Tuning into {item.title} live broadcast…
               </p>
             )}
           </div>
         ) : needsLiveChannelResolution && !resolvedLiveEmbedUrl ? (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-[#090d14] text-center p-4">
+          <div className="w-full h-full flex flex-col items-center justify-center bg-[#09090b] text-center p-4">
             {!isMini && (
               <>
                 <p className="text-sm font-semibold text-white">
@@ -785,7 +785,7 @@ export function YouTubeVideoPlayer({
                 <button
                   type="button"
                   onClick={onRetryStream}
-                  className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-[#fb954d] px-4 text-xs font-semibold text-white hover:bg-[#fca364]"
+                  className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-[#ea580c] px-4 text-xs font-semibold text-white hover:bg-[#c2410c]"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Retry Live Stream</span>
@@ -807,16 +807,16 @@ export function YouTubeVideoPlayer({
           />
         )
       ) : isGuideOnlyLiveTv ? (
-        <div className="relative w-full h-full bg-[#090d14] flex items-center justify-center overflow-hidden">
+        <div className="relative w-full h-full bg-[#09090b] flex items-center justify-center overflow-hidden">
           <ResilientPosterImage
             src={item.poster}
             alt={item.title}
             className="absolute inset-0 w-full h-full object-cover opacity-25 blur-xl scale-110"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#070b09]/95 via-[#090d14]/70 to-[#070b09]/80" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#09090b]/95 via-[#09090b]/70 to-[#09090b]/80" />
           {!isMini && (
-            <div className="relative z-10 flex items-center gap-4 px-5 py-4 max-w-lg mx-4 rounded-2xl bg-[#111824]/85 backdrop-blur-md border border-white/10 shadow-2xl">
-              <div className="w-16 h-24 sm:w-20 sm:h-28 rounded-lg overflow-hidden bg-[#0b1018] border border-white/10 shrink-0 shadow-lg">
+            <div className="relative z-10 flex items-center gap-4 px-5 py-4 max-w-lg mx-4 rounded-2xl bg-[#121216]/90 backdrop-blur-md border border-white/10 shadow-2xl">
+              <div className="w-16 h-24 sm:w-20 sm:h-28 rounded-lg overflow-hidden bg-[#09090b] border border-white/10 shrink-0 shadow-lg">
                 <ResilientPosterImage
                   src={item.poster}
                   alt={item.title}
@@ -824,13 +824,13 @@ export function YouTubeVideoPlayer({
                 />
               </div>
               <div className="min-w-0 text-left space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#fb954d]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#f97316]">
                   {item.duration} · {item.genre}
                 </p>
                 <h2 className="font-display text-base sm:text-lg font-bold text-white truncate">
                   {item.title}
                 </h2>
-                <p className="text-xs text-[#b7c0d1] leading-relaxed">
+                <p className="text-xs text-zinc-300 leading-relaxed">
                   DStv subscription channel guide. Live video is available for free-to-air feeds or when an authorized .m3u8 stream link is configured in Admin.
                 </p>
               </div>
@@ -880,15 +880,15 @@ export function YouTubeVideoPlayer({
             <div
               className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider text-white shadow transition-opacity duration-200 ${
                 isGuideOnlyLiveTv
-                  ? 'bg-[#172030]/95 border border-white/15 opacity-100'
-                  : `bg-red-600/90 ${hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'}`
+                  ? 'bg-[#18181b]/95 border border-white/15 opacity-100'
+                  : `bg-[#ea580c] ${hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'}`
               }`}
             >
               {!isGuideOnlyLiveTv && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
               {isGuideOnlyLiveTv ? 'DStv Guide' : 'Live TV'}
             </div>
             {isGuideOnlyLiveTv && (
-              <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-md bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-medium text-[#d4dce8]">
+              <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-md bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-medium text-zinc-200">
                 {item.duration}
               </div>
             )}
@@ -897,7 +897,7 @@ export function YouTubeVideoPlayer({
           hasActiveTimedPass &&
           !hasFullCatalogPass && (
             <div
-              className={`absolute top-3 left-3 z-20 px-2.5 py-1 rounded-md bg-black/75 border border-[#fb954d]/50 text-[11px] font-semibold text-white tabular-nums transition-opacity duration-200 ${
+              className={`absolute top-3 left-3 z-20 px-2.5 py-1 rounded-md bg-black/75 border border-[#ea580c]/60 text-[11px] font-semibold text-white tabular-nums transition-opacity duration-200 ${
                 controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'
               }`}
             >
@@ -933,7 +933,7 @@ export function YouTubeVideoPlayer({
       {!isMini && canWatch && isBuffering && !streamError && (
         <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
           <div className="h-11 w-11 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent" />
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#ea580c] border-t-transparent" />
           </div>
         </div>
       )}
@@ -959,7 +959,7 @@ export function YouTubeVideoPlayer({
           <button
             type="button"
             onClick={onRetryStream}
-            className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-[#fb954d] px-5 text-xs font-semibold text-white hover:bg-[#fca364]"
+            className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-[#ea580c] px-5 text-xs font-semibold text-white hover:bg-[#c2410c]"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Retry Stream</span>
@@ -969,12 +969,12 @@ export function YouTubeVideoPlayer({
 
       {/* Lock / Pass Gate Overlay */}
       {!isMini && !canWatch && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center bg-black/45">
-          <div className="w-12 h-12 rounded-full bg-[#131a26]/90 border border-[#fb954d]/50 text-[#fb954d] flex items-center justify-center mb-3 shadow-lg">
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center bg-black/55">
+          <div className="w-12 h-12 rounded-full bg-[#121216]/95 border border-[#ea580c]/60 text-[#f97316] flex items-center justify-center mb-3 shadow-lg">
             <Lock className="w-5 h-5" aria-hidden="true" />
           </div>
           <p className="text-sm font-semibold text-white">Unlock to Watch</p>
-          <p className="text-xs text-[#b7c0d1] mt-1 max-w-xs">
+          <p className="text-xs text-zinc-300 mt-1 max-w-xs">
             {(() => {
               const watchPlans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
               if (watchPlans.length === 0) {
@@ -991,7 +991,7 @@ export function YouTubeVideoPlayer({
           <button
             type="button"
             onClick={onRequireSubscribe}
-            className="mt-4 h-11 px-5 rounded-full bg-gradient-to-b from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-gray-950 text-xs font-semibold shadow-lg shadow-yellow-500/25 transition-transform active:scale-95"
+            className="mt-4 h-11 px-5 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-bold shadow-lg shadow-[#ea580c]/30 transition-all active:scale-95"
           >
             Choose Pass &amp; Price
           </button>
@@ -1004,7 +1004,7 @@ export function YouTubeVideoPlayer({
           type="button"
           onClick={togglePlayPause}
           aria-label="Play video"
-          className="absolute inset-0 z-20 m-auto w-16 h-16 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white flex items-center justify-center shadow-xl shadow-black/50 transition-transform active:scale-95"
+          className="absolute inset-0 z-20 m-auto w-16 h-16 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white flex items-center justify-center shadow-xl shadow-black/50 transition-transform active:scale-95"
         >
           <Play className="w-7 h-7 fill-current ml-0.5" />
         </button>
@@ -1013,7 +1013,7 @@ export function YouTubeVideoPlayer({
       {/* Up Next Countdown Overlay */}
       {!isMini && upNextCountdown !== null && onNextUp && (
         <div className="absolute inset-0 z-30 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-5 text-center space-y-3">
-          <p className="text-xs font-medium text-[#b7c0d1] tabular-nums">
+          <p className="text-xs font-medium text-zinc-300 tabular-nums">
             Up next in {upNextCountdown}s
           </p>
           {nextUpTitle && (
@@ -1028,7 +1028,7 @@ export function YouTubeVideoPlayer({
                 setUpNextCountdown(null);
                 onNextUp();
               }}
-              className="h-11 px-5 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              className="h-11 px-5 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>Play Now</span>
@@ -1056,7 +1056,7 @@ export function YouTubeVideoPlayer({
           type="button"
           onClick={togglePlayPause}
           aria-label="Play video"
-          className="absolute inset-0 z-20 m-auto w-16 h-16 rounded-full bg-black/65 hover:bg-[#fb954d] border border-white/20 hover:border-transparent text-white flex items-center justify-center shadow-xl transition-all active:scale-95"
+          className="absolute inset-0 z-20 m-auto w-16 h-16 rounded-full bg-black/65 hover:bg-[#ea580c] border border-white/20 hover:border-transparent text-white flex items-center justify-center shadow-xl transition-all active:scale-95"
         >
           <Play className="w-7 h-7 fill-current ml-0.5" />
         </button>
@@ -1104,11 +1104,11 @@ export function YouTubeVideoPlayer({
                   style={{ width: `${bufferedPercent}%` }}
                 />
                 <div
-                  className="absolute inset-y-0 left-0 rounded-full bg-[#fb954d] pointer-events-none"
+                  className="absolute inset-y-0 left-0 rounded-full bg-[#ea580c] pointer-events-none"
                   style={{ width: `${playedPercent}%` }}
                 />
                 <div
-                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#fb954d] shadow-md transition-transform pointer-events-none ${
+                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#ea580c] shadow-md transition-transform pointer-events-none ${
                     isScrubbing ? 'scale-110' : 'scale-0 group-hover/seek:scale-100'
                   }`}
                   style={{ left: `${playedPercent}%` }}
@@ -1117,7 +1117,7 @@ export function YouTubeVideoPlayer({
             </div>
           ) : (
             <div className="w-full py-2">
-              <div className="w-full h-1 rounded-full bg-[#fb954d]" />
+              <div className="w-full h-1 rounded-full bg-[#ea580c]" />
             </div>
           )}
 
@@ -1180,7 +1180,7 @@ export function YouTubeVideoPlayer({
                       wakeControls();
                     }}
                     aria-label="Volume"
-                    className="w-16 h-1 ml-1 accent-[#fb954d] cursor-pointer"
+                    className="w-16 h-1 ml-1 accent-[#ea580c] cursor-pointer"
                   />
                 </div>
               </div>
@@ -1216,7 +1216,7 @@ export function YouTubeVideoPlayer({
                   aria-label="Playback settings"
                   aria-expanded={isSettingsOpen}
                   className={`min-w-[44px] min-h-[44px] rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors ${
-                    isSettingsOpen ? 'text-[#fb954d]' : ''
+                    isSettingsOpen ? 'text-[#f97316]' : ''
                   }`}
                 >
                   <Settings
@@ -1227,9 +1227,9 @@ export function YouTubeVideoPlayer({
                 </button>
 
                 {isSettingsOpen && (
-                  <div className="absolute bottom-12 right-0 w-60 rounded-xl bg-[#101622]/95 backdrop-blur-md border border-white/15 p-3 shadow-2xl space-y-3 z-40">
+                  <div className="absolute bottom-12 right-0 w-60 rounded-xl bg-[#121216]/95 backdrop-blur-md border border-white/15 p-3 shadow-2xl space-y-3 z-40">
                     <div>
-                      <p className="text-[11px] font-semibold text-[#9aa5ba] mb-1.5">
+                      <p className="text-[11px] font-semibold text-zinc-400 mb-1.5">
                         Playback Speed
                       </p>
                       <div className="grid grid-cols-3 gap-1">
@@ -1243,8 +1243,8 @@ export function YouTubeVideoPlayer({
                             }}
                             className={`h-9 rounded-lg text-xs font-medium tabular-nums transition-colors ${
                               playbackRate === rate
-                                ? 'bg-[#fb954d] text-white'
-                                : 'bg-white/5 text-[#cfd6e3] hover:bg-white/15'
+                                ? 'bg-[#ea580c] text-white'
+                                : 'bg-white/5 text-zinc-200 hover:bg-white/15'
                             }`}
                           >
                             {rate === 1 ? 'Normal' : `${rate}x`}
@@ -1255,8 +1255,8 @@ export function YouTubeVideoPlayer({
 
                     <div className="pt-2 border-t border-white/10">
                       <div className="flex items-center justify-between text-[11px] mb-1.5">
-                        <span className="font-semibold text-[#9aa5ba]">Quality</span>
-                        <span className="text-[#fb954d] font-medium tabular-nums">
+                        <span className="font-semibold text-zinc-400">Quality</span>
+                        <span className="text-[#f97316] font-medium tabular-nums">
                           {activeQualityLabel}
                         </span>
                       </div>
@@ -1268,11 +1268,11 @@ export function YouTubeVideoPlayer({
                             className={`w-full h-9 px-2.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
                               selectedHlsLevel === -1
                                 ? 'bg-white/15 text-white font-semibold'
-                                : 'text-[#cfd6e3] hover:bg-white/10'
+                                : 'text-zinc-200 hover:bg-white/10'
                             }`}
                           >
                             <span>Auto</span>
-                            {selectedHlsLevel === -1 && <Check className="w-3.5 h-3.5 text-[#fb954d]" />}
+                            {selectedHlsLevel === -1 && <Check className="w-3.5 h-3.5 text-[#f97316]" />}
                           </button>
                           {hlsLevels.map((lvl) => (
                             <button
@@ -1282,20 +1282,20 @@ export function YouTubeVideoPlayer({
                               className={`w-full h-9 px-2.5 rounded-lg text-xs flex items-center justify-between tabular-nums transition-colors ${
                                 selectedHlsLevel === lvl.index
                                   ? 'bg-white/15 text-white font-semibold'
-                                  : 'text-[#cfd6e3] hover:bg-white/10'
+                                  : 'text-zinc-200 hover:bg-white/10'
                               }`}
                             >
                               <span>{lvl.label}</span>
                               {selectedHlsLevel === lvl.index && (
-                                <Check className="w-3.5 h-3.5 text-[#fb954d]" />
+                                <Check className="w-3.5 h-3.5 text-[#f97316]" />
                               )}
                             </button>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-xs text-[#cfd6e3] flex items-center justify-between py-1">
+                        <p className="text-xs text-zinc-200 flex items-center justify-between py-1">
                           <span>Source stream</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-[#7c869a]" />
+                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
                         </p>
                       )}
                     </div>
@@ -1313,7 +1313,7 @@ export function YouTubeVideoPlayer({
                   aria-label={isTheater ? 'Default view' : 'Theater mode'}
                   title={isTheater ? 'Default view (T)' : 'Theater mode (T)'}
                   className={`hidden md:flex min-w-[44px] min-h-[44px] rounded-lg hover:bg-white/10 items-center justify-center transition-colors ${
-                    isTheater ? 'text-[#fb954d]' : ''
+                    isTheater ? 'text-[#f97316]' : ''
                   }`}
                 >
                   <RectangleHorizontal className="w-4 h-4" />

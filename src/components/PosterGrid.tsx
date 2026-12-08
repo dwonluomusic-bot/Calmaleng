@@ -103,13 +103,13 @@ export function PosterGrid({
   if (items.length === 0 && !hasMusicSearch) {
     return (
       <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-[calc(96px+env(safe-area-inset-bottom))] flex flex-col items-center justify-center text-center">
-        <div className="w-12 h-12 rounded-2xl bg-[#161e2c] border border-[#242e42] flex items-center justify-center text-[#ef4444] mb-4">
-          {isMusicTab ? <Music className="w-6 h-6" /> : <Film className="w-6 h-6 text-[#7c869a]" />}
+        <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-[#ea580c] mb-4">
+          {isMusicTab ? <Music className="w-6 h-6" /> : <Film className="w-6 h-6 text-slate-400" />}
         </div>
-        <h2 className="text-base font-semibold text-white">
+        <h2 className="text-base font-semibold text-slate-900">
           {isMusicTab ? 'No music videos available yet' : 'No titles found'}
         </h2>
-        <p className="text-xs text-[#6d778a] mt-1 max-w-xs">
+        <p className="text-xs text-slate-600 mt-1 max-w-xs">
           {isMusicTab
             ? 'Browse Ugandan music videos or upload tracks to build the Kampala music video collection.'
             : 'Try a different title, actor, or genre filter to browse the catalog.'}
@@ -119,7 +119,7 @@ export function PosterGrid({
             <button
               type="button"
               onClick={onUploadMusic}
-              className="h-11 px-5 rounded-full bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              className="h-11 px-5 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-[#ea580c]/25 transition-colors"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Upload Music Video</span>
@@ -128,7 +128,7 @@ export function PosterGrid({
           <button
             type="button"
             onClick={onResetFilters}
-            className="h-11 px-4 rounded-full bg-[#1a2232] hover:bg-[#232d42] border border-[#2f3541] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
+            className="h-11 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Show all titles</span>
@@ -182,18 +182,18 @@ export function PosterGrid({
                           ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
                           : undefined
                       }
-                      className="group w-[124px] sm:w-[152px] shrink-0 snap-start text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]"
+                      className="group w-[124px] sm:w-[152px] shrink-0 snap-start text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
                     >
-                      <div className="relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-[#161e2c] ring-1 ring-white/10 shadow-[0_8px_18px_-8px_rgba(0,0,0,0.65)]">
+                      <div className="relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-slate-100 ring-1 ring-slate-200/90 shadow-sm">
                         <ResilientPosterImage
                           src={item.poster}
                           alt={posterLabel}
                           loading="lazy"
                           className="w-full h-full object-cover transition-transform duration-150 ease-out group-hover:scale-[1.03]"
                           fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
-                              <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
-                              <span className="text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 uppercase tabular-nums">
+                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
+                              <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
+                              <span className="text-[10px] font-semibold text-slate-700 line-clamp-2 uppercase tabular-nums">
                                 {isVideoTitle ? partCode || item.genre : item.title}
                               </span>
                             </div>
@@ -203,14 +203,14 @@ export function PosterGrid({
                       {isVideoTitle ? (
                         <>
                           {partCode && (
-                            <p className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-white tabular-nums truncate group-hover:text-[#ef4444] transition-colors">
+                            <p className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 tabular-nums truncate group-hover:text-[#ea580c] transition-colors">
                               {partCode}
                             </p>
                           )}
                           <p
                             className={`${
                               partCode ? 'mt-0.5' : 'mt-1.5'
-                            } px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-[#8e98ad] truncate tabular-nums`}
+                            } px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums`}
                           >
                             {durationText || `${item.year} · ${item.genre}`}
                           </p>
@@ -218,13 +218,13 @@ export function PosterGrid({
                       ) : (
                         <>
                           <h3
-                            className={`mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-white truncate group-hover:text-[#ef4444] transition-colors ${
+                            className={`mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
                               isMusic ? '' : 'uppercase'
                             }`}
                           >
                             {item.title}
                           </h3>
-                          <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-[#8e98ad] truncate tabular-nums">
+                          <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums">
                             {durationText ? `${item.year} · ${durationText}` : `${item.year} · ${item.genre}`}
                           </p>
                         </>
@@ -236,7 +236,7 @@ export function PosterGrid({
             </div>
           </section>
 
-          <div className="mx-4 border-t border-foreground/10 sm:mx-6" />
+          <div className="mx-4 border-t border-slate-200 sm:mx-6" />
           <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6">
             <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-brand">All content</p>
             <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">Movies &amp; series</h2>
@@ -246,12 +246,12 @@ export function PosterGrid({
 
       {activeLabel && !isMusicTab && (
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 pb-3 sm:px-6">
-          <p className="text-xs sm:text-sm font-medium text-[#8e98ad]">{activeLabel}</p>
+          <p className="text-xs sm:text-sm font-medium text-slate-600">{activeLabel}</p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onResetFilters}
-              className="min-h-[44px] px-2 text-xs font-medium text-[#ef4444] hover:text-[#fca86b] transition-colors"
+              className="min-h-[44px] px-2 text-xs font-semibold text-[#ea580c] hover:text-[#c2410c] transition-colors"
             >
               Clear filter
             </button>
@@ -263,12 +263,12 @@ export function PosterGrid({
         <div className="mx-auto max-w-7xl px-4 pt-4 pb-4 sm:px-6 space-y-3.5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#ef4444]">
+              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#ea580c]">
                 Kampala · Uganda · Free Watch
               </p>
-              <h1 className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight">
+              <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900 tracking-tight">
                 Ugandan Music Videos
-                <span className="ml-2 text-xs sm:text-sm font-medium text-[#8e98ad] tabular-nums">
+                <span className="ml-2 text-xs sm:text-sm font-medium text-slate-500 tabular-nums">
                   ({gridItems.length})
                 </span>
               </h1>
@@ -278,7 +278,7 @@ export function PosterGrid({
               {onSearchChange && (
                 <label className="relative flex-1 sm:w-64 md:w-72 flex items-center">
                   <Search
-                    className="w-4 h-4 text-[#6d778a] absolute left-3.5 pointer-events-none shrink-0"
+                    className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none shrink-0"
                     aria-hidden="true"
                   />
                   <input
@@ -287,14 +287,14 @@ export function PosterGrid({
                     onChange={(e) => onSearchChange(e.target.value)}
                     placeholder="Search artist or song..."
                     aria-label="Search Ugandan music videos"
-                    className="w-full h-10 pl-10 pr-9 rounded-full bg-[#0e151f] border border-[#242e42] text-xs sm:text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#ef4444]"
+                    className="w-full h-10 pl-10 pr-9 rounded-full bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#ea580c] focus:ring-1 focus:ring-[#ea580c]/30"
                   />
                   {searchQuery.trim() && (
                     <button
                       type="button"
                       onClick={() => onSearchChange('')}
                       aria-label="Clear music video search"
-                      className="absolute right-1.5 p-1.5 text-[#6d778a] hover:text-white rounded-full"
+                      className="absolute right-1.5 p-1.5 text-slate-400 hover:text-slate-700 rounded-full"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -306,7 +306,7 @@ export function PosterGrid({
                 <button
                   type="button"
                   onClick={onUploadMusic}
-                  className="h-10 px-3.5 rounded-full bg-[#381519] hover:bg-[#4c1c22] border border-[#ef4444]/40 text-xs font-semibold text-[#fca5a5] inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                  className="h-10 px-3.5 rounded-full bg-orange-50 hover:bg-orange-100 border border-orange-200 text-xs font-semibold text-[#ea580c] inline-flex items-center gap-1.5 shrink-0 transition-colors"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">Upload</span>
@@ -329,13 +329,13 @@ export function PosterGrid({
                   onClick={() => setSelectedArtist(artist)}
                   className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
                     active
-                      ? 'border-[#ef4444] bg-[#381519] text-white'
-                      : 'border-[#242e42] bg-[#131925] text-[#9aa5ba] hover:border-[#3b4761] hover:text-white'
+                      ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                   }`}
                 >
-                  {artist === 'All' && <Music className="w-3.5 h-3.5 text-[#ef4444]" aria-hidden="true" />}
+                  {artist === 'All' && <Music className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-[#ea580c]'}`} aria-hidden="true" />}
                   <span>{artist === 'All' ? 'All Artists' : artist}</span>
-                  <span className={`tabular-nums text-[10px] ${active ? 'text-[#fca5a5]' : 'text-[#6d778a]'}`}>
+                  <span className={`tabular-nums text-[10px] ${active ? 'text-white/85' : 'text-slate-400'}`}>
                     {count}
                   </span>
                 </button>
@@ -359,13 +359,13 @@ export function PosterGrid({
                   onClick={() => setSelectedLiveCategory(category)}
                   className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
                     active
-                      ? 'border-[#ef4444] bg-[#381519] text-white'
-                      : 'border-[#242e42] bg-[#131925] text-[#9aa5ba] hover:border-[#3b4761] hover:text-white'
+                      ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                   }`}
                 >
-                  {category === 'All' && <Radio className="w-3.5 h-3.5 text-[#ef4444]" aria-hidden="true" />}
+                  {category === 'All' && <Radio className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-[#ea580c]'}`} aria-hidden="true" />}
                   <span>{category === 'All' ? 'All Live Channels' : category}</span>
-                  <span className={`tabular-nums text-[10px] ${active ? 'text-[#fca5a5]' : 'text-[#6d778a]'}`}>
+                  <span className={`tabular-nums text-[10px] ${active ? 'text-white/85' : 'text-slate-400'}`}>
                     {count}
                   </span>
                 </button>
@@ -377,11 +377,11 @@ export function PosterGrid({
 
       {isLiveTvTab && gridItems.length === 0 ? (
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 text-center">
-          <p className="text-sm text-[#9aa5ba]">No live channels match this category filter.</p>
+          <p className="text-sm text-slate-600">No live channels match this category filter.</p>
           <button
             type="button"
             onClick={() => setSelectedLiveCategory('All')}
-            className="mt-3 h-10 px-4 rounded-full bg-[#1a2232] hover:bg-[#232d42] border border-[#2f3541] text-xs font-medium text-white inline-flex items-center gap-1.5"
+            className="mt-3 h-10 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Show all live channels</span>
@@ -389,14 +389,14 @@ export function PosterGrid({
         </div>
       ) : isMusicTab && gridItems.length === 0 ? (
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 text-center">
-          <p className="text-sm text-[#9aa5ba]">No Ugandan music videos match this artist or search filter.</p>
+          <p className="text-sm text-slate-600">No Ugandan music videos match this artist or search filter.</p>
           <button
             type="button"
             onClick={() => {
               setSelectedArtist('All');
               onSearchChange?.('');
             }}
-            className="mt-3 h-10 px-4 rounded-full bg-[#1a2232] hover:bg-[#232d42] border border-[#2f3541] text-xs font-medium text-white inline-flex items-center gap-1.5"
+            className="mt-3 h-10 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Show all music videos</span>
@@ -439,17 +439,17 @@ export function PosterGrid({
                 }
                 className={
                   isVideoTitle
-                    ? 'group min-w-0 w-full text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444]'
-                    : 'group min-w-0 w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] rounded-lg'
+                    ? 'group min-w-0 w-full text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]'
+                    : 'group min-w-0 w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] rounded-lg'
                 }
               >
                 <div
                   className={
                     isVideoTitle
-                      ? 'relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-[#161e2c] ring-1 ring-white/10 shadow-[0_8px_18px_-8px_rgba(0,0,0,0.65)]'
+                      ? 'relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
                       : isMusic
-                      ? 'relative w-full aspect-video overflow-hidden rounded-lg bg-[#161e2c] ring-1 ring-white/10 shadow-[0_8px_18px_-8px_rgba(0,0,0,0.65)]'
-                      : 'relative w-full overflow-hidden rounded-lg bg-[#161e2c]'
+                      ? 'relative w-full aspect-video overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
+                      : 'relative w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
                   }
                 >
                   <ResilientPosterImage
@@ -462,14 +462,14 @@ export function PosterGrid({
                         : 'w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]'
                     }
                     fallback={
-                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#1a2436] to-[#101721]">
+                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
                         {isMusic ? (
-                          <Music className="w-5 h-5 text-[#ef4444] mb-1.5" aria-hidden="true" />
+                          <Music className="w-5 h-5 text-[#ea580c] mb-1.5" aria-hidden="true" />
                         ) : (
-                          <Film className="w-5 h-5 text-[#6d778a] mb-1.5" aria-hidden="true" />
+                          <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
                         )}
                         <span
-                          className={`text-[10px] font-semibold text-[#9aa5ba] line-clamp-2 tabular-nums ${
+                          className={`text-[10px] font-semibold text-slate-700 line-clamp-2 tabular-nums ${
                             isMusic ? '' : 'uppercase'
                           }`}
                         >
@@ -480,43 +480,43 @@ export function PosterGrid({
                   />
                   {isLiveTv && (
                     item.streamUrl ? (
-                      <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-red-600/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                      <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#ea580c] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
                         <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                         Live
                       </span>
                     ) : (
-                      <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded-full bg-[#101721]/90 border border-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#cbd5e1] shadow">
+                      <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded-full bg-slate-900/85 border border-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white shadow">
                         DStv
                       </span>
                     )
                   )}
                   {isMusic && isAudioOnlyMusic && (
-                    <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded bg-[#101721]/90 border border-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#e2e8f0]">
+                    <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded bg-slate-900/85 border border-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                       Audio
                     </span>
                   )}
                   {isMusic && !isAudioOnlyMusic && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/30 transition-colors">
-                      <span className="w-10 h-10 rounded-full bg-black/70 border border-white/20 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/25 transition-colors">
+                      <span className="w-10 h-10 rounded-full bg-[#ea580c] text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
                         <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
                       </span>
                     </div>
                   )}
-                  {!isMusic && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/15 transition-colors" />}
+                  {!isMusic && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
                 </div>
 
                 <div className="mt-1.5 px-0.5">
                   {isVideoTitle ? (
                     <>
                       {partCode && (
-                        <p className="text-[12px] md:text-[14px] font-semibold leading-[1.4] text-white tabular-nums truncate group-hover:text-[#ef4444] transition-colors">
+                        <p className="text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 tabular-nums truncate group-hover:text-[#ea580c] transition-colors">
                           {partCode}
                         </p>
                       )}
                       <p
                         className={`${
                           partCode ? 'mt-0.5' : ''
-                        } text-[10px] md:text-[12px] leading-[1.4] text-[#8e98ad] truncate tabular-nums`}
+                        } text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums`}
                       >
                         {durationText || `${item.year} · ${item.genre}`}
                       </p>
@@ -524,13 +524,13 @@ export function PosterGrid({
                   ) : (
                     <>
                       <h3
-                        className={`text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-white truncate group-hover:text-[#ef4444] transition-colors ${
+                        className={`text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
                           isMusic ? '' : 'uppercase'
                         }`}
                       >
                         {item.title}
                       </h3>
-                      <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-[#8e98ad] tabular-nums mt-0.5 truncate">
+                      <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">
                         {isLiveTv
                           ? item.duration.startsWith('DStv')
                             ? `${item.duration} · ${item.genre}`

@@ -2,13 +2,13 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  color-scheme: dark;
-  --background: #070b09;
-  --foreground: #f4f8f6;
-  --muted: #929d97;
-  --brand: #ef4444;
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --muted: #64748b;
+  --brand: #ea580c;
   --brand-foreground: #ffffff;
-  --panel: #101714;
+  --panel: #f4f5f8;
 }
 
 @theme inline {
@@ -50,11 +50,11 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--background);
+  background: #f8fafc;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #25302b;
+  background: #cbd5e1;
   border-radius: 9999px;
 }
 

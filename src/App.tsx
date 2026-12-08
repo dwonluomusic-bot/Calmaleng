@@ -762,11 +762,11 @@ export default function App() {
 
   if (isEmbeddedPaymentReturn) {
     return (
-      <div className="min-h-dvh w-full bg-[#0b1018] text-white flex items-center justify-center p-6 font-sans">
-        <div className="max-w-sm w-full rounded-2xl border border-[#242e42] bg-[#131a26] p-6 text-center space-y-3">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent" />
-          <h1 className="font-display text-lg font-bold text-white">Confirming your payment</h1>
-          <p className="text-xs text-[#9aa5ba]">
+      <div className="min-h-dvh w-full bg-[#f4f5f8] text-slate-900 flex items-center justify-center p-6 font-sans">
+        <div className="max-w-sm w-full rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-3 shadow-xl">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#ea580c] border-t-transparent" />
+          <h1 className="font-display text-lg font-bold text-slate-900">Confirming your payment</h1>
+          <p className="text-xs text-slate-600">
             Pesapal returned your transaction. Your Wanluomovies pass will unlock automatically in a moment.
           </p>
         </div>
