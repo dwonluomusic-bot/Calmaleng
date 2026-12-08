@@ -42,7 +42,7 @@ export function FeaturedHero({ items, resolvedDurations, onSelectItem }: Feature
       <div className="mx-auto flex min-h-[270px] max-w-7xl items-end px-4 pb-10 pt-8 sm:min-h-[350px] sm:px-6 sm:pb-12">
         <div className="max-w-xl">
           <p className="mb-3 flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-brand">
-            <span className="h-2 w-2 rounded-full bg-brand" /> Featured · Wanluomovies.site
+            <span className="h-2 w-2 rounded-full bg-brand" /> Featured · Wanluomovies
           </p>
           {isVideoTitle ? (
             partCode ? (

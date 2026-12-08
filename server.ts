@@ -2056,7 +2056,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       <rect width="800" height="1200" fill="url(#bg)"/>
       <circle cx="400" cy="500" r="80" fill="#00e2a1" fill-opacity="0.15"/>
       <path d="M370 460L450 500L370 540V460Z" fill="#00e2a1"/>
-      <text x="400" y="660" font-family="system-ui, sans-serif" font-size="32" font-weight="700" fill="#f4f8f6" text-anchor="middle">Wanluomovies.site</text>
+      <text x="400" y="660" font-family="system-ui, sans-serif" font-size="32" font-weight="700" fill="#f4f8f6" text-anchor="middle">Wanluomovies</text>
       <text x="400" y="710" font-family="system-ui, sans-serif" font-size="20" fill="#929d97" text-anchor="middle">Media Asset Ready</text>
     </svg>`;
     res.setHeader('Content-Type', 'image/svg+xml');
@@ -2085,7 +2085,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           <rect width="800" height="1200" fill="url(#bg)"/>
           <circle cx="400" cy="500" r="80" fill="#00e2a1" fill-opacity="0.15"/>
           <path d="M370 460L450 500L370 540V460Z" fill="#00e2a1"/>
-          <text x="400" y="660" font-family="system-ui, sans-serif" font-size="32" font-weight="700" fill="#f4f8f6" text-anchor="middle">Wanluomovies.site</text>
+          <text x="400" y="660" font-family="system-ui, sans-serif" font-size="32" font-weight="700" fill="#f4f8f6" text-anchor="middle">Wanluomovies</text>
           <text x="400" y="710" font-family="system-ui, sans-serif" font-size="20" fill="#929d97" text-anchor="middle">Media Asset Ready</text>
         </svg>`;
         res.setHeader('Content-Type', 'image/svg+xml');

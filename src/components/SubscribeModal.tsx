@@ -866,7 +866,7 @@ export function SubscribeModal({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-white">
-                  Wanluomovies.site Pass
+                  Wanluomovies Pass
                 </h2>
                 <p className="mt-1 text-xs text-[#8e98ad]">
                   Admin account · All titles are unlocked.

@@ -637,7 +637,7 @@ export function DetailModal({
             </button>
             <div className="min-w-0 flex items-center gap-2">
               <span className="font-display text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-                Wanluomovies.site
+                Wanluomovies
               </span>
               <span className="text-[#4a5568] hidden sm:inline" aria-hidden="true">
                 /
