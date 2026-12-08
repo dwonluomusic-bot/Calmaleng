@@ -364,6 +364,50 @@
         "updatedAt"
       ]
     },
+    "AppearanceSettings": {
+      "title": "AppearanceSettings",
+      "description": "Admin-configurable public bottom navigation buttons, navigation style, and typography preset.",
+      "type": "object",
+      "properties": {
+        "navigationLabels": {
+          "type": "object",
+          "description": "Legacy map of built-in navigation label strings."
+        },
+        "navigationItems": {
+          "type": "array",
+          "description": "Ordered list of up to 12 custom or built-in public bottom navigation buttons."
+        },
+        "navigationStyle": {
+          "type": "string",
+          "description": "Bottom navigation bar presentation style.",
+          "enum": ["bar", "floating"]
+        },
+        "fontStyle": {
+          "type": "string",
+          "description": "Site typography preset.",
+          "enum": ["cinematic", "editorial", "system"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the admin who updated appearance settings.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "navigationLabels",
+        "navigationStyle",
+        "fontStyle",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
     "PaymentSettings": {
       "title": "PaymentSettings",
       "description": "Admin-configurable HTTPS payment backend URL and active public checkout gateway summary.",

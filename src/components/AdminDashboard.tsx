@@ -27,6 +27,7 @@ import {
   Eye,
   EyeOff,
   Music,
+  Compass,
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
@@ -96,6 +97,7 @@ import {
   type PaymentGatewayAdminStatus,
 } from '../services/paymentGatewayService';
 import { PaymentGatewayModal } from './PaymentGatewayModal';
+import { SiteAppearanceSettings as NavigationSettingsPanel } from './SiteAppearanceSettings';
 
 type AdminSection =
   | 'overview'
@@ -104,6 +106,7 @@ type AdminSection =
   | 'users'
   | 'payments'
   | 'pricing'
+  | 'navigation'
   | 'settings';
 
 interface AdminDashboardProps {
@@ -224,13 +227,20 @@ export function AdminDashboard({
   storageAssets,
   prices,
   pricingPlans,
-  siteAppearance: _siteAppearance,
-  onSaveSiteAppearance: _onSaveSiteAppearance,
+  siteAppearance,
+  onSaveSiteAppearance,
   resolvedDurations,
   syncError,
   onClose,
 }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>('overview');
+  const availableGenres = useMemo(
+    () =>
+      Array.from(new Set(catalog.map((item) => item.genre.trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [catalog]
+  );
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogTypeFilter, setCatalogTypeFilter] = useState<'all' | MediaType>('all');
   const [userSearch, setUserSearch] = useState('');
@@ -1114,6 +1124,7 @@ export function AdminDashboard({
     { id: 'users', label: 'Users', icon: Users },
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
+    { id: 'navigation', label: 'Navigation', icon: Compass },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -1124,6 +1135,7 @@ export function AdminDashboard({
     users: 'Review member access, account roles, and subscription passes.',
     payments: 'Monitor pass records and manage subscription access.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
+    navigation: 'Add, rename, choose icons, reorder, or delete bottom navigation buttons.',
     settings: 'Configure payment services and secure provider credentials.',
   };
 
@@ -2672,6 +2684,14 @@ export function AdminDashboard({
                 </div>
               </form>
             </div>
+          )}
+
+          {section === 'navigation' && (
+            <NavigationSettingsPanel
+              settings={siteAppearance}
+              availableGenres={availableGenres}
+              onSave={onSaveSiteAppearance}
+            />
           )}
 
           {section === 'settings' && (

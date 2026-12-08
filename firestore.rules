@@ -294,12 +294,39 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNavigationItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'label', 'icon', 'actionType'])
+        && item.keys().hasOnly(['id', 'label', 'icon', 'actionType', 'genreFilter', 'url'])
+        && isValidId(item.id)
+        && item.label is string && item.label.size() >= 1 && item.label.size() <= 24
+        && item.icon in [
+          'home', 'movies', 'series', 'live-tv', 'music', 'login',
+          'flame', 'star', 'sparkles', 'compass', 'bookmark', 'heart',
+          'globe', 'clapperboard', 'folder', 'external-link'
+        ]
+        && item.actionType in [
+          'home', 'movies', 'series', 'live-tv', 'music',
+          'watchlist', 'genre', 'login', 'subscribe', 'external-url'
+        ]
+        && (!('genreFilter' in item) || (item.genreFilter is string && item.genreFilter.size() <= 40))
+        && (!('url' in item) || (
+          item.url is string &&
+          item.url.size() <= 500 &&
+          (item.url == '' || item.url.matches('^https://[^\\s]+$'))
+        ))
+        && (
+          item.actionType != 'external-url' ||
+          ('url' in item && item.url is string && item.url.size() >= 8 && item.url.matches('^https://[^\\s]+$'))
+        );
+    }
+
     function isValidAppearanceSettings(data) {
       return data.keys().hasAll([
           'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
+          'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
         ])
         && data.navigationLabels is map
         && data.navigationLabels.keys().hasAll(['home', 'movies', 'series', 'login'])
@@ -322,6 +349,12 @@ service cloud.firestore {
         ))
         && data.navigationLabels.login is string
         && data.navigationLabels.login.size() >= 1 && data.navigationLabels.login.size() <= 24
+        && (!('navigationItems' in data) || (
+          data.navigationItems is list &&
+          data.navigationItems.size() >= 1 &&
+          data.navigationItems.size() <= 12 &&
+          isValidNavigationItem(data.navigationItems[0])
+        ))
         && data.navigationStyle in ['bar', 'floating']
         && data.fontStyle in ['cinematic', 'editorial', 'system']
         && isValidId(data.updatedBy)
@@ -556,7 +589,7 @@ service cloud.firestore {
           (settingId == 'appearance'
             && isValidAppearanceSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
+              'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
             ]))
         );
     }

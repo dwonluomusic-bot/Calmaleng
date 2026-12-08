@@ -2,11 +2,68 @@ export type PublicNavigationId = 'home' | 'movies' | 'series' | 'liveTv' | 'musi
 export type PublicNavigationStyle = 'bar' | 'floating';
 export type SiteFontStyle = 'cinematic' | 'editorial' | 'system';
 
+export const NAVIGATION_ICON_IDS = [
+  'home',
+  'movies',
+  'series',
+  'live-tv',
+  'music',
+  'login',
+  'flame',
+  'star',
+  'sparkles',
+  'compass',
+  'bookmark',
+  'heart',
+  'globe',
+  'clapperboard',
+  'folder',
+  'external-link',
+] as const;
+
+export type NavigationIconId = (typeof NAVIGATION_ICON_IDS)[number];
+
+export const NAVIGATION_ACTION_TYPES = [
+  'home',
+  'movies',
+  'series',
+  'live-tv',
+  'music',
+  'watchlist',
+  'genre',
+  'login',
+  'subscribe',
+  'external-url',
+] as const;
+
+export type NavigationActionType = (typeof NAVIGATION_ACTION_TYPES)[number];
+
+export interface NavigationItem {
+  id: string;
+  label: string;
+  icon: NavigationIconId;
+  actionType: NavigationActionType;
+  genreFilter?: string;
+  url?: string;
+}
+
 export interface SiteAppearanceSettings {
   navigationLabels: Record<PublicNavigationId, string>;
+  navigationItems: NavigationItem[];
   navigationStyle: PublicNavigationStyle;
   fontStyle: SiteFontStyle;
 }
+
+export const MAX_NAVIGATION_ITEMS = 12;
+
+export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
+  { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
+  { id: 'movies', label: 'Movies', icon: 'movies', actionType: 'movies' },
+  { id: 'series', label: 'Series', icon: 'series', actionType: 'series' },
+  { id: 'live-tv', label: 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
+  { id: 'music', label: 'Music Video', icon: 'music', actionType: 'music' },
+  { id: 'login', label: 'Login', icon: 'login', actionType: 'login' },
+];
 
 export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
   navigationLabels: {
@@ -17,6 +74,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     music: 'Music Video',
     login: 'Login',
   },
+  navigationItems: DEFAULT_NAVIGATION_ITEMS,
   navigationStyle: 'bar',
   fontStyle: 'cinematic',
 };
@@ -39,6 +97,152 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
   },
 };
 
+const ICON_SET = new Set<string>(NAVIGATION_ICON_IDS);
+const ACTION_SET = new Set<string>(NAVIGATION_ACTION_TYPES);
+
+export function sanitizeNavigationId(raw: string, fallbackIndex = 0): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || `nav-${fallbackIndex + 1}`;
+}
+
+export function sanitizeNavigationHttpsUrl(raw?: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return '';
+    }
+    return parsed.toString().slice(0, 500);
+  } catch {
+    return '';
+  }
+}
+
+export function isNavigationIconId(value: unknown): value is NavigationIconId {
+  return typeof value === 'string' && ICON_SET.has(value);
+}
+
+export function isNavigationActionType(value: unknown): value is NavigationActionType {
+  return typeof value === 'string' && ACTION_SET.has(value);
+}
+
+export function buildNavigationItemsFromLabels(
+  labels: Record<PublicNavigationId, string>
+): NavigationItem[] {
+  return [
+    { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
+    { id: 'movies', label: labels.movies || 'Movies', icon: 'movies', actionType: 'movies' },
+    { id: 'series', label: labels.series || 'Series', icon: 'series', actionType: 'series' },
+    { id: 'live-tv', label: labels.liveTv || 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
+    { id: 'music', label: labels.music || 'Music Video', icon: 'music', actionType: 'music' },
+    { id: 'login', label: labels.login || 'Login', icon: 'login', actionType: 'login' },
+  ];
+}
+
+export function syncNavigationLabelsFromItems(
+  items: NavigationItem[],
+  baseLabels: Record<PublicNavigationId, string> = DEFAULT_SITE_APPEARANCE.navigationLabels
+): Record<PublicNavigationId, string> {
+  const next = { ...baseLabels };
+  const byAction: Partial<Record<NavigationActionType, PublicNavigationId>> = {
+    home: 'home',
+    movies: 'movies',
+    series: 'series',
+    'live-tv': 'liveTv',
+    music: 'music',
+    login: 'login',
+  };
+  for (const item of items) {
+    const key = byAction[item.actionType];
+    if (key && item.label.trim()) {
+      next[key] = item.label.trim().slice(0, 24);
+    }
+  }
+  return next;
+}
+
+export function sanitizeNavigationItems(
+  rawItems: unknown,
+  fallbackLabels: Record<PublicNavigationId, string> = DEFAULT_SITE_APPEARANCE.navigationLabels
+): NavigationItem[] {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return buildNavigationItemsFromLabels(fallbackLabels);
+  }
+
+  const sanitized: NavigationItem[] = [];
+  const usedIds = new Set<string>();
+
+  for (let i = 0; i < rawItems.length && sanitized.length < MAX_NAVIGATION_ITEMS; i += 1) {
+    const candidate = rawItems[i];
+    if (!candidate || typeof candidate !== 'object') continue;
+    const item = candidate as Partial<NavigationItem>;
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 24) : '';
+    if (!label) continue;
+
+    const actionType: NavigationActionType = isNavigationActionType(item.actionType)
+      ? item.actionType
+      : 'home';
+    const icon: NavigationIconId = isNavigationIconId(item.icon)
+      ? item.icon
+      : actionType === 'external-url'
+      ? 'external-link'
+      : actionType === 'movies' ||
+        actionType === 'series' ||
+        actionType === 'live-tv' ||
+        actionType === 'music' ||
+        actionType === 'login' ||
+        actionType === 'home'
+      ? actionType
+      : 'compass';
+
+    let id = sanitizeNavigationId(typeof item.id === 'string' ? item.id : label, i);
+    if (usedIds.has(id)) {
+      let suffix = 2;
+      while (usedIds.has(`${id.slice(0, 56)}-${suffix}`)) {
+        suffix += 1;
+      }
+      id = `${id.slice(0, 56)}-${suffix}`;
+    }
+    usedIds.add(id);
+
+    const cleanItem: NavigationItem = {
+      id,
+      label,
+      icon,
+      actionType,
+    };
+
+    if (
+      (actionType === 'genre' ||
+        actionType === 'home' ||
+        actionType === 'movies' ||
+        actionType === 'series' ||
+        actionType === 'live-tv' ||
+        actionType === 'music') &&
+      typeof item.genreFilter === 'string' &&
+      item.genreFilter.trim()
+    ) {
+      cleanItem.genreFilter = item.genreFilter.trim().slice(0, 40);
+    }
+
+    if (actionType === 'external-url') {
+      const safeUrl = sanitizeNavigationHttpsUrl(item.url);
+      if (!safeUrl) continue;
+      cleanItem.url = safeUrl;
+    }
+
+    sanitized.push(cleanItem);
+  }
+
+  return sanitized.length > 0 ? sanitized : buildNavigationItemsFromLabels(fallbackLabels);
+}
+
 export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
   if (!value || typeof value !== 'object') return DEFAULT_SITE_APPEARANCE;
   const input = value as Partial<SiteAppearanceSettings>;
@@ -52,8 +256,14 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
     }
   }
 
+  const navigationItems = sanitizeNavigationItems(input.navigationItems, navigationLabels);
+  const syncedLabels = Array.isArray(input.navigationItems) && input.navigationItems.length > 0
+    ? syncNavigationLabelsFromItems(navigationItems, navigationLabels)
+    : navigationLabels;
+
   return {
-    navigationLabels,
+    navigationLabels: syncedLabels,
+    navigationItems,
     navigationStyle: input.navigationStyle === 'floating' ? 'floating' : 'bar',
     fontStyle:
       input.fontStyle === 'editorial' || input.fontStyle === 'system'

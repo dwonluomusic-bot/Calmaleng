@@ -1640,6 +1640,26 @@ export async function adminUpdateSiteAppearance(
   adminUid: string
 ) {
   const path = 'settings/appearance';
+  if (!Array.isArray(settings.navigationItems) || settings.navigationItems.length === 0) {
+    throw new Error('At least 1 navigation button is required.');
+  }
+  if (settings.navigationItems.length > 12) {
+    throw new Error('You can configure up to 12 bottom navigation buttons.');
+  }
+
+  for (const item of settings.navigationItems) {
+    const trimmedLabel = item.label.trim();
+    if (!trimmedLabel || trimmedLabel.length > 24) {
+      throw new Error('Every navigation button name must be between 1 and 24 characters.');
+    }
+    if (item.actionType === 'external-url') {
+      const trimmedUrl = (item.url || '').trim();
+      if (!trimmedUrl || !trimmedUrl.startsWith('https://')) {
+        throw new Error(`External link for "${trimmedLabel}" must be a valid https:// URL.`);
+      }
+    }
+  }
+
   const safeSettings = sanitizeSiteAppearance(settings);
   for (const [key, label] of Object.entries(safeSettings.navigationLabels)) {
     if (!label || label.length > 24) {
@@ -1647,8 +1667,27 @@ export async function adminUpdateSiteAppearance(
     }
   }
 
+  const serializedItems = safeSettings.navigationItems.map((item) => {
+    const entry: Record<string, string> = {
+      id: item.id,
+      label: item.label,
+      icon: item.icon,
+      actionType: item.actionType,
+    };
+    if (item.genreFilter) {
+      entry.genreFilter = item.genreFilter;
+    }
+    if (item.url) {
+      entry.url = item.url;
+    }
+    return entry;
+  });
+
   const payload = {
-    ...safeSettings,
+    navigationLabels: safeSettings.navigationLabels,
+    navigationItems: serializedItems,
+    navigationStyle: safeSettings.navigationStyle,
+    fontStyle: safeSettings.fontStyle,
     updatedBy: adminUid,
     updatedAt: serverTimestamp(),
   };

@@ -1,53 +1,296 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   DEFAULT_SITE_APPEARANCE,
-  PublicNavigationId,
+  MAX_NAVIGATION_ITEMS,
+  NavigationActionType,
+  NavigationIconId,
+  NavigationItem,
+  PublicNavigationStyle,
+  SITE_FONT_PRESETS,
   SiteAppearanceSettings as AppearanceSettings,
+  SiteFontStyle,
+  sanitizeNavigationHttpsUrl,
+  sanitizeNavigationId,
+  syncNavigationLabelsFromItems,
 } from '../data/siteAppearance';
+import { NAVIGATION_ICON_OPTIONS, NavigationIcon } from './NavigationIcon';
 
 interface SiteAppearanceSettingsProps {
   settings: AppearanceSettings;
+  availableGenres?: string[];
   onSave: (settings: AppearanceSettings) => Promise<void>;
 }
 
-const navigationItems: { id: PublicNavigationId; label: string; hint: string }[] = [
-  { id: 'home', label: 'Home', hint: 'Main catalog page' },
-  { id: 'movies', label: 'Movies', hint: 'Movie filter' },
-  { id: 'series', label: 'Series', hint: 'Series filter' },
-  { id: 'liveTv', label: 'Live TV', hint: 'Live TV filter' },
-  { id: 'music', label: 'Music', hint: 'Music audio filter' },
-  { id: 'login', label: 'Login', hint: 'Login panel' },
+const ACTION_OPTIONS: { value: NavigationActionType; label: string; hint: string }[] = [
+  { value: 'home', label: 'All Catalog', hint: 'Shows all movies & series' },
+  { value: 'movies', label: 'Movies', hint: 'Filters to movies' },
+  { value: 'series', label: 'Series', hint: 'Filters to series' },
+  { value: 'live-tv', label: 'Live TV', hint: 'Opens live TV channels' },
+  { value: 'music', label: 'Music Video', hint: 'Opens music videos & songs' },
+  { value: 'genre', label: 'Genre / Category', hint: 'Filters catalog by a genre' },
+  { value: 'watchlist', label: 'My Saved List', hint: 'Shows user watchlist' },
+  { value: 'login', label: 'Login / Account', hint: 'Opens sign-in modal' },
+  { value: 'subscribe', label: 'Subscribe / Plans', hint: 'Opens pass checkout modal' },
+  { value: 'external-url', label: 'External Link', hint: 'Opens an https:// link' },
 ];
 
-export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSettingsProps) {
-  const [draft, setDraft] = useState(settings);
+const DEFAULT_ICON_FOR_ACTION: Record<NavigationActionType, NavigationIconId> = {
+  home: 'home',
+  movies: 'movies',
+  series: 'series',
+  'live-tv': 'live-tv',
+  music: 'music',
+  genre: 'folder',
+  watchlist: 'bookmark',
+  login: 'login',
+  subscribe: 'star',
+  'external-url': 'external-link',
+};
+
+function describeAction(item: NavigationItem): string {
+  const base = ACTION_OPTIONS.find((opt) => opt.value === item.actionType)?.label || item.actionType;
+  if (item.actionType === 'genre' && item.genreFilter) {
+    return `${base} · ${item.genreFilter}`;
+  }
+  if (
+    (item.actionType === 'home' ||
+      item.actionType === 'movies' ||
+      item.actionType === 'series' ||
+      item.actionType === 'live-tv' ||
+      item.actionType === 'music') &&
+    item.genreFilter
+  ) {
+    return `${base} · ${item.genreFilter}`;
+  }
+  if (item.actionType === 'external-url' && item.url) {
+    return item.url.replace(/^https:\/\//i, '');
+  }
+  return base;
+}
+
+export function SiteAppearanceSettings({
+  settings,
+  availableGenres = [],
+  onSave,
+}: SiteAppearanceSettingsProps) {
+  const [draft, setDraft] = useState<AppearanceSettings>(settings);
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [openIconPickerForId, setOpenIconPickerForId] = useState<string | null>(null);
+  const [editingDetailsId, setEditingDetailsId] = useState<string | null>(null);
+
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const [newIcon, setNewIcon] = useState<NavigationIconId>('flame');
+  const [newActionType, setNewActionType] = useState<NavigationActionType>('genre');
+  const [newGenreFilter, setNewGenreFilter] = useState('');
+  const [newUrl, setNewUrl] = useState('');
 
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
 
+  const items = draft.navigationItems;
+  const canAddMore = items.length < MAX_NAVIGATION_ITEMS;
+
+  const updateItems = (nextItems: NavigationItem[]) => {
+    setNotice(null);
+    setError(null);
+    setDraft((current) => ({
+      ...current,
+      navigationItems: nextItems,
+      navigationLabels: syncNavigationLabelsFromItems(nextItems, current.navigationLabels),
+    }));
+  };
+
+  const handleRenameItem = (id: string, value: string) => {
+    updateItems(items.map((item) => (item.id === id ? { ...item, label: value } : item)));
+  };
+
+  const handleChangeIcon = (id: string, icon: NavigationIconId) => {
+    updateItems(items.map((item) => (item.id === id ? { ...item, icon } : item)));
+    setOpenIconPickerForId(null);
+  };
+
+  const handleChangeItemAction = (id: string, actionType: NavigationActionType) => {
+    updateItems(
+      items.map((item) => {
+        if (item.id !== id) return item;
+        const next: NavigationItem = {
+          ...item,
+          actionType,
+        };
+        if (actionType !== 'external-url') {
+          delete next.url;
+        }
+        if (
+          actionType !== 'genre' &&
+          actionType !== 'home' &&
+          actionType !== 'movies' &&
+          actionType !== 'series' &&
+          actionType !== 'live-tv' &&
+          actionType !== 'music'
+        ) {
+          delete next.genreFilter;
+        }
+        return next;
+      })
+    );
+  };
+
+  const handleChangeItemGenre = (id: string, genreFilter: string) => {
+    updateItems(
+      items.map((item) =>
+        item.id === id
+          ? { ...item, genreFilter: genreFilter.slice(0, 40) }
+          : item
+      )
+    );
+  };
+
+  const handleChangeItemUrl = (id: string, url: string) => {
+    updateItems(
+      items.map((item) =>
+        item.id === id
+          ? { ...item, url: url.slice(0, 500) }
+          : item
+      )
+    );
+  };
+
+  const handleMoveItem = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= items.length) return;
+    const next = [...items];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    updateItems(next);
+  };
+
+  const handleDeleteItem = (id: string) => {
+    if (items.length <= 1) {
+      setError('Keep at least 1 button in the bottom navigation bar.');
+      return;
+    }
+    updateItems(items.filter((item) => item.id !== id));
+    if (openIconPickerForId === id) setOpenIconPickerForId(null);
+    if (editingDetailsId === id) setEditingDetailsId(null);
+  };
+
+  const handleAddButton = () => {
+    setError(null);
+    setNotice(null);
+    if (!canAddMore) {
+      setError(`Maximum of ${MAX_NAVIGATION_ITEMS} bottom navigation buttons reached.`);
+      return;
+    }
+    const trimmedLabel = newLabel.trim().slice(0, 24);
+    if (!trimmedLabel) {
+      setError('Enter a name for the new navigation button.');
+      return;
+    }
+
+    if (newActionType === 'genre' && !newGenreFilter.trim()) {
+      setError('Enter or select a genre name for this navigation button.');
+      return;
+    }
+
+    let safeUrl: string | undefined;
+    if (newActionType === 'external-url') {
+      const validated = sanitizeNavigationHttpsUrl(newUrl);
+      if (!validated) {
+        setError('External links must be valid https:// URLs.');
+        return;
+      }
+      safeUrl = validated;
+    }
+
+    const baseId = sanitizeNavigationId(trimmedLabel, items.length);
+    const usedIds = new Set(items.map((item) => item.id));
+    let uniqueId = baseId;
+    let suffix = 2;
+    while (usedIds.has(uniqueId)) {
+      uniqueId = `${baseId.slice(0, 56)}-${suffix}`;
+      suffix += 1;
+    }
+
+    const createdItem: NavigationItem = {
+      id: uniqueId,
+      label: trimmedLabel,
+      icon: newIcon,
+      actionType: newActionType,
+      ...(newGenreFilter.trim() &&
+      (newActionType === 'genre' ||
+        newActionType === 'home' ||
+        newActionType === 'movies' ||
+        newActionType === 'series' ||
+        newActionType === 'live-tv' ||
+        newActionType === 'music')
+        ? { genreFilter: newGenreFilter.trim().slice(0, 40) }
+        : {}),
+      ...(safeUrl ? { url: safeUrl } : {}),
+    };
+
+    updateItems([...items, createdItem]);
+    setNewLabel('');
+    setNewGenreFilter('');
+    setNewUrl('');
+    setNewIcon('flame');
+    setNewActionType('genre');
+    setIsAddOpen(false);
+  };
+
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setNotice(null);
     setError(null);
+
+    if (items.length === 0) {
+      setError('Add at least 1 navigation button before saving.');
+      return;
+    }
+
+    const cleanedItems: NavigationItem[] = [];
+    for (const item of items) {
+      const label = item.label.trim().slice(0, 24);
+      if (!label) {
+        setError('Every navigation button must have a name.');
+        return;
+      }
+      if (item.actionType === 'genre' && !(item.genreFilter || '').trim()) {
+        setError(`Enter a genre filter for "${label}" or change its destination.`);
+        return;
+      }
+      let url: string | undefined;
+      if (item.actionType === 'external-url') {
+        const validated = sanitizeNavigationHttpsUrl(item.url);
+        if (!validated) {
+          setError(`"${label}" needs a valid https:// link.`);
+          return;
+        }
+        url = validated;
+      }
+      cleanedItems.push({
+        id: item.id,
+        label,
+        icon: item.icon,
+        actionType: item.actionType,
+        ...(item.genreFilter?.trim() ? { genreFilter: item.genreFilter.trim().slice(0, 40) } : {}),
+        ...(url ? { url } : {}),
+      });
+    }
+
     setIsSaving(true);
     try {
       await onSave({
         ...draft,
-        navigationLabels: {
-          home: draft.navigationLabels.home.trim(),
-          movies: draft.navigationLabels.movies.trim(),
-          series: draft.navigationLabels.series.trim(),
-          liveTv: draft.navigationLabels.liveTv.trim(),
-          music: draft.navigationLabels.music.trim(),
-          login: draft.navigationLabels.login.trim(),
-        },
+        navigationItems: cleanedItems,
+        navigationLabels: syncNavigationLabelsFromItems(cleanedItems, draft.navigationLabels),
       });
-      setNotice('Navigation settings saved for everyone.');
+      setNotice('Bottom navigation saved for all visitors.');
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save navigation settings.');
     } finally {
@@ -57,50 +300,482 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
 
   const resetDraft = () => {
     setDraft(DEFAULT_SITE_APPEARANCE);
+    setOpenIconPickerForId(null);
+    setEditingDetailsId(null);
+    setIsAddOpen(false);
     setNotice(null);
     setError(null);
   };
 
   return (
-    <form onSubmit={handleSave} className="max-w-3xl space-y-5">
-      <div>
-        <h2 className="text-base font-semibold text-white">Site navigation</h2>
-        <p className="mt-1 text-sm leading-relaxed text-[#8e98ad]">
-          Changes apply to the public catalog for every visitor and are saved to the shared site settings.
-        </p>
+    <form onSubmit={handleSave} className="max-w-4xl space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-white">Bottom navigation bar</h2>
+          <p className="mt-1 text-sm leading-relaxed text-[#8e98ad]">
+            Add, rename, choose icons, reorder, or remove buttons shown in the public bottom bar.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setNotice(null);
+            setIsAddOpen((open) => !open);
+          }}
+          disabled={!canAddMore && !isAddOpen}
+          className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity"
+        >
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          <span>{isAddOpen ? 'Close new button' : `Add navigation (${items.length}/${MAX_NAVIGATION_ITEMS})`}</span>
+        </button>
       </div>
 
-      {notice && <p role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-sm text-[#fca5a5]">{notice}</p>}
-      {error && <p role="alert" className="rounded-xl border border-[#6b2d39] bg-[#2a151b] p-3.5 text-sm text-[#fda4af]">{error}</p>}
+      {notice && (
+        <p role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-sm text-[#a7f3d0]">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="rounded-xl border border-[#6b2d39] bg-[#2a151b] p-3.5 text-sm text-[#fda4af]">
+          {error}
+        </p>
+      )}
 
-      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5">
-        <div className="mb-4">
-          <h3 className="text-sm font-semibold text-white">Navigation labels</h3>
-          <p className="mt-1 text-sm text-[#7c869a]">Rename each destination shown in the public bottom navigation.</p>
+      {/* Live Preview */}
+      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-white">Live bottom bar preview</h3>
+            <p className="text-xs text-[#7c869a]">
+              {items.length <= 6
+                ? `${items.length} evenly spaced buttons`
+                : `${items.length} buttons · horizontal swipe strip on mobile`}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg bg-[#0f1622] p-1 border border-[#222d42]">
+            {(['bar', 'floating'] as PublicNavigationStyle[]).map((styleOption) => (
+              <button
+                key={styleOption}
+                type="button"
+                onClick={() => {
+                  setNotice(null);
+                  setDraft((curr) => ({ ...curr, navigationStyle: styleOption }));
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md capitalize transition-colors ${
+                  draft.navigationStyle === styleOption
+                    ? 'bg-[#1f293b] text-white'
+                    : 'text-[#8e98ad] hover:text-white'
+                }`}
+              >
+                {styleOption}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {navigationItems.map((item) => (
-            <label key={item.id} className="flex flex-col gap-1.5 text-sm font-medium text-[#b7c0d1]">
-              <span>{item.label} <span className="font-normal text-[#6d778a]">· {item.hint}</span></span>
+
+        <div className="rounded-xl border border-[#222d42] bg-[#070b09] p-3">
+          <div
+            className={`mx-auto ${
+              draft.navigationStyle === 'floating'
+                ? 'max-w-xl rounded-full border border-white/10 bg-[#0c1210] px-2 py-1 shadow-xl'
+                : 'w-full max-w-3xl border-t border-white/10 pt-1'
+            }`}
+          >
+            <div
+              className={
+                items.length <= 6
+                  ? 'grid gap-1'
+                  : 'flex items-center gap-1 overflow-x-auto'
+              }
+              style={
+                items.length <= 6
+                  ? { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }
+                  : undefined
+              }
+            >
+              {items.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1 text-center ${
+                    items.length > 6 ? 'min-w-[74px] shrink-0' : 'min-w-0'
+                  } ${
+                    idx === 0
+                      ? draft.navigationStyle === 'floating'
+                        ? 'bg-[#381519] text-[#ef4444]'
+                        : 'text-[#ef4444]'
+                      : 'text-[#7c869a]'
+                  }`}
+                >
+                  <NavigationIcon icon={item.icon} className="w-4 h-4 shrink-0" />
+                  <span className="w-full truncate text-[11px] font-medium leading-none">
+                    {item.label.trim() || 'Untitled'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Add Navigation Button Drawer */}
+      {isAddOpen && (
+        <section className="rounded-xl border border-[#fb954d]/40 bg-[#131a26] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">Add navigation button</h3>
+              <p className="text-xs text-[#7c869a]">Create a new bottom bar shortcut for your visitors.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsAddOpen(false)}
+              aria-label="Close add navigation form"
+              className="h-8 w-8 rounded-full bg-[#1a2232] text-[#9aa5ba] hover:text-white flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+              <span>Button name</span>
               <input
                 type="text"
-                required
                 maxLength={24}
-                value={draft.navigationLabels[item.id]}
-                onChange={(event) => {
-                  setNotice(null);
-                  setDraft((current) => ({
-                    ...current,
-                    navigationLabels: {
-                      ...current.navigationLabels,
-                      [item.id]: event.target.value,
-                    },
-                  }));
-                }}
-                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none transition-colors focus:border-[#fb954d]"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value)}
+                placeholder="e.g. Uganda, Trending, Saved"
+                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
               />
             </label>
-          ))}
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+              <span>Destination when tapped</span>
+              <select
+                value={newActionType}
+                onChange={(e) => {
+                  const nextAction = e.target.value as NavigationActionType;
+                  setNewActionType(nextAction);
+                  setNewIcon(DEFAULT_ICON_FOR_ACTION[nextAction]);
+                }}
+                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+              >
+                {ACTION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label} — {opt.hint}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {(newActionType === 'genre' ||
+            newActionType === 'home' ||
+            newActionType === 'movies' ||
+            newActionType === 'series' ||
+            newActionType === 'live-tv' ||
+            newActionType === 'music') && (
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+              <span>
+                {newActionType === 'genre'
+                  ? 'Genre or category filter'
+                  : 'Optional genre filter (leave blank for all)'}
+              </span>
+              <input
+                type="text"
+                maxLength={40}
+                list="admin-nav-genre-options"
+                value={newGenreFilter}
+                onChange={(e) => setNewGenreFilter(e.target.value)}
+                placeholder="e.g. Action, Nigeria, Uganda, Comedy"
+                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+              />
+            </label>
+          )}
+
+          {newActionType === 'external-url' && (
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+              <span>External HTTPS URL</span>
+              <input
+                type="url"
+                maxLength={500}
+                value={newUrl}
+                onChange={(e) => setNewUrl(e.target.value)}
+                placeholder="https://example.com"
+                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+              />
+            </label>
+          )}
+
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-[#b7c0d1]">Choose icon</span>
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+              {NAVIGATION_ICON_OPTIONS.map((opt) => {
+                const selected = newIcon === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setNewIcon(opt.id)}
+                    className={`h-11 px-2 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
+                      selected
+                        ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
+                        : 'border-[#243047] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                    }`}
+                  >
+                    <NavigationIcon icon={opt.id} className="w-4 h-4" />
+                    <span className="truncate w-full text-center">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setIsAddOpen(false)}
+              className="h-9 px-4 rounded-full border border-[#2a364d] bg-[#182131] text-xs font-medium text-[#b7c0d1] hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleAddButton}
+              className="h-9 px-4 rounded-full bg-[#ef4444] text-xs font-semibold text-white hover:opacity-90 inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Add button</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      <datalist id="admin-nav-genre-options">
+        {availableGenres.map((genre) => (
+          <option key={genre} value={genre} />
+        ))}
+      </datalist>
+
+      {/* Ordered Navigation Buttons */}
+      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-white">Navigation buttons ({items.length})</h3>
+            <p className="mt-0.5 text-xs text-[#7c869a]">
+              Rename any label, pick an icon, reorder left-to-right, or delete buttons.
+            </p>
+          </div>
+        </div>
+
+        <div className="divide-y divide-[#1f293b]">
+          {items.map((item, index) => {
+            const isIconOpen = openIconPickerForId === item.id;
+            const isDetailsOpen = editingDetailsId === item.id;
+            return (
+              <div key={item.id} className="py-3 first:pt-1 last:pb-1 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="w-5 text-xs font-mono tabular-nums text-[#6d778a] text-center shrink-0">
+                    {index + 1}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenIconPickerForId((curr) => (curr === item.id ? null : item.id))
+                    }
+                    title="Change icon"
+                    aria-label={`Change icon for ${item.label || 'button'}`}
+                    aria-expanded={isIconOpen}
+                    className={`h-10 w-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                      isIconOpen
+                        ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
+                        : 'border-[#2a364d] bg-[#0f1622] text-white hover:border-[#4b5c7d]'
+                    }`}
+                  >
+                    <NavigationIcon icon={item.icon} className="w-4 h-4" />
+                  </button>
+
+                  <div className="flex-1 min-w-[150px]">
+                    <input
+                      type="text"
+                      required
+                      maxLength={24}
+                      aria-label={`Button name ${index + 1}`}
+                      value={item.label}
+                      onChange={(e) => handleRenameItem(item.id, e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none transition-colors focus:border-[#fb954d]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingDetailsId((curr) => (curr === item.id ? null : item.id))
+                    }
+                    className={`h-10 px-3 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      isDetailsOpen
+                        ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
+                        : 'border-[#2a364d] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                    }`}
+                  >
+                    {describeAction(item)}
+                  </button>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleMoveItem(index, -1)}
+                      disabled={index === 0}
+                      aria-label={`Move ${item.label || 'button'} left`}
+                      title="Move earlier"
+                      className="h-10 w-9 rounded-lg border border-[#2a364d] bg-[#0f1622] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMoveItem(index, 1)}
+                      disabled={index === items.length - 1}
+                      aria-label={`Move ${item.label || 'button'} right`}
+                      title="Move later"
+                      className="h-10 w-9 rounded-lg border border-[#2a364d] bg-[#0f1622] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteItem(item.id)}
+                      disabled={items.length <= 1}
+                      aria-label={`Delete ${item.label || 'button'}`}
+                      title={items.length <= 1 ? 'At least 1 button is required' : 'Delete button'}
+                      className="h-10 w-9 rounded-lg border border-[#4a232b] bg-[#25171c] text-[#fca5a5] hover:bg-[#3a1f26] disabled:opacity-35 flex items-center justify-center"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {isIconOpen && (
+                  <div className="pl-7 pt-1">
+                    <div className="rounded-lg border border-[#243047] bg-[#0f1622] p-2.5">
+                      <p className="mb-2 text-[11px] font-medium text-[#8e98ad]">
+                        Pick an icon for {item.label || 'this button'}
+                      </p>
+                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+                        {NAVIGATION_ICON_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleChangeIcon(item.id, opt.id)}
+                            className={`h-10 px-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
+                              item.icon === opt.id
+                                ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
+                                : 'border-[#1f293b] bg-[#131a26] text-[#9aa5ba] hover:text-white'
+                            }`}
+                          >
+                            <NavigationIcon icon={opt.id} className="w-4 h-4" />
+                            <span className="truncate w-full text-center">{opt.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {isDetailsOpen && (
+                  <div className="pl-7 pt-1">
+                    <div className="rounded-lg border border-[#243047] bg-[#0f1622] p-3 grid gap-3 sm:grid-cols-2">
+                      <label className="flex flex-col gap-1 text-xs font-medium text-[#b7c0d1]">
+                        <span>Destination</span>
+                        <select
+                          value={item.actionType}
+                          onChange={(e) =>
+                            handleChangeItemAction(item.id, e.target.value as NavigationActionType)
+                          }
+                          className="h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-2.5 text-xs text-white outline-none focus:border-[#fb954d]"
+                        >
+                          {ACTION_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      {(item.actionType === 'genre' ||
+                        item.actionType === 'home' ||
+                        item.actionType === 'movies' ||
+                        item.actionType === 'series' ||
+                        item.actionType === 'live-tv' ||
+                        item.actionType === 'music') && (
+                        <label className="flex flex-col gap-1 text-xs font-medium text-[#b7c0d1]">
+                          <span>
+                            {item.actionType === 'genre' ? 'Genre filter' : 'Optional genre filter'}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={40}
+                            list="admin-nav-genre-options"
+                            value={item.genreFilter || ''}
+                            onChange={(e) => handleChangeItemGenre(item.id, e.target.value)}
+                            placeholder="All genres"
+                            className="h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                          />
+                        </label>
+                      )}
+
+                      {item.actionType === 'external-url' && (
+                        <label className="flex flex-col gap-1 text-xs font-medium text-[#b7c0d1]">
+                          <span>HTTPS URL</span>
+                          <input
+                            type="url"
+                            maxLength={500}
+                            value={item.url || ''}
+                            onChange={(e) => handleChangeItemUrl(item.id, e.target.value)}
+                            placeholder="https://example.com"
+                            className="h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Typography Preset */}
+      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5">
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-white">Typography preset</h3>
+          <p className="mt-0.5 text-xs text-[#7c869a]">Choose the display and body font pairing used across the app.</p>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          {(Object.keys(SITE_FONT_PRESETS) as SiteFontStyle[]).map((fontKey) => {
+            const preset = SITE_FONT_PRESETS[fontKey];
+            const active = draft.fontStyle === fontKey;
+            return (
+              <button
+                key={fontKey}
+                type="button"
+                onClick={() => {
+                  setNotice(null);
+                  setDraft((curr) => ({ ...curr, fontStyle: fontKey }));
+                }}
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  active
+                    ? 'border-[#fb954d] bg-[#241b15] text-white'
+                    : 'border-[#243047] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                }`}
+              >
+                <p className="text-sm font-semibold text-white">{preset.label}</p>
+                <p className="mt-0.5 text-[11px] text-[#7c869a] truncate">{preset.display}</p>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -108,17 +783,18 @@ export function SiteAppearanceSettings({ settings, onSave }: SiteAppearanceSetti
         <button
           type="button"
           onClick={resetDraft}
-          className="h-10 rounded-full border border-[#2a364d] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40]"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#2a364d] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40] hover:text-white"
         >
-          Reset defaults
+          <RotateCcw className="size-4" aria-hidden="true" />
+          <span>Reset defaults</span>
         </button>
         <button
           type="submit"
           disabled={isSaving}
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#ef4444] px-5 text-sm font-semibold text-[#06120d] transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#ef4444] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
         >
           <Check className="size-4" aria-hidden="true" />
-          <span>{isSaving ? 'Saving…' : 'Save appearance'}</span>
+          <span>{isSaving ? 'Saving…' : 'Save navigation'}</span>
         </button>
       </div>
     </form>

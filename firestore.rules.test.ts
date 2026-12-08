@@ -116,4 +116,18 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     expected: 'PERMISSION_DENIED',
     payload: { plans: [{ id: 'free-all', label: 'Free', priceUgx: 1, subtitle: 'Hack', accessType: 'all-movies' }] },
   },
+  {
+    name: 'Non-Admin Navigation Tampering',
+    collection: 'settings',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { navigationItems: [{ id: 'evil', label: 'Evil', icon: 'globe', actionType: 'external-url', url: 'https://example.com' }] },
+  },
+  {
+    name: 'Insecure Navigation External URL',
+    collection: 'settings',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { navigationItems: [{ id: 'bad-link', label: 'Bad', icon: 'globe', actionType: 'external-url', url: 'javascript:alert(1)' }] },
+  },
 ];

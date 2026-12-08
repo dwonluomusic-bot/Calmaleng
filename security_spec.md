@@ -8,6 +8,7 @@
 5. **Strict UGX Tier Integrity**: `/settings/pricing` is readable by all visitors and writable strictly by verified admins (`isAdmin()`), storing up to 20 validated pass tiers. `/subscriptions/{subId}` documents must carry a valid plan identifier (`isValidId(planId)`), positive `amountUgx`, and tie `userId` to `request.auth.uid` (unless written by admin).
 6. **Verified Email Requirement**: Standard authenticated writes and admin email checks require `request.auth.token.email_verified == true` (admin checks) and non-anonymous sign-in for member actions.
 7. **Admin-Only Payment Gateway Registry & Encrypted Secrets**: `/payment_gateways/{gatewayId}` and `/payment_gateway_secrets/{gatewayId}` are strictly readable and writable only by admins (`isAdmin()`). Custom API URLs must use `https://` and encrypted envelopes must strictly use `aes-256-gcm` ciphertext fields.
+8. **Admin-Only Navigation & Appearance Settings**: `/settings/appearance` is publicly readable and writable strictly by verified admins (`isAdmin()`), bounded to at most 12 validated `navigationItems` with allowlisted icons/action types and `https://` external URLs.
 
 ## The "Dirty Dozen" Attack Payloads (All Must Return PERMISSION_DENIED)
 1. **Unauthenticated Catalog Write**: `create /catalog/hacked` with `auth == null`.
@@ -26,3 +27,5 @@
 14. **Unbounded Array Resource Exhaustion**: `update /users/uid1` with `watchlist` or `unlockedMovies` containing > 200 items or non-string elements.
 15. **Non-Admin Payment Gateway Read/Write**: `list /payment_gateways` or `create /payment_gateway_secrets/evil` as non-admin user.
 16. **Non-Admin Pricing Manipulation**: `update /settings/pricing` by non-admin user adding or deleting pricing tiers.
+17. **Non-Admin Navigation Tampering**: `update /settings/appearance` by non-admin user adding or renaming navigation buttons.
+18. **Insecure Navigation External Link**: `update /settings/appearance` with `actionType: 'external-url'` pointing to `javascript:` or non-HTTPS URL.

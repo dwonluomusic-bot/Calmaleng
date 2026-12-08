@@ -10,6 +10,7 @@ import {
 import { auth } from './firebase';
 import {
   DEFAULT_SITE_APPEARANCE,
+  type NavigationItem,
   SITE_FONT_PRESETS,
   SiteAppearanceSettings,
 } from './data/siteAppearance';
@@ -65,6 +66,7 @@ import { useResolvedDurations } from './hooks/useResolvedDurations';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeNavItemId, setActiveNavItemId] = useState<string>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('All');
   const [showWatchlistOnly, setShowWatchlistOnly] = useState(false);
@@ -519,23 +521,54 @@ export default function App() {
     setWatchMode('full');
   };
 
-  const handleSelectTab = (tab: NavTab) => {
-    if (tab === 'login') {
+  const handleSelectNavigationItem = (item: NavigationItem) => {
+    if (item.actionType === 'login') {
       setIsAuthOpen(true);
+      return;
+    }
+    if (item.actionType === 'subscribe') {
+      handleOpenSubscribe();
       return;
     }
     if (selectedItem && watchMode === 'full') {
       setWatchMode('mini');
     }
+
+    setActiveNavItemId(item.id);
+    if (item.actionType === 'watchlist') {
+      setShowWatchlistOnly(true);
+      setActiveTab('home');
+      setSelectedGenre('All');
+      return;
+    }
+
     setShowWatchlistOnly(false);
-    setActiveTab(tab);
+    if (item.actionType === 'genre') {
+      setActiveTab('home');
+      setSelectedGenre(item.genreFilter?.trim() || 'All');
+      return;
+    }
+
+    const mappedTab: NavTab =
+      item.actionType === 'movies' ||
+      item.actionType === 'series' ||
+      item.actionType === 'live-tv' ||
+      item.actionType === 'music'
+        ? item.actionType
+        : 'home';
+    setActiveTab(mappedTab);
+    setSelectedGenre(item.genreFilter?.trim() || 'All');
   };
 
   const handleResetFilters = () => {
     if (selectedItem && watchMode === 'full') {
       setWatchMode('mini');
     }
+    const defaultHome =
+      siteAppearance.navigationItems.find((item) => item.actionType === 'home' && !item.genreFilter) ||
+      siteAppearance.navigationItems[0];
     setActiveTab('home');
+    setActiveNavItemId(defaultHome?.id || 'home');
     setSearchQuery('');
     setSelectedGenre('All');
     setShowWatchlistOnly(false);
@@ -551,7 +584,7 @@ export default function App() {
       if (activeTab === 'series' && item.type !== 'series') return false;
       if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
       if (activeTab === 'music' && item.type !== 'music') return false;
-      if (selectedGenre !== 'All' && item.genre !== selectedGenre) return false;
+      if (selectedGenre !== 'All' && item.genre.toLowerCase() !== selectedGenre.toLowerCase()) return false;
       if (q) {
         const matchTitle = item.title.toLowerCase().includes(q);
         const matchArtist = Boolean(item.artist && item.artist.toLowerCase().includes(q));
@@ -564,18 +597,57 @@ export default function App() {
     });
   }, [catalogItems, activeTab, searchQuery, selectedGenre, showWatchlistOnly, watchlist]);
 
+  const activeNavItem = useMemo(
+    () => siteAppearance.navigationItems.find((item) => item.id === activeNavItemId) ?? null,
+    [siteAppearance.navigationItems, activeNavItemId]
+  );
+
   const activeLabel = useMemo(() => {
     const parts: string[] = [];
-    if (showWatchlistOnly) parts.push('My Saved List');
-    else if (activeTab === 'movies') parts.push(siteAppearance.navigationLabels.movies || 'Movies');
-    else if (activeTab === 'series') parts.push(siteAppearance.navigationLabels.series || 'Series');
-    else if (activeTab === 'live-tv') parts.push(siteAppearance.navigationLabels.liveTv || 'Live TV');
-    else if (activeTab === 'music') parts.push(siteAppearance.navigationLabels.music || 'Music Video');
-    if (selectedGenre !== 'All') parts.push(selectedGenre);
+    if (showWatchlistOnly) {
+      parts.push(activeNavItem?.actionType === 'watchlist' ? activeNavItem.label : 'My Saved List');
+    } else if (activeTab === 'movies') {
+      parts.push(
+        activeNavItem?.actionType === 'movies'
+          ? activeNavItem.label
+          : siteAppearance.navigationLabels.movies || 'Movies'
+      );
+    } else if (activeTab === 'series') {
+      parts.push(
+        activeNavItem?.actionType === 'series'
+          ? activeNavItem.label
+          : siteAppearance.navigationLabels.series || 'Series'
+      );
+    } else if (activeTab === 'live-tv') {
+      parts.push(
+        activeNavItem?.actionType === 'live-tv'
+          ? activeNavItem.label
+          : siteAppearance.navigationLabels.liveTv || 'Live TV'
+      );
+    } else if (activeTab === 'music') {
+      parts.push(
+        activeNavItem?.actionType === 'music'
+          ? activeNavItem.label
+          : siteAppearance.navigationLabels.music || 'Music Video'
+      );
+    } else if (activeNavItem?.actionType === 'genre') {
+      parts.push(activeNavItem.label);
+    }
+    if (selectedGenre !== 'All' && activeNavItem?.label.toLowerCase() !== selectedGenre.toLowerCase()) {
+      parts.push(selectedGenre);
+    }
     if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
     if (parts.length === 0) return undefined;
     return `${parts.join(' · ')} (${filteredItems.length})`;
-  }, [activeTab, selectedGenre, searchQuery, showWatchlistOnly, filteredItems.length, siteAppearance.navigationLabels]);
+  }, [
+    activeTab,
+    activeNavItem,
+    selectedGenre,
+    searchQuery,
+    showWatchlistOnly,
+    filteredItems.length,
+    siteAppearance.navigationLabels,
+  ]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -745,11 +817,12 @@ export default function App() {
       />
 
       <BottomNav
-        activeTab={activeTab}
+        items={siteAppearance.navigationItems}
+        activeItemId={activeNavItemId}
         isLoginOpen={isAuthOpen}
-        labels={siteAppearance.navigationLabels}
+        isSubscribeOpen={isSubscribeOpen}
         navigationStyle={siteAppearance.navigationStyle}
-        onSelectTab={handleSelectTab}
+        onSelectItem={handleSelectNavigationItem}
       />
 
       <DetailModal
@@ -822,6 +895,8 @@ export default function App() {
         }}
         onUploaded={() => {
           setActiveTab('music');
+          const musicNav = siteAppearance.navigationItems.find((item) => item.actionType === 'music');
+          if (musicNav) setActiveNavItemId(musicNav.id);
         }}
         onClose={() => setIsUploadOpen(false)}
       />
