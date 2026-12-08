@@ -60,7 +60,7 @@ export function Header({
           type="button"
           onClick={onLogoClick}
           className="group order-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ef4444] sm:col-start-1 sm:justify-self-start"
-          aria-label="WANLUOMOVIES home"
+          aria-label="Wanluomovies.site home"
         >
           <img
             src={BRAND_LOGO_SOURCE}
@@ -68,7 +68,7 @@ export function Header({
               event.currentTarget.onerror = null;
               event.currentTarget.src = BRAND_LOGO_FALLBACK;
             }}
-            alt="WANLUOMOVIES logo"
+            alt="Wanluomovies.site logo"
             decoding="async"
             className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain mix-blend-screen bg-transparent animate-header-logo-wobble"
           />

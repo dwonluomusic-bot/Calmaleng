@@ -760,7 +760,7 @@ export default function App() {
           <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#fb954d] border-t-transparent" />
           <h1 className="font-display text-lg font-bold text-white">Confirming your payment</h1>
           <p className="text-xs text-[#9aa5ba]">
-            Pesapal returned your transaction. Your WANLUOMOVIES pass will unlock automatically in a moment.
+            Pesapal returned your transaction. Your Wanluomovies.site pass will unlock automatically in a moment.
           </p>
         </div>
       </div>

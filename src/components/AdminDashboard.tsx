@@ -1151,13 +1151,13 @@ export function AdminDashboard({
                 event.currentTarget.onerror = null;
                 event.currentTarget.src = BRAND_LOGO_FALLBACK;
               }}
-              alt="Wanluo Movies logo"
+              alt="Wanluomovies.site logo"
               decoding="async"
               className="h-12 w-12 shrink-0 object-contain mix-blend-screen bg-transparent"
             />
             <div className="min-w-0">
-              <p className="font-display text-base font-black uppercase tracking-tight truncate">
-                WANLUOMOVIES
+              <p className="font-display text-base font-black tracking-tight truncate">
+                Wanluomovies.site
               </p>
               <p className="text-[11px] text-[#8b93f8] font-medium">Admin Console</p>
             </div>
@@ -1207,7 +1207,7 @@ export function AdminDashboard({
         {/* Top Bar */}
         <header className="h-[56px] shrink-0 bg-[#111824] border-b border-[#1e2738] px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 min-w-0 text-sm">
-            <span className="text-[#6d778a] hidden sm:inline">WANLUOMOVIES</span>
+            <span className="text-[#6d778a] hidden sm:inline">Wanluomovies.site</span>
             <span className="text-[#3a465e] hidden sm:inline">/</span>
             <span className="font-semibold text-white truncate capitalize">
               Admin Console · {section}
@@ -1266,8 +1266,8 @@ export function AdminDashboard({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           <div className="flex flex-col gap-1 border-b border-[#1e2738] pb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#fb954d]">
-                WANLUOMOVIES · ADMIN
+              <p className="text-[11px] font-semibold tracking-[0.08em] text-[#fb954d]">
+                Wanluomovies.site · Admin
               </p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight text-white capitalize sm:text-3xl">
                 {section}
