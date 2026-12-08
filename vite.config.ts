@@ -18,7 +18,6 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'images/wanluo-movies-logo.png',
-          'assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png',
         ],
         manifest: {
           id: '/',

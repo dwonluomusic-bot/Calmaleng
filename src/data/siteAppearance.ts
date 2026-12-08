@@ -18,6 +18,7 @@ export const NAVIGATION_ICON_IDS = [
   'globe',
   'clapperboard',
   'folder',
+  'cartoon',
   'external-link',
 ] as const;
 
@@ -58,8 +59,9 @@ export const MAX_NAVIGATION_ITEMS = 12;
 
 export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
-  { id: 'movies', label: 'Movies', icon: 'movies', actionType: 'movies' },
-  { id: 'series', label: 'Series', icon: 'series', actionType: 'series' },
+  { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
+  { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
+  { id: 'cartoons', label: 'Cartoons', icon: 'cartoon', actionType: 'genre', genreFilter: 'Cartoons' },
   { id: 'live-tv', label: 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
   { id: 'music', label: 'Music Video', icon: 'music', actionType: 'music' },
   { id: 'login', label: 'Login', icon: 'login', actionType: 'login' },
@@ -68,8 +70,8 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
 export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
   navigationLabels: {
     home: 'Home',
-    movies: 'Movies',
-    series: 'Series',
+    movies: 'Nigerian',
+    series: 'Action',
     liveTv: 'Live TV',
     music: 'Music Video',
     login: 'Login',
@@ -135,10 +137,13 @@ export function isNavigationActionType(value: unknown): value is NavigationActio
 export function buildNavigationItemsFromLabels(
   labels: Record<PublicNavigationId, string>
 ): NavigationItem[] {
+  const moviesLabel = !labels.movies || labels.movies === 'Movies' ? 'Nigerian' : labels.movies;
+  const seriesLabel = !labels.series || labels.series === 'Series' ? 'Action' : labels.series;
   return [
     { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
-    { id: 'movies', label: labels.movies || 'Movies', icon: 'movies', actionType: 'movies' },
-    { id: 'series', label: labels.series || 'Series', icon: 'series', actionType: 'series' },
+    { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
+    { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
+    { id: 'cartoons', label: 'Cartoons', icon: 'cartoon', actionType: 'genre', genreFilter: 'Cartoons' },
     { id: 'live-tv', label: labels.liveTv || 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
     { id: 'music', label: labels.music || 'Music Video', icon: 'music', actionType: 'music' },
     { id: 'login', label: labels.login || 'Login', icon: 'login', actionType: 'login' },
@@ -256,10 +261,44 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
     }
   }
 
-  const navigationItems = sanitizeNavigationItems(input.navigationItems, navigationLabels);
+  let navigationItems = sanitizeNavigationItems(input.navigationItems, navigationLabels);
+
+  const isLegacySixDefaults =
+    navigationItems.length === 6 &&
+    navigationItems[0]?.id === 'home' &&
+    navigationItems[1]?.id === 'movies' &&
+    navigationItems[1]?.label === 'Movies' &&
+    navigationItems[2]?.id === 'series' &&
+    navigationItems[2]?.label === 'Series' &&
+    navigationItems[3]?.id === 'live-tv' &&
+    navigationItems[4]?.id === 'music' &&
+    navigationItems[5]?.id === 'login';
+
+  if (isLegacySixDefaults) {
+    navigationItems = [
+      navigationItems[0],
+      { ...navigationItems[1], label: 'Nigerian' },
+      { ...navigationItems[2], label: 'Action' },
+      {
+        id: 'cartoons',
+        label: 'Cartoons',
+        icon: 'cartoon',
+        actionType: 'genre',
+        genreFilter: 'Cartoons',
+      },
+      navigationItems[3],
+      navigationItems[4],
+      navigationItems[5],
+    ];
+  }
+
   const syncedLabels = Array.isArray(input.navigationItems) && input.navigationItems.length > 0
     ? syncNavigationLabelsFromItems(navigationItems, navigationLabels)
-    : navigationLabels;
+    : syncNavigationLabelsFromItems(navigationItems, {
+        ...navigationLabels,
+        movies: navigationItems.find((i) => i.actionType === 'movies')?.label || 'Nigerian',
+        series: navigationItems.find((i) => i.actionType === 'series')?.label || 'Action',
+      });
 
   return {
     navigationLabels: syncedLabels,

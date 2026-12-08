@@ -58,19 +58,6 @@
   border-radius: 9999px;
 }
 
-@keyframes splash-ad-progress {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-.animate-splash-ad-progress {
-  animation: splash-ad-progress 4s linear forwards;
-}
-
 @keyframes header-logo-wobble {
   0%,
   8%,
@@ -101,41 +88,35 @@
   animation: header-logo-wobble 5s ease-in-out infinite;
 }
 
-.animate-header-logo-wobble-paused,
 .group:hover .animate-header-logo-wobble,
 .group:focus-visible .animate-header-logo-wobble {
   animation-play-state: paused;
 }
 
-@keyframes contact-ad-enter {
+@keyframes producer-marquee {
   from {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.97);
+    transform: translate3d(0, 0, 0);
   }
   to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
-.animate-contact-ad-enter {
-  animation: contact-ad-enter 0.28s ease-out both;
+.animate-producer-marquee {
+  will-change: transform;
+  animation: producer-marquee 16s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-splash-ad-progress {
-    animation: none;
-    transform: scaleX(1);
-  }
-
   .animate-header-logo-wobble {
     animation: none;
     transform: none;
     will-change: auto;
   }
 
-  .animate-contact-ad-enter {
+  .animate-producer-marquee {
     animation: none;
     transform: none;
+    will-change: auto;
   }
 }

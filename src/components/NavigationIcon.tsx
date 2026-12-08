@@ -114,6 +114,29 @@ function LoginIcon({ className }: IconProps) {
   );
 }
 
+function CartoonIcon({ className }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M5.66 10.54A2.6 2.6 0 1 1 9.04 7.16" />
+      <path d="M14.96 7.16A2.6 2.6 0 1 1 18.34 10.54" />
+      <circle cx="12" cy="13.5" r="7" />
+      <circle cx="9.6" cy="12.5" r="1.05" fill="currentColor" stroke="none" />
+      <circle cx="14.4" cy="12.5" r="1.05" fill="currentColor" stroke="none" />
+      <path d="M9.1 15.5a3.2 2.9 0 0 0 5.8 0" />
+    </svg>
+  );
+}
+
+
 export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'movies', label: 'Movies' },
@@ -130,6 +153,7 @@ export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] 
   { id: 'globe', label: 'World' },
   { id: 'clapperboard', label: 'Cinema' },
   { id: 'folder', label: 'Category' },
+  { id: 'cartoon', label: 'Cartoon' },
   { id: 'external-link', label: 'Link' },
 ];
 
@@ -171,6 +195,8 @@ export function NavigationIcon({
       return <Clapperboard className={className} aria-hidden="true" />;
     case 'folder':
       return <Folder className={className} aria-hidden="true" />;
+    case 'cartoon':
+      return <CartoonIcon className={className} />;
     case 'external-link':
       return <ExternalLink className={className} aria-hidden="true" />;
     default:

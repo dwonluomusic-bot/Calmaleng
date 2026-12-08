@@ -14,7 +14,6 @@ interface HeaderProps {
   isSubscribed: boolean;
   isAdmin: boolean;
   userEmail: string | null;
-  isSplashAdOpen?: boolean;
 }
 
 export function Header({
@@ -28,7 +27,6 @@ export function Header({
   isSubscribed,
   isAdmin,
   userEmail,
-  isSplashAdOpen = false,
 }: HeaderProps) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -74,9 +72,7 @@ export function Header({
             }}
             alt="WANLUOMOVIES logo"
             decoding="async"
-            className={`h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain mix-blend-screen bg-transparent animate-header-logo-wobble${
-              isSplashAdOpen ? ' animate-header-logo-wobble-paused' : ''
-            }`}
+            className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain mix-blend-screen bg-transparent animate-header-logo-wobble"
           />
         </button>
 
@@ -85,7 +81,6 @@ export function Header({
           <PWAInstallButton
             variant="header"
             autoCycle
-            cyclePaused={isSplashAdOpen}
           />
 
 

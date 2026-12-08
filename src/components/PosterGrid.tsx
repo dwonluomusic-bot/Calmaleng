@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Film, Music, Play, Radio, RotateCcw, Search, Sparkles, Upload, X } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES, KAMPALA_TOP_ARTISTS } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
-import { FeaturedContactAd } from './FeaturedContactAd';
+import { ProducerCreditStrip } from './ProducerCreditStrip';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { isDirectAudioUrl } from '../utils/mediaDuration';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
@@ -19,7 +19,6 @@ interface PosterGridProps {
   activeLabel?: string;
   searchQuery?: string;
   onSearchChange?: (value: string) => void;
-  isSplashAdOpen?: boolean;
 }
 
 export function PosterGrid({
@@ -33,7 +32,6 @@ export function PosterGrid({
   activeLabel,
   searchQuery = '',
   onSearchChange,
-  isSplashAdOpen = false,
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
   const [selectedArtist, setSelectedArtist] = useState<string>('All');
@@ -153,8 +151,8 @@ export function PosterGrid({
             resolvedDurations={resolvedDurations}
             onSelectItem={onSelectItem}
           />
-          <FeaturedContactAd paused={isSplashAdOpen} />
-          <section className="px-4 pb-6 sm:px-6" aria-labelledby="latest-heading">
+          <ProducerCreditStrip />
+          <section className="px-4 pt-5 pb-6 sm:px-6" aria-labelledby="latest-heading">
             <div className="mx-auto max-w-7xl">
               <div className="mb-4 flex items-end justify-between">
                 <div>

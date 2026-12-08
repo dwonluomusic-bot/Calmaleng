@@ -50,7 +50,6 @@ import { SubscribeModal, type AutoStartCheckoutDraft, type ConfirmedCustomPaymen
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
-import { SplashAdOverlay } from './components/SplashAdOverlay';
 import { MusicUploadModal } from './components/MusicUploadModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -88,11 +87,6 @@ export default function App() {
     } catch {
       return [];
     }
-  });
-  const [showSplashAd, setShowSplashAd] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    const params = new URLSearchParams(window.location.search);
-    return !(params.get('payment_order') && params.get('payment_gateway'));
   });
   const [pendingAutoStartDraft, setPendingAutoStartDraft] = useState<AutoStartCheckoutDraft | null>(null);
   const [preferredSubscribePlan, setPreferredSubscribePlan] = useState<CheckoutPlanId | null>(null);
@@ -584,7 +578,20 @@ export default function App() {
       if (activeTab === 'series' && item.type !== 'series') return false;
       if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
       if (activeTab === 'music' && item.type !== 'music') return false;
-      if (selectedGenre !== 'All' && item.genre.toLowerCase() !== selectedGenre.toLowerCase()) return false;
+      if (selectedGenre !== 'All') {
+        const targetGenre = selectedGenre.trim().toLowerCase();
+        const itemGenre = item.genre.trim().toLowerCase();
+        if (targetGenre === 'cartoons' || targetGenre === 'cartoon') {
+          const matchesCartoon =
+            itemGenre.includes('cartoon') ||
+            itemGenre.includes('animation') ||
+            itemGenre.includes('anime') ||
+            itemGenre.includes('kids');
+          if (!matchesCartoon) return false;
+        } else if (itemGenre !== targetGenre) {
+          return false;
+        }
+      }
       if (q) {
         const matchTitle = item.title.toLowerCase().includes(q);
         const matchArtist = Boolean(item.artist && item.artist.toLowerCase().includes(q));
@@ -610,13 +617,13 @@ export default function App() {
       parts.push(
         activeNavItem?.actionType === 'movies'
           ? activeNavItem.label
-          : siteAppearance.navigationLabels.movies || 'Movies'
+          : siteAppearance.navigationLabels.movies || 'Nigerian'
       );
     } else if (activeTab === 'series') {
       parts.push(
         activeNavItem?.actionType === 'series'
           ? activeNavItem.label
-          : siteAppearance.navigationLabels.series || 'Series'
+          : siteAppearance.navigationLabels.series || 'Action'
       );
     } else if (activeTab === 'live-tv') {
       parts.push(
@@ -787,14 +794,12 @@ export default function App() {
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
-        isSplashAdOpen={showSplashAd}
       />
 
       {showInstallBanner && (
         <PWAInstallButton
           variant="banner"
           autoCycle
-          cyclePaused={showSplashAd}
           onDismiss={() => setShowInstallBanner(false)}
         />
       )}
@@ -813,7 +818,6 @@ export default function App() {
         activeLabel={activeLabel}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        isSplashAdOpen={showSplashAd}
       />
 
       <BottomNav
@@ -1019,13 +1023,6 @@ export default function App() {
         />
       )}
       <OfflineIndicator />
-
-      {showSplashAd && (
-        <SplashAdOverlay
-          durationSeconds={4}
-          onFinish={() => setShowSplashAd(false)}
-        />
-      )}
     </div>
   );
 }

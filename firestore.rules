@@ -303,7 +303,7 @@ service cloud.firestore {
         && item.icon in [
           'home', 'movies', 'series', 'live-tv', 'music', 'login',
           'flame', 'star', 'sparkles', 'compass', 'bookmark', 'heart',
-          'globe', 'clapperboard', 'folder', 'external-link'
+          'globe', 'clapperboard', 'folder', 'cartoon', 'external-link'
         ]
         && item.actionType in [
           'home', 'movies', 'series', 'live-tv', 'music',

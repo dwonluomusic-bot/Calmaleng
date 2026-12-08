@@ -9,14 +9,12 @@ interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'card';
   onDismiss?: () => void;
   autoCycle?: boolean;
-  cyclePaused?: boolean;
 }
 
 export function PWAInstallButton({
   variant = 'header',
   onDismiss,
   autoCycle = false,
-  cyclePaused = false,
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -26,7 +24,7 @@ export function PWAInstallButton({
   const [isCycleVisible, setIsCycleVisible] = useState(true);
 
   useEffect(() => {
-    if (!autoCycle || isInstalled || cyclePaused || showGuideModal) {
+    if (!autoCycle || isInstalled || showGuideModal) {
       return;
     }
 
@@ -36,7 +34,7 @@ export function PWAInstallButton({
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [autoCycle, isInstalled, cyclePaused, showGuideModal, isCycleVisible]);
+  }, [autoCycle, isInstalled, showGuideModal, isCycleVisible]);
 
   if (isInstalled) {
     return null;

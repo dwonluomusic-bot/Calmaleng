@@ -350,6 +350,8 @@ export function SiteAppearanceSettings({
             <p className="text-xs text-[#7c869a]">
               {items.length <= 6
                 ? `${items.length} evenly spaced buttons`
+                : items.length <= 8
+                ? `${items.length} buttons · compact single-row fit on mobile`
                 : `${items.length} buttons · horizontal swipe strip on mobile`}
             </p>
           </div>
@@ -378,41 +380,58 @@ export function SiteAppearanceSettings({
           <div
             className={`mx-auto ${
               draft.navigationStyle === 'floating'
-                ? 'max-w-xl rounded-full border border-white/10 bg-[#0c1210] px-2 py-1 shadow-xl'
+                ? items.length >= 7 && items.length <= 8
+                  ? 'max-w-2xl rounded-full border border-white/10 bg-[#0c1210] px-1 sm:px-2 py-1 shadow-xl'
+                  : 'max-w-xl rounded-full border border-white/10 bg-[#0c1210] px-2 py-1 shadow-xl'
                 : 'w-full max-w-3xl border-t border-white/10 pt-1'
             }`}
           >
             <div
               className={
-                items.length <= 6
-                  ? 'grid gap-1'
+                items.length <= 8
+                  ? items.length >= 7
+                    ? 'grid gap-0 sm:gap-1'
+                    : 'grid gap-1'
                   : 'flex items-center gap-1 overflow-x-auto'
               }
               style={
-                items.length <= 6
+                items.length <= 8
                   ? { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }
                   : undefined
               }
             >
-              {items.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1 text-center ${
-                    items.length > 6 ? 'min-w-[74px] shrink-0' : 'min-w-0'
-                  } ${
-                    idx === 0
-                      ? draft.navigationStyle === 'floating'
-                        ? 'bg-[#381519] text-[#ef4444]'
-                        : 'text-[#ef4444]'
-                      : 'text-[#7c869a]'
-                  }`}
-                >
-                  <NavigationIcon icon={item.icon} className="w-4 h-4 shrink-0" />
-                  <span className="w-full truncate text-[11px] font-medium leading-none">
-                    {item.label.trim() || 'Untitled'}
-                  </span>
-                </div>
-              ))}
+              {items.map((item, idx) => {
+                const isDensePreview = items.length >= 7 && items.length <= 8;
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full py-1 text-center ${
+                      items.length > 8
+                        ? 'min-w-[74px] shrink-0 px-2'
+                        : isDensePreview
+                        ? 'min-w-0 px-[1px] sm:px-1.5'
+                        : 'min-w-0 px-2'
+                    } ${
+                      idx === 0
+                        ? draft.navigationStyle === 'floating'
+                          ? 'bg-[#381519] text-[#ef4444]'
+                          : 'text-[#ef4444]'
+                        : 'text-[#7c869a]'
+                    }`}
+                  >
+                    <NavigationIcon icon={item.icon} className="w-4 h-4 shrink-0" />
+                    <span
+                      className={`w-full truncate font-medium leading-none ${
+                        isDensePreview
+                          ? 'text-[9px] sm:text-[11px] tracking-[-0.025em] sm:tracking-normal'
+                          : 'text-[11px]'
+                      }`}
+                    >
+                      {item.label.trim() || 'Untitled'}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
