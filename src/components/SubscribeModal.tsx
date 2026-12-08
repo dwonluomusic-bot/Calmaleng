@@ -770,6 +770,210 @@ export function SubscribeModal({
   );
   const effectivePaymentMethod = supportsCardToggle ? paymentMethod : 'mobile';
 
+  if (modalStep === 'plans' && !confirmedReceipt && !isWaitingForPayment && !isAdmin) {
+    return (
+      <div
+        className="fixed inset-0 z-[60] flex flex-col bg-[#0b1018] text-white"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subscribe-modal-title"
+      >
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] bg-[#131a26] border-b border-[#242e42] shrink-0">
+          <div className="min-w-0">
+            <h2 id="subscribe-modal-title" className="font-display text-base sm:text-lg font-bold text-white truncate">
+              Choose Your Plan
+            </h2>
+            <p className="text-[11px] sm:text-xs text-[#8e98ad] truncate">
+              {targetMovie
+                ? (() => {
+                    const partCode = extractPartCode(targetMovie.title);
+                    return partCode
+                      ? `Choose a pass to unlock ${partCode}`
+                      : 'Choose a pass to unlock this title';
+                  })()
+                : 'Watch movies & series or unlock offline downloads'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCloseModal}
+            aria-label="Close subscription modal"
+            className="w-10 h-10 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 w-full overflow-y-auto p-4 sm:p-8 max-w-4xl mx-auto space-y-4 pb-[calc(2rem+env(safe-area-inset-bottom))]">
+          {hasFullCatalogPass && (
+            <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-[#fca5a5]">
+                  Active Unlimited Pass
+                </p>
+                <p className="text-sm font-bold text-white tabular-nums">
+                  {activePlanLabel ?? 'All Movies Pass'}
+                </p>
+                <p className="text-[11px] text-[#94c9b0]">
+                  1080p HD streaming and offline downloads are unlocked across all movies and series.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={async () => {
+                  setIsLoading(true);
+                  try {
+                    await onCancelPlan();
+                    handleCloseModal();
+                  } finally {
+                    setIsLoading(false);
+                  }
+                }}
+                className="h-10 px-4 rounded-full bg-[#1a2232] hover:bg-[#242e42] border border-[#2f3541] text-xs font-medium text-[#b7c0d1] whitespace-nowrap shrink-0 transition-colors"
+              >
+                {isLoading ? 'Updating...' : 'Cancel Subscription'}
+              </button>
+            </div>
+          )}
+
+          {(hasActiveTimedPass || unlockedMovies.length > 0) && !hasFullCatalogPass && (
+            <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1.5">
+              {hasActiveTimedPass && remainingTimedText && (
+                <>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#fca5a5] inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                      {activePlanLabel || 'Streaming Pass Active'}
+                    </span>
+                    <span className="font-bold text-white tabular-nums">
+                      {remainingTimedText} left
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#94c9b0]">
+                    {isWatchOnlyTimedPass
+                      ? 'Watch-only streaming is active across all movies and series. Choose Per Movie (5,000 UGX) to download any title.'
+                      : 'Full HD watching and offline downloads are unlocked across all movies and series.'}
+                  </p>
+                </>
+              )}
+              {unlockedMovies.length > 0 && (
+                <p className="text-xs text-[#94c9b0] flex items-center gap-1.5">
+                  <Film className="w-3.5 h-3.5 shrink-0 text-[#fca5a5]" aria-hidden="true" />
+                  <span>
+                    {unlockedMovies.length} {unlockedMovies.length === 1 ? 'title' : 'titles'} unlocked for watching &amp; download. Upgrade anytime.
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {hasMusicUploadPass && musicUploadExpiresAtMs > nowMs && (
+            <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#fca5a5]">
+                Music Upload Pass Active
+              </span>
+              <span className="text-[#94c9b0] tabular-nums">
+                Expires {new Date(musicUploadExpiresAtMs).toLocaleDateString()}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 py-3 border-b border-[#242e42]">
+            {PLAN_BENEFITS.map((benefit) => (
+              <div key={benefit} className="flex items-center gap-2 text-xs sm:text-sm text-[#d8e0ee]">
+                <Check className="w-4 h-4 text-[#fb954d] shrink-0" aria-hidden="true" />
+                <span>{benefit}</span>
+              </div>
+            ))}
+          </div>
+
+          {plans.length === 0 ? (
+            <div className="p-6 rounded-xl bg-[#0f1622] border border-[#222b3d] text-center text-xs text-[#8e98ad]">
+              No subscription prices are currently available. Ask an admin to add a price plan.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 py-2">
+              {plans.map((plan, index) => {
+                const Icon = getPlanIcon(plan, index);
+                const isHighlighted = Boolean(plan.tag);
+                const compactAccessNote = getCompactPlanAccessNote(plan);
+                const isSelected = selectedPlan === plan.id;
+                return (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPlan(plan.id);
+                      setError('');
+                      setModalStep('phone');
+                    }}
+                    title={plan.subtitle}
+                    className={`relative flex flex-col items-center sm:items-start text-center sm:text-left rounded-2xl border p-4 sm:p-6 transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
+                      isHighlighted
+                        ? 'bg-gradient-to-b from-[#221820] to-[#14121a] border-[#ef4444] hover:border-red-400 shadow-xl shadow-red-500/10'
+                        : isSelected
+                        ? 'bg-[#182336] border-[#fb954d] shadow-lg shadow-orange-500/10'
+                        : 'bg-[#101724] border-[#202b3d] hover:border-[#fb954d]/50 hover:bg-[#141d2e]'
+                    }`}
+                  >
+                    {plan.tag && (
+                      <span className="absolute -top-3 left-1/2 sm:left-5 -translate-x-1/2 sm:translate-x-0 rounded-full bg-gradient-to-r from-red-600 to-amber-600 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white whitespace-nowrap leading-none shadow-md">
+                        {plan.tag}
+                      </span>
+                    )}
+                    <div className="flex items-center justify-between w-full mb-3">
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isHighlighted ? 'bg-red-500/20 text-red-400' : 'bg-orange-500/10 text-[#fb954d]'}`}>
+                        <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+                      </div>
+                      <span className="text-[11px] font-semibold text-[#8e98ad] uppercase tracking-wider">
+                        {compactAccessNote}
+                      </span>
+                    </div>
+                    <span className="text-base sm:text-lg font-bold text-white leading-tight">
+                      {plan.label}
+                    </span>
+                    <p className="text-xs text-[#9aa5ba] line-clamp-2 mt-1 min-h-[32px]">
+                      {plan.subtitle || PLAN_BENEFITS[index % PLAN_BENEFITS.length]}
+                    </p>
+                    <div className="mt-4 pt-3 border-t border-[#202a3c] flex items-baseline justify-between w-full">
+                      <span className="text-[11px] text-[#8e98ad]">Price</span>
+                      <span className="text-sm sm:text-base font-extrabold text-[#fb954d] tabular-nums whitespace-nowrap">
+                        UGX {formatAmountText(plan.priceUgx)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
+            <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-white">First-time payment setup</p>
+                <p className="text-[11px] text-[#8e98ad]">
+                  Connect your payment provider’s API keys to enable checkout.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenGatewaySetup}
+                className="h-11 px-4 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
+              >
+                Set up payment gateway
+              </button>
+            </div>
+          )}
+
+          <p className="text-xs text-center text-[#8e98ad] pt-2">
+            Powered by {gatewayDisplayName} · MTN MoMo &amp; Airtel Money accepted
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 md:p-6"
@@ -931,184 +1135,6 @@ export function SubscribeModal({
               </button>
             </div>
           </>
-        ) : modalStep === 'plans' ? (
-          <div className="space-y-3 sm:space-y-4">
-            <div className="relative px-11 text-center">
-              <h2 id="subscribe-modal-title" className="font-display text-xl sm:text-2xl font-bold text-white text-balance">
-                Choose Your Plan
-              </h2>
-              <p className="mt-1 text-xs sm:text-sm text-[#8e98ad]">
-                {targetMovie
-                  ? (() => {
-                      const partCode = extractPartCode(targetMovie.title);
-                      return partCode
-                        ? `Choose a pass to unlock ${partCode}`
-                        : 'Choose a pass to unlock this title';
-                    })()
-                  : 'Watch movies & series or unlock offline downloads'}
-              </p>
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                aria-label="Close subscription modal"
-                className="absolute right-0 top-0 w-11 h-11 rounded-full bg-[#1b2333] hover:bg-[#242f45] text-[#94a3b8] hover:text-white flex items-center justify-center transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {hasFullCatalogPass && (
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[#fca5a5]">
-                    Active Unlimited Pass
-                  </p>
-                  <p className="text-sm font-bold text-white tabular-nums">
-                    {activePlanLabel ?? 'All Movies Pass'}
-                  </p>
-                  <p className="text-[11px] text-[#94c9b0]">
-                    1080p HD streaming and offline downloads are unlocked across all movies and series.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={async () => {
-                    setIsLoading(true);
-                    try {
-                      await onCancelPlan();
-                      handleCloseModal();
-                    } finally {
-                      setIsLoading(false);
-                    }
-                  }}
-                  className="h-10 px-4 rounded-full bg-[#1a2232] hover:bg-[#242e42] border border-[#2f3541] text-xs font-medium text-[#b7c0d1] whitespace-nowrap shrink-0 transition-colors"
-                >
-                  {isLoading ? 'Updating...' : 'Cancel Subscription'}
-                </button>
-              </div>
-            )}
-
-            {(hasActiveTimedPass || unlockedMovies.length > 0) && !hasFullCatalogPass && (
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] space-y-1.5">
-                {hasActiveTimedPass && remainingTimedText && (
-                  <>
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#fca5a5] inline-flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        {activePlanLabel || 'Streaming Pass Active'}
-                      </span>
-                      <span className="font-bold text-white tabular-nums">
-                        {remainingTimedText} left
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#94c9b0]">
-                      {isWatchOnlyTimedPass
-                        ? 'Watch-only streaming is active across all movies and series. Choose Per Movie (5,000 UGX) to download any title.'
-                        : 'Full HD watching and offline downloads are unlocked across all movies and series.'}
-                    </p>
-                  </>
-                )}
-                {unlockedMovies.length > 0 && (
-                  <p className="text-xs text-[#94c9b0] flex items-center gap-1.5">
-                    <Film className="w-3.5 h-3.5 shrink-0 text-[#fca5a5]" aria-hidden="true" />
-                    <span>
-                      {unlockedMovies.length} {unlockedMovies.length === 1 ? 'title' : 'titles'} unlocked for watching &amp; download. Upgrade anytime.
-                    </span>
-                  </p>
-                )}
-              </div>
-            )}
-
-            {hasMusicUploadPass && musicUploadExpiresAtMs > nowMs && (
-              <div className="p-3.5 rounded-xl bg-[#162721] border border-[#2a5440] flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#fca5a5]">
-                  Music Upload Pass Active
-                </span>
-                <span className="text-[#94c9b0] tabular-nums">
-                  Expires {new Date(musicUploadExpiresAtMs).toLocaleDateString()}
-                </span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-1.5 sm:gap-2 py-2 sm:py-3.5 border-b border-[#242e42]">
-              {PLAN_BENEFITS.map((benefit) => (
-                <div key={benefit} className="flex items-center gap-1.5 text-[11px] sm:text-sm leading-tight text-[#d8e0ee]">
-                  <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#fb954d] shrink-0" aria-hidden="true" />
-                  <span>{benefit}</span>
-                </div>
-              ))}
-            </div>
-
-            {plans.length === 0 ? (
-              <div className="p-4 rounded-xl bg-[#0f1622] border border-[#222b3d] text-center text-xs text-[#8e98ad]">
-                No subscription prices are currently available. Ask an admin to add a price plan.
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 py-2 sm:py-3">
-                {plans.map((plan, index) => {
-                  const Icon = getPlanIcon(plan, index);
-                  const isHighlighted = Boolean(plan.tag);
-                  const compactAccessNote = getCompactPlanAccessNote(plan);
-                  return (
-                    <button
-                      key={plan.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPlan(plan.id);
-                        setError('');
-                        setModalStep('phone');
-                      }}
-                      title={plan.subtitle}
-                      className={`relative flex flex-col items-center justify-center text-center rounded-xl border p-2 sm:p-4 min-h-[116px] sm:min-h-[144px] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] ${
-                        isHighlighted
-                          ? 'bg-[#191520] border-[#ef4444]/60 hover:border-[#ef4444] hover:bg-[#211824] shadow-lg shadow-red-500/10'
-                          : 'bg-[#0f1622] border-[#222b3d] hover:border-[#fb954d]/70 hover:bg-[#151e2e]'
-                      }`}
-                    >
-                      {plan.tag && (
-                        <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#ef4444] px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wide text-white whitespace-nowrap leading-none shadow-sm">
-                          {plan.tag}
-                        </span>
-                      )}
-                      <Icon className="w-5 h-5 sm:w-6 sm:h-6 mb-1.5 sm:mb-2 text-[#fb954d] shrink-0" aria-hidden="true" />
-                      <span className="text-[11px] sm:text-xs font-semibold text-white leading-tight line-clamp-1">
-                        {plan.label}
-                      </span>
-                      <span className="text-[10px] sm:text-[11px] text-[#8e98ad] leading-tight mt-0.5 line-clamp-1 whitespace-nowrap">
-                        {compactAccessNote}
-                      </span>
-                      <span className="text-xs sm:text-base font-extrabold text-[#fb954d] tabular-nums mt-1 sm:mt-1.5 whitespace-nowrap">
-                        UGX {formatAmountText(plan.priceUgx)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
-              <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-3.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-white">First-time payment setup</p>
-                  <p className="text-[11px] text-[#8e98ad]">
-                    Connect your payment provider’s API keys to enable checkout.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenGatewaySetup}
-                  className="h-11 px-3.5 rounded-lg border border-[#fb954d]/60 bg-[#1b2436] hover:border-[#fb954d] text-xs font-semibold text-[#fb954d] whitespace-nowrap shrink-0"
-                >
-                  Set up payment gateway
-                </button>
-              </div>
-            )}
-
-            <p className="text-[11px] sm:text-xs text-center text-[#8e98ad] pt-1">
-              Powered by {gatewayDisplayName} · MTN MoMo &amp; Airtel Money accepted
-            </p>
-          </div>
         ) : (
           <div className="space-y-3 sm:space-y-4">
             <div className="flex items-center justify-between gap-2">
