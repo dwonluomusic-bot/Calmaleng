@@ -409,22 +409,17 @@ export function PosterGrid({
               ? 'mx-auto grid max-w-7xl grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:gap-4 sm:px-6 lg:grid-cols-4'
               : isLiveTvTab
               ? 'mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8'
-              : 'mx-auto grid max-w-7xl grid-cols-3 gap-2 px-4 sm:grid-cols-4 sm:px-6 md:grid-cols-5 lg:gap-3'
+              : 'mx-auto grid max-w-7xl grid-cols-3 items-start gap-2 px-4 sm:grid-cols-4 sm:px-6 md:grid-cols-5 lg:gap-3'
           }
         >
           {gridItems.map((item) => {
             const isMusic = item.type === 'music';
             const isLiveTv = item.type === 'live-tv';
             const isVideoTitle = !isMusic && !isLiveTv;
-            const partCode = isVideoTitle ? getItemPartCode(item) : '';
             const durationText = getDisplayDuration(item, resolvedDurations);
             const musicStreamUrl = (item.streamUrl || item.downloadUrl || '').trim();
             const isAudioOnlyMusic = isMusic && isDirectAudioUrl(musicStreamUrl);
-            const posterLabel = isVideoTitle
-              ? partCode
-                ? `${item.genre} ${partCode}`
-                : `${item.genre} poster`
-              : item.title;
+            const posterLabel = item.title;
             return (
               <button
                 key={item.id}
@@ -432,14 +427,14 @@ export function PosterGrid({
                 onClick={() => onSelectItem(item)}
                 aria-label={
                   isVideoTitle
-                    ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
+                    ? `${item.title} · ${durationText || `${item.year} · ${item.genre}`}`
                     : isMusic
                     ? `${item.title} by ${item.artist || item.cast[0] || 'Artist'}`
                     : undefined
                 }
                 className={
                   isVideoTitle
-                    ? 'group min-w-0 w-full text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]'
+                    ? 'group min-w-0 w-full flex flex-col items-stretch justify-start self-start text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]'
                     : 'group min-w-0 w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] rounded-lg'
                 }
               >
@@ -469,11 +464,11 @@ export function PosterGrid({
                           <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
                         )}
                         <span
-                          className={`text-[10px] font-semibold text-slate-700 line-clamp-2 tabular-nums ${
-                            isMusic ? '' : 'uppercase'
+                          className={`text-[10px] font-semibold text-slate-700 break-words tabular-nums ${
+                            isMusic || isVideoTitle ? '' : 'line-clamp-2 uppercase'
                           }`}
                         >
-                          {isVideoTitle ? partCode || item.genre : item.title}
+                          {item.title}
                         </span>
                       </div>
                     }
@@ -505,19 +500,13 @@ export function PosterGrid({
                   {!isMusic && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
                 </div>
 
-                <div className="mt-1.5 px-0.5">
+                <div className="mt-1.5 w-full px-0.5">
                   {isVideoTitle ? (
                     <>
-                      {partCode && (
-                        <p className="text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 tabular-nums truncate group-hover:text-[#ea580c] transition-colors">
-                          {partCode}
-                        </p>
-                      )}
-                      <p
-                        className={`${
-                          partCode ? 'mt-0.5' : ''
-                        } text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums`}
-                      >
+                      <h3 className="text-[12px] md:text-[14px] font-semibold leading-[1.35] text-slate-900 whitespace-normal break-words group-hover:text-[#ea580c] transition-colors">
+                        {item.title}
+                      </h3>
+                      <p className="mt-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums">
                         {durationText || `${item.year} · ${item.genre}`}
                       </p>
                     </>
