@@ -1774,23 +1774,63 @@ function normalizePricingPlan(raw: unknown): PricingPlan | null {
   return plan;
 }
 
-function isLegacyPricingDocument(data: Record<string, unknown>, parsedPlans?: PricingPlan[]): boolean {
-  if (!Array.isArray(data.plans)) {
-    return true;
+function buildPlansFromLegacyScalars(data: Record<string, unknown>): PricingPlan[] | null {
+  const scalarDefs: Array<{
+    key: string;
+    id: string;
+    label: string;
+    subtitle: string;
+    accessType: PlanAccessType;
+    durationMinutes?: number;
+  }> = [
+    {
+      key: 'thirtyMinsUgx',
+      id: '30-mins',
+      label: '30 Minutes Pass',
+      subtitle: 'Watch all movies & series for 30 minutes',
+      accessType: 'timed',
+      durationMinutes: 30,
+    },
+    {
+      key: 'perMovieUgx',
+      id: 'per-movie',
+      label: 'Per Movie',
+      subtitle: 'Watch & download 1 selected movie',
+      accessType: 'per-movie',
+    },
+    {
+      key: 'allMoviesUgx',
+      id: 'all-movies',
+      label: 'All Movies & Series',
+      subtitle: 'Unlimited access to all movies & series',
+      accessType: 'all-movies',
+    },
+    {
+      key: 'musicUploadUgx',
+      id: 'music-upload',
+      label: 'Music Upload Pass',
+      subtitle: 'Upload Ugandan music videos for 2 months',
+      accessType: 'music-upload',
+    },
+  ];
+
+  const hasAnyScalar = scalarDefs.some((def) => def.key in data);
+  if (!hasAnyScalar) return null;
+
+  const built: PricingPlan[] = [];
+  for (const def of scalarDefs) {
+    const rawVal = Math.round(Number(data[def.key]));
+    if (!Number.isInteger(rawVal) || rawVal < 1) continue;
+    built.push({
+      id: def.id,
+      label: def.label,
+      priceUgx: rawVal,
+      subtitle: def.subtitle,
+      accessType: def.accessType,
+      ...(def.durationMinutes ? { durationMinutes: def.durationMinutes } : {}),
+    });
   }
-  const hasLegacyScalarFields = ['thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx'].some(
-    (key) => key in data
-  );
-  const plans = parsedPlans ?? [];
-  const isLegacyFourPlanBundle =
-    plans.length >= 4 && plans.every((p) => LEGACY_DEFAULT_PLAN_IDS.has(p.id));
-  const isPreviousDefaultBundle =
-    plans.length >= 5 && plans.every((p) => PREVIOUS_DEFAULT_PLAN_IDS.has(p.id));
-  return (
-    (hasLegacyScalarFields && (plans.length === 0 || isLegacyFourPlanBundle)) ||
-    isLegacyFourPlanBundle ||
-    isPreviousDefaultBundle
-  );
+  return built.length > 0 ? built : null;
 }
 
 function parsePricingPlansFromDoc(data: Record<string, unknown>): {
@@ -1807,24 +1847,22 @@ function parsePricingPlansFromDoc(data: Record<string, unknown>): {
         parsed.push(plan);
       }
     }
-    const requiresMigration = isLegacyPricingDocument(data, parsed);
-    if (requiresMigration) {
-      return {
-        plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
-        requiresMigration: true,
-      };
-    }
     return { plans: parsed.slice(0, 20), requiresMigration: false };
+  }
+
+  const scalarPlans = buildPlansFromLegacyScalars(data);
+  if (scalarPlans) {
+    return { plans: scalarPlans, requiresMigration: false };
   }
 
   return {
     plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
-    requiresMigration: true,
+    requiresMigration: false,
   };
 }
 
 export async function fetchPricingPlansOnce(): Promise<{
-  plans: PricingPlan[];
+  plans: PricingPlan[] | null;
   requiresMigration: boolean;
 }> {
   try {
@@ -1838,7 +1876,7 @@ export async function fetchPricingPlansOnce(): Promise<{
     return parsePricingPlansFromDoc(snap.data() as Record<string, unknown>);
   } catch {
     return {
-      plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
+      plans: null,
       requiresMigration: false,
     };
   }
@@ -1865,8 +1903,7 @@ export function subscribeToPricingPlans(
     },
     (error) => {
       onMigrationNeeded?.(false);
-      if (onError) onError(error);
-      else onData(DEFAULT_PRICING_PLANS.map((p) => ({ ...p })));
+      onError?.(error);
     }
   );
 }

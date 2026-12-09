@@ -282,6 +282,7 @@ export function AdminDashboard({
   });
   const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(null);
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
+  const [isPricingDirty, setIsPricingDirty] = useState(false);
 
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
@@ -369,8 +370,10 @@ export function AdminDashboard({
   };
 
   useEffect(() => {
-    setPlanDrafts(pricingPlans.map(planToDraft));
-  }, [pricingPlans]);
+    if (!isPricingDirty) {
+      setPlanDrafts(pricingPlans.map(planToDraft));
+    }
+  }, [pricingPlans, isPricingDirty]);
 
   // Catalog Create / Edit Form Modal State
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
@@ -931,6 +934,8 @@ export function AdminDashboard({
 
     await runAction('Saving Uganda pass prices...', async () => {
       await adminSavePricingPlans(nextPlans, adminUid);
+      setIsPricingDirty(false);
+      setPlanDrafts(nextPlans.map(planToDraft));
       setPricingNotice('Prices updated across Checkout, Admin pass grants, and Payment orders.');
     });
   };
@@ -939,10 +944,12 @@ export function AdminDashboard({
     e.preventDefault();
     setPricingNotice(null);
 
+    let currentPlans: PricingPlan[];
     let addedPlan: PricingPlan;
     try {
+      currentPlans = isPricingDirty ? planDrafts.map(draftToPlan) : pricingPlans;
       const baseId = sanitizePricingPlanId(newPlanDraft.label);
-      const existingIds = new Set(pricingPlans.map((p) => p.id));
+      const existingIds = new Set(currentPlans.map((p) => p.id));
       const uniqueId = existingIds.has(baseId)
         ? sanitizePricingPlanId(`${baseId}-${Date.now().toString(36).slice(-4)}`)
         : baseId;
@@ -952,8 +959,11 @@ export function AdminDashboard({
       return;
     }
 
+    const nextPlans = [...currentPlans, addedPlan];
     await runAction('Adding new price plan...', async () => {
-      await adminSavePricingPlans([...pricingPlans, addedPlan], adminUid);
+      await adminSavePricingPlans(nextPlans, adminUid);
+      setIsPricingDirty(false);
+      setPlanDrafts(nextPlans.map(planToDraft));
       setNewPlanDraft({
         id: '',
         label: '',
@@ -971,10 +981,24 @@ export function AdminDashboard({
 
   const handleDeletePricingPlan = async (planId: string) => {
     setPricingNotice(null);
-    const target = pricingPlans.find((p) => p.id === planId);
-    const remaining = pricingPlans.filter((p) => p.id !== planId);
+    const sourcePlans = isPricingDirty
+      ? planDrafts
+          .filter((d) => d.id !== planId)
+          .map((d) => {
+            try {
+              return draftToPlan(d);
+            } catch {
+              return pricingPlans.find((p) => p.id === d.id) ?? null;
+            }
+          })
+          .filter((p): p is PricingPlan => p !== null)
+      : pricingPlans.filter((p) => p.id !== planId);
+    const target =
+      planDrafts.find((p) => p.id === planId) ?? pricingPlans.find((p) => p.id === planId);
     await runAction('Deleting price plan...', async () => {
-      await adminSavePricingPlans(remaining, adminUid);
+      await adminSavePricingPlans(sourcePlans, adminUid);
+      setIsPricingDirty(false);
+      setPlanDrafts(sourcePlans.map(planToDraft));
       setConfirmDeletePlanId(null);
       setPricingNotice(target ? `Deleted "${target.label}".` : 'Price plan deleted.');
     });
@@ -984,6 +1008,8 @@ export function AdminDashboard({
     setPricingNotice(null);
     await runAction('Restoring default Uganda prices...', async () => {
       await adminSavePricingPlans(DEFAULT_PRICING_PLANS, adminUid);
+      setIsPricingDirty(false);
+      setPlanDrafts(DEFAULT_PRICING_PLANS.map(planToDraft));
       setConfirmDeletePlanId(null);
       setPricingNotice('Default Uganda prices restored.');
     });
@@ -2493,6 +2519,7 @@ export function AdminDashboard({
                         step={1}
                         required
                         value={newPlanDraft.priceUgx}
+                        onWheel={(e) => e.currentTarget.blur()}
                         onChange={(e) =>
                           setNewPlanDraft((p) => ({ ...p, priceUgx: e.target.value }))
                         }
@@ -2647,6 +2674,7 @@ export function AdminDashboard({
                               value={draft.label}
                               onChange={(e) => {
                                 setPricingNotice(null);
+                                setIsPricingDirty(true);
                                 const val = e.target.value;
                                 setPlanDrafts((prev) =>
                                   prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
@@ -2695,8 +2723,10 @@ export function AdminDashboard({
                             required
                             aria-label={`Price in UGX for ${draft.label}`}
                             value={draft.priceUgx}
+                            onWheel={(e) => e.currentTarget.blur()}
                             onChange={(e) => {
                               setPricingNotice(null);
+                              setIsPricingDirty(true);
                               const val = e.target.value;
                               setPlanDrafts((prev) =>
                                 prev.map((item, i) => (i === idx ? { ...item, priceUgx: val } : item))
@@ -2715,6 +2745,7 @@ export function AdminDashboard({
                             value={draft.accessType}
                             onChange={(e) => {
                               setPricingNotice(null);
+                              setIsPricingDirty(true);
                               const val = e.target.value as PlanAccessType;
                               setPlanDrafts((prev) =>
                                 prev.map((item, i) =>
@@ -2745,6 +2776,7 @@ export function AdminDashboard({
                             value={draft.tag}
                             onChange={(e) => {
                               setPricingNotice(null);
+                              setIsPricingDirty(true);
                               const val = e.target.value;
                               setPlanDrafts((prev) =>
                                 prev.map((item, i) => (i === idx ? { ...item, tag: val } : item))
@@ -2763,8 +2795,10 @@ export function AdminDashboard({
                               required={draft.accessType === 'timed'}
                               aria-label={`Duration for ${draft.label}`}
                               value={draft.durationValue}
+                              onWheel={(e) => e.currentTarget.blur()}
                               onChange={(e) => {
                                 setPricingNotice(null);
+                                setIsPricingDirty(true);
                                 const val = e.target.value;
                                 setPlanDrafts((prev) =>
                                   prev.map((item, i) =>
@@ -2780,6 +2814,7 @@ export function AdminDashboard({
                               value={draft.durationUnit}
                               onChange={(e) => {
                                 setPricingNotice(null);
+                                setIsPricingDirty(true);
                                 const val = e.target.value as 'minutes' | 'hours' | 'days';
                                 setPlanDrafts((prev) =>
                                   prev.map((item, i) =>
@@ -2803,6 +2838,7 @@ export function AdminDashboard({
                           value={draft.subtitle}
                           onChange={(e) => {
                             setPricingNotice(null);
+                            setIsPricingDirty(true);
                             const val = e.target.value;
                             setPlanDrafts((prev) =>
                               prev.map((item, i) => (i === idx ? { ...item, subtitle: val } : item))
@@ -2827,13 +2863,28 @@ export function AdminDashboard({
                   </button>
 
                   {planDrafts.length > 0 && (
-                    <button
-                      type="submit"
-                      className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>Save UGX Prices</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isPricingDirty && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsPricingDirty(false);
+                            setPlanDrafts(pricingPlans.map(planToDraft));
+                            setPricingNotice(null);
+                          }}
+                          className="h-11 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-[#b7c0d1] whitespace-nowrap shrink-0"
+                        >
+                          Discard Changes
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="h-11 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>Save UGX Prices</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </form>

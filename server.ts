@@ -175,21 +175,6 @@ const DEFAULT_PLAN_CATALOG: Record<
   },
 };
 
-const LEGACY_SERVER_PLAN_IDS = new Set([
-  '30-mins',
-  'per-movie',
-  'all-movies',
-  'music-upload',
-]);
-
-const PREVIOUS_DEFAULT_SERVER_PLAN_IDS = new Set([
-  '1-day',
-  '3-days',
-  '1-week',
-  '1-month',
-  'all-1-week',
-]);
-
 function getServerDefaultDurationMinutes(planId: string): number {
   if (planId === 'watch-4h') return 240;
   if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
@@ -1895,28 +1880,15 @@ async function getLiveUgandaPlanCatalog(): Promise<
       };
     };
 
-    const hasLegacyScalarFields = Boolean(
-      docData.fields?.thirtyMinsUgx ||
-        docData.fields?.perMovieUgx ||
-        docData.fields?.allMoviesUgx ||
-        docData.fields?.musicUploadUgx
-    );
-
     if (docData.fields?.plans?.arrayValue !== undefined) {
       const dynamicCatalog: Record<string, ServerPricingPlan> = {};
       const values = docData.fields.plans.arrayValue.values || [];
-      let hasLegacyPlanIds = false;
-      const parsedIds: string[] = [];
       for (const entry of values) {
         const f = entry.mapValue?.fields;
         const id = (f?.id?.stringValue || '').trim();
         const title = (f?.label?.stringValue || '').trim().slice(0, 60);
         const rawAmount = Number(f?.priceUgx?.integerValue ?? f?.priceUgx?.doubleValue);
         if (!id || !title || !Number.isInteger(rawAmount) || rawAmount < 1) continue;
-        parsedIds.push(id);
-        if (LEGACY_SERVER_PLAN_IDS.has(id)) {
-          hasLegacyPlanIds = true;
-        }
         const accessType = inferServerPlanAccessType(id, f?.accessType?.stringValue);
         const rawDuration = Number(
           f?.durationMinutes?.integerValue ?? f?.durationMinutes?.doubleValue
@@ -1936,18 +1908,57 @@ async function getLiveUgandaPlanCatalog(): Promise<
           ...(durationMinutes ? { durationMinutes } : {}),
         };
       }
-      const isLegacyFourPlanBundle =
-        parsedIds.length >= 4 && parsedIds.every((id) => LEGACY_SERVER_PLAN_IDS.has(id));
-      const isPreviousDefaultBundle =
-        parsedIds.length >= 5 && parsedIds.every((id) => PREVIOUS_DEFAULT_SERVER_PLAN_IDS.has(id));
-      if (
-        (hasLegacyScalarFields && (parsedIds.length === 0 || isLegacyFourPlanBundle)) ||
-        (hasLegacyPlanIds && isLegacyFourPlanBundle) ||
-        isPreviousDefaultBundle
-      ) {
-        return buildDefaultCatalog();
-      }
       return dynamicCatalog;
+    }
+
+    const legacyScalarCatalog: Record<string, ServerPricingPlan> = {};
+    const scalarConfigs: Array<{
+      id: string;
+      title: string;
+      accessType: PlanAccessType;
+      durationMinutes?: number;
+      field?: { integerValue?: string; doubleValue?: number | string };
+    }> = [
+      {
+        id: '30-mins',
+        title: '30 Minutes Pass',
+        accessType: 'timed',
+        durationMinutes: 30,
+        field: docData.fields?.thirtyMinsUgx,
+      },
+      {
+        id: 'per-movie',
+        title: 'Per Movie',
+        accessType: 'per-movie',
+        field: docData.fields?.perMovieUgx,
+      },
+      {
+        id: 'all-movies',
+        title: 'All Movies & Series',
+        accessType: 'all-movies',
+        field: docData.fields?.allMoviesUgx,
+      },
+      {
+        id: 'music-upload',
+        title: 'Music Upload Pass',
+        accessType: 'music-upload',
+        field: docData.fields?.musicUploadUgx,
+      },
+    ];
+    for (const cfg of scalarConfigs) {
+      const amt = Math.round(Number(cfg.field?.integerValue ?? cfg.field?.doubleValue));
+      if (!Number.isInteger(amt) || amt < 1) continue;
+      legacyScalarCatalog[cfg.id] = {
+        id: cfg.id,
+        title: cfg.title,
+        label: `${cfg.title} · ${amt.toLocaleString()} UGX`.slice(0, 80),
+        amountUgx: amt,
+        accessType: cfg.accessType,
+        ...(cfg.durationMinutes ? { durationMinutes: cfg.durationMinutes } : {}),
+      };
+    }
+    if (Object.keys(legacyScalarCatalog).length > 0) {
+      return legacyScalarCatalog;
     }
 
     return buildDefaultCatalog();

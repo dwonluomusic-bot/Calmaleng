@@ -16,7 +16,6 @@ import {
 } from './data/siteAppearance';
 import {
   activateUgandaSubscription,
-  adminSavePricingPlans,
   adminUpdateSiteAppearance,
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
@@ -116,10 +115,46 @@ export default function App() {
   const [allSubscriptions, setAllSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
-  const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(DEFAULT_PRICING_PLANS);
-  const [pricingRequiresMigration, setPricingRequiresMigration] = useState(false);
+  const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v1');
+        if (raw) {
+          const parsed = JSON.parse(raw) as unknown;
+          if (
+            Array.isArray(parsed) &&
+            parsed.every(
+              (item) =>
+                item &&
+                typeof item === 'object' &&
+                typeof (item as PricingPlan).id === 'string' &&
+                typeof (item as PricingPlan).label === 'string' &&
+                typeof (item as PricingPlan).subtitle === 'string' &&
+                typeof (item as PricingPlan).priceUgx === 'number' &&
+                Number.isInteger((item as PricingPlan).priceUgx) &&
+                (item as PricingPlan).priceUgx >= 1
+            )
+          ) {
+            return parsed as PricingPlan[];
+          }
+        }
+      } catch {
+        // Ignore malformed local cache
+      }
+    }
+    return DEFAULT_PRICING_PLANS;
+  });
   const pricing = useMemo(() => pricingPlansToPriceMap(pricingPlans), [pricingPlans]);
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
+
+  const persistPricingCache = (plans: PricingPlan[]) => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('wanluo-cached-pricing-plans-v1', JSON.stringify(plans));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
 
   // Load public catalog, pricing, and appearance once on mount; attach live listeners only when authenticated
   useEffect(() => {
@@ -127,10 +162,10 @@ export default function App() {
     void fetchCatalogOnce().then((items) => {
       if (active) setFirestoreCatalog(items);
     });
-    void fetchPricingPlansOnce().then(({ plans, requiresMigration }) => {
-      if (!active) return;
+    void fetchPricingPlansOnce().then(({ plans }) => {
+      if (!active || plans === null) return;
       setPricingPlans(plans);
-      setPricingRequiresMigration(requiresMigration);
+      persistPricingCache(plans);
     });
     void fetchSiteAppearanceOnce().then((settings) => {
       if (active) setSiteAppearance(settings);
@@ -153,12 +188,10 @@ export default function App() {
     const unsubPricing = subscribeToPricingPlans(
       (nextPlans) => {
         setPricingPlans(nextPlans);
+        persistPricingCache(nextPlans);
       },
       () => {
-        setPricingPlans(DEFAULT_PRICING_PLANS);
-      },
-      (requiresMigration) => {
-        setPricingRequiresMigration(requiresMigration);
+        // Keep currently loaded pricing if snapshot temporarily errors
       }
     );
     const unsubAppearance = subscribeToSiteAppearance(
@@ -307,7 +340,6 @@ export default function App() {
   }, [authReady, currentUser, isAdmin, isAdminOpen]);
 
   const legacyCleanupRanRef = useRef(false);
-  const pricingMigrationRanRef = useRef(false);
 
   // Sync live Firestore database when verified admin signs in if any retired default titles exist
   useEffect(() => {
@@ -324,22 +356,6 @@ export default function App() {
       console.error('Failed to remove legacy catalog titles:', err);
     });
   }, [authReady, currentUser, isAdmin, firestoreCatalog]);
-
-  // Automatically overwrite legacy Firestore pricing with the 4 active duration passes when an admin signs in
-  useEffect(() => {
-    if (!authReady || !currentUser || !isAdmin || !pricingRequiresMigration) return;
-    if (pricingMigrationRanRef.current) return;
-
-    pricingMigrationRanRef.current = true;
-    void adminSavePricingPlans(DEFAULT_PRICING_PLANS, currentUser.uid)
-      .then(() => {
-        setPricingRequiresMigration(false);
-      })
-      .catch((err) => {
-        pricingMigrationRanRef.current = false;
-        console.error('Failed to overwrite legacy pricing plans:', err);
-      });
-  }, [authReady, currentUser, isAdmin, pricingRequiresMigration]);
 
   const catalogItems = useMemo(() => {
     const retiredSet = new Set(RETIRED_DEFAULT_CATALOG_IDS);
