@@ -54,6 +54,7 @@ import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal'
 import { MusicUploadModal } from './components/MusicUploadModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OpeningAdOverlay } from './components/OpeningAdOverlay';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewaySetupState,
@@ -78,6 +79,7 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
+  const [showOpeningAd, setShowOpeningAd] = useState(true);
   const [showInstallBanner, setShowInstallBanner] = useState(true);
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -1038,6 +1040,12 @@ export default function App() {
           resolvedDurations={resolvedDurations}
           syncError={adminSyncError}
           onClose={() => setIsAdminOpen(false)}
+        />
+      )}
+      {showOpeningAd && (
+        <OpeningAdOverlay
+          durationMs={4000}
+          onComplete={() => setShowOpeningAd(false)}
         />
       )}
       <OfflineIndicator />
