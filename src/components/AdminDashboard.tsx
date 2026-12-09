@@ -652,13 +652,36 @@ export function AdminDashboard({
     setIsFormOpen(true);
   };
 
+  const formatAdminActionError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : 'Operation failed';
+    try {
+      const parsed = JSON.parse(raw) as {
+        error?: string;
+        path?: string;
+        authInfo?: { email?: string | null };
+      };
+      if (
+        parsed &&
+        typeof parsed.error === 'string' &&
+        parsed.error.toLowerCase().includes('missing or insufficient permissions')
+      ) {
+        const who = parsed.authInfo?.email ? ` for ${parsed.authInfo.email}` : '';
+        const target = parsed.path ? ` (${parsed.path})` : '';
+        return `Firestore blocked this write${target}${who}: the live Firestore security rules in your Firebase project ("wanluo-movies") need to be updated from firestore.rules in Firebase Console -> Firestore Database -> Rules.`;
+      }
+    } catch {
+      // Not JSON; return raw message
+    }
+    return raw;
+  };
+
   const runAction = async (label: string, fn: () => Promise<void>) => {
     setErrorBanner(null);
     setBusyMessage(label);
     try {
       await fn();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Operation failed');
+      setErrorBanner(formatAdminActionError(err));
     } finally {
       setBusyMessage(null);
     }

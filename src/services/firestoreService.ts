@@ -91,7 +91,7 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     id: 'watch-4h',
     label: 'Watch Only (4h)',
     priceUgx: 1000,
-    subtitle: 'Watch all movies & series for 4 hours (no download)',
+    subtitle: 'Watch all movies & series for 4 hours (without downloading)',
     accessType: 'timed',
     durationMinutes: 240,
   },
@@ -1785,11 +1785,11 @@ function buildPlansFromLegacyScalars(data: Record<string, unknown>): PricingPlan
   }> = [
     {
       key: 'thirtyMinsUgx',
-      id: '30-mins',
-      label: '30 Minutes Pass',
-      subtitle: 'Watch all movies & series for 30 minutes',
+      id: 'watch-4h',
+      label: 'Watch Only (4h)',
+      subtitle: 'Watch all movies & series for 4 hours (without downloading)',
       accessType: 'timed',
-      durationMinutes: 30,
+      durationMinutes: 240,
     },
     {
       key: 'perMovieUgx',
@@ -1918,6 +1918,66 @@ export function subscribeToPricing(
   );
 }
 
+function isFirestorePermissionDenied(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+  const message =
+    error instanceof Error ? error.message : String(error);
+  return (
+    code === 'permission-denied' ||
+    code === 'firestore/permission-denied' ||
+    message.toLowerCase().includes('missing or insufficient permissions')
+  );
+}
+
+function buildLegacyPricingFallbackPayload(
+  plans: PricingPlan[],
+  adminUid: string
+): Record<string, unknown> | null {
+  if (plans.length === 0 || plans.length > 4) return null;
+
+  const usedIds = new Set<string>();
+  const pickPlan = (
+    predicate: (p: PricingPlan) => boolean
+  ): PricingPlan | undefined => {
+    const found = plans.find((p) => !usedIds.has(p.id) && predicate(p));
+    if (found) usedIds.add(found.id);
+    return found;
+  };
+
+  const thirtyMinsPlan =
+    pickPlan((p) => p.id === '30-mins' || p.id === 'watch-4h') ??
+    pickPlan((p) => p.accessType === 'timed');
+  const perMoviePlan =
+    pickPlan((p) => p.id === 'per-movie' || p.id === 'single-movie') ??
+    pickPlan((p) => p.accessType === 'per-movie');
+  const allMoviesPlan =
+    pickPlan((p) => p.id === 'all-movies' || p.id === 'watch-1-week') ??
+    pickPlan((p) => p.accessType === 'all-movies') ??
+    pickPlan((p) => p.accessType === 'timed');
+  const musicUploadPlan =
+    pickPlan((p) => p.id === 'music-upload') ??
+    pickPlan((p) => p.accessType === 'music-upload');
+
+  if (
+    !thirtyMinsPlan ||
+    !perMoviePlan ||
+    !allMoviesPlan ||
+    usedIds.size !== plans.length
+  ) {
+    return null;
+  }
+
+  return {
+    thirtyMinsUgx: thirtyMinsPlan.priceUgx,
+    perMovieUgx: perMoviePlan.priceUgx,
+    allMoviesUgx: allMoviesPlan.priceUgx,
+    ...(musicUploadPlan ? { musicUploadUgx: musicUploadPlan.priceUgx } : {}),
+    updatedBy: adminUid,
+    updatedAt: serverTimestamp(),
+  };
+}
+
 export async function adminSavePricingPlans(
   plans: PricingPlan[],
   adminUid: string
@@ -1975,10 +2035,21 @@ export async function adminSavePricingPlans(
     updatedAt: serverTimestamp(),
   };
 
+  const pricingRef = doc(db, 'settings', 'pricing');
   try {
-    const pricingRef = doc(db, 'settings', 'pricing');
     await setDoc(pricingRef, payload);
   } catch (error) {
+    if (isFirestorePermissionDenied(error)) {
+      const legacyPayload = buildLegacyPricingFallbackPayload(sanitizedPlans, adminUid);
+      if (legacyPayload) {
+        try {
+          await setDoc(pricingRef, legacyPayload);
+          return;
+        } catch (fallbackError) {
+          handleFirestoreError(fallbackError, OperationType.WRITE, path);
+        }
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

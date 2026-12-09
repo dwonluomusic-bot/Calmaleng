@@ -1920,10 +1920,10 @@ async function getLiveUgandaPlanCatalog(): Promise<
       field?: { integerValue?: string; doubleValue?: number | string };
     }> = [
       {
-        id: '30-mins',
-        title: '30 Minutes Pass',
+        id: 'watch-4h',
+        title: 'Watch Only (4h)',
         accessType: 'timed',
-        durationMinutes: 30,
+        durationMinutes: 240,
         field: docData.fields?.thirtyMinsUgx,
       },
       {
