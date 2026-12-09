@@ -29,6 +29,8 @@ import {
 import {
   CATALOG_ITEMS,
   CatalogItem,
+  DEFAULT_KAMPALA_SONGS,
+  DEFAULT_LIVE_TV_CHANNELS,
   Episode,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from '../data/catalog';
@@ -43,6 +45,7 @@ export const BOOTSTRAPPED_ADMIN_EMAILS = [
   'dwonluomusic@gmail.com',
   'rubangakenerobinson96@gmail.com',
   'wanluomovies555@gmail.com',
+  'luonigermovies256@gmail.com',
 ] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAILS[0];
@@ -1046,14 +1049,14 @@ export async function upsertCatalogItem(
   isEdit: boolean
 ) {
   const isMusic = item.type === 'music';
-  const id =
+  const baseId =
     isEdit && item.id
       ? sanitizeId(item.id)
       : isMusic
       ? sanitizeId(`music-${Date.now().toString(36)}-${item.title.slice(0, 40)}`)
       : sanitizeId(item.title);
-  const path = `catalog/${id}`;
-  const docRef = doc(db, 'catalog', id);
+  let id = baseId;
+  let docRef = doc(db, 'catalog', id);
 
   const safeStreamUrl = sanitizeMediaUrl(item.streamUrl);
   const safeDownloadUrl = sanitizeMediaUrl(item.downloadUrl);
@@ -1065,33 +1068,60 @@ export async function upsertCatalogItem(
     throw new Error('Poster URL must be 500 characters or fewer. Upload the poster file directly instead.');
   }
 
+  const resolvedYear = Math.min(2100, Math.max(1900, Math.round(item.year || 2026)));
+  const resolvedType =
+    item.type === 'series'
+      ? 'series'
+      : item.type === 'live-tv'
+      ? 'live-tv'
+      : isMusic
+      ? 'music'
+      : 'movie';
+  const cleanTitle = (isMusic ? item.title.trim() : item.title.trim().toUpperCase()).slice(0, 120);
+  if (!cleanTitle) {
+    throw new Error('Title is required.');
+  }
+  const cleanGenre = (item.genre.trim() || (isMusic ? 'Music' : 'Action')).slice(0, 40);
+  const cleanDuration = (
+    item.duration.trim() ||
+    (resolvedType === 'series'
+      ? 'Series'
+      : resolvedType === 'live-tv'
+      ? 'Live Stream'
+      : isMusic
+      ? 'Audio'
+      : 'Full Movie')
+  ).slice(0, 40);
+  const cleanRating = (
+    isMusic ? 'FREE' : item.rating.trim() || (resolvedType === 'live-tv' ? 'LIVE' : 'PG-13')
+  ).slice(0, 20);
+  const cleanArtist = (item.artist || item.cast[0] || 'Artist').trim().slice(0, 120);
+  const cleanSynopsis = (
+    item.synopsis.trim() ||
+    (isMusic
+      ? `${cleanTitle} by ${cleanArtist} (${resolvedYear})`
+      : `${cleanTitle} (${resolvedYear}) · ${cleanGenre}`)
+  ).slice(0, 1000);
+
   const payload: Record<string, unknown> = {
-    title: isMusic ? item.title.trim().slice(0, 120) : item.title.trim().toUpperCase().slice(0, 120),
-    year: Math.min(2100, Math.max(1900, Math.round(item.year))),
-    type:
-      item.type === 'series'
-        ? 'series'
-        : item.type === 'live-tv'
-        ? 'live-tv'
-        : isMusic
-        ? 'music'
-        : 'movie',
-    genre: item.genre.trim().slice(0, 40),
-    duration: item.duration.trim().slice(0, 40),
-    rating: item.rating.trim().slice(0, 20),
+    title: cleanTitle,
+    year: resolvedYear,
+    type: resolvedType,
+    genre: cleanGenre,
+    duration: cleanDuration,
+    rating: cleanRating,
     poster: safePoster,
     cast: item.cast
       .map((c) => c.trim().slice(0, 80))
       .filter(Boolean)
       .slice(0, 20),
-    synopsis: item.synopsis.trim().slice(0, 1000),
+    synopsis: cleanSynopsis,
     streamUrl: safeStreamUrl,
     downloadUrl: safeDownloadUrl,
     updatedAt: serverTimestamp(),
   };
 
   if (isMusic) {
-    const cleanArtist = (item.artist || item.cast[0] || 'Artist').trim().slice(0, 120);
     payload.artist = cleanArtist;
     if (item.uploadedBy) {
       payload.uploadedBy = item.uploadedBy;
@@ -1100,7 +1130,7 @@ export async function upsertCatalogItem(
     }
   }
 
-  if (item.type === 'series' && item.episodes) {
+  if (resolvedType === 'series' && item.episodes) {
     payload.episodes = item.episodes.slice(0, 50).map((ep, idx) => ({
       number: Number(ep.number || idx + 1),
       title: String(ep.title || `Episode ${idx + 1}`).trim().slice(0, 120),
@@ -1109,10 +1139,18 @@ export async function upsertCatalogItem(
       streamUrl: sanitizeMediaUrl(ep.streamUrl),
       downloadUrl: sanitizeMediaUrl(ep.downloadUrl),
     }));
+  } else if (isEdit) {
+    payload.episodes = [];
   }
 
   try {
-    const existingSnap = await getDoc(docRef);
+    let existingSnap = await getDoc(docRef);
+    if (!isEdit && existingSnap.exists()) {
+      id = sanitizeId(`${baseId.slice(0, 80)}-${Date.now().toString(36).slice(-4)}`);
+      docRef = doc(db, 'catalog', id);
+      existingSnap = await getDoc(docRef);
+    }
+    const path = `catalog/${id}`;
     if (isEdit && existingSnap.exists()) {
       await updateDoc(docRef, payload);
     } else {
@@ -1122,8 +1160,9 @@ export async function upsertCatalogItem(
         createdAt: serverTimestamp(),
       });
     }
+    return path;
   } catch (error) {
-    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, `catalog/${id}`);
   }
 }
 
@@ -1175,10 +1214,32 @@ export async function createMusicCatalogItem(input: {
   }
 }
 
-export async function deleteCatalogItem(id: string) {
+const BUILTIN_DEFAULT_CATALOG_ID_SET = new Set<string>([
+  ...DEFAULT_LIVE_TV_CHANNELS.map((c) => c.id),
+  ...DEFAULT_KAMPALA_SONGS.map((s) => s.id),
+]);
+
+export async function deleteCatalogItem(id: string, adminUid?: string) {
   const path = `catalog/${id}`;
   try {
     await deleteDoc(doc(db, 'catalog', id));
+    if (adminUid && BUILTIN_DEFAULT_CATALOG_ID_SET.has(id)) {
+      const appearanceRef = doc(db, 'settings', 'appearance');
+      const appearanceSnap = await getDoc(appearanceRef);
+      const current = appearanceSnap.exists()
+        ? sanitizeSiteAppearance(appearanceSnap.data())
+        : DEFAULT_SITE_APPEARANCE;
+      const nextDismissed = Array.from(
+        new Set([...(current.dismissedDefaultCatalogIds ?? []), id])
+      ).slice(0, 200);
+      await adminUpdateSiteAppearance(
+        {
+          ...current,
+          dismissedDefaultCatalogIds: nextDismissed,
+        },
+        adminUid
+      );
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1262,7 +1323,11 @@ export async function adminGrantUserPass(
   const path = `users/${targetUser.uid}`;
   try {
     if (planId === 'none') {
-      await updateDoc(doc(db, 'users', targetUser.uid), {
+      const userSubsSnap = await getDocs(
+        query(collection(db, 'subscriptions'), where('userId', '==', targetUser.uid))
+      );
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', targetUser.uid), {
         isSubscribed: false,
         activePlanId: 'none',
         activePlanLabel: '',
@@ -1271,6 +1336,19 @@ export async function adminGrantUserPass(
         downloads: [],
         updatedAt: serverTimestamp(),
       });
+      for (const subDoc of userSubsSnap.docs) {
+        const data = subDoc.data();
+        if (
+          data.status === 'active' &&
+          inferPlanAccessType(String(data.planId || '')) !== 'music-upload'
+        ) {
+          batch.update(subDoc.ref, {
+            status: 'revoked',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
       return;
     }
 
@@ -1536,10 +1614,128 @@ export async function adminUpdateSubscriptionStatus(
   }
 }
 
-export async function adminDeleteSubscription(subId: string) {
+export async function adminDeleteSubscription(subOrId: SubscriptionRecord | string) {
+  const subId = typeof subOrId === 'string' ? subOrId : subOrId.id;
   const path = `subscriptions/${subId}`;
   try {
-    await deleteDoc(doc(db, 'subscriptions', subId));
+    const subRef = doc(db, 'subscriptions', subId);
+    let sub: SubscriptionRecord | null = typeof subOrId === 'string' ? null : subOrId;
+    if (!sub) {
+      const snap = await getDoc(subRef);
+      if (!snap.exists()) return;
+      sub = snap.data() as SubscriptionRecord;
+    }
+
+    const userRef = doc(db, 'users', sub.userId);
+    const [userSnap, userSubsSnap] = await Promise.all([
+      getDoc(userRef),
+      getDocs(query(collection(db, 'subscriptions'), where('userId', '==', sub.userId))),
+    ]);
+
+    const batch = writeBatch(db);
+    batch.delete(subRef);
+
+    if (userSnap.exists()) {
+      const otherSubs = userSubsSnap.docs
+        .filter((d) => d.id !== sub.id)
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            planId: String(data.planId ?? ''),
+            planLabel: String(data.planLabel ?? ''),
+            movieId: typeof data.movieId === 'string' ? data.movieId : undefined,
+            expiresAtMs: typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined,
+            status:
+              data.status === 'active' || data.status === 'paused'
+                ? data.status
+                : ('revoked' as const),
+          };
+        });
+
+      const accessType = inferPlanAccessType(sub.planId);
+      const now = Date.now();
+      if (accessType === 'music-upload') {
+        const activeMusicExpiries = otherSubs
+          .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+          .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
+          .filter((ms) => ms > now);
+        const nextMusicExpiry = Math.max(0, ...activeMusicExpiries);
+        batch.update(userRef, {
+          musicUploadExpiresAtMs: nextMusicExpiry,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const userData = userSnap.data() as UserProfile;
+        const existingUnlocked = Array.isArray(userData.unlockedMovies)
+          ? userData.unlockedMovies.filter(
+              (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
+            )
+          : [];
+        const unlockedSet = new Set(existingUnlocked);
+        if (accessType === 'per-movie' && sub.movieId) {
+          const stillCoveredByAnother = otherSubs.some(
+            (item) =>
+              item.status === 'active' &&
+              inferPlanAccessType(item.planId) === 'per-movie' &&
+              item.movieId === sub.movieId
+          );
+          if (!stillCoveredByAnother) {
+            unlockedSet.delete(sub.movieId);
+          }
+        }
+        const nextUnlocked = Array.from(unlockedSet).slice(0, 200);
+        const remainingActiveWatchSubs = otherSubs.filter((item) => {
+          if (item.status !== 'active') return false;
+          const itemType = inferPlanAccessType(item.planId);
+          if (itemType === 'music-upload') return false;
+          if (
+            itemType === 'timed' &&
+            typeof item.expiresAtMs === 'number' &&
+            item.expiresAtMs > 0 &&
+            item.expiresAtMs <= now
+          ) {
+            return false;
+          }
+          return true;
+        });
+
+        const fallbackWatchSub =
+          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
+          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+          remainingActiveWatchSubs[0];
+
+        const userPatch: Record<string, unknown> = {
+          unlockedMovies: nextUnlocked,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (fallbackWatchSub) {
+          userPatch.isSubscribed = true;
+          userPatch.activePlanId = fallbackWatchSub.planId;
+          userPatch.activePlanLabel = fallbackWatchSub.planLabel;
+          userPatch.passExpiresAtMs =
+            inferPlanAccessType(fallbackWatchSub.planId) === 'timed' &&
+            typeof fallbackWatchSub.expiresAtMs === 'number'
+              ? fallbackWatchSub.expiresAtMs
+              : 0;
+        } else if (nextUnlocked.length > 0) {
+          userPatch.isSubscribed = true;
+          userPatch.activePlanId = 'single-movie';
+          userPatch.activePlanLabel = `${nextUnlocked.length} Unlocked Movie${nextUnlocked.length > 1 ? 's' : ''}`;
+          userPatch.passExpiresAtMs = 0;
+        } else {
+          userPatch.isSubscribed = false;
+          userPatch.activePlanId = 'none';
+          userPatch.activePlanLabel = '';
+          userPatch.passExpiresAtMs = 0;
+        }
+
+        batch.update(userRef, userPatch);
+      }
+    }
+
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1579,17 +1775,22 @@ function normalizePricingPlan(raw: unknown): PricingPlan | null {
 }
 
 function isLegacyPricingDocument(data: Record<string, unknown>, parsedPlans?: PricingPlan[]): boolean {
-  const hasLegacyScalarFields = ['thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx'].some(
-    (key) => key in data
-  );
   if (!Array.isArray(data.plans)) {
     return true;
   }
+  const hasLegacyScalarFields = ['thirtyMinsUgx', 'perMovieUgx', 'allMoviesUgx', 'musicUploadUgx'].some(
+    (key) => key in data
+  );
   const plans = parsedPlans ?? [];
-  const hasLegacyPlanIds = plans.some((p) => LEGACY_DEFAULT_PLAN_IDS.has(p.id));
+  const isLegacyFourPlanBundle =
+    plans.length >= 4 && plans.every((p) => LEGACY_DEFAULT_PLAN_IDS.has(p.id));
   const isPreviousDefaultBundle =
-    plans.length > 0 && plans.every((p) => PREVIOUS_DEFAULT_PLAN_IDS.has(p.id));
-  return hasLegacyScalarFields || hasLegacyPlanIds || isPreviousDefaultBundle;
+    plans.length >= 5 && plans.every((p) => PREVIOUS_DEFAULT_PLAN_IDS.has(p.id));
+  return (
+    (hasLegacyScalarFields && (plans.length === 0 || isLegacyFourPlanBundle)) ||
+    isLegacyFourPlanBundle ||
+    isPreviousDefaultBundle
+  );
 }
 
 function parsePricingPlansFromDoc(data: Record<string, unknown>): {
@@ -1737,12 +1938,6 @@ export async function adminSavePricingPlans(
     updatedAt: serverTimestamp(),
   };
 
-  const byId = pricingPlansToPriceMap(sanitizedPlans);
-  if (byId['30-mins'] !== undefined) payload.thirtyMinsUgx = byId['30-mins'];
-  if (byId['per-movie'] !== undefined) payload.perMovieUgx = byId['per-movie'];
-  if (byId['all-movies'] !== undefined) payload.allMoviesUgx = byId['all-movies'];
-  if (byId['music-upload'] !== undefined) payload.musicUploadUgx = byId['music-upload'];
-
   try {
     const pricingRef = doc(db, 'settings', 'pricing');
     await setDoc(pricingRef, payload);
@@ -1865,7 +2060,7 @@ export async function adminUpdateSiteAppearance(
     return entry;
   });
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     navigationLabels: safeSettings.navigationLabels,
     navigationItems: serializedItems,
     navigationStyle: safeSettings.navigationStyle,
@@ -1873,6 +2068,11 @@ export async function adminUpdateSiteAppearance(
     updatedBy: adminUid,
     updatedAt: serverTimestamp(),
   };
+  if (safeSettings.dismissedDefaultCatalogIds && safeSettings.dismissedDefaultCatalogIds.length > 0) {
+    payload.dismissedDefaultCatalogIds = safeSettings.dismissedDefaultCatalogIds;
+  } else {
+    payload.dismissedDefaultCatalogIds = [];
+  }
 
   try {
     const appearanceRef = doc(db, 'settings', 'appearance');

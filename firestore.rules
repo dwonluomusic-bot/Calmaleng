@@ -45,7 +45,8 @@ service cloud.firestore {
         request.auth.token.email.lower() in [
           'dwonluomusic@gmail.com',
           'rubangakenerobinson96@gmail.com',
-          'wanluomovies555@gmail.com'
+          'wanluomovies555@gmail.com',
+          'luonigermovies256@gmail.com'
         ];
     }
 
@@ -327,7 +328,8 @@ service cloud.firestore {
           'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
+          'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
+          'dismissedDefaultCatalogIds', 'updatedBy', 'updatedAt'
         ])
         && data.navigationLabels is map
         && data.navigationLabels.keys().hasAll(['home', 'movies', 'series', 'login'])
@@ -355,6 +357,14 @@ service cloud.firestore {
           data.navigationItems.size() >= 1 &&
           data.navigationItems.size() <= 12 &&
           isValidNavigationItem(data.navigationItems[0])
+        ))
+        && (!('dismissedDefaultCatalogIds' in data) || (
+          data.dismissedDefaultCatalogIds is list &&
+          data.dismissedDefaultCatalogIds.size() <= 200 &&
+          (
+            data.dismissedDefaultCatalogIds.size() == 0 ||
+            isValidId(data.dismissedDefaultCatalogIds[0])
+          )
         ))
         && data.navigationStyle in ['bar', 'floating']
         && data.fontStyle in ['cinematic', 'editorial', 'system']
@@ -590,7 +600,8 @@ service cloud.firestore {
           (settingId == 'appearance'
             && isValidAppearanceSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
+              'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
+              'dismissedDefaultCatalogIds', 'updatedBy', 'updatedAt'
             ]))
         );
     }

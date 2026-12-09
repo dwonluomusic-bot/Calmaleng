@@ -298,13 +298,32 @@ export function SiteAppearanceSettings({
     }
   };
 
-  const resetDraft = () => {
-    setDraft(DEFAULT_SITE_APPEARANCE);
+  const resetDraft = async () => {
+    const resetSettings: AppearanceSettings = {
+      ...DEFAULT_SITE_APPEARANCE,
+      ...(settings.dismissedDefaultCatalogIds?.length
+        ? { dismissedDefaultCatalogIds: settings.dismissedDefaultCatalogIds }
+        : {}),
+    };
+    setDraft(resetSettings);
     setOpenIconPickerForId(null);
     setEditingDetailsId(null);
     setIsAddOpen(false);
     setNotice(null);
     setError(null);
+    setIsSaving(true);
+    try {
+      await onSave(resetSettings);
+      setNotice('Default bottom navigation and typography restored.');
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : 'Defaults loaded locally, but saving failed.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -801,8 +820,9 @@ export function SiteAppearanceSettings({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
-          onClick={resetDraft}
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#2a364d] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40] hover:text-white"
+          disabled={isSaving}
+          onClick={() => void resetDraft()}
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#2a364d] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40] hover:text-white disabled:opacity-60"
         >
           <RotateCcw className="size-4" aria-hidden="true" />
           <span>Reset defaults</span>

@@ -110,6 +110,7 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'dwonluomusic@gmail.com',
   'rubangakenerobinson96@gmail.com',
   'wanluomovies555@gmail.com',
+  'luonigermovies256@gmail.com',
 ]);
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
@@ -1935,9 +1936,15 @@ async function getLiveUgandaPlanCatalog(): Promise<
           ...(durationMinutes ? { durationMinutes } : {}),
         };
       }
+      const isLegacyFourPlanBundle =
+        parsedIds.length >= 4 && parsedIds.every((id) => LEGACY_SERVER_PLAN_IDS.has(id));
       const isPreviousDefaultBundle =
-        parsedIds.length > 0 && parsedIds.every((id) => PREVIOUS_DEFAULT_SERVER_PLAN_IDS.has(id));
-      if (hasLegacyScalarFields || hasLegacyPlanIds || isPreviousDefaultBundle) {
+        parsedIds.length >= 5 && parsedIds.every((id) => PREVIOUS_DEFAULT_SERVER_PLAN_IDS.has(id));
+      if (
+        (hasLegacyScalarFields && (parsedIds.length === 0 || isLegacyFourPlanBundle)) ||
+        (hasLegacyPlanIds && isLegacyFourPlanBundle) ||
+        isPreviousDefaultBundle
+      ) {
         return buildDefaultCatalog();
       }
       return dynamicCatalog;
@@ -3363,6 +3370,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         updatedAt: new Date().toISOString(),
       };
 
+      fs.mkdirSync(path.dirname(R2_CREDENTIALS_FILE), { recursive: true });
       fs.writeFileSync(R2_CREDENTIALS_FILE, JSON.stringify(payload, null, 2), 'utf8');
 
       res.json({ saved: true, configured: true, source: 'admin', jurisdiction: matchedJurisdiction });

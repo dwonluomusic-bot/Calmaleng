@@ -861,9 +861,13 @@ export function AdminDashboard({
           .map((s) => s.trim())
           .filter(Boolean);
     const resolvedYear = Number(formYear) || 2026;
+    const cleanGenre = formGenre.trim() || (isMusic ? 'Music' : 'Action');
+    const cleanRating = isMusic
+      ? 'FREE'
+      : formRating.trim() || (formType === 'live-tv' ? 'LIVE' : 'PG-13');
     const fallbackSynopsis = isMusic
       ? `${formTitle.trim()} by ${cleanArtist} (${resolvedYear})`
-      : `${formTitle.trim()} (${resolvedYear}) · ${formGenre || 'Action'}`;
+      : `${formTitle.trim()} (${resolvedYear}) · ${cleanGenre}`;
 
     await runAction(editingItem ? 'Updating title...' : 'Adding title...', async () => {
       let resolvedDuration = formDuration.trim();
@@ -884,12 +888,12 @@ export function AdminDashboard({
       await upsertCatalogItem(
         {
           id: editingItem?.id,
-          title: formTitle,
+          title: formTitle.trim(),
           artist: isMusic ? cleanArtist : undefined,
           uploadedBy: editingItem?.uploadedBy ?? adminUid,
           year: resolvedYear,
           type: formType,
-          genre: isMusic ? formGenre || 'Music' : formGenre || 'Action',
+          genre: cleanGenre,
           duration:
             resolvedDuration ||
             (formType === 'series'
@@ -899,7 +903,7 @@ export function AdminDashboard({
               : isMusic
               ? 'Audio'
               : 'Full Movie'),
-          rating: isMusic ? 'FREE' : formRating || 'PG-13',
+          rating: cleanRating,
           poster: trimmedPoster,
           cast: castList,
           synopsis: formSynopsis.trim() || fallbackSynopsis,
@@ -1612,7 +1616,7 @@ export function AdminDashboard({
                                     type="button"
                                     onClick={() =>
                                       runAction('Deleting title...', async () => {
-                                        await deleteCatalogItem(item.id);
+                                        await deleteCatalogItem(item.id, adminUid);
                                         setConfirmDeleteId(null);
                                       })
                                     }
@@ -2182,12 +2186,16 @@ export function AdminDashboard({
                                         const nextPlan = e.target.value as UgandaPlanId | 'none';
                                         const matchedPlan = pricingPlans.find((p) => p.id === nextPlan);
                                         if (matchedPlan?.accessType === 'per-movie') {
-                                          const defaultMovie = selectableMovies[0] ?? catalog[0];
-                                          if (defaultMovie) {
-                                            setPerMovieSelectedId(defaultMovie.id);
-                                            setPerMovieGrantTarget({ user: u, plan: matchedPlan });
+                                          const defaultMovie = selectableMovies[0];
+                                          if (!defaultMovie) {
+                                            setErrorBanner(
+                                              'Add a movie or series in Catalog before granting a Per Movie pass.'
+                                            );
                                             return;
                                           }
+                                          setPerMovieSelectedId(defaultMovie.id);
+                                          setPerMovieGrantTarget({ user: u, plan: matchedPlan });
+                                          return;
                                         }
                                         return runAction(`Updating ${u.displayName}'s pass...`, () =>
                                           adminGrantUserPass(
@@ -2363,7 +2371,7 @@ export function AdminDashboard({
                                     type="button"
                                     onClick={() =>
                                       runAction('Deleting record...', async () => {
-                                        await adminDeleteSubscription(sub.id);
+                                        await adminDeleteSubscription(sub);
                                         setConfirmDeleteSubscriptionId(null);
                                       })
                                     }
@@ -2500,12 +2508,17 @@ export function AdminDashboard({
                       <select
                         id="new-plan-access"
                         value={newPlanDraft.accessType}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextAccess = e.target.value as PlanAccessType;
                           setNewPlanDraft((p) => ({
                             ...p,
-                            accessType: e.target.value as PlanAccessType,
-                          }))
-                        }
+                            accessType: nextAccess,
+                            durationValue:
+                              nextAccess === 'timed' && !p.durationValue.trim()
+                                ? '1'
+                                : p.durationValue,
+                          }));
+                        }}
                         className="w-full h-10 px-3 rounded-lg bg-[#0f1622] border border-[#2a364d] text-xs text-white focus:outline-none focus:border-[#fb954d]"
                       >
                         <option value="timed">Timed Pass (Full Access)</option>
@@ -2705,7 +2718,16 @@ export function AdminDashboard({
                               const val = e.target.value as PlanAccessType;
                               setPlanDrafts((prev) =>
                                 prev.map((item, i) =>
-                                  i === idx ? { ...item, accessType: val } : item
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        accessType: val,
+                                        durationValue:
+                                          val === 'timed' && !item.durationValue.trim()
+                                            ? '1'
+                                            : item.durationValue,
+                                      }
+                                    : item
                                 )
                               );
                             }}
@@ -3378,6 +3400,7 @@ export function AdminDashboard({
                 <input
                   type="text"
                   required
+                  maxLength={120}
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   placeholder={formType === 'music' ? 'Exact song name' : 'HARD TARGET 3'}
@@ -3395,7 +3418,15 @@ export function AdminDashboard({
                     if (next === 'music') {
                       if (!formGenre || formGenre === 'Action') setFormGenre('Music');
                       if (!formDuration || formDuration === '1h 45m') setFormDuration('Audio');
-                      if (!formRating || formRating === 'PG-13') setFormRating('FREE');
+                      if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
+                        setFormRating('FREE');
+                      }
+                    } else if (next === 'live-tv') {
+                      if (!formRating || formRating === 'PG-13' || formRating === 'FREE') {
+                        setFormRating('LIVE');
+                      }
+                    } else if (!formRating || formRating === 'FREE' || formRating === 'LIVE') {
+                      setFormRating('PG-13');
                     }
                   }}
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
@@ -3413,6 +3444,7 @@ export function AdminDashboard({
                   <input
                     type="text"
                     required
+                    maxLength={120}
                     value={formArtist}
                     onChange={(e) => setFormArtist(e.target.value)}
                     placeholder="Artist name"
@@ -3437,9 +3469,10 @@ export function AdminDashboard({
                 <label className="block text-xs text-[#9aa5ba] mb-1">Genre</label>
                 <input
                   type="text"
+                  maxLength={40}
                   value={formGenre}
                   onChange={(e) => setFormGenre(e.target.value)}
-                  placeholder="Action"
+                  placeholder={formType === 'music' ? 'Music' : 'Action'}
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 />
               </div>
@@ -3448,10 +3481,55 @@ export function AdminDashboard({
                 <label className="block text-xs text-[#9aa5ba] mb-1">Duration</label>
                 <input
                   type="text"
+                  maxLength={40}
                   value={formDuration}
                   onChange={(e) => setFormDuration(e.target.value)}
                   placeholder="Auto-detected or e.g. 1h 42m"
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                />
+              </div>
+
+              {formType !== 'music' && (
+                <div>
+                  <label className="block text-xs text-[#9aa5ba] mb-1">Rating</label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={formRating}
+                    onChange={(e) => setFormRating(e.target.value)}
+                    placeholder={formType === 'live-tv' ? 'LIVE' : 'PG-13'}
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                  />
+                </div>
+              )}
+
+              {formType !== 'music' && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-[#9aa5ba] mb-1">
+                    Cast <span className="text-[#6d778a]">(comma-separated, optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={formCast}
+                    onChange={(e) => setFormCast(e.target.value)}
+                    placeholder="e.g. Jean-Claude Van Damme, Scott Adkins"
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
+                  />
+                </div>
+              )}
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-[#9aa5ba] mb-1">
+                  Synopsis <span className="text-[#6d778a]">(optional description)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={1000}
+                  value={formSynopsis}
+                  onChange={(e) => setFormSynopsis(e.target.value)}
+                  placeholder="Short description or storyline..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white resize-y"
                 />
               </div>
 
@@ -3741,6 +3819,7 @@ export function AdminDashboard({
                 </div>
                 <input
                   type="text"
+                  maxLength={1000}
                   value={formStreamUrl}
                   onChange={(e) => {
                     setFormStreamUrl(e.target.value);
@@ -3756,6 +3835,47 @@ export function AdminDashboard({
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
               </div>
+
+              {formType === 'movie' && (
+                <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1f293b]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-[#38bdf8]" />
+                      <span>Direct Download Link (Optional if different from stream)</span>
+                    </label>
+                    <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[#38bdf8]" />
+                      <span>
+                        {uploadStatus?.target === 'download'
+                          ? `Uploading ${uploadStatus.percent}%`
+                          : 'Upload Download File'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                        className="sr-only"
+                        disabled={Boolean(uploadStatus)}
+                        onChange={(e) =>
+                          void handleFileUpload(e, 'video', 'download', (url) => {
+                            setFormDownloadUrl(url);
+                            if (!formStreamUrl.trim()) {
+                              setFormStreamUrl(url);
+                            }
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={1000}
+                    value={formDownloadUrl}
+                    onChange={(e) => setFormDownloadUrl(e.target.value)}
+                    placeholder="https://.../movie.mp4 or /api/media/r2?..."
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                  />
+                </div>
+              )}
 
               {formType === 'series' && (
                 <div className="sm:col-span-2 space-y-2.5 pt-2 border-t border-[#1f293b]">
@@ -3791,6 +3911,7 @@ export function AdminDashboard({
                       <div className="grid grid-cols-12 gap-2 items-center">
                         <input
                           type="text"
+                          maxLength={120}
                           value={ep.title}
                           onChange={(e) => {
                             const next = [...formEpisodes];
@@ -3802,6 +3923,7 @@ export function AdminDashboard({
                         />
                         <input
                           type="text"
+                          maxLength={40}
                           value={ep.duration}
                           onChange={(e) => {
                             const next = [...formEpisodes];
@@ -3826,6 +3948,19 @@ export function AdminDashboard({
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
+
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={ep.synopsis ?? ''}
+                        onChange={(e) => {
+                          const next = [...formEpisodes];
+                          next[idx] = { ...ep, synopsis: e.target.value };
+                          setFormEpisodes(next);
+                        }}
+                        placeholder="Episode synopsis (optional)"
+                        className="w-full h-8 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-[11px] text-white"
+                      />
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div className="flex items-center gap-1.5">
@@ -4089,11 +4224,17 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() => {
+                  const selectable = catalog.filter(
+                    (c) => c.type !== 'music' && c.type !== 'live-tv'
+                  );
                   const chosen =
-                    catalog.find((c) => c.id === perMovieSelectedId) ?? catalog[0];
+                    selectable.find((c) => c.id === perMovieSelectedId) ?? selectable[0];
                   const target = perMovieGrantTarget;
                   setPerMovieGrantTarget(null);
-                  if (!chosen) return;
+                  if (!chosen) {
+                    setErrorBanner('Add a movie or series in Catalog before granting a Per Movie pass.');
+                    return;
+                  }
                   void runAction(`Unlocking ${chosen.title} for ${target.user.displayName}...`, () =>
                     adminGrantUserPass(target.user, target.plan.id, target.plan, {
                       movieId: chosen.id,

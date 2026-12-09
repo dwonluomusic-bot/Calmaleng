@@ -53,6 +53,7 @@ export interface SiteAppearanceSettings {
   navigationItems: NavigationItem[];
   navigationStyle: PublicNavigationStyle;
   fontStyle: SiteFontStyle;
+  dismissedDefaultCatalogIds?: string[];
 }
 
 export const MAX_NAVIGATION_ITEMS = 12;
@@ -299,6 +300,16 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
         series: navigationItems.find((i) => i.actionType === 'series')?.label || 'Action',
       });
 
+  const dismissedDefaultCatalogIds = Array.isArray(input.dismissedDefaultCatalogIds)
+    ? Array.from(
+        new Set(
+          input.dismissedDefaultCatalogIds
+            .filter((id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id.trim()))
+            .map((id) => id.trim())
+        )
+      ).slice(0, 200)
+    : [];
+
   return {
     navigationLabels: syncedLabels,
     navigationItems,
@@ -307,5 +318,6 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       input.fontStyle === 'editorial' || input.fontStyle === 'system'
         ? input.fontStyle
         : 'cinematic',
+    ...(dismissedDefaultCatalogIds.length > 0 ? { dismissedDefaultCatalogIds } : {}),
   };
 }

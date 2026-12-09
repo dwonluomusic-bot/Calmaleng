@@ -343,9 +343,11 @@ export default function App() {
 
   const catalogItems = useMemo(() => {
     const retiredSet = new Set(RETIRED_DEFAULT_CATALOG_IDS);
+    const dismissedGlobal = new Set(siteAppearance.dismissedDefaultCatalogIds ?? []);
     const base = (firestoreCatalog ?? CATALOG_ITEMS).filter(
       (item) =>
         !retiredSet.has(item.id) &&
+        !dismissedGlobal.has(item.id) &&
         (item.type !== 'live-tv' || Boolean(item.streamUrl?.trim()))
     );
     const existingIds = new Set(base.map((item) => item.id));
@@ -354,17 +356,19 @@ export default function App() {
     const fallbackChannels = DEFAULT_LIVE_TV_CHANNELS.filter(
       (ch) =>
         Boolean(ch.streamUrl?.trim()) &&
+        !dismissedGlobal.has(ch.id) &&
         !existingIds.has(ch.id) &&
         !existingTitles.has(ch.title.trim().toUpperCase())
     );
     const fallbackKampalaSongs = DEFAULT_KAMPALA_SONGS.filter(
       (song) =>
         !dismissedSongs.has(song.id) &&
+        !dismissedGlobal.has(song.id) &&
         !existingIds.has(song.id) &&
         !existingTitles.has(song.title.trim().toUpperCase())
     );
     return [...base, ...fallbackChannels, ...fallbackKampalaSongs];
-  }, [firestoreCatalog, dismissedDefaultSongIds]);
+  }, [firestoreCatalog, dismissedDefaultSongIds, siteAppearance.dismissedDefaultCatalogIds]);
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
   const { resolvedDurations, recordDuration } = useResolvedDurations(catalogItems);
@@ -880,8 +884,11 @@ export default function App() {
               return next;
             });
           }
-          if (firestoreCatalog?.some((c) => c.id === song.id)) {
-            await deleteCatalogItem(song.id);
+          if (
+            firestoreCatalog?.some((c) => c.id === song.id) ||
+            (isAdmin && DEFAULT_KAMPALA_SONGS.some((d) => d.id === song.id))
+          ) {
+            await deleteCatalogItem(song.id, isAdmin && currentUser ? currentUser.uid : undefined);
           }
         }}
         onRequireSubscribe={(movie, preferredPlan) =>

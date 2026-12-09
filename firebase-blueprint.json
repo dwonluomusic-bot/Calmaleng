@@ -387,6 +387,10 @@
           "description": "Site typography preset.",
           "enum": ["cinematic", "editorial", "system"]
         },
+        "dismissedDefaultCatalogIds": {
+          "type": "array",
+          "description": "Optional list of built-in Live TV or Music catalog IDs hidden by an admin."
+        },
         "updatedBy": {
           "type": "string",
           "description": "UID of the admin who updated appearance settings.",
