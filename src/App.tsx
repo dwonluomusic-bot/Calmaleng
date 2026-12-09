@@ -25,6 +25,7 @@ import {
   fetchCatalogOnce,
   fetchPricingPlansOnce,
   fetchSiteAppearanceOnce,
+  inferPlanAccessType,
   isWatchOnlyPlan,
   PricingPlan,
   pricingPlansToPriceMap,
@@ -38,6 +39,7 @@ import {
   subscribeToPricingPlans,
   subscribeToStorageAssets,
   subscribeToUserProfile,
+  subscribeToUserSubscriptions,
   updateUserDownloads,
   updateUserWatchlist,
   UserProfile,
@@ -111,6 +113,7 @@ export default function App() {
 
   // Firestore Collections State
   const [firestoreCatalog, setFirestoreCatalog] = useState<CatalogItem[] | null>(null);
+  const [userSubscriptions, setUserSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allSubscriptions, setAllSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
@@ -213,6 +216,7 @@ export default function App() {
 
       if (!user) {
         setUserProfile(null);
+        setUserSubscriptions([]);
         setIsAdmin(false);
         setIsAdminOpen(false);
         setAllUsers([]);
@@ -243,7 +247,7 @@ export default function App() {
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
           let draftToStart: AutoStartCheckoutDraft = {
-            planId: isAdminUser ? 'custom-amount' : 'watch-1-week',
+            planId: isAdminUser ? 'custom-amount' : 'agent',
           };
           let targetMovie: { id: string; title: string } | null = null;
           try {
@@ -293,6 +297,15 @@ export default function App() {
         console.error('User profile listener error:', err);
       }
     );
+    const unsubUserSubs = subscribeToUserSubscriptions(
+      currentUser.uid,
+      (subs) => {
+        setUserSubscriptions(subs);
+      },
+      () => {
+        // Keep current user subscriptions if listener temporarily errors
+      }
+    );
     const unsubAdmin = subscribeToAdminStatus(currentUser, (adminFlag) => {
       setIsAdmin(adminFlag);
       if (!adminFlag) {
@@ -304,6 +317,7 @@ export default function App() {
     });
     return () => {
       unsubProfile();
+      unsubUserSubs();
       unsubAdmin();
     };
   }, [authReady, currentUser]);
@@ -394,20 +408,41 @@ export default function App() {
   }, [catalogItems, selectedItem]);
   const passExpiresAtMs = userProfile?.passExpiresAtMs ?? 0;
 
+  const soonestPerMovieExpiryMs = useMemo(() => {
+    const now = Date.now();
+    let soonest = 0;
+    for (const sub of userSubscriptions) {
+      if (sub.status !== 'active') continue;
+      if (inferPlanAccessType(sub.planId) !== 'per-movie' || !sub.movieId) continue;
+      if (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > now) {
+        if (soonest === 0 || sub.expiresAtMs < soonest) {
+          soonest = sub.expiresAtMs;
+        }
+      }
+    }
+    return soonest;
+  }, [userSubscriptions]);
+
   useEffect(() => {
-    if (passExpiresAtMs <= Date.now()) {
+    const nextExpiry =
+      passExpiresAtMs > Date.now() && soonestPerMovieExpiryMs > Date.now()
+        ? Math.min(passExpiresAtMs, soonestPerMovieExpiryMs)
+        : passExpiresAtMs > Date.now()
+        ? passExpiresAtMs
+        : soonestPerMovieExpiryMs;
+    if (nextExpiry <= Date.now()) {
       return;
     }
     setNowMs(Date.now());
     const timer = window.setInterval(() => {
       const current = Date.now();
       setNowMs(current);
-      if (current >= passExpiresAtMs) {
+      if (current >= nextExpiry) {
         window.clearInterval(timer);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [passExpiresAtMs]);
+  }, [passExpiresAtMs, soonestPerMovieExpiryMs]);
 
   const hasActiveTimedExpiry = passExpiresAtMs > 0;
   const activePlanObj = pricingPlans.find((p) => p.id === userProfile?.activePlanId);
@@ -434,7 +469,40 @@ export default function App() {
       isWatchOnlyPlan(activePlanObj ?? userProfile?.activePlanId, userProfile?.activePlanLabel)
   );
   const hasTimedDownloadPass = Boolean(hasActiveTimedPass && !isWatchOnlyTimedPass);
-  const unlockedMovies = userProfile?.unlockedMovies ?? [];
+  const unlockedMovies = useMemo(() => {
+    const profileUnlocked = userProfile?.unlockedMovies ?? [];
+    if (userSubscriptions.length === 0) return profileUnlocked;
+
+    const trackedMovieIds = new Set<string>();
+    const permanentMovieIds = new Set<string>();
+    const maxExpiryByMovie = new Map<string, number>();
+
+    for (const sub of userSubscriptions) {
+      if (inferPlanAccessType(sub.planId) !== 'per-movie' || !sub.movieId) continue;
+      trackedMovieIds.add(sub.movieId);
+      if (sub.status !== 'active') continue;
+      if (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0) {
+        const prev = maxExpiryByMovie.get(sub.movieId) ?? 0;
+        if (sub.expiresAtMs > prev) maxExpiryByMovie.set(sub.movieId, sub.expiresAtMs);
+      } else {
+        permanentMovieIds.add(sub.movieId);
+      }
+    }
+
+    const active = new Set<string>();
+    for (const id of profileUnlocked) {
+      if (!trackedMovieIds.has(id)) {
+        active.add(id);
+      } else if (permanentMovieIds.has(id) || (maxExpiryByMovie.get(id) ?? 0) > nowMs) {
+        active.add(id);
+      }
+    }
+    for (const id of permanentMovieIds) active.add(id);
+    for (const [id, exp] of maxExpiryByMovie.entries()) {
+      if (exp > nowMs) active.add(id);
+    }
+    return Array.from(active);
+  }, [userProfile?.unlockedMovies, userSubscriptions, nowMs]);
   const musicUploadExpiresAtMs = userProfile?.musicUploadExpiresAtMs ?? 0;
   const hasMusicUploadPass = Boolean(
     isAdmin || (musicUploadExpiresAtMs > nowMs)

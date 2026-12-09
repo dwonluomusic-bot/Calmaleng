@@ -46,6 +46,7 @@ export const BOOTSTRAPPED_ADMIN_EMAILS = [
   'rubangakenerobinson96@gmail.com',
   'wanluomovies555@gmail.com',
   'luonigermovies256@gmail.com',
+  'webug636@gmail.com',
 ] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAILS[0];
@@ -98,25 +99,26 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
   {
     id: 'single-movie',
     label: 'Per Movie',
-    priceUgx: 5000,
-    subtitle: 'Watch & download 1 selected movie',
+    priceUgx: 3500,
+    subtitle: 'Watch & download 1 selected movie for 1 day',
     accessType: 'per-movie',
+    durationMinutes: 1440,
   },
   {
-    id: 'watch-1-week',
-    label: 'Watch Only (1 Week)',
-    priceUgx: 10000,
-    subtitle: 'Watch all movies & series for 1 week (no download)',
+    id: 'agent',
+    label: 'Agent',
+    priceUgx: 15000,
+    subtitle: 'Watch & download all movies & series for 1 month',
     accessType: 'timed',
-    durationMinutes: 10080,
+    durationMinutes: 43200,
     tag: 'Best value',
   },
 ];
 
 export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
   'watch-4h': 1000,
-  'single-movie': 5000,
-  'watch-1-week': 10000,
+  'single-movie': 3500,
+  agent: 15000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
@@ -129,6 +131,7 @@ export function isWatchOnlyPlan(
     typeof planOrId === 'string'
       ? planOrId.trim().toLowerCase()
       : (planOrId?.id ?? '').trim().toLowerCase();
+  if (id === 'agent') return false;
   if (
     id === 'watch-4h' ||
     id === 'watch-1-week' ||
@@ -182,13 +185,11 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
   if (planId === 'music-upload') return 'music-upload';
   if (
     planId === 'watch-4h' ||
+    planId === 'agent' ||
     planId === 'watch-1-week' ||
     planId === 'all-1-week' ||
-    planId === '1-day' ||
-    planId === '3-days' ||
     planId === '1-week' ||
-    planId === '1-month' ||
-    planId === '30-mins'
+    planId === '1-month'
   ) {
     return 'timed';
   }
@@ -197,10 +198,11 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
 
 export function getDefaultDurationMinutesForPlan(planId: string): number {
   if (planId === 'watch-4h') return 240;
+  if (planId === 'single-movie' || planId === 'per-movie') return 1440;
   if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
   if (planId === '3-days') return 4320;
-  if (planId === '1-month') return 43200;
+  if (planId === 'agent' || planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
   return 240;
 }
@@ -226,6 +228,8 @@ export function formatUgandaPlanLabel(
   const titleMap: Record<string, string> = {
     'watch-4h': 'Watch Only (4h)',
     'single-movie': 'Per Movie',
+    'per-movie': 'Per Movie',
+    agent: 'Agent',
     'watch-1-week': 'Watch Only (1 Week)',
     'all-1-week': '1 Week All Access',
     '1-day': '1 Day',
@@ -234,7 +238,10 @@ export function formatUgandaPlanLabel(
     '1-month': '1 Month',
   };
   const label = titleMap[planOrId] || planOrId;
-  const price = prices[planOrId] ?? DEFAULT_UGANDA_PRICES[planOrId] ?? 0;
+  const price =
+    prices[planOrId] ??
+    DEFAULT_UGANDA_PRICES[planOrId] ??
+    (planOrId === 'per-movie' ? 3500 : 0);
   return price > 0 ? `${label} · ${price.toLocaleString()} UGX`.slice(0, 80) : label.slice(0, 80);
 }
 
@@ -796,19 +803,23 @@ export async function activateUgandaSubscription(
   const resolvedAmount =
     typeof amountUgx === 'number' && Number.isFinite(amountUgx) && amountUgx > 0
       ? Math.round(amountUgx * 100) / 100
-      : DEFAULT_UGANDA_PRICES[safePlanId] ?? 1000;
+      : DEFAULT_UGANDA_PRICES[safePlanId] ?? (safePlanId === 'per-movie' ? 3500 : 1000);
   const rawMovieId = options?.movieId?.trim() || '';
   const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
   const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
   const durationMinutes =
-    typeof options?.durationMinutes === 'number' && options.durationMinutes > 0
+    typeof options?.durationMinutes === 'number' && options.durationMinutes >= 0
       ? Math.round(options.durationMinutes)
-      : accessType === 'timed'
+      : accessType === 'timed' || accessType === 'per-movie'
       ? getDefaultDurationMinutesForPlan(safePlanId)
       : 0;
   const expiresAtMs =
     accessType === 'timed'
       ? Date.now() + durationMinutes * 60 * 1000
+      : accessType === 'per-movie'
+      ? durationMinutes > 0
+        ? Date.now() + durationMinutes * 60 * 1000
+        : 0
       : accessType === 'music-upload'
       ? durationMinutes > 0
         ? Date.now() + durationMinutes * 60 * 1000
@@ -844,7 +855,11 @@ export async function activateUgandaSubscription(
           subDoc.movieId = safeMovieId;
           if (safeMovieTitle) subDoc.movieTitle = safeMovieTitle;
         }
-        if (accessType === 'timed' || accessType === 'music-upload') {
+        if (
+          accessType === 'timed' ||
+          accessType === 'music-upload' ||
+          (accessType === 'per-movie' && expiresAtMs > 0)
+        ) {
           subDoc.expiresAtMs = expiresAtMs;
         }
         transaction.set(subscriptionRef, subDoc);
@@ -1281,6 +1296,25 @@ export function subscribeToAllSubscriptions(
   );
 }
 
+export function subscribeToUserSubscriptions(
+  uid: string,
+  onData: (subs: SubscriptionRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'subscriptions';
+  const q = query(collection(db, path), where('userId', '==', uid), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => d.data() as SubscriptionRecord));
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
 export async function adminSetUserRole(
   targetUser: UserProfile,
   newRole: 'user' | 'admin',
@@ -1365,7 +1399,7 @@ export async function adminGrantUserPass(
       resolvedPlan?.priceUgx ??
       priceMap[safePlanId] ??
       DEFAULT_UGANDA_PRICES[safePlanId] ??
-      1000;
+      (safePlanId === 'per-movie' ? 3500 : 1000);
     const safeMovieId =
       options?.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(options.movieId.trim())
         ? options.movieId.trim()
@@ -1376,14 +1410,18 @@ export async function adminGrantUserPass(
       : formatUgandaPlanLabel(safePlanId, priceMap, safeMovieTitle);
     const subId = sanitizeId(`admin-grant-${targetUser.uid.slice(0, 8)}-${Date.now()}`);
     const durationMinutes =
-      resolvedPlan?.durationMinutes && resolvedPlan.durationMinutes > 0
-        ? resolvedPlan.durationMinutes
-        : accessType === 'timed'
+      resolvedPlan?.durationMinutes !== undefined
+        ? Math.max(0, Math.round(resolvedPlan.durationMinutes))
+        : accessType === 'timed' || accessType === 'per-movie'
         ? getDefaultDurationMinutesForPlan(safePlanId)
         : 0;
     const expiresAtMs =
       accessType === 'timed'
         ? Date.now() + durationMinutes * 60 * 1000
+        : accessType === 'per-movie'
+        ? durationMinutes > 0
+          ? Date.now() + durationMinutes * 60 * 1000
+          : 0
         : accessType === 'music-upload'
         ? durationMinutes > 0
           ? Date.now() + durationMinutes * 60 * 1000
@@ -1414,7 +1452,11 @@ export async function adminGrantUserPass(
       subPayload.movieId = safeMovieId;
       if (safeMovieTitle) subPayload.movieTitle = safeMovieTitle;
     }
-    if (accessType === 'timed' || accessType === 'music-upload') {
+    if (
+      accessType === 'timed' ||
+      accessType === 'music-upload' ||
+      (accessType === 'per-movie' && expiresAtMs > 0)
+    ) {
       subPayload.expiresAtMs = expiresAtMs;
     }
 
@@ -1426,11 +1468,19 @@ export async function adminGrantUserPass(
         updatedAt: serverTimestamp(),
       });
     } else {
+      const nextPassExpiresAtMs =
+        accessType === 'timed'
+          ? expiresAtMs
+          : accessType === 'all-movies'
+          ? 0
+          : typeof targetUser.passExpiresAtMs === 'number' && targetUser.passExpiresAtMs >= 0
+          ? targetUser.passExpiresAtMs
+          : 0;
       batch.update(doc(db, 'users', targetUser.uid), {
         isSubscribed: true,
         activePlanId: safePlanId,
         activePlanLabel: planLabel,
-        passExpiresAtMs: expiresAtMs,
+        passExpiresAtMs: nextPassExpiresAtMs,
         unlockedMovies: nextUnlocked,
         updatedAt: serverTimestamp(),
       });
@@ -1531,6 +1581,7 @@ export async function adminUpdateSubscriptionStatus(
           )
         : [];
       const unlockedSet = new Set(existingUnlocked);
+      const now = Date.now();
       if (accessType === 'per-movie' && sub.movieId) {
         if (status === 'active') {
           unlockedSet.add(sub.movieId);
@@ -1539,7 +1590,8 @@ export async function adminUpdateSubscriptionStatus(
             (item) =>
               item.status === 'active' &&
               inferPlanAccessType(item.planId) === 'per-movie' &&
-              item.movieId === sub.movieId
+              item.movieId === sub.movieId &&
+              (!item.expiresAtMs || item.expiresAtMs > now)
           );
           if (!stillCoveredByAnother) {
             unlockedSet.delete(sub.movieId);
@@ -1548,12 +1600,16 @@ export async function adminUpdateSubscriptionStatus(
       }
       const nextUnlocked = Array.from(unlockedSet).slice(0, 200);
 
-      const now = Date.now();
       const remainingActiveWatchSubs = otherSubs.filter((item) => {
         if (item.status !== 'active') return false;
         const itemType = inferPlanAccessType(item.planId);
         if (itemType === 'music-upload') return false;
-        if (itemType === 'timed' && typeof item.expiresAtMs === 'number' && item.expiresAtMs > 0 && item.expiresAtMs <= now) {
+        if (
+          (itemType === 'timed' || itemType === 'per-movie') &&
+          typeof item.expiresAtMs === 'number' &&
+          item.expiresAtMs > 0 &&
+          item.expiresAtMs <= now
+        ) {
           return false;
         }
         return true;
@@ -1569,7 +1625,7 @@ export async function adminUpdateSubscriptionStatus(
         if (accessType === 'timed' || accessType === 'all-movies' || !userData?.isSubscribed || userData.activePlanId === 'none') {
           userPatch.activePlanId = sub.planId;
           userPatch.activePlanLabel = sub.planLabel;
-          if (accessType === 'timed' || (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0)) {
+          if (accessType === 'timed') {
             userPatch.passExpiresAtMs =
               typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > now
                 ? sub.expiresAtMs
@@ -1678,7 +1734,8 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
             (item) =>
               item.status === 'active' &&
               inferPlanAccessType(item.planId) === 'per-movie' &&
-              item.movieId === sub.movieId
+              item.movieId === sub.movieId &&
+              (!item.expiresAtMs || item.expiresAtMs > now)
           );
           if (!stillCoveredByAnother) {
             unlockedSet.delete(sub.movieId);
@@ -1690,7 +1747,7 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
           const itemType = inferPlanAccessType(item.planId);
           if (itemType === 'music-upload') return false;
           if (
-            itemType === 'timed' &&
+            (itemType === 'timed' || itemType === 'per-movie') &&
             typeof item.expiresAtMs === 'number' &&
             item.expiresAtMs > 0 &&
             item.expiresAtMs <= now
@@ -1795,15 +1852,17 @@ function buildPlansFromLegacyScalars(data: Record<string, unknown>): PricingPlan
       key: 'perMovieUgx',
       id: 'per-movie',
       label: 'Per Movie',
-      subtitle: 'Watch & download 1 selected movie',
+      subtitle: 'Watch & download 1 selected movie for 1 day',
       accessType: 'per-movie',
+      durationMinutes: 1440,
     },
     {
       key: 'allMoviesUgx',
-      id: 'all-movies',
-      label: 'All Movies & Series',
-      subtitle: 'Unlimited access to all movies & series',
-      accessType: 'all-movies',
+      id: 'agent',
+      label: 'Agent',
+      subtitle: 'Watch & download all movies & series for 1 month',
+      accessType: 'timed',
+      durationMinutes: 43200,
     },
     {
       key: 'musicUploadUgx',
@@ -1952,7 +2011,7 @@ function buildLegacyPricingFallbackPayload(
     pickPlan((p) => p.id === 'per-movie' || p.id === 'single-movie') ??
     pickPlan((p) => p.accessType === 'per-movie');
   const allMoviesPlan =
-    pickPlan((p) => p.id === 'all-movies' || p.id === 'watch-1-week') ??
+    pickPlan((p) => p.id === 'agent' || p.id === 'all-movies' || p.id === 'watch-1-week') ??
     pickPlan((p) => p.accessType === 'all-movies') ??
     pickPlan((p) => p.accessType === 'timed');
   const musicUploadPlan =

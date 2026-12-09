@@ -116,7 +116,11 @@ const PLAN_BENEFITS = [
 function getPlanIcon(plan: PricingPlan, index: number, totalCount: number) {
   if (plan.accessType === 'per-movie') return Film;
   if (plan.accessType === 'music-upload') return Music;
-  if (plan.accessType === 'all-movies' || (totalCount >= 4 && index >= Math.max(2, totalCount - 2))) {
+  if (
+    plan.id === 'agent' ||
+    plan.accessType === 'all-movies' ||
+    (totalCount >= 4 && index >= Math.max(2, totalCount - 2))
+  ) {
     return Crown;
   }
   if (plan.tag || index >= 2) return Star;
@@ -205,7 +209,7 @@ export function SubscribeModal({
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>(() => {
     const defaultPlan =
       plans.find((p) => Boolean(p.tag)) ??
-      plans.find((p) => p.accessType === 'all-movies') ??
+      plans.find((p) => p.id === 'agent' || p.accessType === 'all-movies') ??
       plans[0];
     return defaultPlan?.id ?? '';
   });
@@ -228,7 +232,7 @@ export function SubscribeModal({
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
   const splitTokenRef = useRef<string | null>(null);
-  const activePlanIdRef = useRef<CheckoutPlanId>('watch-1-week');
+  const activePlanIdRef = useRef<CheckoutPlanId>('agent');
   const phoneRef = useRef(phone);
   const networkRef = useRef(network);
   const activeGatewayRef = useRef(activeGateway);
@@ -274,7 +278,7 @@ export function SubscribeModal({
       }
       return (
         plans.find((p) => Boolean(p.tag)) ??
-        plans.find((p) => p.accessType === 'all-movies') ??
+        plans.find((p) => p.id === 'agent' || p.accessType === 'all-movies') ??
         plans[0]
       )?.id ?? '';
     };
@@ -617,7 +621,7 @@ export function SubscribeModal({
   const currentPassPlan =
     plans.find((p) => p.id === selectedPlan) ??
     plans.find((p) => Boolean(p.tag)) ??
-    plans.find((p) => p.accessType === 'all-movies') ??
+    plans.find((p) => p.id === 'agent' || p.accessType === 'all-movies') ??
     plans[0] ??
     null;
   const activeCurrency = 'UGX';
@@ -1175,9 +1179,18 @@ export function SubscribeModal({
                   {currentPassPlan.accessType === 'per-movie'
                     ? (() => {
                         const partCode = extractPartCode(resolvedSelectedMovie?.title);
+                        const mins = currentPassPlan.durationMinutes;
+                        const durationText =
+                          mins && mins > 0
+                            ? mins % 1440 === 0
+                              ? ` for ${mins / 1440} ${mins === 1440 ? 'day' : 'days'}`
+                              : mins % 60 === 0
+                              ? ` for ${mins / 60} ${mins === 60 ? 'hour' : 'hours'}`
+                              : ` for ${mins} min`
+                            : '';
                         return partCode
-                          ? `Full HD watching & offline downloads for ${partCode}`
-                          : 'Full HD watching & offline downloads for your selected title';
+                          ? `Full HD watching & offline downloads for ${partCode}${durationText}`
+                          : `Full HD watching & offline downloads for your selected title${durationText}`;
                       })()
                     : currentPassPlan.subtitle || 'Full HD watching & offline downloads across all movies and series'}
                 </p>

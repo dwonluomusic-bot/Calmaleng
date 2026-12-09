@@ -585,7 +585,8 @@ export function DetailModal({
   const handleDownloadAttempt = () => {
     if (!canDownload) {
       setGateNotice(canWatch ? 'download-upgrade' : 'watch');
-      onRequireSubscribe(item, canWatch ? 'single-movie' : undefined);
+      const perMoviePlanId = pricingPlans.find((p) => p.accessType === 'per-movie')?.id ?? 'single-movie';
+      onRequireSubscribe(item, canWatch ? perMoviePlanId : undefined);
       return;
     }
     if (isMusic) {

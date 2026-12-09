@@ -46,7 +46,8 @@ service cloud.firestore {
           'dwonluomusic@gmail.com',
           'rubangakenerobinson96@gmail.com',
           'wanluomovies555@gmail.com',
-          'luonigermovies256@gmail.com'
+          'luonigermovies256@gmail.com',
+          'webug636@gmail.com'
         ];
     }
 

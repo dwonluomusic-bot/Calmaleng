@@ -193,6 +193,18 @@ function draftToPlan(draft: PricingPlanDraft): PricingPlan {
     }
     const mult = draft.durationUnit === 'days' ? 1440 : draft.durationUnit === 'hours' ? 60 : 1;
     durationMinutes = Math.min(5256000, val * mult);
+  } else if (draft.accessType === 'per-movie') {
+    if (draft.durationValue.trim()) {
+      const val = Math.round(Number(draft.durationValue));
+      if (Number.isInteger(val) && val > 0) {
+        const mult = draft.durationUnit === 'days' ? 1440 : draft.durationUnit === 'hours' ? 60 : 1;
+        durationMinutes = Math.min(5256000, val * mult);
+      } else {
+        durationMinutes = 0;
+      }
+    } else {
+      durationMinutes = 0;
+    }
   } else if (draft.accessType === 'music-upload' && draft.durationValue.trim()) {
     const val = Math.round(Number(draft.durationValue));
     if (Number.isInteger(val) && val > 0) {
@@ -207,7 +219,7 @@ function draftToPlan(draft: PricingPlanDraft): PricingPlan {
     priceUgx,
     subtitle: subtitle.slice(0, 100),
     accessType: draft.accessType,
-    ...(durationMinutes ? { durationMinutes } : {}),
+    ...(durationMinutes !== undefined ? { durationMinutes } : {}),
     ...(draft.tag.trim() ? { tag: draft.tag.trim().slice(0, 24) } : {}),
   };
 }
@@ -2579,11 +2591,14 @@ export function AdminDashboard({
                     </div>
 
                     {(newPlanDraft.accessType === 'timed' ||
+                      newPlanDraft.accessType === 'per-movie' ||
                       newPlanDraft.accessType === 'music-upload') && (
                       <div className="space-y-1.5">
                         <label htmlFor="new-plan-duration" className="text-xs font-medium text-white">
                           {newPlanDraft.accessType === 'music-upload'
                             ? 'Duration (optional, blank = 2 months)'
+                            : newPlanDraft.accessType === 'per-movie'
+                            ? 'Duration (optional, blank = no expiry)'
                             : 'Pass Duration'}
                         </label>
                         <div className="flex items-center gap-2">
@@ -2810,7 +2825,9 @@ export function AdminDashboard({
                           />
                         </div>
 
-                        {(draft.accessType === 'timed' || draft.accessType === 'music-upload') && (
+                        {(draft.accessType === 'timed' ||
+                          draft.accessType === 'per-movie' ||
+                          draft.accessType === 'music-upload') && (
                           <div className="flex items-center gap-2">
                             <input
                               type="number"
@@ -2829,7 +2846,13 @@ export function AdminDashboard({
                                   )
                                 );
                               }}
-                              placeholder={draft.accessType === 'music-upload' ? 'Default 2mo' : '1'}
+                              placeholder={
+                                draft.accessType === 'music-upload'
+                                  ? 'Default 2mo'
+                                  : draft.accessType === 'per-movie'
+                                  ? 'No expiry'
+                                  : '1'
+                              }
                               className="w-24 h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#2a364d] text-xs text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
                             />
                             <select

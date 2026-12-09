@@ -111,6 +111,7 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'rubangakenerobinson96@gmail.com',
   'wanluomovies555@gmail.com',
   'luonigermovies256@gmail.com',
+  'webug636@gmail.com',
 ]);
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
 const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
@@ -153,7 +154,7 @@ interface ServerPricingPlan {
 }
 
 const DEFAULT_PLAN_CATALOG: Record<
-  'watch-4h' | 'single-movie' | 'watch-1-week',
+  'watch-4h' | 'single-movie' | 'agent',
   { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes?: number }
 > = {
   'watch-4h': {
@@ -164,23 +165,25 @@ const DEFAULT_PLAN_CATALOG: Record<
   },
   'single-movie': {
     title: 'Per Movie',
-    amountUgx: 5000,
+    amountUgx: 3500,
     accessType: 'per-movie',
+    durationMinutes: 1440,
   },
-  'watch-1-week': {
-    title: 'Watch Only (1 Week)',
-    amountUgx: 10000,
+  agent: {
+    title: 'Agent',
+    amountUgx: 15000,
     accessType: 'timed',
-    durationMinutes: 10080,
+    durationMinutes: 43200,
   },
 };
 
 function getServerDefaultDurationMinutes(planId: string): number {
   if (planId === 'watch-4h') return 240;
+  if (planId === 'single-movie' || planId === 'per-movie') return 1440;
   if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
   if (planId === '3-days') return 4320;
-  if (planId === '1-month') return 43200;
+  if (planId === 'agent' || planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
   return 240;
 }
@@ -198,6 +201,7 @@ function inferServerPlanAccessType(planId: string, rawAccessType?: unknown): Pla
   if (planId === 'music-upload') return 'music-upload';
   if (
     planId === 'watch-4h' ||
+    planId === 'agent' ||
     planId === 'watch-1-week' ||
     planId === 'all-1-week' ||
     planId === '1-day' ||
@@ -235,6 +239,7 @@ interface PendingOrder {
 const PESAPAL_PLAN_CODES: Record<string, CheckoutPlanId> = {
   W4: 'watch-4h',
   SM: 'single-movie',
+  AG: 'agent',
   W1W: 'watch-1-week',
   W7: 'all-1-week',
   D1: '1-day',
@@ -1836,14 +1841,15 @@ async function getLiveUgandaPlanCatalog(): Promise<
       label: `${DEFAULT_PLAN_CATALOG['single-movie'].title} · ${DEFAULT_PLAN_CATALOG['single-movie'].amountUgx.toLocaleString()} UGX`,
       amountUgx: DEFAULT_PLAN_CATALOG['single-movie'].amountUgx,
       accessType: 'per-movie',
+      durationMinutes: DEFAULT_PLAN_CATALOG['single-movie'].durationMinutes,
     },
-    'watch-1-week': {
-      id: 'watch-1-week',
-      title: DEFAULT_PLAN_CATALOG['watch-1-week'].title,
-      label: `${DEFAULT_PLAN_CATALOG['watch-1-week'].title} · ${DEFAULT_PLAN_CATALOG['watch-1-week'].amountUgx.toLocaleString()} UGX`,
-      amountUgx: DEFAULT_PLAN_CATALOG['watch-1-week'].amountUgx,
+    agent: {
+      id: 'agent',
+      title: DEFAULT_PLAN_CATALOG.agent.title,
+      label: `${DEFAULT_PLAN_CATALOG.agent.title} · ${DEFAULT_PLAN_CATALOG.agent.amountUgx.toLocaleString()} UGX`,
+      amountUgx: DEFAULT_PLAN_CATALOG.agent.amountUgx,
       accessType: 'timed',
-      durationMinutes: DEFAULT_PLAN_CATALOG['watch-1-week'].durationMinutes,
+      durationMinutes: DEFAULT_PLAN_CATALOG.agent.durationMinutes,
     },
   });
 
@@ -1890,13 +1896,16 @@ async function getLiveUgandaPlanCatalog(): Promise<
         const rawAmount = Number(f?.priceUgx?.integerValue ?? f?.priceUgx?.doubleValue);
         if (!id || !title || !Number.isInteger(rawAmount) || rawAmount < 1) continue;
         const accessType = inferServerPlanAccessType(id, f?.accessType?.stringValue);
+        const hasDurationField = f?.durationMinutes !== undefined;
         const rawDuration = Number(
           f?.durationMinutes?.integerValue ?? f?.durationMinutes?.doubleValue
         );
         const durationMinutes =
           Number.isInteger(rawDuration) && rawDuration > 0 && rawDuration <= 5256000
             ? rawDuration
-            : accessType === 'timed'
+            : hasDurationField && rawDuration === 0
+            ? 0
+            : accessType === 'timed' || accessType === 'per-movie'
             ? getServerDefaultDurationMinutes(id)
             : undefined;
         dynamicCatalog[id] = {
@@ -1905,7 +1914,7 @@ async function getLiveUgandaPlanCatalog(): Promise<
           label: `${title} · ${rawAmount.toLocaleString()} UGX`.slice(0, 80),
           amountUgx: rawAmount,
           accessType,
-          ...(durationMinutes ? { durationMinutes } : {}),
+          ...(durationMinutes !== undefined ? { durationMinutes } : {}),
         };
       }
       return dynamicCatalog;
@@ -1930,12 +1939,14 @@ async function getLiveUgandaPlanCatalog(): Promise<
         id: 'per-movie',
         title: 'Per Movie',
         accessType: 'per-movie',
+        durationMinutes: 1440,
         field: docData.fields?.perMovieUgx,
       },
       {
-        id: 'all-movies',
-        title: 'All Movies & Series',
-        accessType: 'all-movies',
+        id: 'agent',
+        title: 'Agent',
+        accessType: 'timed',
+        durationMinutes: 43200,
         field: docData.fields?.allMoviesUgx,
       },
       {
