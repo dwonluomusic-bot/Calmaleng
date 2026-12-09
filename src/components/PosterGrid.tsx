@@ -140,7 +140,91 @@ export function PosterGrid({
 
   const videoItems = displayedItems.filter((item) => item.type === 'movie' || item.type === 'series');
   const homeSpotlightItems = videoItems.length > 0 ? videoItems : displayedItems;
+  const latestMovies = homeSpotlightItems.slice(0, 8);
+  const shouldAutoScrollLatest = latestMovies.length > 1;
+  const latestRepeatCount = shouldAutoScrollLatest
+    ? Math.max(1, Math.ceil(8 / latestMovies.length))
+    : 1;
   const gridItems = !activeLabel && videoItems.length > 0 ? videoItems : displayedItems;
+
+  const renderLatestCard = (item: CatalogItem, key: string, isClone = false) => {
+    const durationText = getDisplayDuration(item, resolvedDurations);
+    const isMusic = item.type === 'music';
+    const isVideoTitle = isVideoCatalogType(item.type);
+    const partCode = getItemPartCode(item);
+    const posterLabel = isVideoTitle
+      ? partCode
+        ? `${item.genre} ${partCode}`
+        : `${item.genre} poster`
+      : item.title;
+
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => onSelectItem(item)}
+        tabIndex={isClone ? -1 : undefined}
+        aria-hidden={isClone || undefined}
+        aria-label={
+          isClone
+            ? undefined
+            : isVideoTitle
+            ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
+            : undefined
+        }
+        className={`group w-[124px] sm:w-[152px] shrink-0 text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
+          isClone ? 'latest-marquee-clone' : ''
+        }`}
+      >
+        <div className="relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-slate-100 ring-1 ring-slate-200/90 shadow-sm">
+          <ResilientPosterImage
+            src={item.poster}
+            alt={isClone ? '' : posterLabel}
+            ariaHidden={isClone || undefined}
+            loading="eager"
+            className="w-full h-full object-cover transition-transform duration-150 ease-out group-hover:scale-[1.03]"
+            fallback={
+              <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
+                <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
+                <span className="text-[10px] font-semibold text-slate-700 line-clamp-2 uppercase tabular-nums">
+                  {isVideoTitle ? partCode || item.genre : item.title}
+                </span>
+              </div>
+            }
+          />
+        </div>
+        {isVideoTitle ? (
+          <>
+            {partCode && (
+              <p className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 tabular-nums truncate group-hover:text-[#ea580c] transition-colors">
+                {partCode}
+              </p>
+            )}
+            <p
+              className={`${
+                partCode ? 'mt-0.5' : 'mt-1.5'
+              } px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums`}
+            >
+              {durationText || `${item.year} · ${item.genre}`}
+            </p>
+          </>
+        ) : (
+          <>
+            <h3
+              className={`mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
+                isMusic ? '' : 'uppercase'
+              }`}
+            >
+              {item.title}
+            </h3>
+            <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums">
+              {durationText ? `${item.year} · ${durationText}` : `${item.year} · ${item.genre}`}
+            </p>
+          </>
+        )}
+      </button>
+    );
+  };
 
   return (
     <main className="flex-1 w-full max-w-[1600px] mx-auto pb-[calc(84px+env(safe-area-inset-bottom))]">
@@ -161,78 +245,41 @@ export function PosterGrid({
                 </div>
                 <span className="pb-1 text-xs font-semibold uppercase tracking-widest text-muted">{homeSpotlightItems.length} titles</span>
               </div>
-              <div className="-mx-4 flex snap-x gap-2 lg:gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
-                {homeSpotlightItems.slice(0, 8).map((item) => {
-                  const durationText = getDisplayDuration(item, resolvedDurations);
-                  const isMusic = item.type === 'music';
-                  const isVideoTitle = isVideoCatalogType(item.type);
-                  const partCode = getItemPartCode(item);
-                  const posterLabel = isVideoTitle
-                    ? partCode
-                      ? `${item.genre} ${partCode}`
-                      : `${item.genre} poster`
-                    : item.title;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => onSelectItem(item)}
-                      aria-label={
-                        isVideoTitle
-                          ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
-                          : undefined
-                      }
-                      className="group w-[124px] sm:w-[152px] shrink-0 snap-start text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
-                    >
-                      <div className="relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-slate-100 ring-1 ring-slate-200/90 shadow-sm">
-                        <ResilientPosterImage
-                          src={item.poster}
-                          alt={posterLabel}
-                          loading="lazy"
-                          className="w-full h-full object-cover transition-transform duration-150 ease-out group-hover:scale-[1.03]"
-                          fallback={
-                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
-                              <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
-                              <span className="text-[10px] font-semibold text-slate-700 line-clamp-2 uppercase tabular-nums">
-                                {isVideoTitle ? partCode || item.genre : item.title}
-                              </span>
-                            </div>
-                          }
-                        />
-                      </div>
-                      {isVideoTitle ? (
-                        <>
-                          {partCode && (
-                            <p className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 tabular-nums truncate group-hover:text-[#ea580c] transition-colors">
-                              {partCode}
-                            </p>
-                          )}
-                          <p
-                            className={`${
-                              partCode ? 'mt-0.5' : 'mt-1.5'
-                            } px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums`}
-                          >
-                            {durationText || `${item.year} · ${item.genre}`}
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <h3
-                            className={`mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
-                              isMusic ? '' : 'uppercase'
-                            }`}
-                          >
-                            {item.title}
-                          </h3>
-                          <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums">
-                            {durationText ? `${item.year} · ${durationText}` : `${item.year} · ${item.genre}`}
-                          </p>
-                        </>
+              {shouldAutoScrollLatest ? (
+                <div className="latest-marquee-viewport relative -mx-4 overflow-hidden pb-2 sm:-mx-6">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-background to-transparent sm:w-8"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-background to-transparent sm:w-8"
+                  />
+                  <div className="animate-latest-marquee flex w-max items-start">
+                    <div className="flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3">
+                      {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
+                        latestMovies.map((item) =>
+                          renderLatestCard(item, `latest-a-${copyIndex}-${item.id}`, copyIndex > 0)
+                        )
                       )}
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                    <div
+                      className="latest-marquee-clone flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3"
+                      aria-hidden="true"
+                    >
+                      {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
+                        latestMovies.map((item) =>
+                          renderLatestCard(item, `latest-b-${copyIndex}-${item.id}`, true)
+                        )
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:gap-3">
+                  {latestMovies.map((item) => renderLatestCard(item, `latest-single-${item.id}`))}
+                </div>
+              )}
             </div>
           </section>
 

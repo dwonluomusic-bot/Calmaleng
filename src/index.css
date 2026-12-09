@@ -107,6 +107,24 @@
   animation: producer-marquee 45s linear infinite;
 }
 
+@keyframes latest-movies-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-latest-marquee {
+  will-change: transform;
+  animation: latest-movies-marquee 56s linear infinite;
+}
+
+.latest-marquee-viewport:has(:focus-visible) .animate-latest-marquee {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-header-logo-wobble {
     animation: none;
@@ -118,5 +136,20 @@
     animation: none;
     transform: none;
     will-change: auto;
+  }
+
+  .animate-latest-marquee {
+    animation: none;
+    transform: none;
+    will-change: auto;
+    width: auto;
+  }
+
+  .latest-marquee-viewport {
+    overflow-x: auto;
+  }
+
+  .latest-marquee-clone {
+    display: none;
   }
 }
