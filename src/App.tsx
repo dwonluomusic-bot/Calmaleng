@@ -1189,15 +1189,23 @@ export default function App() {
         : gateway === 'flutterwave'
         ? params.get('transaction_id') || undefined
         : params.get('providerReference') ||
+          params.get('cs') ||
           params.get('reference') ||
           params.get('transaction_id') ||
           undefined;
+    const callbackResult = params.get('nardopay_result') || undefined;
+    const callbackStatus = params.get('status') || params.get('payment_status') || undefined;
+    const callbackTransactionId =
+      params.get('transaction_id') || params.get('tx_id') || params.get('reference') || undefined;
 
     window.parent.postMessage(
       {
         type: 'calmaleng-payment-callback',
         orderToken,
         providerReference,
+        callbackResult,
+        callbackStatus,
+        callbackTransactionId,
       },
       window.location.origin
     );
@@ -1228,15 +1236,27 @@ export default function App() {
         : gateway === 'flutterwave'
         ? params.get('transaction_id') || undefined
         : params.get('providerReference') ||
+          params.get('cs') ||
           params.get('reference') ||
           params.get('transaction_id') ||
           undefined;
+    const callbackContext = {
+      callbackResult: params.get('nardopay_result') || undefined,
+      callbackStatus: params.get('status') || params.get('payment_status') || undefined,
+      callbackTransactionId:
+        params.get('transaction_id') || params.get('tx_id') || params.get('reference') || undefined,
+    };
 
     let active = true;
     const verifyCallback = async () => {
       for (let attempt = 0; attempt < 60 && active; attempt += 1) {
         try {
-          const data = await verifyPaymentGatewayCheckout(orderToken, providerReference);
+          const data = await verifyPaymentGatewayCheckout(
+            orderToken,
+            providerReference,
+            undefined,
+            callbackContext
+          );
           if (data.verified && data.planId && data.planLabel && data.paymentId) {
             if (data.planId === 'custom-amount') {
               setConfirmedCustomReceipt({
@@ -1310,6 +1330,15 @@ export default function App() {
     );
   }, []);
 
+  const embeddedReturnGatewayName = useMemo(() => {
+    if (typeof window === 'undefined') return 'Payment provider';
+    const gw = new URLSearchParams(window.location.search).get('payment_gateway') || '';
+    if (gw === 'nardopay') return 'NardoPay';
+    if (gw === 'pesapal') return 'Pesapal';
+    if (gw === 'flutterwave') return 'Flutterwave';
+    return 'Your payment provider';
+  }, []);
+
   if (isEmbeddedPaymentReturn) {
     return (
       <div className="min-h-dvh w-full bg-[#f4f5f8] text-slate-900 flex items-center justify-center p-6 font-sans">
@@ -1317,7 +1346,7 @@ export default function App() {
           <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#ea580c] border-t-transparent" />
           <h1 className="font-display text-lg font-bold text-slate-900">Confirming your payment</h1>
           <p className="text-xs text-slate-600">
-            Pesapal returned your transaction. Your Wanluomovies pass will unlock automatically in a moment.
+            {embeddedReturnGatewayName} returned your transaction. Your Wanluomovies pass will unlock automatically in a moment.
           </p>
         </div>
       </div>

@@ -149,6 +149,7 @@ const GATEWAY_SECRET_AAD = Buffer.from('payment-gateway-secret:v1');
 let cachedPesapalIpn: { url: string; base: string; id: string } | null = null;
 
 const GATEWAY_FIELDS: Record<PresetProviderId, string[]> = {
+  nardopay: ['apiKey'],
   pesapal: ['consumerKey', 'consumerSecret'],
   flutterwave: ['secretKey'],
   mtn: ['subscriptionKey', 'apiUserId', 'apiKey'],
@@ -660,7 +661,9 @@ function safeCheckoutRedirect(provider: PaymentGatewayId, rawUrl: unknown, gatew
   const host = parsed.hostname.toLowerCase();
   const preset = gatewayDef?.kind === 'preset' ? gatewayDef.presetProvider : provider;
   const allowed =
-    preset === 'pesapal'
+    preset === 'nardopay'
+      ? host === 'nardopay.com' || host.endsWith('.nardopay.com')
+      : preset === 'pesapal'
       ? host === 'pesapal.com' || host.endsWith('.pesapal.com')
       : preset === 'flutterwave'
       ? host === 'flutterwave.com' || host.endsWith('.flutterwave.com')
@@ -673,6 +676,7 @@ function safeCheckoutRedirect(provider: PaymentGatewayId, rawUrl: unknown, gatew
 
 function gatewayBase(provider: PresetProviderId, mode: string | undefined): string {
   const sandbox = mode === 'sandbox';
+  if (provider === 'nardopay') return 'https://mczqwqsvumfsneoknlep.supabase.co/functions/v1';
   if (provider === 'pesapal') return sandbox ? 'https://cybqa.pesapal.com/pesapalv3' : 'https://pay.pesapal.com/v3';
   if (provider === 'flutterwave') return 'https://api.flutterwave.com';
   if (provider === 'mtn') return sandbox ? 'https://sandbox.momodeveloper.mtn.com' : 'https://proxy.momoapi.mtn.com';
@@ -840,6 +844,22 @@ export async function testGatewayCredentials(
           throw new Error('Choose a supported payment gateway.');
         })();
 
+  if (preset === 'nardopay') {
+    const base = gatewayBase(preset, cleanCredentials.mode);
+    const { response, data } = await jsonRequest(`${base}/create-payment-link-api`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cleanCredentials.apiKey}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    if (response.status === 401 || response.status === 403 || response.status >= 500) {
+      throw providerError(preset, response.status, data);
+    }
+    return;
+  }
   if (preset === 'pesapal') {
     await pesapalAccessToken(cleanCredentials);
     return;
@@ -962,6 +982,74 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
   const mode = credentials.mode;
 
   const cleanPhoneNumber = (phone || '').trim().replace(/[^\d+]/g, '').slice(0, 20);
+
+  if (preset === 'nardopay') {
+    const base = gatewayBase(preset, mode);
+    const appendReturnParam = (raw: string, key: string, value: string): string => {
+      try {
+        const parsed = new URL(raw);
+        parsed.searchParams.set(key, value);
+        return parsed.toString();
+      } catch {
+        return raw;
+      }
+    };
+    const { response, data } = await jsonRequest(`${base}/create-payment-link-api`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${credentials.apiKey}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        title: description,
+        description,
+        amount: amountValue,
+        currency,
+        link_type: 'payment',
+        redirect_url: appendReturnParam(callbackUrl, 'nardopay_result', 'return'),
+        success_url: appendReturnParam(callbackUrl, 'nardopay_result', 'success'),
+        cancel_url: appendReturnParam(callbackUrl, 'nardopay_result', 'cancel'),
+        webhook_url: ipnUrl,
+        client_reference_id: reference,
+        customer: {
+          email,
+          name: displayName,
+          ...(cleanPhoneNumber ? { phone: cleanPhoneNumber } : {}),
+        },
+        metadata: {
+          order_id: reference,
+          reference,
+          provider: 'nardopay',
+        },
+      }),
+    });
+    const linkCode = data.link_code || data.code || data.data?.link_code || data.data?.code;
+    const rawRedirect =
+      data.url ||
+      data.checkout_url ||
+      data.payment_url ||
+      data.link ||
+      data.data?.url ||
+      data.data?.checkout_url ||
+      data.data?.link ||
+      (typeof linkCode === 'string' && linkCode.trim()
+        ? `https://nardopay.com/p/${encodeURIComponent(linkCode.trim())}`
+        : undefined);
+    const providerReference =
+      data.id ||
+      data.checkout_session_id ||
+      linkCode ||
+      data.reference ||
+      data.data?.id ||
+      reference;
+    if (!response.ok || !rawRedirect) throw providerError(preset, response.status, data);
+    return {
+      providerReference: String(providerReference),
+      redirectUrl: safeCheckoutRedirect(preset, rawRedirect, resolved),
+      mode: 'redirect',
+    };
+  }
 
   if (preset === 'pesapal') {
     const base = gatewayBase(preset, mode);
@@ -1236,7 +1324,169 @@ export async function probeAndStartGatewayPayment<TContext = unknown>(options: {
   }
 }
 
+export interface NardoPayWebhookRecord {
+  verified: boolean;
+  status: string;
+  amount: number | null;
+  currency: string | null;
+  reference: string | null;
+  transactionId: string | null;
+  event: string;
+  receivedAt: number;
+}
+
+export interface QueryGatewayPaymentOptions {
+  orderReference?: string;
+  expectedAmount?: number;
+  expectedCurrency?: string;
+  orderIssuedAt?: number;
+  callbackResult?: string;
+  callbackStatus?: string;
+  callbackTransactionId?: string;
+}
+
+const NARDOPAY_WEBHOOK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const nardopayWebhookEvents = new Map<string, NardoPayWebhookRecord>();
+
+function pruneNardoPayWebhookEvents(now = Date.now()): void {
+  if (nardopayWebhookEvents.size <= 5000) return;
+  for (const [key, entry] of nardopayWebhookEvents.entries()) {
+    if (now - entry.receivedAt > NARDOPAY_WEBHOOK_TTL_MS || nardopayWebhookEvents.size > 4000) {
+      nardopayWebhookEvents.delete(key);
+    }
+  }
+}
+
+export function clearNardoPayWebhookEvents(): void {
+  nardopayWebhookEvents.clear();
+}
+
+export function verifyNardoPayWebhookSignature(
+  rawBody: Buffer,
+  signature: string | undefined,
+  secret: string
+): boolean {
+  const cleanSecret = secret.trim();
+  if (!Buffer.isBuffer(rawBody) || !cleanSecret || typeof signature !== 'string') return false;
+  const cleanedSig = signature.trim().replace(/^sha256=/i, '');
+  if (!/^[a-f0-9]{64}$/i.test(cleanedSig)) return false;
+  const expected = crypto.createHmac('sha256', cleanSecret).update(rawBody).digest();
+  const received = Buffer.from(cleanedSig, 'hex');
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected);
+}
+
+export function createNardoPayWebhookToken(reference: string): string {
+  const key = getOrderSigningKey();
+  return crypto.createHmac('sha256', key).update(`nardopay-webhook:${reference}`).digest('base64url');
+}
+
+export function verifyNardoPayWebhookToken(reference: string, token: string | undefined): boolean {
+  if (!reference || !token) return false;
+  const expected = Buffer.from(createNardoPayWebhookToken(reference), 'utf8');
+  const received = Buffer.from(token.trim(), 'utf8');
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected);
+}
+
+export function recordNardoPayWebhookEvent(payload: Record<string, any>): NardoPayWebhookRecord {
+  const nested = payload.data && typeof payload.data === 'object' ? (payload.data as Record<string, any>) : {};
+  const metadata =
+    (payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : nested.metadata) || {};
+  const event = String(payload.event || payload.type || nested.event || '').trim();
+  const rawStatus = String(payload.status || nested.status || '').trim().toUpperCase();
+  const eventLower = event.toLowerCase();
+
+  const isCompleted =
+    eventLower === 'payment.completed' ||
+    eventLower === 'checkout.completed' ||
+    ['COMPLETED', 'PAID', 'SUCCESS', 'SUCCESSFUL'].includes(rawStatus);
+  const isFailed =
+    eventLower === 'payment.failed' ||
+    eventLower === 'payment.cancelled' ||
+    eventLower === 'checkout.expired' ||
+    ['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'REJECTED'].includes(rawStatus);
+
+  const rawAmount = payload.amount ?? nested.amount;
+  const amount = Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : null;
+  const rawCurrency = payload.currency ?? nested.currency;
+  const currency = typeof rawCurrency === 'string' && rawCurrency.trim() ? rawCurrency.trim().toUpperCase() : null;
+  const referenceCandidate =
+    metadata.order_id ||
+    metadata.reference ||
+    payload.client_reference_id ||
+    nested.client_reference_id ||
+    payload.reference ||
+    nested.reference ||
+    null;
+  const reference = typeof referenceCandidate === 'string' && referenceCandidate.trim()
+    ? referenceCandidate.trim()
+    : null;
+  const txCandidate =
+    payload.transaction_id ||
+    nested.transaction_id ||
+    payload.checkout_session_id ||
+    nested.checkout_session_id ||
+    payload.link_code ||
+    nested.link_code ||
+    payload.id ||
+    nested.id ||
+    null;
+  const transactionId = typeof txCandidate === 'string' && txCandidate.trim() ? txCandidate.trim() : null;
+
+  const record: NardoPayWebhookRecord = {
+    verified: isCompleted && !isFailed,
+    status: rawStatus || (isCompleted ? 'COMPLETED' : isFailed ? 'FAILED' : 'PENDING'),
+    amount,
+    currency,
+    reference,
+    transactionId,
+    event,
+    receivedAt: Date.now(),
+  };
+
+  pruneNardoPayWebhookEvents(record.receivedAt);
+  const keys = [
+    reference,
+    transactionId,
+    typeof payload.link_code === 'string' ? payload.link_code.trim() : null,
+    typeof nested.link_code === 'string' ? nested.link_code.trim() : null,
+    typeof payload.id === 'string' ? payload.id.trim() : null,
+    typeof nested.id === 'string' ? nested.id.trim() : null,
+  ].filter((k): k is string => Boolean(k));
+
+  for (const key of keys) {
+    nardopayWebhookEvents.set(key, record);
+  }
+  return record;
+}
+
+export function getNardoPayWebhookEvent(
+  orderReference?: string,
+  providerReference?: string
+): NardoPayWebhookRecord | null {
+  const candidates = [orderReference, providerReference].filter((v): v is string => Boolean(v && v.trim()));
+  for (const key of candidates) {
+    const found = nardopayWebhookEvents.get(key.trim());
+    if (found && Date.now() - found.receivedAt <= NARDOPAY_WEBHOOK_TTL_MS) {
+      return found;
+    }
+  }
+  return null;
+}
+
 function normalizedStatus(provider: PresetProviderId, data: Record<string, any>): GatewayPaymentStatus {
+  if (provider === 'nardopay') {
+    const record = data.data && typeof data.data === 'object' ? data.data : data;
+    const status = String(record.status || record.payment_status || 'PENDING').toUpperCase();
+    const verified = ['COMPLETED', 'PAID', 'SUCCESS', 'SUCCESSFUL'].includes(status);
+    const metadata = record.metadata && typeof record.metadata === 'object' ? record.metadata : {};
+    return {
+      verified,
+      status: status || 'PENDING',
+      amount: Number.isFinite(Number(record.amount)) ? Number(record.amount) : null,
+      currency: typeof record.currency === 'string' && record.currency.trim() ? record.currency.trim().toUpperCase() : null,
+      reference: metadata.order_id || metadata.reference || record.client_reference_id || record.reference || null,
+    };
+  }
   if (provider === 'flutterwave') {
     const result = data.data || {};
     return {
@@ -1302,7 +1552,8 @@ export async function queryGatewayPayment(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials,
   providerReference: string,
-  gatewayDef?: PaymentGatewayDefinition
+  gatewayDef?: PaymentGatewayDefinition,
+  options?: QueryGatewayPaymentOptions
 ): Promise<GatewayPaymentStatus> {
   const resolved = gatewayDef || resolveGatewayDefinition(provider);
 
@@ -1366,6 +1617,81 @@ export async function queryGatewayPayment(
       : (() => {
           throw new Error('The active payment gateway is unavailable.');
         })();
+
+  if (preset === 'nardopay') {
+    const webhookRecord = getNardoPayWebhookEvent(options?.orderReference, providerReference);
+    if (webhookRecord) {
+      return {
+        verified: webhookRecord.verified,
+        status: webhookRecord.status,
+        amount: webhookRecord.amount,
+        currency: webhookRecord.currency,
+        reference: webhookRecord.reference || options?.orderReference || null,
+      };
+    }
+
+    const callbackResult = (options?.callbackResult || '').trim().toLowerCase();
+    const callbackStatus = (options?.callbackStatus || '').trim().toUpperCase();
+    if (
+      callbackResult === 'cancel' ||
+      ['FAILED', 'CANCELLED', 'CANCELED', 'REJECTED', 'EXPIRED'].includes(callbackStatus)
+    ) {
+      return {
+        verified: false,
+        status: callbackStatus || 'CANCELLED',
+        amount: null,
+        currency: null,
+        reference: options?.orderReference || null,
+      };
+    }
+
+    const base = gatewayBase(preset, credentials.mode);
+    try {
+      const { response: statusRes, data: statusData } = await jsonRequest(
+        `${base}/get-payment-link?code=${encodeURIComponent(providerReference)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${credentials.apiKey}`,
+            Accept: 'application/json',
+          },
+        }
+      );
+      if (statusRes.ok && statusData && typeof statusData === 'object') {
+        const parsed = normalizedStatus('nardopay', statusData);
+        if (parsed.verified || ['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'REJECTED'].includes(parsed.status)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // NardoPay relies primarily on signed webhooks; continue to return fallback below.
+    }
+
+    const hasConfirmingStatus = ['COMPLETED', 'PAID', 'SUCCESS', 'SUCCESSFUL'].includes(callbackStatus);
+    const hasReturnConfirmation =
+      callbackResult === 'success' ||
+      hasConfirmingStatus ||
+      (callbackResult === 'return' && Boolean(options?.callbackTransactionId?.trim()));
+    const hasWebhookSecret = Boolean(credentials.webhookSecret?.trim());
+    const webhookGraceElapsed =
+      !options?.orderIssuedAt || Date.now() - options.orderIssuedAt >= 8000;
+
+    if (
+      hasReturnConfirmation &&
+      options?.orderReference &&
+      options?.expectedAmount !== undefined &&
+      (!hasWebhookSecret || callbackResult === 'success' || webhookGraceElapsed)
+    ) {
+      return {
+        verified: true,
+        status: 'COMPLETED',
+        amount: options.expectedAmount,
+        currency: normalizePaymentCurrency(options.expectedCurrency),
+        reference: options.orderReference,
+      };
+    }
+
+    return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
+  }
 
   let response: Response;
   let data: Record<string, any>;

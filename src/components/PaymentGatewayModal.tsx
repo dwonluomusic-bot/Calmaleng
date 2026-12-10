@@ -30,7 +30,7 @@ export function PaymentGatewayModal({
   onClose,
 }: PaymentGatewayModalProps) {
   const [kind, setKind] = useState<'preset' | 'custom'>('preset');
-  const [presetProvider, setPresetProvider] = useState<PresetProviderId>('pesapal');
+  const [presetProvider, setPresetProvider] = useState<PresetProviderId>('nardopay');
   const [gatewayId, setGatewayId] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -53,7 +53,7 @@ export function PaymentGatewayModal({
     if (editingGateway) {
       setKind(editingGateway.kind);
       setPresetProvider(
-        editingGateway.presetProvider === 'custom' ? 'pesapal' : editingGateway.presetProvider
+        editingGateway.presetProvider === 'custom' ? 'nardopay' : editingGateway.presetProvider
       );
       setGatewayId(editingGateway.id);
       setName(editingGateway.name);
@@ -76,7 +76,7 @@ export function PaymentGatewayModal({
     }
 
     setKind('preset');
-    setPresetProvider('pesapal');
+    setPresetProvider('nardopay');
     setGatewayId('');
     setName('');
     setDescription('');

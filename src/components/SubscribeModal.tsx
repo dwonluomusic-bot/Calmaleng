@@ -358,14 +358,19 @@ export function SubscribeModal({
     async (
       token: string,
       reference: string | undefined,
-      signal: AbortSignal
+      signal: AbortSignal,
+      callbackContext?: {
+        callbackResult?: string;
+        callbackStatus?: string;
+        callbackTransactionId?: string;
+      }
     ): Promise<boolean> => {
       if (signal.aborted || completedTokensRef.current.has(token)) {
         return completedTokensRef.current.has(token);
       }
 
       const existing = inFlightVerifyRef.current;
-      if (existing && existing.token === token) {
+      if (existing && existing.token === token && !callbackContext) {
         if (existing.reference === reference) {
           return existing.promise;
         }
@@ -383,7 +388,8 @@ export function SubscribeModal({
         const result = await verifyPaymentGatewayCheckout(
           token,
           reference,
-          splitTokenRef.current || undefined
+          splitTokenRef.current || undefined,
+          callbackContext
         );
         if (signal.aborted) return false;
         if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
@@ -583,7 +589,13 @@ export function SubscribeModal({
     if (!isOpen || !orderToken) return;
     const handleFrameMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
-      const payload = event.data as { type?: string; providerReference?: string } | null;
+      const payload = event.data as {
+        type?: string;
+        providerReference?: string;
+        callbackResult?: string;
+        callbackStatus?: string;
+        callbackTransactionId?: string;
+      } | null;
       if (payload?.type !== 'calmaleng-payment-callback') return;
       const nextRef = payload.providerReference || providerReferenceRef.current;
       if (payload.providerReference) {
@@ -591,7 +603,11 @@ export function SubscribeModal({
         setProviderReference(payload.providerReference);
       }
       const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
-      void checkPendingPayment(orderToken, nextRef, signal).catch((err) => {
+      void checkPendingPayment(orderToken, nextRef, signal, {
+        callbackResult: payload.callbackResult,
+        callbackStatus: payload.callbackStatus,
+        callbackTransactionId: payload.callbackTransactionId,
+      }).catch((err) => {
         setError(err instanceof Error ? err.message : 'Unable to verify payment status.');
       });
     };
@@ -728,7 +744,7 @@ export function SubscribeModal({
   const formattedActivePrice = currentPassPlan
     ? `${formatAmountText(activeAmount)} ${activeCurrency}`
     : 'Unavailable';
-  const gatewayDisplayName = activeGateway?.name || 'Pesapal';
+  const gatewayDisplayName = activeGateway?.name || 'NardoPay';
   const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
   if (checkoutUrl) {
@@ -771,7 +787,7 @@ export function SubscribeModal({
               <button
                 type="button"
                 onClick={() => void handleCopyPhone(phone)}
-                title="Copy phone number for Pesapal"
+                title={`Copy phone number for ${gatewayDisplayName}`}
                 className="h-9 px-3 rounded-full bg-[#1c1c22] hover:bg-[#27272f] border border-[#ea580c]/60 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors tabular-nums"
               >
                 {phoneCopied ? (
@@ -803,7 +819,7 @@ export function SubscribeModal({
           <div className="px-3 sm:px-5 py-2 bg-[#16161b] border-b border-white/10 shrink-0 space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
               <span className="text-zinc-100 font-medium">
-                Auto-split to match Pesapal limit · Part {splitProgress.currentPart} of {splitProgress.totalParts} ({formatAmountText(splitProgress.trancheAmount)} {activeCurrency} now)
+                Auto-split to match {gatewayDisplayName} limit · Part {splitProgress.currentPart} of {splitProgress.totalParts} ({formatAmountText(splitProgress.trancheAmount)} {activeCurrency} now)
               </span>
               <span className="text-zinc-400">
                 Paid {formatAmountText(splitProgress.paidAmount)} / {formatAmountText(splitProgress.totalAmount)} {activeCurrency}

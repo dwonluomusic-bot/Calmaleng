@@ -308,10 +308,17 @@ export async function startPaymentGatewayCheckout(
   return readJson<GatewayPaymentStart>(response, 'Unable to start payment.');
 }
 
+export interface PaymentCallbackContext {
+  callbackResult?: string;
+  callbackStatus?: string;
+  callbackTransactionId?: string;
+}
+
 export async function verifyPaymentGatewayCheckout(
   orderToken: string,
   providerReference?: string,
-  splitToken?: string
+  splitToken?: string,
+  callbackContext?: PaymentCallbackContext
 ): Promise<GatewayPaymentStatus> {
   const response = await fetchWithAuthRetry(
     '/api/payments/status',
@@ -322,6 +329,11 @@ export async function verifyPaymentGatewayCheckout(
         orderToken,
         providerReference,
         ...(splitToken ? { splitToken } : {}),
+        ...(callbackContext?.callbackResult ? { callbackResult: callbackContext.callbackResult } : {}),
+        ...(callbackContext?.callbackStatus ? { callbackStatus: callbackContext.callbackStatus } : {}),
+        ...(callbackContext?.callbackTransactionId
+          ? { callbackTransactionId: callbackContext.callbackTransactionId }
+          : {}),
       }),
     },
     'Log in to verify this payment.'

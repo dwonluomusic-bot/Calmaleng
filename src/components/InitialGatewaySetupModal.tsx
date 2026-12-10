@@ -51,7 +51,7 @@ export function InitialGatewaySetupModal({
     [gateways]
   );
 
-  const [selectedId, setSelectedId] = useState<PaymentGatewayId>('pesapal');
+  const [selectedId, setSelectedId] = useState<PaymentGatewayId>('nardopay');
   const [draft, setDraft] = useState<PaymentGatewayCredentials>(() =>
     buildInitialDraft(BUILTIN_GATEWAY_DEFINITIONS[0])
   );
@@ -90,7 +90,7 @@ export function InitialGatewaySetupModal({
   const validateMissingField = () => {
     const normalized = normalizeDraft(selectedGateway, draft);
     const missing = selectedGateway.fields.find(
-      (field) => field.type !== 'environment' && !normalized[field.id]
+      (field) => field.type !== 'environment' && !field.optional && !normalized[field.id]
     );
     return { normalized, missing };
   };

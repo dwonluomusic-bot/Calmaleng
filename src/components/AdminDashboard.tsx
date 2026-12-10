@@ -300,7 +300,7 @@ export function AdminDashboard({
   const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
   const [isGatewaySetupUnlocked, setIsGatewaySetupUnlocked] = useState(false);
-  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesapal');
+  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('nardopay');
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
     mode: 'live',
   });
@@ -1191,7 +1191,7 @@ export function AdminDashboard({
     setGatewayError(null);
     const normalized = buildNormalizedGatewayCredentials(selectedGateway, gatewayCredentialDraft);
     const missingField = selectedGateway.fields.find(
-      (field) => field.type !== 'environment' && !normalized[field.id]
+      (field) => field.type !== 'environment' && !field.optional && !normalized[field.id]
     );
     if (missingField) {
       setGatewayError(`Enter ${missingField.label} before testing connection.`);
@@ -1216,7 +1216,7 @@ export function AdminDashboard({
     setGatewayError(null);
     const normalized = buildNormalizedGatewayCredentials(selectedGateway, gatewayCredentialDraft);
     const missingField = selectedGateway.fields.find(
-      (field) => field.type !== 'environment' && !normalized[field.id]
+      (field) => field.type !== 'environment' && !field.optional && !normalized[field.id]
     );
     if (missingField) {
       setGatewayError(`Enter ${missingField.label} before saving.`);
