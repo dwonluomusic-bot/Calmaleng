@@ -58,6 +58,7 @@ interface DetailModalProps {
   onRemoveDownload: (id: string) => void;
   onDeleteMusic?: (item: CatalogItem) => Promise<void>;
   onRequireSubscribe: (item?: CatalogItem, preferredPlan?: UgandaPlanId) => void;
+  autoPlayNonce?: number;
   onClose: () => void;
 }
 
@@ -137,6 +138,7 @@ export function DetailModal({
   onRemoveDownload,
   onDeleteMusic,
   onRequireSubscribe,
+  autoPlayNonce = 0,
   onClose,
 }: DetailModalProps) {
   const isLiveTv = item?.type === 'live-tv';
@@ -207,6 +209,7 @@ export function DetailModal({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const watchScrollRef = useRef<HTMLDivElement | null>(null);
+  const handledAutoPlayNonceRef = useRef(0);
 
   useEffect(() => {
     setIsPlaying(Boolean(item && (item.type === 'live-tv' || canWatch)));
@@ -230,6 +233,24 @@ export function DetailModal({
       watchScrollRef.current.scrollTop = 0;
     }
   }, [item?.id]);
+
+  // Trigger immediate playback when Watch Now is clicked after payment confirmation
+  useEffect(() => {
+    if (!item || autoPlayNonce <= 0 || autoPlayNonce === handledAutoPlayNonceRef.current) {
+      return;
+    }
+    if (item.type !== 'live-tv' && !canWatch) {
+      return;
+    }
+    handledAutoPlayNonceRef.current = autoPlayNonce;
+    setGateNotice(null);
+    setWatchMode('full');
+    setIsPlaying(true);
+    setPlayTrigger((n) => n + 1);
+    if (audioRef.current && item.type === 'music') {
+      void audioRef.current.play().catch(() => undefined);
+    }
+  }, [autoPlayNonce, item, canWatch, setWatchMode]);
 
   // Enforce: stop playback immediately if watch access expires or becomes inactive
   useEffect(() => {

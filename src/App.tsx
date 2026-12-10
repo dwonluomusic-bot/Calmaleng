@@ -16,6 +16,7 @@ import {
 } from './data/siteAppearance';
 import {
   activateUgandaSubscription,
+  type ActivatedUgandaSubscriptionResult,
   adminUpdateSiteAppearance,
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
@@ -75,6 +76,7 @@ export default function App() {
 
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [watchMode, setWatchMode] = useState<WatchDisplayMode>('full');
+  const [autoPlayNonce, setAutoPlayNonce] = useState(0);
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -612,6 +614,64 @@ export default function App() {
     setWatchMode('full');
   };
 
+  const applyActivatedSubscriptionOptimistic = (
+    result: ActivatedUgandaSubscriptionResult | undefined,
+    user: User
+  ) => {
+    if (!result) return;
+    setNowMs(Date.now());
+    setUserProfile((prev) => {
+      const base: UserProfile = prev ?? {
+        uid: user.uid,
+        email: user.email || 'user@calmaleng.net',
+        displayName: user.displayName || 'Member',
+        role: 'user',
+        isSubscribed: false,
+        activePlanId: 'none',
+        activePlanLabel: '',
+        watchlist: [],
+        downloads: [],
+      };
+      return {
+        ...base,
+        isSubscribed: result.isSubscribed,
+        activePlanId: result.activePlanId,
+        activePlanLabel: result.activePlanLabel,
+        passExpiresAtMs: result.passExpiresAtMs,
+        musicUploadExpiresAtMs:
+          result.musicUploadExpiresAtMs ?? base.musicUploadExpiresAtMs,
+        unlockedMovies: result.unlockedMovies,
+      };
+    });
+    setUserSubscriptions((prev) => {
+      const next = prev.filter((sub) => sub.id !== result.subscriptionRecord.id);
+      return [result.subscriptionRecord, ...next];
+    });
+  };
+
+  const handleWatchNowFromReceipt = (receipt: ConfirmedCustomPaymentReceipt) => {
+    setPendingAutoStartDraft(null);
+    setPreferredSubscribePlan(null);
+    setConfirmedCustomReceipt(null);
+    setIsSubscribeOpen(false);
+    setNowMs(Date.now());
+
+    const matchedMovie = receipt.movieId
+      ? catalogItems.find((item) => item.id === receipt.movieId) ?? null
+      : null;
+    const targetToWatch =
+      matchedMovie ??
+      (activeSelectedItem && activeSelectedItem.type !== 'music' ? activeSelectedItem : null) ??
+      catalogItems.find((item) => item.type === 'movie' || item.type === 'series') ??
+      null;
+
+    if (targetToWatch) {
+      setSelectedItem(targetToWatch);
+      setWatchMode('full');
+      setAutoPlayNonce((n) => n + 1);
+    }
+  };
+
   const handleSelectNavigationItem = (item: NavigationItem) => {
     if (item.actionType === 'login') {
       setIsAuthOpen(true);
@@ -799,29 +859,77 @@ export default function App() {
           if (data.verified && data.planId && data.planLabel && data.paymentId) {
             if (data.planId === 'custom-amount') {
               setConfirmedCustomReceipt({
-                amount: data.amount ?? 0,
+                amount: data.totalAmount ?? data.amount ?? 0,
                 currency: data.currency || 'UGX',
                 planLabel: data.planLabel,
                 paymentId: data.paymentId,
+                completedPaymentIds: data.completedPaymentIds,
+                planId: 'custom-amount',
               });
               setIsSubscribeOpen(true);
               window.history.replaceState({}, document.title, window.location.pathname);
               return;
             }
             const matchedPlan = pricingPlans.find((p) => p.id === data.planId);
-            await activateUgandaSubscription(
+            const resolvedAccessType = data.accessType ?? matchedPlan?.accessType;
+            const resolvedDurationMinutes = data.durationMinutes ?? matchedPlan?.durationMinutes;
+            const resolvedAmount = data.totalAmount ?? data.amount ?? pricing[data.planId];
+            const activation = await activateUgandaSubscription(
               currentUser,
               data.planId,
               data.planLabel,
-              data.amount ?? pricing[data.planId],
+              resolvedAmount,
               data.paymentId,
               {
                 movieId: data.movieId ?? undefined,
                 movieTitle: data.movieTitle ?? undefined,
-                accessType: data.accessType ?? matchedPlan?.accessType,
-                durationMinutes: data.durationMinutes ?? matchedPlan?.durationMinutes,
+                accessType: resolvedAccessType,
+                durationMinutes: resolvedDurationMinutes,
               }
             );
+            if (activation) {
+              setNowMs(Date.now());
+              setUserProfile((prev) => {
+                const base: UserProfile = prev ?? {
+                  uid: currentUser.uid,
+                  email: currentUser.email || 'user@calmaleng.net',
+                  displayName: currentUser.displayName || 'Member',
+                  role: 'user',
+                  isSubscribed: false,
+                  activePlanId: 'none',
+                  activePlanLabel: '',
+                  watchlist: [],
+                  downloads: [],
+                };
+                return {
+                  ...base,
+                  isSubscribed: activation.isSubscribed,
+                  activePlanId: activation.activePlanId,
+                  activePlanLabel: activation.activePlanLabel,
+                  passExpiresAtMs: activation.passExpiresAtMs,
+                  musicUploadExpiresAtMs:
+                    activation.musicUploadExpiresAtMs ?? base.musicUploadExpiresAtMs,
+                  unlockedMovies: activation.unlockedMovies,
+                };
+              });
+              setUserSubscriptions((prev) => {
+                const next = prev.filter((sub) => sub.id !== activation.subscriptionRecord.id);
+                return [activation.subscriptionRecord, ...next];
+              });
+            }
+            setConfirmedCustomReceipt({
+              amount: resolvedAmount ?? 0,
+              currency: data.currency || 'UGX',
+              planLabel: data.planLabel,
+              paymentId: data.paymentId,
+              completedPaymentIds: data.completedPaymentIds,
+              planId: data.planId,
+              accessType: resolvedAccessType,
+              durationMinutes: resolvedDurationMinutes,
+              movieId: data.movieId ?? undefined,
+              movieTitle: data.movieTitle ?? undefined,
+            });
+            setIsSubscribeOpen(true);
             window.history.replaceState({}, document.title, window.location.pathname);
             return;
           }
@@ -978,6 +1086,7 @@ export default function App() {
         onRequireSubscribe={(movie, preferredPlan) =>
           handleOpenSubscribe(movie ?? activeSelectedItem, preferredPlan)
         }
+        autoPlayNonce={autoPlayNonce}
         onClose={() => {
           setSelectedItem(null);
           setWatchMode('full');
@@ -1034,7 +1143,7 @@ export default function App() {
         onOpenGatewaySetup={handleOpenGatewaySetup}
         onActivate={async (planId, planLabel, amountUgx, paymentId, options) => {
           if (!currentUser) return;
-          await activateUgandaSubscription(
+          const activation = await activateUgandaSubscription(
             currentUser,
             planId,
             planLabel,
@@ -1042,6 +1151,7 @@ export default function App() {
             paymentId,
             options
           );
+          applyActivatedSubscriptionOptimistic(activation, currentUser);
         }}
         onCancelPlan={async () => {
           if (!currentUser) return;
@@ -1065,9 +1175,11 @@ export default function App() {
           setIsSubscribeOpen(false);
           setIsAuthOpen(true);
         }}
+        onWatchNow={handleWatchNowFromReceipt}
         onClose={() => {
           setPendingAutoStartDraft(null);
           setPreferredSubscribePlan(null);
+          setConfirmedCustomReceipt(null);
           setIsSubscribeOpen(false);
         }}
       />

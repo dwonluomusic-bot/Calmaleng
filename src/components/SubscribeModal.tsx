@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music, Play } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
+  isWatchOnlyPlan,
   PlanAccessType,
   PricingPlan,
   UgandaPlanId,
@@ -22,6 +23,11 @@ export interface ConfirmedCustomPaymentReceipt {
   planLabel: string;
   paymentId: string;
   completedPaymentIds?: string[];
+  planId?: CheckoutPlanId;
+  accessType?: PlanAccessType;
+  durationMinutes?: number;
+  movieId?: string;
+  movieTitle?: string;
 }
 
 export interface AutoStartCheckoutDraft {
@@ -170,6 +176,7 @@ interface SubscribeModalProps {
     draft: AutoStartCheckoutDraft,
     movie?: { id: string; title: string } | null
   ) => void;
+  onWatchNow?: (receipt: ConfirmedCustomPaymentReceipt) => void;
   onClose: () => void;
 }
 
@@ -202,6 +209,7 @@ export function SubscribeModal({
   onActivate,
   onCancelPlan,
   onRequireAuth,
+  onWatchNow,
   onClose,
 }: SubscribeModalProps) {
   const plans = pricingPlans;
@@ -236,9 +244,12 @@ export function SubscribeModal({
   const phoneRef = useRef(phone);
   const networkRef = useRef(network);
   const activeGatewayRef = useRef(activeGateway);
+  const targetMovieRef = useRef(targetMovie);
+  const resolvedSelectedMovieRef = useRef<{ id: string; title: string } | null>(null);
   phoneRef.current = phone;
   networkRef.current = network;
   activeGatewayRef.current = activeGateway;
+  targetMovieRef.current = targetMovie;
 
   const clearPendingCheckoutState = useCallback(() => {
     pollControllerRef.current?.abort();
@@ -326,6 +337,7 @@ export function SubscribeModal({
     const candidate = paidTitles.find((item) => !unlockedMovies.includes(item.id)) ?? paidTitles[0];
     return candidate ? { id: candidate.id, title: candidate.title } : null;
   }, [catalogItems, targetMovie, unlockedMovies]);
+  resolvedSelectedMovieRef.current = resolvedSelectedMovie;
 
   const checkPendingPayment = useCallback(
     async (
@@ -409,18 +421,46 @@ export function SubscribeModal({
             planLabel: result.planLabel,
             paymentId: result.paymentId,
             completedPaymentIds: result.completedPaymentIds,
+            planId: 'custom-amount',
           });
           return true;
         }
         const matchedPlan = plans.find((p) => p.id === result.planId);
+        const resolvedAccessType = result.accessType ?? matchedPlan?.accessType;
+        const resolvedDurationMinutes = result.durationMinutes ?? matchedPlan?.durationMinutes;
+        const perMovieTarget =
+          resolvedAccessType === 'per-movie' ? resolvedSelectedMovieRef.current : null;
+        const activationMovieId =
+          resolvedAccessType === 'per-movie'
+            ? result.movieId ?? perMovieTarget?.id
+            : result.movieId ?? undefined;
+        const activationMovieTitle =
+          resolvedAccessType === 'per-movie'
+            ? result.movieTitle ?? perMovieTarget?.title
+            : result.movieTitle ?? undefined;
+
         await onActivate(result.planId, result.planLabel, finalAmount, result.paymentId, {
-          movieId: result.movieId ?? undefined,
-          movieTitle: result.movieTitle ?? undefined,
-          accessType: result.accessType ?? matchedPlan?.accessType,
-          durationMinutes: result.durationMinutes ?? matchedPlan?.durationMinutes,
+          movieId: activationMovieId,
+          movieTitle: activationMovieTitle,
+          accessType: resolvedAccessType,
+          durationMinutes: resolvedDurationMinutes,
         });
         clearPendingCheckoutState();
-        onClose();
+
+        const watchMovieId = activationMovieId ?? targetMovieRef.current?.id;
+        const watchMovieTitle = activationMovieTitle ?? targetMovieRef.current?.title;
+        setConfirmedReceipt({
+          amount: finalAmount,
+          currency: result.currency || 'UGX',
+          planLabel: result.planLabel,
+          paymentId: result.paymentId,
+          completedPaymentIds: result.completedPaymentIds,
+          planId: result.planId,
+          accessType: resolvedAccessType,
+          durationMinutes: resolvedDurationMinutes,
+          movieId: watchMovieId,
+          movieTitle: watchMovieTitle,
+        });
         return true;
       }
       if (['FAILED', 'REJECTED', 'CANCELLED', 'TF', 'REVERSED'].includes(result.status.toUpperCase())) {
@@ -430,7 +470,7 @@ export function SubscribeModal({
       }
       return false;
     },
-    [clearPendingCheckoutState, onActivate, onClose, plans]
+    [clearPendingCheckoutState, onActivate, plans]
   );
 
   const startPollingStatus = useCallback(
@@ -754,6 +794,7 @@ export function SubscribeModal({
   }
 
   const handleCloseModal = () => {
+    clearPendingCheckoutState();
     setConfirmedReceipt(null);
     setModalStep('plans');
     setPaymentMethod('mobile');
@@ -1006,32 +1047,57 @@ export function SubscribeModal({
                   <Check className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.5} aria-hidden="true" />
                   {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
                     ? `Verified across ${confirmedReceipt.completedPaymentIds.length} Installments`
-                    : 'Verified Transaction'}
+                    : confirmedReceipt.planId === 'custom-amount' || !confirmedReceipt.planId
+                    ? 'Verified Transaction'
+                    : 'Unlocked & Ready'}
                 </p>
                 <p className="text-2xl font-extrabold text-slate-950 tabular-nums">
                   {formatAmountText(confirmedReceipt.amount)} {confirmedReceipt.currency}
                 </p>
-                <p className="text-xs font-medium text-emerald-900">
+                <p className="text-xs font-semibold text-emerald-950">
                   {confirmedReceipt.planLabel}
                 </p>
+                {confirmedReceipt.planId && confirmedReceipt.planId !== 'custom-amount' && (
+                  <p className="text-xs text-emerald-800 leading-relaxed">
+                    {confirmedReceipt.accessType === 'per-movie'
+                      ? confirmedReceipt.movieTitle
+                        ? `${confirmedReceipt.movieTitle} is unlocked for watching & download.`
+                        : 'Your selected movie is unlocked for watching & download.'
+                      : confirmedReceipt.accessType === 'music-upload'
+                      ? 'Your music upload pass is now active.'
+                      : isWatchOnlyPlan(confirmedReceipt.planId, confirmedReceipt.planLabel)
+                      ? 'All movies & series are unlocked for watching.'
+                      : 'All movies & series are unlocked for watching & download.'}
+                  </p>
+                )}
                 <p className="text-[11px] font-mono text-emerald-700 break-all pt-1">
                   {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
                     ? `References: ${confirmedReceipt.completedPaymentIds.join(', ')}`
                     : `Reference: ${confirmedReceipt.paymentId}`}
                 </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmedReceipt(null);
-                    setModalStep('plans');
-                    onDismissReceipt?.();
-                  }}
-                  className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 shadow-sm transition-colors"
-                >
-                  New Payment
-                </button>
+              {confirmedReceipt.planId === 'custom-amount' || !confirmedReceipt.planId ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmedReceipt(null);
+                      setModalStep('plans');
+                      onDismissReceipt?.();
+                    }}
+                    className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 shadow-sm transition-colors"
+                  >
+                    New Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCloseModal}
+                    className="w-full h-11 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : confirmedReceipt.accessType === 'music-upload' ? (
                 <button
                   type="button"
                   onClick={handleCloseModal}
@@ -1039,7 +1105,36 @@ export function SubscribeModal({
                 >
                   Done
                 </button>
-              </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCloseModal}
+                    className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 shadow-sm transition-colors"
+                  >
+                    Done
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const receipt = confirmedReceipt;
+                      setConfirmedReceipt(null);
+                      setModalStep('plans');
+                      setPaymentMethod('mobile');
+                      onDismissReceipt?.();
+                      if (onWatchNow) {
+                        onWatchNow(receipt);
+                      } else {
+                        onClose();
+                      }
+                    }}
+                    className="w-full h-11 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-sm font-bold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                  >
+                    <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                    Watch Now
+                  </button>
+                </div>
+              )}
             </div>
           </>
         ) : isWaitingForPayment ? (

@@ -782,6 +782,24 @@ export async function updateUserDownloads(uid: string, downloads: string[]) {
   }
 }
 
+export interface ActivatedUgandaSubscriptionResult {
+  subId: string;
+  planId: string;
+  planLabel: string;
+  accessType: PlanAccessType;
+  amountUgx: number;
+  expiresAtMs: number;
+  movieId?: string;
+  movieTitle?: string;
+  isSubscribed: boolean;
+  activePlanId: string;
+  activePlanLabel: string;
+  passExpiresAtMs: number;
+  musicUploadExpiresAtMs?: number;
+  unlockedMovies: string[];
+  subscriptionRecord: SubscriptionRecord;
+}
+
 export async function activateUgandaSubscription(
   user: User,
   planId: UgandaPlanId,
@@ -794,7 +812,7 @@ export async function activateUgandaSubscription(
     accessType?: PlanAccessType;
     durationMinutes?: number;
   }
-) {
+): Promise<ActivatedUgandaSubscriptionResult | undefined> {
   const safePlanId = sanitizePricingPlanId(planId);
   const accessType = inferPlanAccessType(safePlanId, options?.accessType);
   const subId = idempotencyKey
@@ -813,7 +831,7 @@ export async function activateUgandaSubscription(
       : accessType === 'timed' || accessType === 'per-movie'
       ? getDefaultDurationMinutesForPlan(safePlanId)
       : 0;
-  const expiresAtMs =
+  const expiresAtMs = Math.round(
     accessType === 'timed'
       ? Date.now() + durationMinutes * 60 * 1000
       : accessType === 'per-movie'
@@ -824,11 +842,20 @@ export async function activateUgandaSubscription(
       ? durationMinutes > 0
         ? Date.now() + durationMinutes * 60 * 1000
         : calculateTwoMonthExpiryMs()
-      : 0;
+      : 0
+  );
 
   try {
     const subscriptionRef = doc(db, 'subscriptions', subId);
     const userRef = doc(db, 'users', user.uid);
+    const existingUserSnap = await getDoc(userRef);
+    if (!existingUserSnap.exists()) {
+      await ensureUserProfile(user);
+    }
+
+    const userEmail = (user.email || 'member@calmaleng.net').slice(0, 200);
+    let activationResult: ActivatedUgandaSubscriptionResult | undefined;
+
     await runTransaction(db, async (transaction) => {
       const existingSubscription = await transaction.get(subscriptionRef);
       const userSnap = await transaction.get(userRef);
@@ -839,28 +866,45 @@ export async function activateUgandaSubscription(
           )
         : [];
 
+      const subRecord: SubscriptionRecord = {
+        id: subId,
+        userId: user.uid,
+        userEmail,
+        planId: safePlanId,
+        planLabel: planLabel.slice(0, 80),
+        amountUgx: resolvedAmount,
+        status: 'active',
+      };
+      if (accessType === 'per-movie' && safeMovieId) {
+        subRecord.movieId = safeMovieId;
+        if (safeMovieTitle) subRecord.movieTitle = safeMovieTitle;
+      }
+      if (
+        accessType === 'timed' ||
+        accessType === 'music-upload' ||
+        (accessType === 'per-movie' && expiresAtMs > 0)
+      ) {
+        subRecord.expiresAtMs = expiresAtMs;
+      }
+
       if (!existingSubscription.exists()) {
         const subDoc: Record<string, unknown> = {
-          id: subId,
-          userId: user.uid,
-          userEmail: (user.email || 'member@calmaleng.net').slice(0, 200),
-          planId: safePlanId,
-          planLabel: planLabel.slice(0, 80),
-          amountUgx: resolvedAmount,
-          status: 'active',
+          id: subRecord.id,
+          userId: subRecord.userId,
+          userEmail: subRecord.userEmail,
+          planId: subRecord.planId,
+          planLabel: subRecord.planLabel,
+          amountUgx: subRecord.amountUgx,
+          status: subRecord.status,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
-        if (accessType === 'per-movie' && safeMovieId) {
-          subDoc.movieId = safeMovieId;
-          if (safeMovieTitle) subDoc.movieTitle = safeMovieTitle;
+        if (subRecord.movieId) {
+          subDoc.movieId = subRecord.movieId;
+          if (subRecord.movieTitle) subDoc.movieTitle = subRecord.movieTitle;
         }
-        if (
-          accessType === 'timed' ||
-          accessType === 'music-upload' ||
-          (accessType === 'per-movie' && expiresAtMs > 0)
-        ) {
-          subDoc.expiresAtMs = expiresAtMs;
+        if (typeof subRecord.expiresAtMs === 'number') {
+          subDoc.expiresAtMs = subRecord.expiresAtMs;
         }
         transaction.set(subscriptionRef, subDoc);
       }
@@ -870,6 +914,22 @@ export async function activateUgandaSubscription(
           musicUploadExpiresAtMs: expiresAtMs,
           updatedAt: serverTimestamp(),
         });
+        activationResult = {
+          subId,
+          planId: safePlanId,
+          planLabel: subRecord.planLabel,
+          accessType,
+          amountUgx: resolvedAmount,
+          expiresAtMs,
+          isSubscribed: Boolean(userData.isSubscribed),
+          activePlanId: userData.activePlanId || 'none',
+          activePlanLabel: userData.activePlanLabel || '',
+          passExpiresAtMs:
+            typeof userData.passExpiresAtMs === 'number' ? userData.passExpiresAtMs : 0,
+          musicUploadExpiresAtMs: expiresAtMs,
+          unlockedMovies: existingUnlocked,
+          subscriptionRecord: subRecord,
+        };
         return;
       }
 
@@ -918,7 +978,30 @@ export async function activateUgandaSubscription(
         unlockedMovies: nextUnlocked,
         updatedAt: serverTimestamp(),
       });
+
+      activationResult = {
+        subId,
+        planId: safePlanId,
+        planLabel: subRecord.planLabel,
+        accessType,
+        amountUgx: resolvedAmount,
+        expiresAtMs,
+        movieId: subRecord.movieId,
+        movieTitle: subRecord.movieTitle,
+        isSubscribed: true,
+        activePlanId: nextActivePlanId,
+        activePlanLabel: nextPlanLabel,
+        passExpiresAtMs: nextExpiresAtMs,
+        musicUploadExpiresAtMs:
+          typeof userData.musicUploadExpiresAtMs === 'number'
+            ? userData.musicUploadExpiresAtMs
+            : undefined,
+        unlockedMovies: nextUnlocked,
+        subscriptionRecord: subRecord,
+      };
     });
+
+    return activationResult;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `subscriptions/${subId}`);
   }
