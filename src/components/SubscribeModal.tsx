@@ -246,15 +246,28 @@ export function SubscribeModal({
   const activeGatewayRef = useRef(activeGateway);
   const targetMovieRef = useRef(targetMovie);
   const resolvedSelectedMovieRef = useRef<{ id: string; title: string } | null>(null);
+  const onActivateRef = useRef(onActivate);
+  const plansRef = useRef(plans);
+  const providerReferenceRef = useRef(providerReference);
+  const inFlightVerifyRef = useRef<{
+    token: string;
+    reference: string | undefined;
+    promise: Promise<boolean>;
+  } | null>(null);
+  const completedTokensRef = useRef<Set<string>>(new Set());
   phoneRef.current = phone;
   networkRef.current = network;
   activeGatewayRef.current = activeGateway;
   targetMovieRef.current = targetMovie;
+  onActivateRef.current = onActivate;
+  plansRef.current = plans;
+  providerReferenceRef.current = providerReference;
 
   const clearPendingCheckoutState = useCallback(() => {
     pollControllerRef.current?.abort();
     pollControllerRef.current = null;
     pollOrderTokenRef.current = null;
+    inFlightVerifyRef.current = null;
     splitTokenRef.current = null;
     setSplitProgress(null);
     setIsAdvancingSplit(false);
@@ -273,6 +286,7 @@ export function SubscribeModal({
   useEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
+      completedTokensRef.current.clear();
       clearPendingCheckoutState();
       setConfirmedReceipt(null);
       setModalStep('plans');
@@ -328,6 +342,7 @@ export function SubscribeModal({
   ]);
 
   useEffect(() => {
+    completedTokensRef.current.clear();
     clearPendingCheckoutState();
   }, [user?.uid, clearPendingCheckoutState]);
 
@@ -345,136 +360,173 @@ export function SubscribeModal({
       reference: string | undefined,
       signal: AbortSignal
     ): Promise<boolean> => {
-      const result = await verifyPaymentGatewayCheckout(
-        token,
-        reference,
-        splitTokenRef.current || undefined
-      );
-      if (signal.aborted) return false;
-      if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
-        if (result.isSplitPayment && !result.splitComplete && result.nextSplitToken) {
-          pollControllerRef.current?.abort();
-          pollControllerRef.current = null;
-          pollOrderTokenRef.current = null;
-          splitTokenRef.current = result.nextSplitToken;
-          setSplitProgress(result.splitProgress || null);
-          setIsAdvancingSplit(true);
-          setError('');
+      if (signal.aborted || completedTokensRef.current.has(token)) {
+        return completedTokensRef.current.has(token);
+      }
+
+      const existing = inFlightVerifyRef.current;
+      if (existing && existing.token === token) {
+        if (existing.reference === reference) {
+          return existing.promise;
+        }
+        try {
+          const prevComplete = await existing.promise;
+          if (prevComplete || signal.aborted || completedTokensRef.current.has(token)) {
+            return prevComplete || completedTokensRef.current.has(token);
+          }
+        } catch {
+          if (signal.aborted) return false;
+        }
+      }
+
+      const run = (async (): Promise<boolean> => {
+        const result = await verifyPaymentGatewayCheckout(
+          token,
+          reference,
+          splitTokenRef.current || undefined
+        );
+        if (signal.aborted) return false;
+        if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
+          completedTokensRef.current.add(token);
+
+          if (result.isSplitPayment && !result.splitComplete && result.nextSplitToken) {
+            pollControllerRef.current?.abort();
+            pollControllerRef.current = null;
+            pollOrderTokenRef.current = null;
+            splitTokenRef.current = result.nextSplitToken;
+            setSplitProgress(result.splitProgress || null);
+            setIsAdvancingSplit(true);
+            setError('');
+
+            try {
+              const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
+                splitToken: result.nextSplitToken,
+                phone: phoneRef.current.trim() || undefined,
+                network: activeGatewayRef.current?.networks.length ? networkRef.current : undefined,
+              });
+              const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
+              splitTokenRef.current = resolvedSplitToken;
+              setSplitProgress(nextPayment.splitProgress || result.splitProgress || null);
+              setProviderReference(nextPayment.providerReference);
+              setOrderToken(nextPayment.orderToken);
+
+              if (nextPayment.mode === 'redirect' && nextPayment.redirectUrl) {
+                setCheckoutUrl(nextPayment.redirectUrl);
+                setIsIframeLoaded(false);
+                setIsWaitingForPayment(false);
+                window.sessionStorage.setItem(
+                  'calmaleng-pending-payment',
+                  JSON.stringify({
+                    token: nextPayment.orderToken,
+                    providerReference: nextPayment.providerReference,
+                    phone: phoneRef.current.trim(),
+                    redirectUrl: nextPayment.redirectUrl,
+                  })
+                );
+              } else {
+                setCheckoutUrl(null);
+                setIsWaitingForPayment(true);
+                window.sessionStorage.setItem(
+                  'calmaleng-pending-payment',
+                  JSON.stringify({
+                    token: nextPayment.orderToken,
+                    providerReference: nextPayment.providerReference,
+                    phone: phoneRef.current.trim(),
+                  })
+                );
+              }
+            } catch (err) {
+              const paidSoFar = result.splitProgress?.paidAmount ?? 0;
+              const totalTarget = result.splitProgress?.totalAmount ?? result.totalAmount ?? 0;
+              const ccy = result.currency || 'UGX';
+              const reason = err instanceof Error ? err.message : 'Unable to start the next installment.';
+              setError(
+                `Paid ${formatAmountText(paidSoFar)} of ${formatAmountText(totalTarget)} ${ccy}. ${reason}`
+              );
+            } finally {
+              setIsAdvancingSplit(false);
+            }
+            return true;
+          }
+
+          const finalAmount = result.totalAmount ?? result.amount;
+          if (result.planId === 'custom-amount') {
+            clearPendingCheckoutState();
+            setConfirmedReceipt({
+              amount: finalAmount,
+              currency: result.currency || 'UGX',
+              planLabel: result.planLabel,
+              paymentId: result.paymentId,
+              completedPaymentIds: result.completedPaymentIds,
+              planId: 'custom-amount',
+            });
+            return true;
+          }
+          const matchedPlan = plansRef.current.find((p) => p.id === result.planId);
+          const resolvedAccessType = result.accessType ?? matchedPlan?.accessType;
+          const resolvedDurationMinutes = result.durationMinutes ?? matchedPlan?.durationMinutes;
+          const perMovieTarget =
+            resolvedAccessType === 'per-movie' ? resolvedSelectedMovieRef.current : null;
+          const activationMovieId =
+            resolvedAccessType === 'per-movie'
+              ? result.movieId ?? perMovieTarget?.id
+              : result.movieId ?? undefined;
+          const activationMovieTitle =
+            resolvedAccessType === 'per-movie'
+              ? result.movieTitle ?? perMovieTarget?.title
+              : result.movieTitle ?? undefined;
 
           try {
-            const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
-              splitToken: result.nextSplitToken,
-              phone: phoneRef.current.trim() || undefined,
-              network: activeGatewayRef.current?.networks.length ? networkRef.current : undefined,
+            await onActivateRef.current(result.planId, result.planLabel, finalAmount, result.paymentId, {
+              movieId: activationMovieId,
+              movieTitle: activationMovieTitle,
+              accessType: resolvedAccessType,
+              durationMinutes: resolvedDurationMinutes,
             });
-            const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
-            splitTokenRef.current = resolvedSplitToken;
-            setSplitProgress(nextPayment.splitProgress || result.splitProgress || null);
-            setProviderReference(nextPayment.providerReference);
-            setOrderToken(nextPayment.orderToken);
-
-            if (nextPayment.mode === 'redirect' && nextPayment.redirectUrl) {
-              setCheckoutUrl(nextPayment.redirectUrl);
-              setIsIframeLoaded(false);
-              setIsWaitingForPayment(false);
-              window.sessionStorage.setItem(
-                'calmaleng-pending-payment',
-                JSON.stringify({
-                  token: nextPayment.orderToken,
-                  providerReference: nextPayment.providerReference,
-                  phone: phoneRef.current.trim(),
-                  redirectUrl: nextPayment.redirectUrl,
-                })
-              );
-            } else {
-              setCheckoutUrl(null);
-              setIsWaitingForPayment(true);
-              window.sessionStorage.setItem(
-                'calmaleng-pending-payment',
-                JSON.stringify({
-                  token: nextPayment.orderToken,
-                  providerReference: nextPayment.providerReference,
-                  phone: phoneRef.current.trim(),
-                })
-              );
-            }
           } catch (err) {
-            const paidSoFar = result.splitProgress?.paidAmount ?? 0;
-            const totalTarget = result.splitProgress?.totalAmount ?? result.totalAmount ?? 0;
-            const ccy = result.currency || 'UGX';
-            const reason = err instanceof Error ? err.message : 'Unable to start the next installment.';
-            setError(
-              `Paid ${formatAmountText(paidSoFar)} of ${formatAmountText(totalTarget)} ${ccy}. ${reason}`
-            );
-          } finally {
-            setIsAdvancingSplit(false);
+            console.error('Subscription persistence warning:', err);
           }
-          return true;
-        }
-
-        const finalAmount = result.totalAmount ?? result.amount;
-        if (result.planId === 'custom-amount') {
           clearPendingCheckoutState();
+
+          const watchMovieId = activationMovieId ?? targetMovieRef.current?.id;
+          const watchMovieTitle = activationMovieTitle ?? targetMovieRef.current?.title;
           setConfirmedReceipt({
             amount: finalAmount,
             currency: result.currency || 'UGX',
             planLabel: result.planLabel,
             paymentId: result.paymentId,
             completedPaymentIds: result.completedPaymentIds,
-            planId: 'custom-amount',
+            planId: result.planId,
+            accessType: resolvedAccessType,
+            durationMinutes: resolvedDurationMinutes,
+            movieId: watchMovieId,
+            movieTitle: watchMovieTitle,
           });
           return true;
         }
-        const matchedPlan = plans.find((p) => p.id === result.planId);
-        const resolvedAccessType = result.accessType ?? matchedPlan?.accessType;
-        const resolvedDurationMinutes = result.durationMinutes ?? matchedPlan?.durationMinutes;
-        const perMovieTarget =
-          resolvedAccessType === 'per-movie' ? resolvedSelectedMovieRef.current : null;
-        const activationMovieId =
-          resolvedAccessType === 'per-movie'
-            ? result.movieId ?? perMovieTarget?.id
-            : result.movieId ?? undefined;
-        const activationMovieTitle =
-          resolvedAccessType === 'per-movie'
-            ? result.movieTitle ?? perMovieTarget?.title
-            : result.movieTitle ?? undefined;
+        if (['FAILED', 'REJECTED', 'CANCELLED', 'TF', 'REVERSED'].includes(result.status.toUpperCase())) {
+          completedTokensRef.current.add(token);
+          clearPendingCheckoutState();
+          setError('The payment was not completed. You can try again or contact support if you were charged.');
+          return true;
+        }
+        return false;
+      })();
 
-        await onActivate(result.planId, result.planLabel, finalAmount, result.paymentId, {
-          movieId: activationMovieId,
-          movieTitle: activationMovieTitle,
-          accessType: resolvedAccessType,
-          durationMinutes: resolvedDurationMinutes,
-        });
-        clearPendingCheckoutState();
-
-        const watchMovieId = activationMovieId ?? targetMovieRef.current?.id;
-        const watchMovieTitle = activationMovieTitle ?? targetMovieRef.current?.title;
-        setConfirmedReceipt({
-          amount: finalAmount,
-          currency: result.currency || 'UGX',
-          planLabel: result.planLabel,
-          paymentId: result.paymentId,
-          completedPaymentIds: result.completedPaymentIds,
-          planId: result.planId,
-          accessType: resolvedAccessType,
-          durationMinutes: resolvedDurationMinutes,
-          movieId: watchMovieId,
-          movieTitle: watchMovieTitle,
-        });
-        return true;
+      inFlightVerifyRef.current = { token, reference, promise: run };
+      try {
+        return await run;
+      } finally {
+        if (inFlightVerifyRef.current?.promise === run) {
+          inFlightVerifyRef.current = null;
+        }
       }
-      if (['FAILED', 'REJECTED', 'CANCELLED', 'TF', 'REVERSED'].includes(result.status.toUpperCase())) {
-        clearPendingCheckoutState();
-        setError('The payment was not completed. You can try again or contact support if you were charged.');
-        return true;
-      }
-      return false;
     },
-    [clearPendingCheckoutState, onActivate, plans]
+    [clearPendingCheckoutState]
   );
 
   const startPollingStatus = useCallback(
-    (token: string, reference: string | undefined) => {
+    (token: string) => {
       const controller = new AbortController();
       pollControllerRef.current?.abort();
       pollControllerRef.current = controller;
@@ -482,7 +534,11 @@ export function SubscribeModal({
       void (async () => {
         while (!controller.signal.aborted) {
           try {
-            const complete = await checkPendingPayment(token, reference, controller.signal);
+            const complete = await checkPendingPayment(
+              token,
+              providerReferenceRef.current,
+              controller.signal
+            );
             if (complete) return;
           } catch {
             if (controller.signal.aborted) return;
@@ -504,6 +560,7 @@ export function SubscribeModal({
     [checkPendingPayment]
   );
 
+  const hasPendingCheckout = Boolean(checkoutUrl || isWaitingForPayment);
   useEffect(() => {
     if (!isOpen) {
       pollControllerRef.current?.abort();
@@ -512,15 +569,15 @@ export function SubscribeModal({
       setError('');
       return;
     }
-    if ((checkoutUrl || isWaitingForPayment) && orderToken && pollOrderTokenRef.current !== orderToken) {
-      startPollingStatus(orderToken, providerReference);
+    if (hasPendingCheckout && orderToken && pollOrderTokenRef.current !== orderToken) {
+      startPollingStatus(orderToken);
     }
     return () => {
       pollControllerRef.current?.abort();
       pollControllerRef.current = null;
       pollOrderTokenRef.current = null;
     };
-  }, [isOpen, checkoutUrl, isWaitingForPayment, orderToken, providerReference, startPollingStatus]);
+  }, [isOpen, hasPendingCheckout, orderToken, startPollingStatus]);
 
   useEffect(() => {
     if (!isOpen || !orderToken) return;
@@ -528,18 +585,19 @@ export function SubscribeModal({
       if (event.origin !== window.location.origin) return;
       const payload = event.data as { type?: string; providerReference?: string } | null;
       if (payload?.type !== 'calmaleng-payment-callback') return;
-      const nextRef = payload.providerReference || providerReference;
+      const nextRef = payload.providerReference || providerReferenceRef.current;
       if (payload.providerReference) {
+        providerReferenceRef.current = payload.providerReference;
         setProviderReference(payload.providerReference);
       }
-      const controller = new AbortController();
-      void checkPendingPayment(orderToken, nextRef, controller.signal).catch((err) => {
+      const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
+      void checkPendingPayment(orderToken, nextRef, signal).catch((err) => {
         setError(err instanceof Error ? err.message : 'Unable to verify payment status.');
       });
     };
     window.addEventListener('message', handleFrameMessage);
     return () => window.removeEventListener('message', handleFrameMessage);
-  }, [isOpen, orderToken, providerReference, checkPendingPayment]);
+  }, [isOpen, orderToken, checkPendingPayment]);
 
   const handleCopyPhone = useCallback(async (rawPhone: string) => {
     const clean = rawPhone.trim();

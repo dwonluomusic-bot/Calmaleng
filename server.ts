@@ -6309,6 +6309,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           middlewareMode: true,
           hmr: false,
           ws: httpServer ? { server: httpServer } : false,
+          forwardConsole: false,
         },
         appType: 'spa',
       });
