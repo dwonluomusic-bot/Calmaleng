@@ -212,12 +212,15 @@ export function SubscribeModal({
   onWatchNow,
   onClose,
 }: SubscribeModalProps) {
-  const plans = pricingPlans;
+  const plans = useMemo(
+    () => pricingPlans.filter((p) => p.id !== 'agent'),
+    [pricingPlans]
+  );
 
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>(() => {
     const defaultPlan =
       plans.find((p) => Boolean(p.tag)) ??
-      plans.find((p) => p.id === 'agent' || p.accessType === 'all-movies') ??
+      plans.find((p) => p.accessType === 'all-movies') ??
       plans[0];
     return defaultPlan?.id ?? '';
   });
@@ -240,7 +243,7 @@ export function SubscribeModal({
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
   const splitTokenRef = useRef<string | null>(null);
-  const activePlanIdRef = useRef<CheckoutPlanId>('agent');
+  const activePlanIdRef = useRef<CheckoutPlanId>('single-movie');
   const phoneRef = useRef(phone);
   const networkRef = useRef(network);
   const activeGatewayRef = useRef(activeGateway);
@@ -303,7 +306,7 @@ export function SubscribeModal({
       }
       return (
         plans.find((p) => Boolean(p.tag)) ??
-        plans.find((p) => p.id === 'agent' || p.accessType === 'all-movies') ??
+        plans.find((p) => p.accessType === 'all-movies') ??
         plans[0]
       )?.id ?? '';
     };
@@ -735,7 +738,7 @@ export function SubscribeModal({
   const currentPassPlan =
     plans.find((p) => p.id === selectedPlan) ??
     plans.find((p) => Boolean(p.tag)) ??
-    plans.find((p) => p.id === 'agent' || p.accessType === 'all-movies') ??
+    plans.find((p) => p.accessType === 'all-movies') ??
     plans[0] ??
     null;
   const activeCurrency = 'UGX';
@@ -1006,10 +1009,18 @@ export function SubscribeModal({
 
           {plans.length === 0 ? (
             <div className="p-4 rounded-2xl bg-white border border-slate-200/80 text-center text-xs text-slate-500 shadow-sm">
-              No subscription prices are currently available. Ask an admin to add a price plan.
+              No subscription plans are currently available. Ask an admin to add a plan.
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-3">
+            <div
+              className={`grid gap-2.5 sm:gap-3 pt-3 ${
+                plans.length === 1
+                  ? 'grid-cols-1'
+                  : plans.length === 2
+                  ? 'grid-cols-2'
+                  : 'grid-cols-3'
+              }`}
+            >
               {plans.map((plan, index) => {
                 const Icon = getPlanIcon(plan, index, plans.length);
                 const isSelected = selectedPlan === plan.id;
@@ -1024,7 +1035,7 @@ export function SubscribeModal({
                       setModalStep('phone');
                     }}
                     title={plan.subtitle}
-                    aria-label={`${plan.label} — UGX ${formatAmountText(plan.priceUgx)}${plan.subtitle ? `. ${plan.subtitle}` : ''}`}
+                    aria-label={`${plan.label}${plan.subtitle ? `. ${plan.subtitle}` : ''}`}
                     className={`relative min-h-[104px] flex flex-col items-center justify-center text-center rounded-2xl bg-white px-2 py-3.5 sm:px-3 sm:py-4 border transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
                       isSelected
                         ? 'border-[#ea580c] ring-1 ring-[#ea580c]/30 shadow-md'
@@ -1043,11 +1054,8 @@ export function SubscribeModal({
                       strokeWidth={2}
                       aria-hidden="true"
                     />
-                    <span className="mt-2 text-[11px] sm:text-xs font-medium text-slate-600 leading-tight line-clamp-2">
+                    <span className="mt-2 text-xs sm:text-sm font-semibold text-slate-900 leading-tight line-clamp-2">
                       {plan.label}
-                    </span>
-                    <span className="mt-1 text-[13px] sm:text-sm font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
-                      UGX {formatAmountText(plan.priceUgx)}
                     </span>
                   </button>
                 );

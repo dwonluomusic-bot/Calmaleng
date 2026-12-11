@@ -158,7 +158,7 @@ interface ServerPricingPlan {
 }
 
 const DEFAULT_PLAN_CATALOG: Record<
-  'watch-4h' | 'single-movie' | 'agent',
+  'watch-4h' | 'single-movie',
   { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes?: number }
 > = {
   'watch-4h': {
@@ -172,12 +172,6 @@ const DEFAULT_PLAN_CATALOG: Record<
     amountUgx: 3500,
     accessType: 'per-movie',
     durationMinutes: 1440,
-  },
-  agent: {
-    title: 'Agent',
-    amountUgx: 15000,
-    accessType: 'timed',
-    durationMinutes: 43200,
   },
 };
 
@@ -1893,14 +1887,6 @@ async function getLiveUgandaPlanCatalog(): Promise<
       accessType: 'per-movie',
       durationMinutes: DEFAULT_PLAN_CATALOG['single-movie'].durationMinutes,
     },
-    agent: {
-      id: 'agent',
-      title: DEFAULT_PLAN_CATALOG.agent.title,
-      label: `${DEFAULT_PLAN_CATALOG.agent.title} · ${DEFAULT_PLAN_CATALOG.agent.amountUgx.toLocaleString()} UGX`,
-      amountUgx: DEFAULT_PLAN_CATALOG.agent.amountUgx,
-      accessType: 'timed',
-      durationMinutes: DEFAULT_PLAN_CATALOG.agent.durationMinutes,
-    },
   });
 
   try {
@@ -1998,13 +1984,6 @@ async function getLiveUgandaPlanCatalog(): Promise<
         accessType: 'per-movie',
         durationMinutes: 1440,
         field: docData.fields?.perMovieUgx,
-      },
-      {
-        id: 'agent',
-        title: 'Agent',
-        accessType: 'timed',
-        durationMinutes: 43200,
-        field: docData.fields?.allMoviesUgx,
       },
       {
         id: 'music-upload',

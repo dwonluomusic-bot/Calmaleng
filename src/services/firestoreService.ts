@@ -104,21 +104,11 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     accessType: 'per-movie',
     durationMinutes: 1440,
   },
-  {
-    id: 'agent',
-    label: 'Agent',
-    priceUgx: 15000,
-    subtitle: 'Watch & download all movies & series for 1 month',
-    accessType: 'timed',
-    durationMinutes: 43200,
-    tag: 'Best value',
-  },
 ];
 
 export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
   'watch-4h': 1000,
   'single-movie': 3500,
-  agent: 15000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
@@ -1959,14 +1949,6 @@ function buildPlansFromLegacyScalars(
       subtitle: 'Watch & download 1 selected movie for 1 day',
       accessType: 'per-movie',
       durationMinutes: 1440,
-    },
-    {
-      key: 'allMoviesUgx',
-      id: 'agent',
-      label: 'Agent',
-      subtitle: 'Watch & download all movies & series for 1 month',
-      accessType: 'timed',
-      durationMinutes: 43200,
     },
     {
       key: 'musicUploadUgx',

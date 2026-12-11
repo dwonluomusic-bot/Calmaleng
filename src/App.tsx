@@ -229,7 +229,7 @@ export default function App() {
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v2');
+        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v3');
         if (raw) {
           const parsed = JSON.parse(raw) as unknown;
           if (
@@ -266,7 +266,7 @@ export default function App() {
   const persistPricingCache = (plans: PricingPlan[]) => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem('wanluo-cached-pricing-plans-v2', JSON.stringify(plans));
+      window.localStorage.setItem('wanluo-cached-pricing-plans-v3', JSON.stringify(plans));
     } catch {
       // Ignore storage quota errors
     }
@@ -626,7 +626,7 @@ export default function App() {
         if (rawPending) {
           window.sessionStorage.removeItem('calmaleng-pending-checkout');
           let draftToStart: AutoStartCheckoutDraft = {
-            planId: isAdminUser ? 'custom-amount' : 'agent',
+            planId: isAdminUser ? 'custom-amount' : 'single-movie',
           };
           let targetMovie: { id: string; title: string } | null = null;
           try {
