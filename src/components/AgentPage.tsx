@@ -405,6 +405,15 @@ export function AgentPage({
                 <p className="font-display text-xl font-bold text-slate-900 tabular-nums">
                   UGX {agentPlan.priceUgx.toLocaleString()}
                 </p>
+                {agentPlan.durationMinutes ? (
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {agentPlan.durationMinutes >= 1440 && agentPlan.durationMinutes % 1440 === 0
+                      ? `${agentPlan.durationMinutes / 1440} ${agentPlan.durationMinutes / 1440 === 1 ? 'day' : 'days'} pass`
+                      : agentPlan.durationMinutes >= 60 && agentPlan.durationMinutes % 60 === 0
+                      ? `${agentPlan.durationMinutes / 60} ${agentPlan.durationMinutes / 60 === 1 ? 'hour' : 'hours'} pass`
+                      : `${agentPlan.durationMinutes} min pass`}
+                  </p>
+                ) : null}
               </div>
             )}
 

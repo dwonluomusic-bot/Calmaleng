@@ -229,7 +229,7 @@ export default function App() {
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v3');
+        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v5');
         if (raw) {
           const parsed = JSON.parse(raw) as unknown;
           if (
@@ -266,7 +266,7 @@ export default function App() {
   const persistPricingCache = (plans: PricingPlan[]) => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem('wanluo-cached-pricing-plans-v3', JSON.stringify(plans));
+      window.localStorage.setItem('wanluo-cached-pricing-plans-v5', JSON.stringify(plans));
     } catch {
       // Ignore storage quota errors
     }
@@ -1139,7 +1139,8 @@ export default function App() {
     const resolvedAmount =
       typeof amountUgx === 'number' && Number.isFinite(amountUgx) && amountUgx > 0
         ? Math.round(amountUgx * 100) / 100
-        : DEFAULT_UGANDA_PRICES[safePlanId] ?? (safePlanId === 'per-movie' ? 3500 : 1000);
+        : DEFAULT_UGANDA_PRICES[safePlanId] ??
+          (safePlanId === 'per-movie' ? 3500 : safePlanId === 'agent' ? 10000 : 1000);
     const rawMovieId = options?.movieId?.trim() || '';
     const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
     const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';

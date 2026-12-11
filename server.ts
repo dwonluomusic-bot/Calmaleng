@@ -154,7 +154,7 @@ interface ServerPricingPlan {
 }
 
 const DEFAULT_PLAN_CATALOG: Record<
-  'watch-4h' | 'single-movie',
+  'watch-4h' | 'single-movie' | 'agent',
   { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes?: number }
 > = {
   'watch-4h': {
@@ -169,6 +169,12 @@ const DEFAULT_PLAN_CATALOG: Record<
     accessType: 'per-movie',
     durationMinutes: 1440,
   },
+  agent: {
+    title: 'Agent Pass',
+    amountUgx: 10000,
+    accessType: 'timed',
+    durationMinutes: 4320,
+  },
 };
 
 function getServerDefaultDurationMinutes(planId: string): number {
@@ -176,8 +182,8 @@ function getServerDefaultDurationMinutes(planId: string): number {
   if (planId === 'single-movie' || planId === 'per-movie') return 1440;
   if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
-  if (planId === '3-days') return 4320;
-  if (planId === 'agent' || planId === '1-month') return 43200;
+  if (planId === 'agent' || planId === '3-days') return 4320;
+  if (planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
   return 240;
 }
@@ -1837,6 +1843,14 @@ async function getLiveUgandaPlanCatalog(): Promise<
       accessType: 'per-movie',
       durationMinutes: DEFAULT_PLAN_CATALOG['single-movie'].durationMinutes,
     },
+    agent: {
+      id: 'agent',
+      title: DEFAULT_PLAN_CATALOG.agent.title,
+      label: `${DEFAULT_PLAN_CATALOG.agent.title} · ${DEFAULT_PLAN_CATALOG.agent.amountUgx.toLocaleString()} UGX`,
+      amountUgx: DEFAULT_PLAN_CATALOG.agent.amountUgx,
+      accessType: 'timed',
+      durationMinutes: DEFAULT_PLAN_CATALOG.agent.durationMinutes,
+    },
   });
 
   try {
@@ -1874,6 +1888,11 @@ async function getLiveUgandaPlanCatalog(): Promise<
       };
     };
 
+    const updatedAtIso = docData.fields?.updatedAt?.timestampValue ?? docData.updateTime;
+    const updatedAtMs = updatedAtIso ? Date.parse(updatedAtIso) : NaN;
+    const shouldInjectDefaultAgent =
+      !Number.isFinite(updatedAtMs) || updatedAtMs < Date.UTC(2026, 11, 11, 22, 15, 0);
+
     if (docData.fields?.plans?.arrayValue !== undefined) {
       const dynamicCatalog: Record<string, ServerPricingPlan> = {};
       const values = docData.fields.plans.arrayValue.values || [];
@@ -1905,11 +1924,19 @@ async function getLiveUgandaPlanCatalog(): Promise<
           ...(durationMinutes !== undefined ? { durationMinutes } : {}),
         };
       }
+      if (shouldInjectDefaultAgent && Object.keys(dynamicCatalog).length > 0) {
+        const existingAgent = Object.values(dynamicCatalog).find(
+          (plan) => plan.id === 'agent' || plan.title.toLowerCase().includes('agent')
+        );
+        if (!existingAgent) {
+          dynamicCatalog.agent = buildDefaultCatalog().agent;
+        } else if (existingAgent.durationMinutes === 43200) {
+          existingAgent.durationMinutes = 4320;
+        }
+      }
       return dynamicCatalog;
     }
 
-    const updatedAtIso = docData.fields?.updatedAt?.timestampValue ?? docData.updateTime;
-    const updatedAtMs = updatedAtIso ? Date.parse(updatedAtIso) : NaN;
     const isStaleLegacyPerMovie =
       !Number.isFinite(updatedAtMs) || updatedAtMs < Date.UTC(2026, 11, 11, 1, 0, 0);
 
@@ -1958,6 +1985,9 @@ async function getLiveUgandaPlanCatalog(): Promise<
       };
     }
     if (Object.keys(legacyScalarCatalog).length > 0) {
+      if (shouldInjectDefaultAgent && !Object.hasOwn(legacyScalarCatalog, 'agent')) {
+        legacyScalarCatalog.agent = buildDefaultCatalog().agent;
+      }
       return legacyScalarCatalog;
     }
 

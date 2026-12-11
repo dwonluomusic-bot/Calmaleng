@@ -88,6 +88,15 @@ export const PREVIOUS_DEFAULT_PLAN_IDS = new Set<string>([
   'all-1-week',
 ]);
 
+export const DEFAULT_AGENT_PLAN: PricingPlan = {
+  id: 'agent',
+  label: 'Agent Pass',
+  priceUgx: 10000,
+  subtitle: 'Watch & download all movies & series for 3 days',
+  accessType: 'timed',
+  durationMinutes: 4320,
+};
+
 export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
   {
     id: 'watch-4h',
@@ -105,11 +114,13 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     accessType: 'per-movie',
     durationMinutes: 1440,
   },
+  { ...DEFAULT_AGENT_PLAN },
 ];
 
 export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
   'watch-4h': 1000,
   'single-movie': 3500,
+  agent: 10000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
@@ -192,8 +203,8 @@ export function getDefaultDurationMinutesForPlan(planId: string): number {
   if (planId === 'single-movie' || planId === 'per-movie') return 1440;
   if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
-  if (planId === '3-days') return 4320;
-  if (planId === 'agent' || planId === '1-month') return 43200;
+  if (planId === 'agent' || planId === '3-days') return 4320;
+  if (planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
   return 240;
 }
@@ -220,7 +231,7 @@ export function formatUgandaPlanLabel(
     'watch-4h': 'Watch Only (4h)',
     'single-movie': 'Per Movie',
     'per-movie': 'Per Movie',
-    agent: 'Agent',
+    agent: 'Agent Pass',
     'watch-1-week': 'Watch Only (1 Week)',
     'all-1-week': '1 Week All Access',
     '1-day': '1 Day',
@@ -232,7 +243,7 @@ export function formatUgandaPlanLabel(
   const price =
     prices[planOrId] ??
     DEFAULT_UGANDA_PRICES[planOrId] ??
-    (planOrId === 'per-movie' ? 3500 : 0);
+    (planOrId === 'per-movie' ? 3500 : planOrId === 'agent' ? 10000 : 0);
   return price > 0 ? `${label} · ${price.toLocaleString()} UGX`.slice(0, 80) : label.slice(0, 80);
 }
 
@@ -908,7 +919,8 @@ export async function activateUgandaSubscription(
   const resolvedAmount =
     typeof amountUgx === 'number' && Number.isFinite(amountUgx) && amountUgx > 0
       ? Math.round(amountUgx * 100) / 100
-      : DEFAULT_UGANDA_PRICES[safePlanId] ?? (safePlanId === 'per-movie' ? 3500 : 1000);
+      : DEFAULT_UGANDA_PRICES[safePlanId] ??
+        (safePlanId === 'per-movie' ? 3500 : safePlanId === 'agent' ? 10000 : 1000);
   const rawMovieId = options?.movieId?.trim() || '';
   const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
   const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
@@ -1569,7 +1581,7 @@ export async function adminGrantUserPass(
       resolvedPlan?.priceUgx ??
       priceMap[safePlanId] ??
       DEFAULT_UGANDA_PRICES[safePlanId] ??
-      (safePlanId === 'per-movie' ? 3500 : 1000);
+      (safePlanId === 'per-movie' ? 3500 : safePlanId === 'agent' ? 10000 : 1000);
     const safeMovieId =
       options?.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(options.movieId.trim())
         ? options.movieId.trim()
@@ -2002,6 +2014,7 @@ function normalizePricingPlan(raw: unknown): PricingPlan | null {
 }
 
 const LEGACY_PER_MOVIE_CUTOFF_MS = Date.UTC(2026, 11, 11, 1, 0, 0);
+const AGENT_PLAN_CUTOFF_MS = Date.UTC(2026, 11, 11, 22, 15, 0);
 
 function getPricingDocUpdatedAtMs(data: Record<string, unknown>): number | null {
   const raw = data.updatedAt;
@@ -2082,6 +2095,10 @@ function parsePricingPlansFromDoc(data: Record<string, unknown>): {
   plans: PricingPlan[];
   requiresMigration: boolean;
 } {
+  const updatedAtMs = getPricingDocUpdatedAtMs(data);
+  const shouldInjectDefaultAgent =
+    updatedAtMs === null || updatedAtMs < AGENT_PLAN_CUTOFF_MS;
+
   if (Array.isArray(data.plans)) {
     const seen = new Set<string>();
     const parsed: PricingPlan[] = [];
@@ -2092,15 +2109,46 @@ function parsePricingPlansFromDoc(data: Record<string, unknown>): {
         parsed.push(plan);
       }
     }
-    return { plans: parsed.slice(0, 20), requiresMigration: false };
+    let requiresMigration = false;
+    if (shouldInjectDefaultAgent) {
+      const existingAgentIdx = parsed.findIndex(
+        (p) => p.id === 'agent' || p.label.toLowerCase().includes('agent')
+      );
+      if (existingAgentIdx === -1) {
+        if (parsed.length > 0 && parsed.length < 20) {
+          parsed.push({ ...DEFAULT_AGENT_PLAN });
+          requiresMigration = true;
+        }
+      } else if (parsed[existingAgentIdx].durationMinutes === 43200) {
+        parsed[existingAgentIdx] = {
+          ...parsed[existingAgentIdx],
+          durationMinutes: 4320,
+          subtitle:
+            parsed[existingAgentIdx].subtitle ===
+            'Watch & download all movies & series for 30 days'
+              ? DEFAULT_AGENT_PLAN.subtitle
+              : parsed[existingAgentIdx].subtitle,
+        };
+        requiresMigration = true;
+      }
+    }
+    return { plans: parsed.slice(0, 20), requiresMigration };
   }
 
-  const updatedAtMs = getPricingDocUpdatedAtMs(data);
   const isStaleLegacyPerMovie =
     updatedAtMs === null || updatedAtMs < LEGACY_PER_MOVIE_CUTOFF_MS;
   const scalarPlans = buildPlansFromLegacyScalars(data, isStaleLegacyPerMovie);
   if (scalarPlans) {
-    return { plans: scalarPlans, requiresMigration: isStaleLegacyPerMovie };
+    let requiresMigration = isStaleLegacyPerMovie;
+    if (
+      shouldInjectDefaultAgent &&
+      scalarPlans.length < 20 &&
+      !scalarPlans.some((p) => p.id === 'agent' || p.label.toLowerCase().includes('agent'))
+    ) {
+      scalarPlans.push({ ...DEFAULT_AGENT_PLAN });
+      requiresMigration = true;
+    }
+    return { plans: scalarPlans, requiresMigration };
   }
 
   return {
