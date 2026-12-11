@@ -3,8 +3,6 @@ import crypto from 'node:crypto';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
   clearGatewayMaxAmountCache,
-  clearNardoPayWebhookEvents,
-  createNardoPayWebhookToken,
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
@@ -19,13 +17,10 @@ import {
   normalizePaymentCurrency,
   probeAndStartGatewayPayment,
   queryGatewayPayment,
-  recordNardoPayWebhookEvent,
   resolveGatewayDefinition,
   sanitizeGatewayDefinitionInput,
   startGatewayPayment,
   testGatewayCredentials,
-  verifyNardoPayWebhookSignature,
-  verifyNardoPayWebhookToken,
   verifySignedPaymentOrder,
   verifySignedSplitPaymentSession,
   type GatewayCredentialStore,
@@ -53,7 +48,6 @@ after(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   clearGatewayMaxAmountCache();
-  clearNardoPayWebhookEvents();
 });
 
 function stubFetch(responses: Response[]) {
@@ -74,7 +68,6 @@ function json(data: unknown, status = 200): Response {
 
 function credentials(provider: PaymentGatewayId): Record<string, string> {
   const shared = { mode: 'sandbox' };
-  if (provider === 'nardopay') return { ...shared, apiKey: 'np_test_key', webhookSecret: 'whsec_test' };
   if (provider === 'pesapal') return { ...shared, consumerKey: 'key', consumerSecret: 'secret' };
   if (provider === 'flutterwave') return { ...shared, secretKey: 'secret', secretHash: 'hash' };
   if (provider === 'mtn') return { ...shared, subscriptionKey: 'subscription', apiUserId: 'user', apiKey: 'key' };
@@ -109,7 +102,6 @@ describe('payment gateway credentials', () => {
 
   it('performs read-only credential checks for all supported providers', async () => {
     const cases: Array<{ provider: PaymentGatewayId; responses: Response[] }> = [
-      { provider: 'nardopay', responses: [json({ error: 'amount is required' }, 400)] },
       { provider: 'pesapal', responses: [json({ token: 'token' })] },
       { provider: 'flutterwave', responses: [json({ status: 'success', data: { currency: 'UGX' } })] },
       { provider: 'mtn', responses: [json({ access_token: 'token' })] },
@@ -121,44 +113,6 @@ describe('payment gateway credentials', () => {
       stubFetch(testCase.responses);
       await assert.doesNotReject(testGatewayCredentials(testCase.provider, credentials(testCase.provider)));
     }
-  });
-
-  it('rejects invalid NardoPay API keys during credential verification', async () => {
-    stubFetch([json({ error: 'Unauthorized' }, 401)]);
-    await assert.rejects(
-      testGatewayCredentials('nardopay', { apiKey: 'np_bad_key', mode: 'live' }),
-      /401|Unauthorized/i
-    );
-  });
-
-  it('strips an accidental Bearer prefix and rejects webhook secrets pasted as NardoPay API key', async () => {
-    const nardoDef = resolveGatewayDefinition('nardopay');
-    const normalized = normalizeGatewayCredentials(
-      { apiKey: '  Bearer np_live_demo_123 \n', webhookSecret: ' ' },
-      nardoDef
-    );
-    assert.deepEqual(normalized, {
-      apiKey: 'np_live_demo_123',
-      webhookSecret: '',
-      mode: 'live',
-    });
-
-    let capturedAuthHeader = '';
-    globalThis.fetch = (async (_input, init) => {
-      const headers = (init?.headers || {}) as Record<string, string>;
-      capturedAuthHeader = headers.Authorization || '';
-      return json({ error: 'title is required' }, 400);
-    }) as typeof fetch;
-
-    await assert.doesNotReject(
-      testGatewayCredentials('nardopay', { apiKey: 'Bearer np_live_demo_123', mode: 'live' }, nardoDef)
-    );
-    assert.equal(capturedAuthHeader, 'Bearer np_live_demo_123');
-
-    await assert.rejects(
-      testGatewayCredentials('nardopay', { apiKey: 'whsec_12345', mode: 'live' }, nardoDef),
-      /Webhook signing secret/i
-    );
   });
 
   it('trims pasted whitespace from credentials and defaults environment mode to live', async () => {
@@ -199,7 +153,6 @@ describe('payment gateway credentials', () => {
 describe('gateway payment initialization', () => {
   it('starts a hosted payment or mobile-money request for each provider', async () => {
     const cases: Array<{ provider: PaymentGatewayId; responses: Response[]; expectedMode: 'redirect' | 'push' }> = [
-      { provider: 'nardopay', responses: [json({ id: 'np-link-1', link_code: 'abc123', url: 'https://nardopay.com/p/abc123' })], expectedMode: 'redirect' },
       { provider: 'pesapal', responses: [json({ token: 'token' }), json({ ipn_id: 'ipn' }), json({ order_tracking_id: 'tracking', redirect_url: 'https://pay.pesapal.com/checkout' })], expectedMode: 'redirect' },
       { provider: 'flutterwave', responses: [json({ status: 'success', data: { link: 'https://checkout.flutterwave.com/pay' } })], expectedMode: 'redirect' },
       { provider: 'mtn', responses: [json({ access_token: 'token' }), new Response(null, { status: 202 })], expectedMode: 'push' },
@@ -270,57 +223,6 @@ describe('gateway payment initialization', () => {
       }),
       /unsafe checkout URL/i
     );
-
-    stubFetch([json({ id: 'np-bad', url: 'https://evil-pay.example/p/fake' })]);
-    await assert.rejects(
-      startGatewayPayment({
-        provider: 'nardopay',
-        credentials: credentials('nardopay'),
-        amountUgx: 4000,
-        email: 'member@calmaleng.net',
-        displayName: 'Member User',
-        reference,
-        callbackUrl: 'https://app.example/?payment_order=token',
-        ipnUrl: 'https://app.example/api/nardopay/webhook',
-      }),
-      /unsafe checkout URL/i
-    );
-  });
-
-  it('creates dynamic NardoPay payment links with fallback link_code URLs and metadata', async () => {
-    let capturedBody: Record<string, any> | undefined;
-    let capturedAuth = '';
-    globalThis.fetch = (async (_input, init) => {
-      capturedAuth = String((init?.headers as Record<string, string>)?.Authorization || '');
-      capturedBody = JSON.parse(String(init?.body || '{}'));
-      return json({ link_code: 'dyn_9876' });
-    }) as typeof fetch;
-
-    const started = await startGatewayPayment({
-      provider: 'nardopay',
-      credentials: credentials('nardopay'),
-      amountUgx: 15000,
-      currency: 'UGX',
-      description: 'Agent Pass',
-      email: 'member@calmaleng.net',
-      displayName: 'Member User',
-      phone: '0772 123 456',
-      reference,
-      callbackUrl: 'https://app.example/?payment_gateway=nardopay&payment_order=tok',
-      ipnUrl: 'https://app.example/api/nardopay/webhook?token=signed',
-    });
-
-    assert.equal(capturedAuth, 'Bearer np_test_key');
-    assert.equal(capturedBody?.amount, 15000);
-    assert.equal(capturedBody?.currency, 'UGX');
-    assert.equal(capturedBody?.link_type, 'payment');
-    assert.equal(capturedBody?.webhook_url, 'https://app.example/api/nardopay/webhook?token=signed');
-    assert.equal(capturedBody?.metadata?.order_id, reference);
-    assert.match(String(capturedBody?.success_url || ''), /nardopay_result=success/);
-    assert.match(String(capturedBody?.cancel_url || ''), /nardopay_result=cancel/);
-    assert.equal(started.mode, 'redirect');
-    assert.equal(started.providerReference, 'dyn_9876');
-    assert.equal(started.redirectUrl, 'https://nardopay.com/p/dyn_9876');
   });
 
   it('supports Pesapal arbitrary positive amounts, decimals, large totals, and currencies', async () => {
@@ -590,88 +492,6 @@ describe('gateway payment verification', () => {
     assert.throws(() => verifySignedPaymentOrder(token, 'other-user'), /does not belong/i);
     const [payload, signature] = token.split('.');
     assert.throws(() => verifySignedPaymentOrder(`${payload}x.${signature}`, 'user-123'), /Invalid payment order token/i);
-  });
-
-  it('verifies NardoPay HMAC webhook signatures, webhook tokens, ledger events, and return fallback', async () => {
-    const rawBody = Buffer.from(
-      JSON.stringify({
-        event: 'payment.completed',
-        status: 'COMPLETED',
-        amount: 3500,
-        currency: 'UGX',
-        transaction_id: 'np_tx_123',
-        metadata: { order_id: reference },
-      }),
-      'utf8'
-    );
-    const secret = 'whsec_test';
-    const validHex = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-
-    assert.equal(verifyNardoPayWebhookSignature(rawBody, validHex, secret), true);
-    assert.equal(verifyNardoPayWebhookSignature(rawBody, `sha256=${validHex}`, secret), true);
-    assert.equal(verifyNardoPayWebhookSignature(rawBody, validHex, 'wrong_secret'), false);
-    assert.equal(verifyNardoPayWebhookSignature(rawBody, 'not-hex', secret), false);
-
-    const webhookToken = createNardoPayWebhookToken(reference);
-    assert.equal(verifyNardoPayWebhookToken(reference, webhookToken), true);
-    assert.equal(verifyNardoPayWebhookToken(reference, `${webhookToken}x`), false);
-    assert.equal(verifyNardoPayWebhookToken('other-ref', webhookToken), false);
-
-    // 1. Signed webhook ledger verification takes priority without needing network calls
-    recordNardoPayWebhookEvent(JSON.parse(rawBody.toString('utf8')));
-    const fromWebhook = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_link_1', undefined, {
-      orderReference: reference,
-      expectedAmount: 3500,
-      expectedCurrency: 'UGX',
-    });
-    assert.equal(fromWebhook.verified, true);
-    assert.equal(fromWebhook.status, 'COMPLETED');
-    assert.equal(fromWebhook.amount, 3500);
-    assert.equal(fromWebhook.currency, 'UGX');
-    assert.equal(fromWebhook.reference, reference);
-    assert.equal(
-      isGatewayPaymentVerified({ ...makeOrder('nardopay'), amountUgx: 3500, currency: 'UGX' }, fromWebhook),
-      true
-    );
-
-    // 2. Failed webhook marks payment unverified
-    clearNardoPayWebhookEvents();
-    recordNardoPayWebhookEvent({
-      event: 'payment.failed',
-      status: 'FAILED',
-      metadata: { order_id: reference },
-    });
-    const failedWebhook = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_link_1', undefined, {
-      orderReference: reference,
-      expectedAmount: 3500,
-      expectedCurrency: 'UGX',
-    });
-    assert.equal(failedWebhook.verified, false);
-    assert.equal(failedWebhook.status, 'FAILED');
-
-    // 3. Return-URL fallback verifies completed checkout when no webhook arrived yet
-    clearNardoPayWebhookEvents();
-    stubFetch([json({ error: 'Not found' }, 404)]);
-    const fallbackSuccess = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_link_1', undefined, {
-      orderReference: reference,
-      expectedAmount: 3500,
-      expectedCurrency: 'UGX',
-      callbackResult: 'success',
-    });
-    assert.equal(fallbackSuccess.verified, true);
-    assert.equal(fallbackSuccess.amount, 3500);
-    assert.equal(fallbackSuccess.currency, 'UGX');
-    assert.equal(fallbackSuccess.reference, reference);
-
-    // 4. Cancel return stops verification immediately
-    const fallbackCancel = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_link_1', undefined, {
-      orderReference: reference,
-      expectedAmount: 3500,
-      expectedCurrency: 'UGX',
-      callbackResult: 'cancel',
-    });
-    assert.equal(fallbackCancel.verified, false);
-    assert.equal(fallbackCancel.status, 'CANCELLED');
   });
 });
 

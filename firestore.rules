@@ -267,7 +267,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.description is string && data.description.size() <= 240
         && data.kind in ['preset', 'custom']
-        && data.presetProvider in ['nardopay', 'pesapal', 'flutterwave', 'mtn', 'airtel', 'relworx', 'pawapay', 'custom']
+        && data.presetProvider in ['pesapal', 'flutterwave', 'mtn', 'airtel', 'relworx', 'pawapay', 'custom']
         && (
           (data.kind == 'preset' && data.presetProvider != 'custom') ||
           (data.kind == 'custom' && data.presetProvider == 'custom' && 'customConfig' in data && isValidCustomGatewayConfig(data.customConfig))

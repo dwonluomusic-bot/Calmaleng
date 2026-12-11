@@ -1,17 +1,5 @@
 export const PAYMENT_GATEWAYS = [
   {
-    id: 'nardopay',
-    name: 'NardoPay',
-    description: 'Hosted checkout supporting mobile money and cards.',
-    checkoutMode: 'redirect',
-    phoneRequired: false,
-    fields: [
-      { id: 'apiKey', label: 'API key', type: 'password', optional: false },
-      { id: 'webhookSecret', label: 'Webhook signing secret (optional)', type: 'password', optional: true },
-      { id: 'mode', label: 'Environment', type: 'environment', optional: false },
-    ],
-  },
-  {
     id: 'pesapal',
     name: 'Pesapal',
     description: 'Hosted card and mobile-money checkout.',

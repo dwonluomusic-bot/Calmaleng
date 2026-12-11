@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, Lock, X } from 'lucide-react';
+import { Check, Eye, EyeOff, Lock, X } from 'lucide-react';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
   type PaymentGatewayCredentials,
@@ -36,11 +36,7 @@ function normalizeDraft(
     if (field.type === 'environment') {
       normalized[field.id] = draft[field.id] === 'sandbox' ? 'sandbox' : 'live';
     } else {
-      let value = (draft[field.id] || '').trim();
-      if (field.id === 'apiKey' && (gateway.id === 'nardopay' || /^bearer\s+/i.test(value))) {
-        value = value.replace(/^bearer\s+/i, '').trim();
-      }
-      normalized[field.id] = value;
+      normalized[field.id] = (draft[field.id] || '').trim();
     }
   }
   return normalized;
@@ -61,7 +57,7 @@ export function InitialGatewaySetupModal({
     [gateways]
   );
 
-  const [selectedId, setSelectedId] = useState<PaymentGatewayId>('nardopay');
+  const [selectedId, setSelectedId] = useState<PaymentGatewayId>('pesapal');
   const [draft, setDraft] = useState<PaymentGatewayCredentials>(() =>
     buildInitialDraft(BUILTIN_GATEWAY_DEFINITIONS[0])
   );
@@ -70,17 +66,11 @@ export function InitialGatewaySetupModal({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [completedGatewayName, setCompletedGatewayName] = useState<string | null>(null);
-  const [webhookCopied, setWebhookCopied] = useState(false);
 
   const selectedGateway = useMemo(
     () => availableGateways.find((item) => item.id === selectedId) || availableGateways[0],
     [availableGateways, selectedId]
   );
-
-  const nardoPayWebhookUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/api/nardopay/webhook`
-      : '/api/nardopay/webhook';
 
   useEffect(() => {
     if (!isOpen) {
@@ -89,7 +79,6 @@ export function InitialGatewaySetupModal({
       setBusyAction(null);
       setRevealedFields({});
       setCompletedGatewayName(null);
-      setWebhookCopied(false);
       setDraft(buildInitialDraft(selectedGateway));
     }
   }, [isOpen, selectedGateway]);
@@ -157,18 +146,6 @@ export function InitialGatewaySetupModal({
     }
   };
 
-  const handleCopyWebhookUrl = async () => {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(nardoPayWebhookUrl);
-        setWebhookCopied(true);
-        window.setTimeout(() => setWebhookCopied(false), 2000);
-      }
-    } catch {
-      // Ignore clipboard permission denials
-    }
-  };
-
   const isLockedOut = !isUnlocked && !isAdmin && !completedGatewayName;
 
   return (
@@ -196,7 +173,7 @@ export function InitialGatewaySetupModal({
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
               {isAdmin && !isUnlocked
-                ? 'Validate and activate your NardoPay or other built-in gateway API credentials for live checkout.'
+                ? 'Validate and activate your Pesapal or other built-in gateway API credentials for live checkout.'
                 : 'Add your payment provider’s API credentials without logging in. Once verified and saved, public setup locks automatically.'}
             </p>
           </div>
@@ -218,7 +195,7 @@ export function InitialGatewaySetupModal({
                 <p className="text-sm font-semibold text-white">Setup is locked for visitors</p>
                 <p className="text-xs leading-relaxed text-[#9aa5ba]">
                   {activeGatewayName
-                    ? `${activeGatewayName} is currently active. Log in with your admin account to connect or switch to NardoPay.`
+                    ? `${activeGatewayName} is currently active. Log in with your admin account to connect or switch gateways.`
                     : 'A payment gateway is already configured. Log in with your admin account to connect or switch gateways.'}
                 </p>
               </div>
@@ -299,39 +276,6 @@ export function InitialGatewaySetupModal({
                 </p>
               </div>
 
-              {selectedGateway.id === 'nardopay' && (
-                <div className="rounded-lg border border-[#2a364d] bg-[#131a26] p-3 space-y-2 text-[11px] leading-relaxed text-[#b7c0d1]">
-                  <p className="font-semibold text-white">
-                    Get your NardoPay Live API key (dwonluomovies@gmail.com)
-                  </p>
-                  <ol className="list-decimal list-inside space-y-1 text-[#9aa5ba]">
-                    <li>
-                      Sign in on <span className="text-white font-medium">nardopay.com</span> with{' '}
-                      <span className="text-white font-medium">dwonluomovies@gmail.com</span>.
-                    </li>
-                    <li>
-                      Open <span className="text-white font-medium">Dashboard → Developer Tools → API Keys</span> and copy your <span className="text-white font-medium">Live API Key</span>.
-                    </li>
-                    <li>
-                      Paste only the key below (leave Webhook signing secret blank if optional) and click <span className="text-white font-medium">Test connection</span>.
-                    </li>
-                  </ol>
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1f293b]">
-                    <span className="truncate text-[10px] text-[#8e98ad]">
-                      Webhook URL: {nardoPayWebhookUrl}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyWebhookUrl()}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#2a364d] bg-[#0f1622] px-2 py-1 text-[10px] font-medium text-white hover:border-[#fb954d] shrink-0"
-                    >
-                      <Copy className="w-3 h-3" aria-hidden="true" />
-                      <span>{webhookCopied ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
               <div className="grid gap-3 sm:grid-cols-2">
                 {selectedGateway.fields.map((field) => {
                   const isPassword = field.type === 'password';
@@ -366,11 +310,6 @@ export function InitialGatewaySetupModal({
                             autoComplete="off"
                             maxLength={512}
                             required={!field.optional}
-                            placeholder={
-                              selectedGateway.id === 'nardopay' && field.id === 'apiKey'
-                                ? 'np_live_...'
-                                : undefined
-                            }
                             value={draft[field.id] || ''}
                             onChange={(e) => {
                               setError(null);

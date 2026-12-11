@@ -1536,23 +1536,15 @@ export default function App() {
         : gateway === 'flutterwave'
         ? params.get('transaction_id') || undefined
         : params.get('providerReference') ||
-          params.get('cs') ||
           params.get('reference') ||
           params.get('transaction_id') ||
           undefined;
-    const callbackResult = params.get('nardopay_result') || undefined;
-    const callbackStatus = params.get('status') || params.get('payment_status') || undefined;
-    const callbackTransactionId =
-      params.get('transaction_id') || params.get('tx_id') || params.get('reference') || undefined;
 
     window.parent.postMessage(
       {
         type: 'calmaleng-payment-callback',
         orderToken,
         providerReference,
-        callbackResult,
-        callbackStatus,
-        callbackTransactionId,
       },
       window.location.origin
     );
@@ -1583,16 +1575,9 @@ export default function App() {
         : gateway === 'flutterwave'
         ? params.get('transaction_id') || undefined
         : params.get('providerReference') ||
-          params.get('cs') ||
           params.get('reference') ||
           params.get('transaction_id') ||
           undefined;
-    const callbackContext = {
-      callbackResult: params.get('nardopay_result') || undefined,
-      callbackStatus: params.get('status') || params.get('payment_status') || undefined,
-      callbackTransactionId:
-        params.get('transaction_id') || params.get('tx_id') || params.get('reference') || undefined,
-    };
 
     let active = true;
     const verifyCallback = async () => {
@@ -1600,9 +1585,7 @@ export default function App() {
         try {
           const data = await verifyPaymentGatewayCheckout(
             orderToken,
-            providerReference,
-            undefined,
-            callbackContext
+            providerReference
           );
           if (data.verified && data.planId && data.planLabel && data.paymentId) {
             if (data.planId === 'custom-amount') {
@@ -1680,7 +1663,6 @@ export default function App() {
   const embeddedReturnGatewayName = useMemo(() => {
     if (typeof window === 'undefined') return 'Payment provider';
     const gw = new URLSearchParams(window.location.search).get('payment_gateway') || '';
-    if (gw === 'nardopay') return 'NardoPay';
     if (gw === 'pesapal') return 'Pesapal';
     if (gw === 'flutterwave') return 'Flutterwave';
     return 'Your payment provider';

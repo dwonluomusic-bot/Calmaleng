@@ -304,7 +304,7 @@ export function AuthModal({
                     }}
                     className="w-full h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
                   >
-                    <span>Connect NardoPay / Payment Gateway</span>
+                    <span>Connect Pesapal / Payment Gateway</span>
                   </button>
                 )}
               </div>

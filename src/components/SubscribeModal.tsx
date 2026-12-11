@@ -361,19 +361,14 @@ export function SubscribeModal({
     async (
       token: string,
       reference: string | undefined,
-      signal: AbortSignal,
-      callbackContext?: {
-        callbackResult?: string;
-        callbackStatus?: string;
-        callbackTransactionId?: string;
-      }
+      signal: AbortSignal
     ): Promise<boolean> => {
       if (signal.aborted || completedTokensRef.current.has(token)) {
         return completedTokensRef.current.has(token);
       }
 
       const existing = inFlightVerifyRef.current;
-      if (existing && existing.token === token && !callbackContext) {
+      if (existing && existing.token === token) {
         if (existing.reference === reference) {
           return existing.promise;
         }
@@ -391,8 +386,7 @@ export function SubscribeModal({
         const result = await verifyPaymentGatewayCheckout(
           token,
           reference,
-          splitTokenRef.current || undefined,
-          callbackContext
+          splitTokenRef.current || undefined
         );
         if (signal.aborted) return false;
         if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
@@ -595,9 +589,6 @@ export function SubscribeModal({
       const payload = event.data as {
         type?: string;
         providerReference?: string;
-        callbackResult?: string;
-        callbackStatus?: string;
-        callbackTransactionId?: string;
       } | null;
       if (payload?.type !== 'calmaleng-payment-callback') return;
       const nextRef = payload.providerReference || providerReferenceRef.current;
@@ -606,11 +597,7 @@ export function SubscribeModal({
         setProviderReference(payload.providerReference);
       }
       const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
-      void checkPendingPayment(orderToken, nextRef, signal, {
-        callbackResult: payload.callbackResult,
-        callbackStatus: payload.callbackStatus,
-        callbackTransactionId: payload.callbackTransactionId,
-      }).catch((err) => {
+      void checkPendingPayment(orderToken, nextRef, signal).catch((err) => {
         setError(err instanceof Error ? err.message : 'Unable to verify payment status.');
       });
     };
@@ -747,7 +734,7 @@ export function SubscribeModal({
   const formattedActivePrice = currentPassPlan
     ? `${formatAmountText(activeAmount)} ${activeCurrency}`
     : 'Unavailable';
-  const gatewayDisplayName = activeGateway?.name || 'NardoPay';
+  const gatewayDisplayName = activeGateway?.name || 'Pesapal';
   const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
   if (checkoutUrl) {

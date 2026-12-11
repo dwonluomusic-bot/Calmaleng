@@ -492,7 +492,7 @@
         "presetProvider": {
           "type": "string",
           "description": "Underlying adapter key for preset gateways or 'custom'.",
-          "enum": ["nardopay", "pesapal", "flutterwave", "mtn", "airtel", "relworx", "pawapay", "custom"]
+          "enum": ["pesapal", "flutterwave", "mtn", "airtel", "relworx", "pawapay", "custom"]
         },
         "checkoutMode": {
           "type": "string",
