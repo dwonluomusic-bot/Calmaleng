@@ -49,6 +49,7 @@ interface YouTubeVideoPlayerProps {
   episodes?: Episode[];
   activeEpisode?: number;
   onSelectEpisode?: (episodeNumber: number) => void;
+  movieParts?: CatalogItem[];
   upNextItems?: CatalogItem[];
   onSelectUpNextItem?: (item: CatalogItem) => void;
   unlockedMovies?: string[];
@@ -151,6 +152,7 @@ export function YouTubeVideoPlayer({
   episodes = [],
   activeEpisode = 1,
   onSelectEpisode,
+  movieParts = [],
   upNextItems = [],
   onSelectUpNextItem,
   unlockedMovies = [],
@@ -575,13 +577,16 @@ export function YouTubeVideoPlayer({
       wakeControls();
       return;
     }
-    if (episodes.length > 0 || upNextItems.length > 0) {
-      setQueueDrawerTab('queue');
+    const isVideo = isVideoCatalogType(item.type);
+    const hasDrawerItems =
+      episodes.length > 0 || (isVideo ? movieParts.length > 1 : upNextItems.length > 0);
+    if (hasDrawerItems) {
+      setQueueDrawerTab(episodes.length > 0 ? 'queue' : 'more-videos');
       wakeControls();
       return;
     }
     seekBy(10);
-  }, [canWatch, onRequireSubscribe, onNextUp, episodes.length, upNextItems.length, seekBy, wakeControls]);
+  }, [canWatch, onRequireSubscribe, onNextUp, item.type, episodes.length, movieParts.length, upNextItems.length, seekBy, wakeControls]);
 
   const handleToggleAutoplay = useCallback(() => {
     setAutoplayEnabled((prev) => {
@@ -596,10 +601,8 @@ export function YouTubeVideoPlayer({
 
   const handleShare = useCallback(async () => {
     wakeControls();
-    const label = isVideoCatalogType(item.type)
-      ? currentEp
-        ? `P${currentEp.number}`
-        : getItemPartCode(item) || item.genre
+    const label = isVideoCatalogType(item.type) && currentEp
+      ? `${item.title} · P${currentEp.number}`
       : item.title;
     const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
     try {
@@ -843,8 +846,8 @@ export function YouTubeVideoPlayer({
       : 'HD';
   const cinematicTitle =
     item.type === 'series' && currentEp
-      ? `P${currentEp.number}`
-      : getItemPartCode(item) || item.title;
+      ? `${item.title} · P${currentEp.number}`
+      : item.title;
   const cinematicSubtitle = [
     item.genre,
     String(item.year),
@@ -1744,57 +1747,70 @@ export function YouTubeVideoPlayer({
                 </div>
               </div>
 
-              {/* Bottom-Right: More Videos & Queue Triggers */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSettingsOpen(false);
-                    setIsMoreOpen(false);
-                    setQueueDrawerTab((prev) => (prev === 'more-videos' ? 'none' : 'more-videos'));
-                    wakeControls();
-                  }}
-                  aria-expanded={queueDrawerTab === 'more-videos'}
-                  className={`min-h-[44px] px-3 sm:px-3.5 rounded-full backdrop-blur-md border text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
-                    queueDrawerTab === 'more-videos'
-                      ? 'bg-[#ea580c] border-[#f97316] text-white'
-                      : 'bg-black/50 hover:bg-black/70 border-white/15 text-white'
-                  }`}
-                >
-                  <span className="hidden min-[380px]:inline">More videos</span>
-                  <span className="inline min-[380px]:hidden">Videos</span>
-                  <span
-                    className="w-5 h-3.5 rounded-[4px] border border-current/80 relative inline-block shrink-0"
-                    aria-hidden="true"
-                  >
-                    <span className="absolute -top-1 left-0.5 right-0.5 h-px bg-current/60" />
-                  </span>
-                </button>
+              {/* Bottom-Right: All Parts / Queue Triggers */}
+              {(episodes.length > 0 ||
+                (isVideoCatalogType(item.type) ? movieParts.length > 0 : upNextItems.length > 0)) && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {(isVideoCatalogType(item.type)
+                    ? episodes.length === 0 || movieParts.length > 1
+                    : upNextItems.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSettingsOpen(false);
+                        setIsMoreOpen(false);
+                        setQueueDrawerTab((prev) => (prev === 'more-videos' ? 'none' : 'more-videos'));
+                        wakeControls();
+                      }}
+                      aria-expanded={queueDrawerTab === 'more-videos'}
+                      className={`min-h-[44px] px-3 sm:px-3.5 rounded-full backdrop-blur-md border text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                        queueDrawerTab === 'more-videos'
+                          ? 'bg-[#ea580c] border-[#f97316] text-white'
+                          : 'bg-black/50 hover:bg-black/70 border-white/15 text-white'
+                      }`}
+                    >
+                      <span className="hidden min-[380px]:inline">
+                        {isVideoCatalogType(item.type) ? 'All parts' : 'More videos'}
+                      </span>
+                      <span className="inline min-[380px]:hidden">
+                        {isVideoCatalogType(item.type) ? 'Parts' : 'Videos'}
+                      </span>
+                      <span
+                        className="w-5 h-3.5 rounded-[4px] border border-current/80 relative inline-block shrink-0"
+                        aria-hidden="true"
+                      >
+                        <span className="absolute -top-1 left-0.5 right-0.5 h-px bg-current/60" />
+                      </span>
+                    </button>
+                  )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSettingsOpen(false);
-                    setIsMoreOpen(false);
-                    setQueueDrawerTab((prev) => (prev === 'queue' ? 'none' : 'queue'));
-                    wakeControls();
-                  }}
-                  aria-label="Episodes and queue"
-                  aria-expanded={queueDrawerTab === 'queue'}
-                  title="Episodes & Up Next Queue"
-                  className={`min-w-[44px] min-h-[44px] rounded-full backdrop-blur-md border flex items-center justify-center shrink-0 transition-colors ${
-                    queueDrawerTab === 'queue'
-                      ? 'bg-[#ea580c] border-[#f97316] text-white'
-                      : 'bg-black/50 hover:bg-black/70 border-white/15 text-white'
-                  }`}
-                >
-                  <ListVideo className="w-4 h-4" />
-                </button>
-              </div>
+                  {episodes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSettingsOpen(false);
+                        setIsMoreOpen(false);
+                        setQueueDrawerTab((prev) => (prev === 'queue' ? 'none' : 'queue'));
+                        wakeControls();
+                      }}
+                      aria-label="Episodes and parts"
+                      aria-expanded={queueDrawerTab === 'queue'}
+                      title="Episodes & All Parts"
+                      className={`min-w-[44px] min-h-[44px] rounded-full backdrop-blur-md border flex items-center justify-center shrink-0 transition-colors ${
+                        queueDrawerTab === 'queue'
+                          ? 'bg-[#ea580c] border-[#f97316] text-white'
+                          : 'bg-black/50 hover:bg-black/70 border-white/15 text-white'
+                      }`}
+                    >
+                      <ListVideo className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* In-Player More Videos / Queue Overlay Sheet */}
+          {/* In-Player All Parts / Queue Overlay Sheet */}
           {queueDrawerTab !== 'none' && (
             <div
               className="absolute inset-0 z-40 bg-black/75 backdrop-blur-md flex flex-col p-3 sm:p-5 text-white"
@@ -1813,20 +1829,26 @@ export function YouTubeVideoPlayer({
                           : 'bg-white/10 text-zinc-300 hover:bg-white/20'
                       }`}
                     >
-                      Episodes ({episodes.length})
+                      {item.type === 'movie' ? `All Parts (${episodes.length})` : `Episodes (${episodes.length})`}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setQueueDrawerTab('more-videos')}
-                    className={`min-h-[36px] px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
-                      queueDrawerTab === 'more-videos' || episodes.length === 0
-                        ? 'bg-[#ea580c] text-white'
-                        : 'bg-white/10 text-zinc-300 hover:bg-white/20'
-                    }`}
-                  >
-                    More Videos ({upNextItems.length})
-                  </button>
+                  {(isVideoCatalogType(item.type)
+                    ? episodes.length === 0 || movieParts.length > 1
+                    : upNextItems.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setQueueDrawerTab('more-videos')}
+                      className={`min-h-[36px] px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                        queueDrawerTab === 'more-videos' || episodes.length === 0
+                          ? 'bg-[#ea580c] text-white'
+                          : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                      }`}
+                    >
+                      {isVideoCatalogType(item.type)
+                        ? `All Parts (${movieParts.length})`
+                        : `More Videos (${upNextItems.length})`}
+                    </button>
+                  )}
                 </div>
 
                 <button
@@ -1877,68 +1899,85 @@ export function YouTubeVideoPlayer({
                       );
                     })}
                   </div>
-                ) : upNextItems.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {upNextItems.map((nextItem) => {
-                      const nextPartCode = getItemPartCode(nextItem);
-                      const nextDuration = resolvedDurations?.[nextItem.id] || nextItem.duration;
-                      const isUnlocked =
-                        nextItem.type === 'live-tv' ||
-                        nextItem.type === 'music' ||
-                        hasFullCatalogPass ||
-                        hasActiveTimedPass ||
-                        unlockedMovies.includes(nextItem.id);
-                      return (
-                        <button
-                          key={nextItem.id}
-                          type="button"
-                          onClick={() => {
-                            setQueueDrawerTab('none');
-                            onSelectUpNextItem?.(nextItem);
-                          }}
-                          className="group text-left rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 overflow-hidden transition-colors"
-                        >
-                          <div className="relative aspect-video bg-black overflow-hidden">
-                            <ResilientPosterImage
-                              src={nextItem.poster}
-                              alt={nextPartCode || nextItem.genre}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                              fallback={
-                                <div className="w-full h-full flex items-center justify-center bg-zinc-900">
-                                  <Film className="w-4 h-4 text-zinc-500" />
-                                </div>
+                ) : (() => {
+                  const drawerList = isVideoCatalogType(item.type) ? movieParts : upNextItems;
+                  if (drawerList.length === 0) {
+                    return (
+                      <p className="text-xs text-zinc-400 text-center py-6">
+                        No additional parts available right now.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {drawerList.map((partItem) => {
+                        const isCurrentPart = partItem.id === item.id;
+                        const partCode = getItemPartCode(partItem);
+                        const partDuration = resolvedDurations?.[partItem.id] || partItem.duration;
+                        const isUnlocked =
+                          partItem.type === 'live-tv' ||
+                          partItem.type === 'music' ||
+                          hasFullCatalogPass ||
+                          hasActiveTimedPass ||
+                          unlockedMovies.includes(partItem.id);
+                        return (
+                          <button
+                            key={partItem.id}
+                            type="button"
+                            onClick={() => {
+                              setQueueDrawerTab('none');
+                              if (!isCurrentPart) {
+                                onSelectUpNextItem?.(partItem);
                               }
-                            />
-                            {!isUnlocked && (
-                              <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/75 text-[#f97316] flex items-center justify-center">
-                                <Lock className="w-2.5 h-2.5" />
-                              </span>
-                            )}
-                            {nextDuration && (
-                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] text-white tabular-nums">
-                                {nextDuration}
-                              </span>
-                            )}
-                          </div>
-                          <div className="p-2">
-                            <p className="text-xs font-semibold text-white truncate tabular-nums group-hover:text-[#f97316]">
-                              {isVideoCatalogType(nextItem.type)
-                                ? nextPartCode || nextItem.genre
-                                : nextItem.title}
-                            </p>
-                            <p className="text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
-                              {nextItem.genre} · {nextItem.year}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-xs text-zinc-400 text-center py-6">
-                    No additional titles in the queue right now.
-                  </p>
-                )}
+                            }}
+                            className={`group text-left rounded-xl border overflow-hidden transition-colors ${
+                              isCurrentPart
+                                ? 'bg-[#ea580c]/20 border-[#ea580c]'
+                                : 'bg-white/5 hover:bg-white/15 border-white/10'
+                            }`}
+                          >
+                            <div className="relative aspect-video bg-black overflow-hidden">
+                              <ResilientPosterImage
+                                src={partItem.poster}
+                                alt={partItem.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                fallback={
+                                  <div className="w-full h-full flex items-center justify-center bg-zinc-900">
+                                    <Film className="w-4 h-4 text-zinc-500" />
+                                  </div>
+                                }
+                              />
+                              {!isUnlocked && (
+                                <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/75 text-[#f97316] flex items-center justify-center">
+                                  <Lock className="w-2.5 h-2.5" />
+                                </span>
+                              )}
+                              {isCurrentPart && (
+                                <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#ea580c] text-[10px] font-bold text-white">
+                                  Playing
+                                </span>
+                              )}
+                              {partDuration && (
+                                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] text-white tabular-nums">
+                                  {partDuration}
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-2">
+                              <p className="text-xs font-semibold text-white truncate tabular-nums group-hover:text-[#f97316]">
+                                {partItem.title}
+                              </p>
+                              <p className="text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                                {partCode ? `${partCode} · ` : ''}
+                                {partItem.genre} · {partItem.year}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
