@@ -1913,6 +1913,7 @@ async function getLiveUgandaPlanCatalog(): Promise<
     if (!res.ok) return buildDefaultCatalog();
 
     const docData = (await res.json()) as {
+      updateTime?: string;
       fields?: {
         plans?: {
           arrayValue?: {
@@ -1933,6 +1934,7 @@ async function getLiveUgandaPlanCatalog(): Promise<
         perMovieUgx?: { integerValue?: string; doubleValue?: number | string };
         allMoviesUgx?: { integerValue?: string; doubleValue?: number | string };
         musicUploadUgx?: { integerValue?: string; doubleValue?: number | string };
+        updatedAt?: { timestampValue?: string };
       };
     };
 
@@ -1969,6 +1971,11 @@ async function getLiveUgandaPlanCatalog(): Promise<
       }
       return dynamicCatalog;
     }
+
+    const updatedAtIso = docData.fields?.updatedAt?.timestampValue ?? docData.updateTime;
+    const updatedAtMs = updatedAtIso ? Date.parse(updatedAtIso) : NaN;
+    const isStaleLegacyPerMovie =
+      !Number.isFinite(updatedAtMs) || updatedAtMs < Date.UTC(2026, 11, 11, 1, 0, 0);
 
     const legacyScalarCatalog: Record<string, ServerPricingPlan> = {};
     const scalarConfigs: Array<{
@@ -2007,8 +2014,11 @@ async function getLiveUgandaPlanCatalog(): Promise<
       },
     ];
     for (const cfg of scalarConfigs) {
-      const amt = Math.round(Number(cfg.field?.integerValue ?? cfg.field?.doubleValue));
+      let amt = Math.round(Number(cfg.field?.integerValue ?? cfg.field?.doubleValue));
       if (!Number.isInteger(amt) || amt < 1) continue;
+      if (cfg.id === 'per-movie' && isStaleLegacyPerMovie) {
+        amt = 3500;
+      }
       legacyScalarCatalog[cfg.id] = {
         id: cfg.id,
         title: cfg.title,

@@ -1914,7 +1914,28 @@ function normalizePricingPlan(raw: unknown): PricingPlan | null {
   return plan;
 }
 
-function buildPlansFromLegacyScalars(data: Record<string, unknown>): PricingPlan[] | null {
+const LEGACY_PER_MOVIE_CUTOFF_MS = Date.UTC(2026, 11, 11, 1, 0, 0);
+
+function getPricingDocUpdatedAtMs(data: Record<string, unknown>): number | null {
+  const raw = data.updatedAt;
+  if (!raw) return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  if (raw instanceof Date) return raw.getTime();
+  if (typeof raw === 'object' && raw !== null && 'toMillis' in raw && typeof (raw as { toMillis?: unknown }).toMillis === 'function') {
+    const ms = (raw as { toMillis: () => number }).toMillis();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+function buildPlansFromLegacyScalars(
+  data: Record<string, unknown>,
+  isStaleLegacyPerMovie: boolean
+): PricingPlan[] | null {
   const scalarDefs: Array<{
     key: string;
     id: string;
@@ -1961,8 +1982,11 @@ function buildPlansFromLegacyScalars(data: Record<string, unknown>): PricingPlan
 
   const built: PricingPlan[] = [];
   for (const def of scalarDefs) {
-    const rawVal = Math.round(Number(data[def.key]));
+    let rawVal = Math.round(Number(data[def.key]));
     if (!Number.isInteger(rawVal) || rawVal < 1) continue;
+    if (def.id === 'per-movie' && isStaleLegacyPerMovie) {
+      rawVal = 3500;
+    }
     built.push({
       id: def.id,
       label: def.label,
@@ -1992,9 +2016,12 @@ function parsePricingPlansFromDoc(data: Record<string, unknown>): {
     return { plans: parsed.slice(0, 20), requiresMigration: false };
   }
 
-  const scalarPlans = buildPlansFromLegacyScalars(data);
+  const updatedAtMs = getPricingDocUpdatedAtMs(data);
+  const isStaleLegacyPerMovie =
+    updatedAtMs === null || updatedAtMs < LEGACY_PER_MOVIE_CUTOFF_MS;
+  const scalarPlans = buildPlansFromLegacyScalars(data, isStaleLegacyPerMovie);
   if (scalarPlans) {
-    return { plans: scalarPlans, requiresMigration: false };
+    return { plans: scalarPlans, requiresMigration: isStaleLegacyPerMovie };
   }
 
   return {

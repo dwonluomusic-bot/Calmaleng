@@ -17,6 +17,7 @@ import {
 import {
   activateUgandaSubscription,
   type ActivatedUgandaSubscriptionResult,
+  adminSavePricingPlans,
   adminUpdateSiteAppearance,
   cancelUgandaSubscription,
   cleanupLegacyDefaultCatalog,
@@ -228,7 +229,7 @@ export default function App() {
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v1');
+        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v2');
         if (raw) {
           const parsed = JSON.parse(raw) as unknown;
           if (
@@ -254,6 +255,7 @@ export default function App() {
     }
     return DEFAULT_PRICING_PLANS;
   });
+  const [pricingRequiresMigration, setPricingRequiresMigration] = useState(false);
   const pricing = useMemo(() => pricingPlansToPriceMap(pricingPlans), [pricingPlans]);
   const pricingRef = useRef(pricing);
   const pricingPlansRef = useRef(pricingPlans);
@@ -264,7 +266,7 @@ export default function App() {
   const persistPricingCache = (plans: PricingPlan[]) => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem('wanluo-cached-pricing-plans-v1', JSON.stringify(plans));
+      window.localStorage.setItem('wanluo-cached-pricing-plans-v2', JSON.stringify(plans));
     } catch {
       // Ignore storage quota errors
     }
@@ -276,8 +278,9 @@ export default function App() {
     void fetchCatalogOnce().then((items) => {
       if (active) setFirestoreCatalog(items);
     });
-    void fetchPricingPlansOnce().then(({ plans }) => {
+    void fetchPricingPlansOnce().then(({ plans, requiresMigration }) => {
       if (!active || plans === null) return;
+      setPricingRequiresMigration(requiresMigration);
       setPricingPlans(plans);
       persistPricingCache(plans);
     });
@@ -568,7 +571,8 @@ export default function App() {
       },
       () => {
         // Keep currently loaded pricing if snapshot temporarily errors
-      }
+      },
+      setPricingRequiresMigration
     );
     const unsubAppearance = subscribeToSiteAppearance(
       setSiteAppearance,
@@ -729,6 +733,7 @@ export default function App() {
   }, [authReady, currentUser, isAdmin, isAdminOpen]);
 
   const legacyCleanupRanRef = useRef(false);
+  const pricingMigrationRanRef = useRef(false);
 
   // Sync live Firestore database when verified admin signs in if any retired default titles exist
   useEffect(() => {
@@ -745,6 +750,22 @@ export default function App() {
       console.error('Failed to remove legacy catalog titles:', err);
     });
   }, [authReady, currentUser, isAdmin, firestoreCatalog]);
+
+  // Persist updated Per Movie (3500 UGX) plans array to Firestore when verified admin signs in on legacy pricing doc
+  useEffect(() => {
+    if (!authReady || !currentUser || !isAdmin || !pricingRequiresMigration) return;
+    if (pricingMigrationRanRef.current) return;
+
+    pricingMigrationRanRef.current = true;
+    void adminSavePricingPlans(pricingPlansRef.current, currentUser.uid)
+      .then(() => {
+        setPricingRequiresMigration(false);
+      })
+      .catch((err) => {
+        pricingMigrationRanRef.current = false;
+        console.error('Failed to migrate pricing plans:', err);
+      });
+  }, [authReady, currentUser, isAdmin, pricingRequiresMigration]);
 
   const catalogItems = useMemo(() => {
     const retiredSet = new Set(RETIRED_DEFAULT_CATALOG_IDS);

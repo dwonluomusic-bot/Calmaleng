@@ -60,13 +60,13 @@ export function FeaturedHero({
             <div className="h-full w-full bg-gradient-to-br from-[#1b120c] via-[#101014] to-[#09090b]" />
           }
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#09090b] via-[#09090b]/55 to-[#09090b]/15" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09090b]/85 via-transparent to-[#09090b]/20" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#09090b] via-[#09090b]/55 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09090b]/85 via-[#09090b]/40 to-transparent" />
       </div>
-      <div className="mx-auto flex min-h-[270px] max-w-7xl items-end px-4 pb-10 pt-8 sm:min-h-[350px] sm:px-6 sm:pb-12">
+      <div className="mx-auto flex min-h-[290px] max-w-7xl items-end px-4 pb-10 pt-8 sm:min-h-[370px] sm:px-6 sm:pb-12">
         <div className="max-w-xl">
           <p className="mb-3 flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-[#f97316]">
-            <span className="h-2 w-2 rounded-full bg-[#ea580c]" /> Featured · Wanluomovies
+            <span className="h-1.5 w-1.5 rounded-full bg-[#f97316]" aria-hidden="true" /> Featured <span aria-hidden="true">·</span> Wanluomovies
           </p>
           {isVideoTitle ? (
             partCode ? (
@@ -100,15 +100,15 @@ export function FeaturedHero({
       </div>
       {itemCount > 1 && (
         <>
-          <button type="button" aria-label="Previous featured title" onClick={() => goTo(-1)} className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#09090b]/70 text-white backdrop-blur hover:bg-[#09090b] sm:left-6">
+          <button type="button" aria-label="Previous featured title" onClick={() => goTo(-1)} className="absolute left-2.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#09090b]/60 text-white backdrop-blur-sm hover:bg-[#09090b]/85 sm:left-5">
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>
-          <button type="button" aria-label="Next featured title" onClick={() => goTo(1)} className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#09090b]/70 text-white backdrop-blur hover:bg-[#09090b] sm:right-6">
+          <button type="button" aria-label="Next featured title" onClick={() => goTo(1)} className="absolute right-2.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#09090b]/60 text-white backdrop-blur-sm hover:bg-[#09090b]/85 sm:right-5">
             <ChevronRight className="h-5 w-5" aria-hidden="true" />
           </button>
           <div className="absolute bottom-3 right-5 flex items-center gap-1.5" aria-label={`Featured title ${normalizedIndex + 1} of ${itemCount}`}>
             {itemCount > maxDots && (
-              <span className="mr-1 text-[11px] font-medium text-white/75 tabular-nums">
+              <span className="mr-1 text-[11px] font-medium text-white/85 tabular-nums drop-shadow-sm">
                 {normalizedIndex + 1}/{itemCount}
               </span>
             )}
@@ -120,7 +120,7 @@ export function FeaturedHero({
                   type="button"
                   aria-label={isVideoCatalogType(dot.type) ? `Show featured title ${index + 1}` : `Show ${dot.title}`}
                   onClick={() => setActiveIndex(index)}
-                  className={`h-1.5 rounded-full transition-all ${index === normalizedIndex ? 'w-7 bg-[#ea580c]' : 'w-1.5 bg-white/35 hover:bg-white/75'}`}
+                  className={`h-1.5 rounded-full transition-all ${index === normalizedIndex ? 'w-7 bg-[#ea580c]' : 'w-1.5 bg-white/45 hover:bg-white/85'}`}
                 />
               );
             })}
