@@ -1750,6 +1750,7 @@ export default function App() {
                 setNowMs(Date.now());
                 setIsUploadOpen(true);
               }}
+              isHomeTab={activeTab === 'home' && !showWatchlistOnly}
               isMusicTab={activeTab === 'music'}
               isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
               hasFooter={showHomeFooter}

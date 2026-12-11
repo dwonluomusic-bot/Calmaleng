@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Film, Music, Play, Radio, RotateCcw, Search, Sparkles, Upload, X } from 'lucide-react';
+import { Film, Music, Phone, Play, Radio, RotateCcw, Search, Sparkles, Star, Upload, X } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES, KAMPALA_TOP_ARTISTS } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
@@ -13,6 +13,7 @@ interface PosterGridProps {
   onSelectItem: (item: CatalogItem) => void;
   onResetFilters: () => void;
   onUploadMusic?: () => void;
+  isHomeTab?: boolean;
   isMusicTab?: boolean;
   isLiveTvTab?: boolean;
   hasFooter?: boolean;
@@ -27,6 +28,7 @@ export function PosterGrid({
   onSelectItem,
   onResetFilters,
   onUploadMusic,
+  isHomeTab = false,
   isMusicTab = false,
   isLiveTvTab = false,
   hasFooter = false,
@@ -37,6 +39,7 @@ export function PosterGrid({
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
   const [selectedLiveNetwork, setSelectedLiveNetwork] = useState<'All' | 'StarTimes' | 'DStv'>('All');
   const [selectedArtist, setSelectedArtist] = useState<string>('All');
+  const [mountNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!isLiveTvTab) {
@@ -248,6 +251,26 @@ export function PosterGrid({
           resolvedDurations={resolvedDurations}
           onSelectItem={onSelectItem}
         />
+      )}
+
+      {isHomeTab && !activeLabel && !isEmptyCatalog && (
+        <div className="border-y border-white/10 bg-[#121216]">
+          <div className="mx-auto flex max-w-7xl items-center justify-center px-4 py-2 sm:px-6 sm:py-2.5">
+            <a
+              href="tel:0783018655"
+              aria-label="Call us on 0783018655"
+              className="group inline-flex min-h-[44px] items-center justify-center gap-3 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
+            >
+              <span className="text-sm sm:text-base font-semibold tracking-wide text-zinc-100 tabular-nums">
+                0783018655
+              </span>
+              <span className="inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-full bg-[#ea580c] px-4 text-xs sm:text-sm font-bold text-white shadow-sm shadow-[#ea580c]/30 transition-all group-hover:bg-[#c2410c] group-active:scale-95 whitespace-nowrap shrink-0">
+                <Phone className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                <span>Call us</span>
+              </span>
+            </a>
+          </div>
+        </div>
       )}
 
       {isEmptyCatalog ? (
@@ -544,7 +567,7 @@ export function PosterGrid({
               ? 'mx-auto grid max-w-7xl grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:gap-4 sm:px-6 lg:grid-cols-4'
               : isLiveTvTab
               ? 'mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8'
-              : 'mx-auto grid max-w-7xl grid-cols-3 items-start gap-2 px-4 sm:grid-cols-4 sm:px-6 md:grid-cols-5 lg:gap-3'
+              : 'mx-auto grid max-w-7xl grid-cols-3 items-start gap-2 px-4 md:grid-cols-6 md:gap-2.5 lg:grid-cols-8 sm:px-6'
           }
         >
           {gridItems.map((item) => {
@@ -555,6 +578,12 @@ export function PosterGrid({
             const musicStreamUrl = (item.streamUrl || item.downloadUrl || '').trim();
             const isAudioOnlyMusic = isMusic && isDirectAudioUrl(musicStreamUrl);
             const posterLabel = item.title;
+            const isRecentUpload =
+              isVideoTitle &&
+              Boolean(item.createdAtMs && mountNowMs - item.createdAtMs < 48 * 3600 * 1000);
+            const episodeCount =
+              isVideoTitle && item.type === 'series' && item.episodes ? item.episodes.length : 0;
+
             return (
               <button
                 key={item.id}
@@ -569,14 +598,14 @@ export function PosterGrid({
                 }
                 className={
                   isVideoTitle
-                    ? 'group min-w-0 w-full flex flex-col items-stretch justify-start self-start text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]'
+                    ? 'group min-w-0 w-full flex flex-col items-center text-center focus:outline-none'
                     : 'group min-w-0 w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] rounded-lg'
                 }
               >
                 <div
                   className={
                     isVideoTitle
-                      ? 'relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
+                      ? 'relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-105 group-hover:border-[#ea580c] group-hover:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-focus-visible:border-[#ea580c] group-focus-visible:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-active:scale-[0.98]'
                       : isMusic
                       ? 'relative w-full aspect-video overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
                       : 'relative w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
@@ -587,7 +616,9 @@ export function PosterGrid({
                     alt={posterLabel}
                     loading="lazy"
                     className={
-                      isVideoTitle || isMusic
+                      isVideoTitle
+                        ? 'w-full h-full object-cover'
+                        : isMusic
                         ? 'w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04]'
                         : 'w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]'
                     }
@@ -608,6 +639,29 @@ export function PosterGrid({
                       </div>
                     }
                   />
+                  {isVideoTitle && (
+                    <>
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
+                      {item.rating && (
+                        <div className="absolute bottom-1.5 left-1.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                          <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400" aria-hidden="true" />
+                          <span className="text-[9px] font-bold text-amber-300 tabular-nums drop-shadow">
+                            {item.rating}
+                          </span>
+                        </div>
+                      )}
+                      {isRecentUpload && (
+                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#ea580c] text-white text-[8px] font-bold uppercase tracking-wide shadow-[0_0_8px_rgba(234,88,12,0.55)]">
+                          NEW
+                        </span>
+                      )}
+                      {episodeCount > 0 && (
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#ea580c]/95 text-white text-[9px] font-bold tabular-nums shadow border border-white/20 backdrop-blur-sm">
+                          {episodeCount} ep
+                        </span>
+                      )}
+                    </>
+                  )}
                   {isLiveTv && (
                     item.streamUrl ? (
                       <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#ea580c] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
@@ -632,38 +686,31 @@ export function PosterGrid({
                       </span>
                     </div>
                   )}
-                  {!isMusic && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
+                  {isLiveTv && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
                 </div>
 
-                <div className="mt-1.5 w-full px-0.5">
-                  {isVideoTitle ? (
-                    <>
-                      <h3 className="text-[12px] md:text-[14px] font-semibold leading-[1.35] text-slate-900 whitespace-normal break-words group-hover:text-[#ea580c] transition-colors">
-                        {item.title}
-                      </h3>
-                      <p className="mt-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums">
-                        {durationText || `${item.year} · ${item.genre}`}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <h3
-                        className={`text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
-                          isMusic ? '' : 'uppercase'
-                        }`}
-                      >
-                        {item.title}
-                      </h3>
-                      <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">
-                        {isLiveTv
-                          ? item.duration.startsWith('DStv') || item.duration.startsWith('StarTimes')
-                            ? `${item.duration} · ${item.genre}`
-                            : `Free · ${item.duration}`
-                          : `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`}
-                      </p>
-                    </>
-                  )}
-                </div>
+                {isVideoTitle ? (
+                  <h3 className="mt-1.5 w-full px-0.5 text-center text-[10px] md:text-[11px] font-bold leading-tight text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
+                    {item.title}
+                  </h3>
+                ) : (
+                  <div className="mt-1.5 w-full px-0.5">
+                    <h3
+                      className={`text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
+                        isMusic ? '' : 'uppercase'
+                      }`}
+                    >
+                      {item.title}
+                    </h3>
+                    <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">
+                      {isLiveTv
+                        ? item.duration.startsWith('DStv') || item.duration.startsWith('StarTimes')
+                          ? `${item.duration} · ${item.genre}`
+                          : `Free · ${item.duration}`
+                        : `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`}
+                    </p>
+                  </div>
+                )}
               </button>
             );
           })}
