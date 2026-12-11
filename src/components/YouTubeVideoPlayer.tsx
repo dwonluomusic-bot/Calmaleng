@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import {
   Play,
   Pause,
+  SkipBack,
   SkipForward,
   Volume2,
   VolumeX,
@@ -14,7 +15,15 @@ import {
   Lock,
   RotateCcw,
   ChevronRight,
+  ChevronDown,
   Check,
+  Share2,
+  Bookmark,
+  Download,
+  MoreHorizontal,
+  ListVideo,
+  Film,
+  X,
 } from 'lucide-react';
 import { CatalogItem, Episode } from '../data/catalog';
 import {
@@ -32,9 +41,19 @@ interface HlsQualityOption {
   label: string;
 }
 
+export type PlayerLayoutVariant = 'cinematic' | 'classic';
+
 interface YouTubeVideoPlayerProps {
   item: CatalogItem;
   currentEp?: Episode;
+  episodes?: Episode[];
+  activeEpisode?: number;
+  onSelectEpisode?: (episodeNumber: number) => void;
+  upNextItems?: CatalogItem[];
+  onSelectUpNextItem?: (item: CatalogItem) => void;
+  unlockedMovies?: string[];
+  resolvedDurations?: Record<string, string>;
+  layoutVariant?: PlayerLayoutVariant;
   resolvedStreamUrl: string;
   hasDirectVideo: boolean;
   hasHlsStream: boolean;
@@ -54,9 +73,18 @@ interface YouTubeVideoPlayerProps {
   onPlayingChange: (playing: boolean) => void;
   onPlaybackTick?: (state: { currentTime: number; duration: number }) => void;
   onToggleTheater: () => void;
+  onMinimize?: () => void;
   onExpandFromMini?: () => void;
+  onPrevious?: () => void;
+  previousTitle?: string;
   onNextUp?: () => void;
   nextUpTitle?: string;
+  isInWatchlist?: boolean;
+  onToggleWatchlist?: () => void;
+  isDownloaded?: boolean;
+  canDownload?: boolean;
+  downloadPct?: number | null;
+  onDownload?: () => void;
   onRequireSubscribe: () => void;
   pricingPlans: PricingPlan[];
   hasActiveTimedPass: boolean;
@@ -120,6 +148,14 @@ function formatPassRemaining(seconds: number): string {
 export function YouTubeVideoPlayer({
   item,
   currentEp,
+  episodes = [],
+  activeEpisode = 1,
+  onSelectEpisode,
+  upNextItems = [],
+  onSelectUpNextItem,
+  unlockedMovies = [],
+  resolvedDurations,
+  layoutVariant = 'classic',
   resolvedStreamUrl,
   hasDirectVideo,
   hasHlsStream,
@@ -139,9 +175,18 @@ export function YouTubeVideoPlayer({
   onPlayingChange,
   onPlaybackTick,
   onToggleTheater,
+  onMinimize,
   onExpandFromMini,
+  onPrevious,
+  previousTitle,
   onNextUp,
   nextUpTitle,
+  isInWatchlist = false,
+  onToggleWatchlist,
+  isDownloaded = false,
+  canDownload = false,
+  downloadPct = null,
+  onDownload,
   onRequireSubscribe,
   pricingPlans,
   hasActiveTimedPass,
@@ -168,6 +213,10 @@ export function YouTubeVideoPlayer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [queueDrawerTab, setQueueDrawerTab] = useState<'none' | 'more-videos' | 'queue'>('none');
+  const [autoplayEnabled, setAutoplayEnabled] = useState(true);
+  const [shareCopied, setShareCopied] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPercent, setHoverPercent] = useState(0);
@@ -186,7 +235,9 @@ export function YouTubeVideoPlayer({
   const lastTouchTapRef = useRef<{ time: number; zone: 'left' | 'center' | 'right' } | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
   const skipTimerRef = useRef<number | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
 
+  const isCinematic = layoutVariant === 'cinematic';
   const isFallbackPreview = !hasDirectVideo && !hasHlsStream && !hasExternalStream;
   const isGuideOnlyLiveTv = isLiveTv && isFallbackPreview;
   const activeDuration = isFallbackPreview ? (isGuideOnlyLiveTv ? 0 : PREVIEW_DURATION_SEC) : duration;
@@ -194,11 +245,21 @@ export function YouTubeVideoPlayer({
 
   const scheduleControlsHide = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    if (!isPlaying || isSettingsOpen || isScrubbing || !canWatch || isMini) return;
+    if (
+      !isPlaying ||
+      isSettingsOpen ||
+      isMoreOpen ||
+      queueDrawerTab !== 'none' ||
+      isScrubbing ||
+      !canWatch ||
+      isMini
+    ) {
+      return;
+    }
     hideTimerRef.current = window.setTimeout(() => {
       setShowControls(false);
     }, 2800);
-  }, [isPlaying, isSettingsOpen, isScrubbing, canWatch, isMini]);
+  }, [isPlaying, isSettingsOpen, isMoreOpen, queueDrawerTab, isScrubbing, canWatch, isMini]);
 
   const wakeControls = useCallback(() => {
     setShowControls(true);
@@ -218,6 +279,8 @@ export function YouTubeVideoPlayer({
     setBufferedEnd(0);
     setIsBuffering(false);
     setIsSettingsOpen(false);
+    setIsMoreOpen(false);
+    setQueueDrawerTab('none');
     setHlsLevels([]);
     setSelectedHlsLevel(-1);
     setDetectedVideoHeight(null);
@@ -417,6 +480,12 @@ export function YouTubeVideoPlayer({
     return () => window.clearTimeout(timer);
   }, [upNextCountdown, onNextUp]);
 
+  useEffect(() => {
+    return () => {
+      if (shareTimerRef.current) window.clearTimeout(shareTimerRef.current);
+    };
+  }, []);
+
   const togglePlayPause = useCallback(() => {
     if (!canWatch) {
       onRequireSubscribe();
@@ -476,6 +545,86 @@ export function YouTubeVideoPlayer({
     },
     [canWatch, activeDuration, isFallbackPreview, wakeControls]
   );
+
+  const handlePreviousTransport = useCallback(() => {
+    if (!canWatch) {
+      onRequireSubscribe();
+      return;
+    }
+    setUpNextCountdown(null);
+    if (onPrevious && activeTime <= 5) {
+      onPrevious();
+      wakeControls();
+      return;
+    }
+    if (activeTime > 2) {
+      seekTo(0);
+    } else {
+      seekBy(-10);
+    }
+  }, [canWatch, onRequireSubscribe, onPrevious, activeTime, seekTo, seekBy, wakeControls]);
+
+  const handleNextTransport = useCallback(() => {
+    if (!canWatch) {
+      onRequireSubscribe();
+      return;
+    }
+    setUpNextCountdown(null);
+    if (onNextUp) {
+      onNextUp();
+      wakeControls();
+      return;
+    }
+    if (episodes.length > 0 || upNextItems.length > 0) {
+      setQueueDrawerTab('queue');
+      wakeControls();
+      return;
+    }
+    seekBy(10);
+  }, [canWatch, onRequireSubscribe, onNextUp, episodes.length, upNextItems.length, seekBy, wakeControls]);
+
+  const handleToggleAutoplay = useCallback(() => {
+    setAutoplayEnabled((prev) => {
+      const next = !prev;
+      if (!next) {
+        setUpNextCountdown(null);
+      }
+      return next;
+    });
+    wakeControls();
+  }, [wakeControls]);
+
+  const handleShare = useCallback(async () => {
+    wakeControls();
+    const label = isVideoCatalogType(item.type)
+      ? currentEp
+        ? `P${currentEp.number}`
+        : getItemPartCode(item) || item.genre
+      : item.title;
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: `${label} · Wanluomovies`,
+          text: `Watch ${label} on Wanluomovies`,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch {
+      // Fall through to clipboard copy when native share is dismissed or unavailable
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && shareUrl) {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareCopied(true);
+        if (shareTimerRef.current) window.clearTimeout(shareTimerRef.current);
+        shareTimerRef.current = window.setTimeout(() => setShareCopied(false), 1800);
+      }
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  }, [item, currentEp, wakeControls]);
 
   const handleFullscreen = useCallback(() => {
     if (!canWatch) {
@@ -608,8 +757,11 @@ export function YouTubeVideoPlayer({
       return;
     }
     if (!canWatch || hasExternalStream) return;
-    if (isSettingsOpen) {
+    if (isSettingsOpen || isMoreOpen || queueDrawerTab !== 'none') {
       setIsSettingsOpen(false);
+      setIsMoreOpen(false);
+      setQueueDrawerTab('none');
+      wakeControls();
       return;
     }
 
@@ -680,7 +832,7 @@ export function YouTubeVideoPlayer({
     canWatch &&
     !hasExternalStream &&
     !isGuideOnlyLiveTv &&
-    (showControls || !isPlaying || isSettingsOpen || isScrubbing);
+    (showControls || !isPlaying || isSettingsOpen || isMoreOpen || queueDrawerTab !== 'none' || isScrubbing);
   const activeQualityLabel =
     hlsLevels.length > 0
       ? selectedHlsLevel === -1
@@ -689,6 +841,19 @@ export function YouTubeVideoPlayer({
       : detectedVideoHeight
       ? `${detectedVideoHeight}p`
       : 'HD';
+  const cinematicTitle =
+    item.type === 'series' && currentEp
+      ? `P${currentEp.number}`
+      : getItemPartCode(item) || item.title;
+  const cinematicSubtitle = [
+    item.genre,
+    String(item.year),
+    hasActiveTimedPass && !hasFullCatalogPass
+      ? `Pass ${formatPassRemaining(timedRemainingSeconds)} left`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div
@@ -697,7 +862,7 @@ export function YouTubeVideoPlayer({
         if (!isMini) wakeControls();
       }}
       onMouseLeave={() => {
-        if (isPlaying && !isSettingsOpen && !isScrubbing && !isMini) {
+        if (isPlaying && !isSettingsOpen && !isMoreOpen && queueDrawerTab === 'none' && !isScrubbing && !isMini) {
           setShowControls(false);
         }
       }}
@@ -755,7 +920,7 @@ export function YouTubeVideoPlayer({
           }}
           onEnded={() => {
             onPlayingChange(false);
-            if (!isLiveTv && onNextUp && !isMini) {
+            if (!isLiveTv && onNextUp && !isMini && (!isCinematic || autoplayEnabled)) {
               setUpNextCountdown(5);
             }
           }}
@@ -873,7 +1038,7 @@ export function YouTubeVideoPlayer({
         />
       )}
 
-      {/* Status Badge (Live / Pass Countdown) */}
+      {/* Status Badge (Live / Pass Countdown — suppressed in cinematic mode when unlocked because top bar shows it) */}
       {!isMini && (
         isLiveTv ? (
           <>
@@ -895,7 +1060,8 @@ export function YouTubeVideoPlayer({
           </>
         ) : (
           hasActiveTimedPass &&
-          !hasFullCatalogPass && (
+          !hasFullCatalogPass &&
+          (!isCinematic || !canWatch || hasExternalStream) && (
             <div
               className={`absolute top-3 left-3 z-20 px-2.5 py-1 rounded-md bg-black/75 border border-[#ea580c]/60 text-[11px] font-semibold text-white tabular-nums transition-opacity duration-200 ${
                 controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'
@@ -1044,8 +1210,9 @@ export function YouTubeVideoPlayer({
         </div>
       )}
 
-      {/* Center Play Overlay when Paused (Direct / HLS / Preview) */}
+      {/* Center Play Overlay when Paused (Classic Mode Only — Cinematic uses Center Transport Cluster) */}
       {!isMini &&
+        !isCinematic &&
         canWatch &&
         !hasExternalStream &&
         !isGuideOnlyLiveTv &&
@@ -1062,8 +1229,724 @@ export function YouTubeVideoPlayer({
         </button>
       )}
 
-      {/* YouTube-Style Controls Chrome */}
-      {!isMini && canWatch && !hasExternalStream && !isGuideOnlyLiveTv && (
+      {/* Redesigned Cinematic Overlay HUD (Movies & Series Only) */}
+      {!isMini && isCinematic && canWatch && !hasExternalStream && !isGuideOnlyLiveTv && (
+        <>
+          {/* Top Overlay Bar */}
+          <div
+            className={`absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-black/80 via-black/40 to-transparent px-2.5 sm:px-4 pt-2 sm:pt-3 pb-7 flex items-center justify-between gap-2 transition-opacity duration-200 ${
+              controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {/* Top-Left: Minimize Chevron + Title / Metadata */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+              {onMinimize && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSettingsOpen(false);
+                    setIsMoreOpen(false);
+                    setQueueDrawerTab('none');
+                    onMinimize();
+                  }}
+                  aria-label="Minimize to mini-player"
+                  title="Minimize to mini-player"
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-black/35 hover:bg-black/60 backdrop-blur-md border border-white/10 text-white flex items-center justify-center transition-colors shrink-0"
+                >
+                  <ChevronDown className="w-5 h-5" />
+                </button>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-xs sm:text-sm font-semibold text-white truncate tabular-nums leading-tight">
+                  {cinematicTitle}
+                </p>
+                <p className="text-[11px] text-white/75 truncate tabular-nums leading-tight mt-0.5">
+                  {cinematicSubtitle}
+                </p>
+              </div>
+            </div>
+
+            {/* Top-Right: Autoplay Toggle, PiP, Volume & Settings */}
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoplayEnabled}
+                aria-label={autoplayEnabled ? 'Disable autoplay next' : 'Enable autoplay next'}
+                title={autoplayEnabled ? 'Autoplay is on' : 'Autoplay is off'}
+                onClick={handleToggleAutoplay}
+                className="min-h-[44px] px-1 flex items-center justify-center shrink-0"
+              >
+                <span
+                  className={`relative inline-flex items-center w-11 h-6 rounded-full border transition-colors duration-200 ${
+                    autoplayEnabled
+                      ? 'bg-[#ea580c]/90 border-[#f97316]/70'
+                      : 'bg-black/50 border-white/25'
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full bg-white text-slate-950 shadow-sm flex items-center justify-center transition-transform duration-200 ${
+                      autoplayEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                    }`}
+                  >
+                    {autoplayEnabled ? (
+                      <Play className="w-2.5 h-2.5 fill-current ml-0.5 text-[#ea580c]" />
+                    ) : (
+                      <Pause className="w-2.5 h-2.5 fill-current text-slate-700" />
+                    )}
+                  </span>
+                </span>
+              </button>
+
+              {pipSupported && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handlePictureInPicture();
+                    wakeControls();
+                  }}
+                  aria-label="Picture-in-Picture"
+                  title="Picture-in-Picture"
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-black/35 hover:bg-black/60 backdrop-blur-md border border-white/10 text-white flex items-center justify-center transition-colors"
+                >
+                  <PictureInPicture2 className="w-4 h-4" />
+                </button>
+              )}
+
+              <div className="flex items-center group/vol shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMuted((m) => !m);
+                    wakeControls();
+                  }}
+                  aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                  title={isMuted || volume === 0 ? 'Unmute (M)' : 'Mute (M)'}
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-black/35 hover:bg-black/60 backdrop-blur-md border border-white/10 text-white flex items-center justify-center transition-colors"
+                >
+                  {isMuted || volume === 0 ? (
+                    <VolumeX className="w-4 h-4" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                </button>
+                <div className="hidden sm:flex items-center w-0 overflow-hidden group-hover/vol:w-20 focus-within:w-20 transition-[width] duration-200">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={isMuted ? 0 : volume}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setVolume(v);
+                      setIsMuted(v === 0);
+                      wakeControls();
+                    }}
+                    aria-label="Volume"
+                    className="w-16 h-1 ml-1.5 accent-[#ea580c] cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    setIsSettingsOpen((o) => !o);
+                    wakeControls();
+                  }}
+                  aria-label="Playback settings"
+                  aria-expanded={isSettingsOpen}
+                  className={`min-w-[44px] min-h-[44px] rounded-full bg-black/35 hover:bg-black/60 backdrop-blur-md border border-white/10 flex items-center justify-center transition-colors ${
+                    isSettingsOpen ? 'text-[#f97316] border-[#ea580c]/60' : 'text-white'
+                  }`}
+                >
+                  <Settings
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      isSettingsOpen ? 'rotate-45' : ''
+                    }`}
+                  />
+                </button>
+
+                {isSettingsOpen && (
+                  <div className="absolute top-12 right-0 w-60 rounded-xl bg-[#121216]/95 backdrop-blur-md border border-white/15 p-3 shadow-2xl space-y-3 z-40">
+                    <div>
+                      <p className="text-[11px] font-semibold text-zinc-400 mb-1.5">
+                        Playback Speed
+                      </p>
+                      <div className="grid grid-cols-3 gap-1">
+                        {PLAYBACK_SPEEDS.map((rate) => (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => {
+                              setPlaybackRate(rate);
+                              setIsSettingsOpen(false);
+                            }}
+                            className={`h-9 rounded-lg text-xs font-medium tabular-nums transition-colors ${
+                              playbackRate === rate
+                                ? 'bg-[#ea580c] text-white'
+                                : 'bg-white/5 text-zinc-200 hover:bg-white/15'
+                            }`}
+                          >
+                            {rate === 1 ? 'Normal' : `${rate}x`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-white/10">
+                      <div className="flex items-center justify-between text-[11px] mb-1.5">
+                        <span className="font-semibold text-zinc-400">Quality</span>
+                        <span className="text-[#f97316] font-medium tabular-nums">
+                          {activeQualityLabel}
+                        </span>
+                      </div>
+                      {hlsLevels.length > 0 ? (
+                        <div className="space-y-1 max-h-36 overflow-y-auto">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectHlsQuality(-1)}
+                            className={`w-full h-9 px-2.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                              selectedHlsLevel === -1
+                                ? 'bg-white/15 text-white font-semibold'
+                                : 'text-zinc-200 hover:bg-white/10'
+                            }`}
+                          >
+                            <span>Auto</span>
+                            {selectedHlsLevel === -1 && <Check className="w-3.5 h-3.5 text-[#f97316]" />}
+                          </button>
+                          {hlsLevels.map((lvl) => (
+                            <button
+                              key={lvl.index}
+                              type="button"
+                              onClick={() => handleSelectHlsQuality(lvl.index)}
+                              className={`w-full h-9 px-2.5 rounded-lg text-xs flex items-center justify-between tabular-nums transition-colors ${
+                                selectedHlsLevel === lvl.index
+                                  ? 'bg-white/15 text-white font-semibold'
+                                  : 'text-zinc-200 hover:bg-white/10'
+                              }`}
+                            >
+                              <span>{lvl.label}</span>
+                              {selectedHlsLevel === lvl.index && (
+                                <Check className="w-3.5 h-3.5 text-[#f97316]" />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-zinc-200 flex items-center justify-between py-1">
+                          <span>Source stream</span>
+                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Center Transport Cluster: Previous, Play/Pause, Next */}
+          {upNextCountdown === null && !streamError && !isBuffering && queueDrawerTab === 'none' && (
+            <div
+              className={`absolute inset-0 z-20 flex items-center justify-center gap-5 sm:gap-9 pointer-events-none transition-opacity duration-200 ${
+                controlsVisible ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handlePreviousTransport();
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                aria-label={previousTitle && activeTime <= 5 ? `Previous: ${previousTitle}` : 'Restart or rewind'}
+                title={previousTitle && activeTime <= 5 ? `Previous: ${previousTitle}` : 'Restart / Rewind 10s'}
+                className={`min-w-[44px] min-h-[44px] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md border border-white/15 text-white flex items-center justify-center shadow-lg transition-all active:scale-95 ${
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                <SkipBack className="w-5 h-5 fill-current" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePlayPause();
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className={`min-w-[52px] min-h-[52px] w-13 h-13 sm:w-16 sm:h-16 rounded-full bg-black/50 hover:bg-[#ea580c] backdrop-blur-md border border-white/20 hover:border-transparent text-white flex items-center justify-center shadow-xl transition-all active:scale-95 ${
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                {isPlaying ? (
+                  <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
+                ) : (
+                  <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleNextTransport();
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                aria-label={nextUpTitle ? `Next: ${nextUpTitle}` : 'Next or skip forward'}
+                title={nextUpTitle ? `Next: ${nextUpTitle}` : 'Next / Forward 10s'}
+                className={`min-w-[44px] min-h-[44px] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md border border-white/15 text-white flex items-center justify-center shadow-lg transition-all active:scale-95 ${
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                <SkipForward className="w-5 h-5 fill-current" />
+              </button>
+            </div>
+          )}
+
+          {/* Bottom Controls Zone: Time/Fullscreen + Orange Seek Bar + Bottom Action Capsules */}
+          <div
+            className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/60 to-transparent pt-7 pb-2 sm:pb-3 px-2.5 sm:px-4 transition-opacity duration-200 ${
+              controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {/* Time Pill & Fullscreen / Theater Row */}
+            <div className="flex items-center justify-between gap-2 mb-0.5">
+              <div className="inline-flex items-center px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] sm:text-xs font-medium text-white tabular-nums whitespace-nowrap">
+                {`${formatPlaybackClock(activeTime)} / ${formatPlaybackClock(activeDuration)}`}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {!isFullscreen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleTheater();
+                      wakeControls();
+                    }}
+                    aria-label={isTheater ? 'Default view' : 'Theater mode'}
+                    title={isTheater ? 'Default view (T)' : 'Theater mode (T)'}
+                    className={`hidden md:flex min-w-[44px] min-h-[44px] rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md border border-white/15 items-center justify-center transition-colors ${
+                      isTheater ? 'text-[#f97316] border-[#ea580c]/60' : 'text-white'
+                    }`}
+                  >
+                    <RectangleHorizontal className="w-4 h-4" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleFullscreen}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  title={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
+                  className="min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md border border-white/15 text-white flex items-center justify-center transition-colors"
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-4 h-4" />
+                  ) : (
+                    <Maximize2 className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Brand-Orange Seek Bar */}
+            <div
+              ref={seekBarRef}
+              onPointerDown={handleSeekPointerDown}
+              onPointerMove={handleSeekPointerMove}
+              onPointerUp={handleSeekPointerUp}
+              onPointerLeave={() => {
+                if (!isScrubbing) setHoverTime(null);
+              }}
+              role="slider"
+              aria-label="Seek video"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(activeDuration)}
+              aria-valuenow={Math.round(activeTime)}
+              tabIndex={0}
+              className="relative w-full py-2 cursor-pointer group/seek touch-none"
+            >
+              {hoverTime !== null && activeDuration > 0 && (
+                <div
+                  className="absolute -top-6 -translate-x-1/2 px-2 py-0.5 rounded bg-black/90 border border-white/15 text-[11px] font-medium text-white tabular-nums pointer-events-none whitespace-nowrap"
+                  style={{ left: `${Math.min(96, Math.max(4, hoverPercent))}%` }}
+                >
+                  {formatPlaybackClock(hoverTime)}
+                </div>
+              )}
+
+              <div className="relative w-full h-1 group-hover/seek:h-1.5 transition-[height] rounded-full bg-white/30">
+                <div
+                  className="absolute inset-y-0 left-0 rounded-full bg-white/45 pointer-events-none"
+                  style={{ width: `${bufferedPercent}%` }}
+                />
+                <div
+                  className="absolute inset-y-0 left-0 rounded-full bg-[#ea580c] pointer-events-none"
+                  style={{ width: `${playedPercent}%` }}
+                />
+                <div
+                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#ea580c] ring-2 ring-white/85 shadow-[0_0_10px_rgba(234,88,12,0.75)] transition-transform pointer-events-none ${
+                    isScrubbing ? 'scale-125' : 'scale-100'
+                  }`}
+                  style={{ left: `${playedPercent}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Bottom Action Capsules Row */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              {/* Bottom-Left Real Actions Capsule: Share, Save, Download, More */}
+              <div className="relative inline-flex items-center rounded-full bg-black/50 backdrop-blur-md border border-white/15 px-1">
+                <button
+                  type="button"
+                  onClick={() => void handleShare()}
+                  aria-label={shareCopied ? 'Link copied' : 'Share'}
+                  title={shareCopied ? 'Link copied' : 'Share'}
+                  className="min-w-[40px] sm:min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-white flex items-center justify-center transition-colors"
+                >
+                  {shareCopied ? (
+                    <Check className="w-4 h-4 text-[#f97316]" />
+                  ) : (
+                    <Share2 className="w-4 h-4" />
+                  )}
+                </button>
+
+                {onToggleWatchlist && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleWatchlist();
+                      wakeControls();
+                    }}
+                    aria-label={isInWatchlist ? 'Remove from My List' : 'Save to My List'}
+                    title={isInWatchlist ? 'In My List' : 'Save to My List'}
+                    className="min-w-[40px] sm:min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-white flex items-center justify-center transition-colors"
+                  >
+                    <Bookmark
+                      className={`w-4 h-4 ${
+                        isInWatchlist ? 'fill-[#ea580c] text-[#ea580c]' : 'text-white'
+                      }`}
+                    />
+                  </button>
+                )}
+
+                {onDownload && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDownload();
+                      wakeControls();
+                    }}
+                    disabled={downloadPct !== null}
+                    aria-label={
+                      !canDownload
+                        ? 'Unlock to download'
+                        : isDownloaded
+                        ? 'Downloaded'
+                        : downloadPct !== null
+                        ? `Downloading ${downloadPct}%`
+                        : 'Download'
+                    }
+                    title={
+                      !canDownload
+                        ? 'Unlock Per Movie to download'
+                        : isDownloaded
+                        ? 'Downloaded'
+                        : 'Download'
+                    }
+                    className="min-w-[40px] sm:min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 text-white flex items-center justify-center transition-colors disabled:opacity-70"
+                  >
+                    {!canDownload ? (
+                      <Lock className="w-4 h-4 text-[#f97316]" />
+                    ) : downloadPct !== null ? (
+                      <span className="text-[10px] font-bold text-[#f97316] tabular-nums">
+                        {downloadPct}%
+                      </span>
+                    ) : isDownloaded ? (
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                  </button>
+                )}
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSettingsOpen(false);
+                      setIsMoreOpen((prev) => !prev);
+                      wakeControls();
+                    }}
+                    aria-label="More player options"
+                    aria-expanded={isMoreOpen}
+                    title="More options"
+                    className={`min-w-[40px] sm:min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 flex items-center justify-center transition-colors ${
+                      isMoreOpen ? 'text-[#f97316]' : 'text-white'
+                    }`}
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+
+                  {isMoreOpen && (
+                    <div className="absolute bottom-12 left-0 w-48 rounded-xl bg-[#121216]/95 backdrop-blur-md border border-white/15 p-1.5 shadow-2xl z-40 space-y-0.5">
+                      {!isFullscreen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onToggleTheater();
+                            setIsMoreOpen(false);
+                            wakeControls();
+                          }}
+                          className="w-full min-h-[40px] px-3 rounded-lg text-xs text-white hover:bg-white/10 flex items-center justify-between transition-colors"
+                        >
+                          <span>{isTheater ? 'Default View' : 'Theater Mode'}</span>
+                          <RectangleHorizontal className="w-3.5 h-3.5 text-zinc-400" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMoreOpen(false);
+                          setIsSettingsOpen(true);
+                          wakeControls();
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-lg text-xs text-white hover:bg-white/10 flex items-center justify-between transition-colors"
+                      >
+                        <span>Speed &amp; Quality</span>
+                        <span className="text-[11px] text-[#f97316] tabular-nums">
+                          {playbackRate === 1 ? '1x' : `${playbackRate}x`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          seekTo(0);
+                          setIsMoreOpen(false);
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-lg text-xs text-white hover:bg-white/10 flex items-center justify-between transition-colors"
+                      >
+                        <span>Restart</span>
+                        <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Bottom-Right: More Videos & Queue Triggers */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSettingsOpen(false);
+                    setIsMoreOpen(false);
+                    setQueueDrawerTab((prev) => (prev === 'more-videos' ? 'none' : 'more-videos'));
+                    wakeControls();
+                  }}
+                  aria-expanded={queueDrawerTab === 'more-videos'}
+                  className={`min-h-[44px] px-3 sm:px-3.5 rounded-full backdrop-blur-md border text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                    queueDrawerTab === 'more-videos'
+                      ? 'bg-[#ea580c] border-[#f97316] text-white'
+                      : 'bg-black/50 hover:bg-black/70 border-white/15 text-white'
+                  }`}
+                >
+                  <span className="hidden min-[380px]:inline">More videos</span>
+                  <span className="inline min-[380px]:hidden">Videos</span>
+                  <span
+                    className="w-5 h-3.5 rounded-[4px] border border-current/80 relative inline-block shrink-0"
+                    aria-hidden="true"
+                  >
+                    <span className="absolute -top-1 left-0.5 right-0.5 h-px bg-current/60" />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSettingsOpen(false);
+                    setIsMoreOpen(false);
+                    setQueueDrawerTab((prev) => (prev === 'queue' ? 'none' : 'queue'));
+                    wakeControls();
+                  }}
+                  aria-label="Episodes and queue"
+                  aria-expanded={queueDrawerTab === 'queue'}
+                  title="Episodes & Up Next Queue"
+                  className={`min-w-[44px] min-h-[44px] rounded-full backdrop-blur-md border flex items-center justify-center shrink-0 transition-colors ${
+                    queueDrawerTab === 'queue'
+                      ? 'bg-[#ea580c] border-[#f97316] text-white'
+                      : 'bg-black/50 hover:bg-black/70 border-white/15 text-white'
+                  }`}
+                >
+                  <ListVideo className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* In-Player More Videos / Queue Overlay Sheet */}
+          {queueDrawerTab !== 'none' && (
+            <div
+              className="absolute inset-0 z-40 bg-black/75 backdrop-blur-md flex flex-col p-3 sm:p-5 text-white"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/15 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  {episodes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setQueueDrawerTab('queue')}
+                      className={`min-h-[36px] px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                        queueDrawerTab === 'queue'
+                          ? 'bg-[#ea580c] text-white'
+                          : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                      }`}
+                    >
+                      Episodes ({episodes.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setQueueDrawerTab('more-videos')}
+                    className={`min-h-[36px] px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                      queueDrawerTab === 'more-videos' || episodes.length === 0
+                        ? 'bg-[#ea580c] text-white'
+                        : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                    }`}
+                  >
+                    More Videos ({upNextItems.length})
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setQueueDrawerTab('none')}
+                  aria-label="Close queue"
+                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/15 flex items-center justify-center transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto pt-3 pr-1">
+                {queueDrawerTab === 'queue' && episodes.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {episodes.map((ep) => {
+                      const isCurrent = ep.number === activeEpisode;
+                      return (
+                        <button
+                          key={ep.number}
+                          type="button"
+                          onClick={() => {
+                            onSelectEpisode?.(ep.number);
+                            setQueueDrawerTab('none');
+                          }}
+                          className={`min-h-[48px] text-left p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
+                            isCurrent
+                              ? 'bg-[#ea580c]/20 border-[#ea580c] text-white'
+                              : 'bg-white/5 border-white/10 text-zinc-200 hover:bg-white/15'
+                          }`}
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            <Play
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isCurrent ? 'text-[#f97316] fill-current' : 'text-zinc-400'
+                              }`}
+                            />
+                            <span className="text-xs font-semibold truncate tabular-nums">
+                              {`P${ep.number}`}
+                            </span>
+                          </div>
+                          {ep.duration && (
+                            <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                              {ep.duration}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : upNextItems.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {upNextItems.map((nextItem) => {
+                      const nextPartCode = getItemPartCode(nextItem);
+                      const nextDuration = resolvedDurations?.[nextItem.id] || nextItem.duration;
+                      const isUnlocked =
+                        nextItem.type === 'live-tv' ||
+                        nextItem.type === 'music' ||
+                        hasFullCatalogPass ||
+                        hasActiveTimedPass ||
+                        unlockedMovies.includes(nextItem.id);
+                      return (
+                        <button
+                          key={nextItem.id}
+                          type="button"
+                          onClick={() => {
+                            setQueueDrawerTab('none');
+                            onSelectUpNextItem?.(nextItem);
+                          }}
+                          className="group text-left rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 overflow-hidden transition-colors"
+                        >
+                          <div className="relative aspect-video bg-black overflow-hidden">
+                            <ResilientPosterImage
+                              src={nextItem.poster}
+                              alt={nextPartCode || nextItem.genre}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              fallback={
+                                <div className="w-full h-full flex items-center justify-center bg-zinc-900">
+                                  <Film className="w-4 h-4 text-zinc-500" />
+                                </div>
+                              }
+                            />
+                            {!isUnlocked && (
+                              <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/75 text-[#f97316] flex items-center justify-center">
+                                <Lock className="w-2.5 h-2.5" />
+                              </span>
+                            )}
+                            {nextDuration && (
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] text-white tabular-nums">
+                                {nextDuration}
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2">
+                            <p className="text-xs font-semibold text-white truncate tabular-nums group-hover:text-[#f97316]">
+                              {isVideoCatalogType(nextItem.type)
+                                ? nextPartCode || nextItem.genre
+                                : nextItem.title}
+                            </p>
+                            <p className="text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                              {nextItem.genre} · {nextItem.year}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400 text-center py-6">
+                    No additional titles in the queue right now.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Classic Controls Chrome (Live TV & Music Videos) */}
+      {!isMini && !isCinematic && canWatch && !hasExternalStream && !isGuideOnlyLiveTv && (
         <div
           className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/55 to-transparent pt-10 pb-2 px-2.5 sm:px-4 transition-opacity duration-200 ${
             controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'

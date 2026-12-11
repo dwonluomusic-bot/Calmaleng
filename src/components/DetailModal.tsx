@@ -416,6 +416,27 @@ export function DetailModal({
     return null;
   }, [item, activeEpisode]);
 
+  const previousEpisode = useMemo(() => {
+    if (!item?.episodes || item.episodes.length === 0) return null;
+    const idx = item.episodes.findIndex((ep) => ep.number === activeEpisode);
+    if (idx > 0) {
+      return item.episodes[idx - 1];
+    }
+    return null;
+  }, [item, activeEpisode]);
+
+  const previousEpisodeAction = useMemo(() => {
+    if (!previousEpisode) return null;
+    return {
+      label: `P${previousEpisode.number}`,
+      trigger: () => {
+        setActiveEpisode(previousEpisode.number);
+        setIsPlaying(true);
+        setPlayTrigger((n) => n + 1);
+      },
+    };
+  }, [previousEpisode]);
+
   const firstPlayableUpNext = useMemo(() => {
     if (nextEpisode) {
       return {
@@ -718,7 +739,7 @@ export function DetailModal({
                 ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#121216] overflow-hidden border border-slate-200 shadow-sm'
                 : isTheater
                 ? 'lg:col-span-2 w-full bg-black border-b border-slate-200'
-                : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-xl overflow-hidden border-b sm:border border-slate-200 shadow-sm'
+                : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-2xl overflow-hidden border-b sm:border border-slate-200 shadow-sm'
             }
           >
             {isAudioOnlyMusic ? (
@@ -792,6 +813,28 @@ export function DetailModal({
                 <YouTubeVideoPlayer
                   item={item}
                   currentEp={currentEpForStream}
+                  episodes={item.episodes}
+                  activeEpisode={activeEpisode}
+                  onSelectEpisode={(epNum) => {
+                    setActiveEpisode(epNum);
+                    if (!canWatch) {
+                      setGateNotice('watch');
+                      onRequireSubscribe(item);
+                      return;
+                    }
+                    setIsPlaying(true);
+                    setPlayTrigger((n) => n + 1);
+                  }}
+                  upNextItems={upNextItems}
+                  onSelectUpNextItem={(nextItem) => {
+                    setWatchMode('full');
+                    onSelectItem?.(nextItem);
+                  }}
+                  unlockedMovies={unlockedMovies}
+                  resolvedDurations={resolvedDurations}
+                  layoutVariant={
+                    item.type === 'movie' || item.type === 'series' ? 'cinematic' : 'classic'
+                  }
                   resolvedStreamUrl={resolvedStreamUrl}
                   hasDirectVideo={hasDirectVideo}
                   hasHlsStream={hasHlsStream}
@@ -811,9 +854,18 @@ export function DetailModal({
                   onPlayingChange={setIsPlaying}
                   onPlaybackTick={handlePlaybackTick}
                   onToggleTheater={handleToggleTheater}
+                  onMinimize={() => setWatchMode('mini')}
                   onExpandFromMini={handleExpandFromMini}
+                  onPrevious={previousEpisodeAction?.trigger}
+                  previousTitle={previousEpisodeAction?.label}
                   onNextUp={firstPlayableUpNext?.trigger}
                   nextUpTitle={firstPlayableUpNext?.label}
+                  isInWatchlist={isInWatchlist}
+                  onToggleWatchlist={() => onToggleWatchlist(item.id)}
+                  isDownloaded={isDownloaded}
+                  canDownload={canDownload}
+                  downloadPct={downloadPct}
+                  onDownload={handleDownloadAttempt}
                   onRequireSubscribe={() => onRequireSubscribe(item)}
                   pricingPlans={pricingPlans}
                   hasActiveTimedPass={hasActiveTimedPass}
