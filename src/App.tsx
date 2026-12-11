@@ -1435,17 +1435,6 @@ export default function App() {
     setShowWatchlistOnly(false);
   };
 
-  const handleOpenLiveTv = () => {
-    if (selectedItem && watchMode === 'full') {
-      setWatchMode('mini');
-    }
-    const liveTvNav = siteAppearance.navigationItems.find((item) => item.actionType === 'live-tv');
-    setActiveTab('live-tv');
-    setActiveNavItemId(liveTvNav?.id || 'live-tv');
-    setShowWatchlistOnly(false);
-    setSelectedGenre('All');
-  };
-
   const handleFooterBrowse = (target: FooterBrowseTarget) => {
     const matchedNav = siteAppearance.navigationItems.find((item) => item.actionType === target);
     if (matchedNav) {
@@ -1720,8 +1709,6 @@ export default function App() {
     >
       <Header
         onLogoClick={handleResetFilters}
-        onLiveTvClick={handleOpenLiveTv}
-        isLiveTvActive={activeTab === 'live-tv' && !showWatchlistOnly}
         onUploadClick={() => {
           setNowMs(Date.now());
           setIsUploadOpen(true);
