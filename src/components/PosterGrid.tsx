@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Film, Music, Phone, Play, Radio, RotateCcw, Search, Sparkles, Star, Upload, X } from 'lucide-react';
-import { CatalogItem, DSTV_LIVE_TV_CATEGORIES, KAMPALA_TOP_ARTISTS } from '../data/catalog';
+import { Film, Phone, Radio, RotateCcw, Sparkles, Star } from 'lucide-react';
+import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
-import { isDirectAudioUrl } from '../utils/mediaDuration';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
@@ -12,14 +11,10 @@ interface PosterGridProps {
   resolvedDurations?: Record<string, string>;
   onSelectItem: (item: CatalogItem) => void;
   onResetFilters: () => void;
-  onUploadMusic?: () => void;
   isHomeTab?: boolean;
-  isMusicTab?: boolean;
   isLiveTvTab?: boolean;
   hasFooter?: boolean;
   activeLabel?: string;
-  searchQuery?: string;
-  onSearchChange?: (value: string) => void;
 }
 
 export function PosterGrid({
@@ -27,18 +22,13 @@ export function PosterGrid({
   resolvedDurations,
   onSelectItem,
   onResetFilters,
-  onUploadMusic,
   isHomeTab = false,
-  isMusicTab = false,
   isLiveTvTab = false,
   hasFooter = false,
   activeLabel,
-  searchQuery = '',
-  onSearchChange,
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
   const [selectedLiveNetwork, setSelectedLiveNetwork] = useState<'All' | 'StarTimes' | 'DStv'>('All');
-  const [selectedArtist, setSelectedArtist] = useState<string>('All');
   const [mountNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -47,12 +37,6 @@ export function PosterGrid({
       setSelectedLiveNetwork('All');
     }
   }, [isLiveTvTab]);
-
-  useEffect(() => {
-    if (!isMusicTab) {
-      setSelectedArtist('All');
-    }
-  }, [isMusicTab]);
 
   const liveNetworkItems = useMemo(() => {
     if (!isLiveTvTab || selectedLiveNetwork === 'All') return items;
@@ -105,33 +89,6 @@ export function PosterGrid({
     return counts;
   }, [isLiveTvTab, liveNetworkItems]);
 
-  const musicArtistData = useMemo(() => {
-    if (!isMusicTab) {
-      return {
-        artists: [] as string[],
-        counts: new Map<string, number>(),
-      };
-    }
-    const counts = new Map<string, number>();
-    counts.set('All', items.length);
-    const dynamicArtists: string[] = [];
-    const baseSet = new Set<string>(KAMPALA_TOP_ARTISTS);
-
-    for (const item of items) {
-      const artistName = (item.artist || item.cast[0] || '').trim();
-      if (!artistName) continue;
-      counts.set(artistName, (counts.get(artistName) ?? 0) + 1);
-      if (!baseSet.has(artistName) && !dynamicArtists.includes(artistName)) {
-        dynamicArtists.push(artistName);
-      }
-    }
-
-    return {
-      artists: [...KAMPALA_TOP_ARTISTS, ...dynamicArtists],
-      counts,
-    };
-  }, [isMusicTab, items]);
-
   const displayedItems = useMemo(() => {
     if (isLiveTvTab) {
       if (selectedLiveCategory !== 'All') {
@@ -139,17 +96,10 @@ export function PosterGrid({
       }
       return liveNetworkItems;
     }
-    if (isMusicTab && selectedArtist !== 'All') {
-      return items.filter((item) => {
-        const artistName = (item.artist || item.cast[0] || '').trim().toLowerCase();
-        return artistName === selectedArtist.toLowerCase();
-      });
-    }
     return items;
-  }, [isLiveTvTab, selectedLiveCategory, liveNetworkItems, isMusicTab, selectedArtist, items]);
+  }, [isLiveTvTab, selectedLiveCategory, liveNetworkItems, items]);
 
-  const hasMusicSearch = isMusicTab && Boolean(searchQuery.trim());
-  const isEmptyCatalog = items.length === 0 && !hasMusicSearch;
+  const isEmptyCatalog = items.length === 0;
 
   const videoItems = displayedItems.filter((item) => item.type === 'movie' || item.type === 'series');
   const homeSpotlightItems = videoItems.length > 0 ? videoItems : displayedItems;
@@ -162,7 +112,6 @@ export function PosterGrid({
 
   const renderLatestCard = (item: CatalogItem, key: string, isClone = false) => {
     const durationText = getDisplayDuration(item, resolvedDurations);
-    const isMusic = item.type === 'music';
     const isVideoTitle = isVideoCatalogType(item.type);
     const partCode = getItemPartCode(item);
     const posterLabel = isVideoTitle
@@ -223,11 +172,7 @@ export function PosterGrid({
           </>
         ) : (
           <>
-            <h3
-              className={`mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
-                isMusic ? '' : 'uppercase'
-              }`}
-            >
+            <h3 className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 truncate group-hover:text-[#ea580c] transition-colors uppercase">
               {item.title}
             </h3>
             <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums">
@@ -276,27 +221,15 @@ export function PosterGrid({
       {isEmptyCatalog ? (
         <div className="w-full px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-12 flex flex-col items-center justify-center text-center">
           <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-[#ea580c] mb-4">
-            {isMusicTab ? <Music className="w-6 h-6" /> : <Film className="w-6 h-6 text-slate-400" />}
+            <Film className="w-6 h-6 text-slate-400" />
           </div>
           <h2 className="text-base font-semibold text-slate-900">
-            {isMusicTab ? 'No music videos available yet' : 'No titles found'}
+            No titles found
           </h2>
           <p className="text-xs text-slate-600 mt-1 max-w-xs">
-            {isMusicTab
-              ? 'Browse Ugandan music videos or upload tracks to build the Kampala music video collection.'
-              : 'Try a different title, actor, or genre filter to browse the catalog.'}
+            Try a different title, actor, or genre filter to browse the catalog.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            {isMusicTab && onUploadMusic && (
-              <button
-                type="button"
-                onClick={onUploadMusic}
-                className="h-11 px-5 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-[#ea580c]/25 transition-colors"
-              >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Upload Music Video</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={onResetFilters}
@@ -366,7 +299,7 @@ export function PosterGrid({
         </>
       )}
 
-      {activeLabel && !isMusicTab && (
+      {activeLabel && (
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 pb-3 sm:px-6">
           <p className="text-xs sm:text-sm font-medium text-slate-600">{activeLabel}</p>
           <div className="flex items-center gap-2">
@@ -377,92 +310,6 @@ export function PosterGrid({
             >
               Clear filter
             </button>
-          </div>
-        </div>
-      )}
-
-      {isMusicTab && (
-        <div className="mx-auto max-w-7xl px-4 pt-4 pb-4 sm:px-6 space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#ea580c]">
-                Kampala · Uganda · Free Watch
-              </p>
-              <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900 tracking-tight">
-                Ugandan Music Videos
-                <span className="ml-2 text-xs sm:text-sm font-medium text-slate-500 tabular-nums">
-                  ({gridItems.length})
-                </span>
-              </h1>
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              {onSearchChange && (
-                <label className="relative flex-1 sm:w-64 md:w-72 flex items-center">
-                  <Search
-                    className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none shrink-0"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => onSearchChange(e.target.value)}
-                    placeholder="Search artist or song..."
-                    aria-label="Search Ugandan music videos"
-                    className="w-full h-10 pl-10 pr-9 rounded-full bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#ea580c] focus:ring-1 focus:ring-[#ea580c]/30"
-                  />
-                  {searchQuery.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => onSearchChange('')}
-                      aria-label="Clear music video search"
-                      className="absolute right-1.5 p-1.5 text-slate-400 hover:text-slate-700 rounded-full"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </label>
-              )}
-
-              {onUploadMusic && (
-                <button
-                  type="button"
-                  onClick={onUploadMusic}
-                  className="h-10 px-3.5 rounded-full bg-orange-50 hover:bg-orange-100 border border-orange-200 text-xs font-semibold text-[#ea580c] inline-flex items-center gap-1.5 shrink-0 transition-colors"
-                >
-                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Upload</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Filter music videos by Kampala artist">
-            {musicArtistData.artists.map((artist) => {
-              const count = musicArtistData.counts.get(artist) ?? 0;
-              if (artist !== 'All' && count === 0 && !hasMusicSearch) return null;
-              const active = selectedArtist === artist;
-              return (
-                <button
-                  key={artist}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setSelectedArtist(artist)}
-                  className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
-                    active
-                      ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
-                  }`}
-                >
-                  {artist === 'All' && <Music className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-[#ea580c]'}`} aria-hidden="true" />}
-                  <span>{artist === 'All' ? 'All Artists' : artist}</span>
-                  <span className={`tabular-nums text-[10px] ${active ? 'text-white/85' : 'text-slate-400'}`}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
           </div>
         </div>
       )}
@@ -545,38 +392,18 @@ export function PosterGrid({
             <span>Show all live channels</span>
           </button>
         </div>
-      ) : isMusicTab && gridItems.length === 0 ? (
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 text-center">
-          <p className="text-sm text-slate-600">No Ugandan music videos match this artist or search filter.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedArtist('All');
-              onSearchChange?.('');
-            }}
-            className="mt-3 h-10 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Show all music videos</span>
-          </button>
-        </div>
       ) : (
         <div
           className={
-            isMusicTab
-              ? 'mx-auto grid max-w-7xl grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:gap-4 sm:px-6 lg:grid-cols-4'
-              : isLiveTvTab
+            isLiveTvTab
               ? 'mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8'
               : 'mx-auto grid max-w-7xl grid-cols-3 items-start gap-2 px-4 md:grid-cols-6 md:gap-2.5 lg:grid-cols-8 sm:px-6'
           }
         >
           {gridItems.map((item) => {
-            const isMusic = item.type === 'music';
             const isLiveTv = item.type === 'live-tv';
-            const isVideoTitle = !isMusic && !isLiveTv;
+            const isVideoTitle = !isLiveTv;
             const durationText = getDisplayDuration(item, resolvedDurations);
-            const musicStreamUrl = (item.streamUrl || item.downloadUrl || '').trim();
-            const isAudioOnlyMusic = isMusic && isDirectAudioUrl(musicStreamUrl);
             const posterLabel = item.title;
             const isRecentUpload =
               isVideoTitle &&
@@ -592,8 +419,6 @@ export function PosterGrid({
                 aria-label={
                   isVideoTitle
                     ? `${item.title} · ${durationText || `${item.year} · ${item.genre}`}`
-                    : isMusic
-                    ? `${item.title} by ${item.artist || item.cast[0] || 'Artist'}`
                     : undefined
                 }
                 className={
@@ -606,8 +431,6 @@ export function PosterGrid({
                   className={
                     isVideoTitle
                       ? 'relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-105 group-hover:border-[#ea580c] group-hover:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-focus-visible:border-[#ea580c] group-focus-visible:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-active:scale-[0.98]'
-                      : isMusic
-                      ? 'relative w-full aspect-video overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
                       : 'relative w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
                   }
                 >
@@ -618,20 +441,14 @@ export function PosterGrid({
                     className={
                       isVideoTitle
                         ? 'w-full h-full object-cover'
-                        : isMusic
-                        ? 'w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04]'
                         : 'w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]'
                     }
                     fallback={
                       <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
-                        {isMusic ? (
-                          <Music className="w-5 h-5 text-[#ea580c] mb-1.5" aria-hidden="true" />
-                        ) : (
-                          <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
-                        )}
+                        <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
                         <span
                           className={`text-[10px] font-semibold text-slate-700 break-words tabular-nums ${
-                            isMusic || isVideoTitle ? '' : 'line-clamp-2 uppercase'
+                            isVideoTitle ? '' : 'line-clamp-2 uppercase'
                           }`}
                         >
                           {item.title}
@@ -674,18 +491,6 @@ export function PosterGrid({
                       </span>
                     )
                   )}
-                  {isMusic && isAudioOnlyMusic && (
-                    <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded bg-slate-900/85 border border-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                      Audio
-                    </span>
-                  )}
-                  {isMusic && !isAudioOnlyMusic && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/25 transition-colors">
-                      <span className="w-10 h-10 rounded-full bg-[#ea580c] text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
-                        <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
-                      </span>
-                    </div>
-                  )}
                   {isLiveTv && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
                 </div>
 
@@ -695,19 +500,13 @@ export function PosterGrid({
                   </h3>
                 ) : (
                   <div className="mt-1.5 w-full px-0.5">
-                    <h3
-                      className={`text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors ${
-                        isMusic ? '' : 'uppercase'
-                      }`}
-                    >
+                    <h3 className="text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors uppercase">
                       {item.title}
                     </h3>
                     <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">
-                      {isLiveTv
-                        ? item.duration.startsWith('DStv') || item.duration.startsWith('StarTimes')
-                          ? `${item.duration} · ${item.genre}`
-                          : `Free · ${item.duration}`
-                        : `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`}
+                      {item.duration.startsWith('DStv') || item.duration.startsWith('StarTimes')
+                        ? `${item.duration} · ${item.genre}`
+                        : `Free · ${item.duration}`}
                     </p>
                   </div>
                 )}

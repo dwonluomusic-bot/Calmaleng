@@ -1,7 +1,7 @@
 import type { NavigationItem, PublicNavigationStyle } from '../data/siteAppearance';
 import { NavigationIcon } from './NavigationIcon';
 
-export type NavTab = 'home' | 'movies' | 'series' | 'live-tv' | 'music' | 'login';
+export type NavTab = 'home' | 'movies' | 'series' | 'live-tv' | 'agent' | 'login';
 
 interface BottomNavProps {
   items: NavigationItem[];

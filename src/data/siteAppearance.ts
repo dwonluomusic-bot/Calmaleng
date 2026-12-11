@@ -29,7 +29,7 @@ export const NAVIGATION_ACTION_TYPES = [
   'movies',
   'series',
   'live-tv',
-  'music',
+  'agent',
   'watchlist',
   'genre',
   'login',
@@ -62,7 +62,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
   { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
-  { id: 'music', label: 'Music Video', icon: 'music', actionType: 'music' },
+  { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Login', icon: 'login', actionType: 'login' },
 ];
 
@@ -72,7 +72,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     movies: 'Nigerian',
     series: 'Action',
     liveTv: 'Live TV',
-    music: 'Music Video',
+    music: 'Agent',
     login: 'Login',
   },
   navigationItems: DEFAULT_NAVIGATION_ITEMS,
@@ -133,17 +133,26 @@ export function isNavigationActionType(value: unknown): value is NavigationActio
   return typeof value === 'string' && ACTION_SET.has(value);
 }
 
+function normalizeAgentLabel(rawLabel?: string | null): string {
+  const trimmed = (rawLabel || '').trim();
+  if (!trimmed || /^music(?:\s+videos?)?$/i.test(trimmed)) {
+    return 'Agent';
+  }
+  return trimmed.slice(0, 24);
+}
+
 export function buildNavigationItemsFromLabels(
   labels: Record<PublicNavigationId, string>
 ): NavigationItem[] {
   const moviesLabel = !labels.movies || labels.movies === 'Movies' ? 'Nigerian' : labels.movies;
   const seriesLabel = !labels.series || labels.series === 'Series' ? 'Action' : labels.series;
+  const agentLabel = normalizeAgentLabel(labels.music);
   return [
     { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
     { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
     { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
     { id: 'live-tv', label: labels.liveTv || 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
-    { id: 'music', label: labels.music || 'Music Video', icon: 'music', actionType: 'music' },
+    { id: 'agent', label: agentLabel, icon: 'music', actionType: 'agent' },
     { id: 'login', label: labels.login || 'Login', icon: 'login', actionType: 'login' },
   ];
 }
@@ -158,7 +167,7 @@ export function syncNavigationLabelsFromItems(
     movies: 'movies',
     series: 'series',
     'live-tv': 'liveTv',
-    music: 'music',
+    agent: 'music',
     login: 'login',
   };
   for (const item of items) {
@@ -184,27 +193,40 @@ export function sanitizeNavigationItems(
   for (let i = 0; i < rawItems.length && sanitized.length < MAX_NAVIGATION_ITEMS; i += 1) {
     const candidate = rawItems[i];
     if (!candidate || typeof candidate !== 'object') continue;
-    const item = candidate as Partial<NavigationItem>;
-    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 24) : '';
-    if (!label) continue;
+    const item = candidate as Omit<Partial<NavigationItem>, 'actionType'> & { actionType?: string };
+    const rawLabel = typeof item.label === 'string' ? item.label.trim().slice(0, 24) : '';
+    if (!rawLabel) continue;
 
-    const actionType: NavigationActionType = isNavigationActionType(item.actionType)
+    const wasLegacyMusic = item.actionType === 'music';
+    const actionType: NavigationActionType = wasLegacyMusic
+      ? 'agent'
+      : isNavigationActionType(item.actionType)
       ? item.actionType
       : 'home';
+
+    const label = wasLegacyMusic ? normalizeAgentLabel(rawLabel) : rawLabel;
+
     const icon: NavigationIconId = isNavigationIconId(item.icon)
       ? item.icon
       : actionType === 'external-url'
       ? 'external-link'
+      : actionType === 'agent'
+      ? 'music'
       : actionType === 'movies' ||
         actionType === 'series' ||
         actionType === 'live-tv' ||
-        actionType === 'music' ||
         actionType === 'login' ||
         actionType === 'home'
       ? actionType
       : 'compass';
 
-    let id = sanitizeNavigationId(typeof item.id === 'string' ? item.id : label, i);
+    const rawId =
+      wasLegacyMusic && item.id === 'music'
+        ? 'agent'
+        : typeof item.id === 'string'
+        ? item.id
+        : label;
+    let id = sanitizeNavigationId(rawId, i);
     if (usedIds.has(id)) {
       let suffix = 2;
       while (usedIds.has(`${id.slice(0, 56)}-${suffix}`)) {
@@ -226,8 +248,7 @@ export function sanitizeNavigationItems(
         actionType === 'home' ||
         actionType === 'movies' ||
         actionType === 'series' ||
-        actionType === 'live-tv' ||
-        actionType === 'music') &&
+        actionType === 'live-tv') &&
       typeof item.genreFilter === 'string' &&
       item.genreFilter.trim()
     ) {
@@ -255,7 +276,8 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
   for (const key of Object.keys(navigationLabels) as PublicNavigationId[]) {
     const candidate = labels?.[key];
     if (typeof candidate === 'string' && candidate.trim()) {
-      navigationLabels[key] = candidate.trim().slice(0, 24);
+      navigationLabels[key] =
+        key === 'music' ? normalizeAgentLabel(candidate) : candidate.trim().slice(0, 24);
     }
   }
 
@@ -269,7 +291,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
     navigationItems[2]?.id === 'series' &&
     navigationItems[2]?.label === 'Series' &&
     navigationItems[3]?.id === 'live-tv' &&
-    navigationItems[4]?.id === 'music' &&
+    (navigationItems[4]?.id === 'music' || navigationItems[4]?.id === 'agent') &&
     navigationItems[5]?.id === 'login';
 
   if (isLegacySixDefaults) {
@@ -278,7 +300,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       { ...navigationItems[1], label: 'Nigerian' },
       { ...navigationItems[2], label: 'Action' },
       navigationItems[3],
-      navigationItems[4],
+      { ...navigationItems[4], id: 'agent', label: 'Agent', actionType: 'agent' },
       navigationItems[5],
     ];
   }

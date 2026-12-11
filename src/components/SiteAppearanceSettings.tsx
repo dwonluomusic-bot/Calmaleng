@@ -27,7 +27,7 @@ const ACTION_OPTIONS: { value: NavigationActionType; label: string; hint: string
   { value: 'movies', label: 'Movies', hint: 'Filters to movies' },
   { value: 'series', label: 'Series', hint: 'Filters to series' },
   { value: 'live-tv', label: 'Live TV', hint: 'Opens live TV channels' },
-  { value: 'music', label: 'Music Video', hint: 'Opens music videos & songs' },
+  { value: 'agent', label: 'Agent', hint: 'Opens the Agent portal page' },
   { value: 'genre', label: 'Genre / Category', hint: 'Filters catalog by a genre' },
   { value: 'watchlist', label: 'My Saved List', hint: 'Shows user watchlist' },
   { value: 'login', label: 'Login / Account', hint: 'Opens sign-in modal' },
@@ -40,7 +40,7 @@ const DEFAULT_ICON_FOR_ACTION: Record<NavigationActionType, NavigationIconId> = 
   movies: 'movies',
   series: 'series',
   'live-tv': 'live-tv',
-  music: 'music',
+  agent: 'music',
   genre: 'folder',
   watchlist: 'bookmark',
   login: 'login',
@@ -57,8 +57,7 @@ function describeAction(item: NavigationItem): string {
     (item.actionType === 'home' ||
       item.actionType === 'movies' ||
       item.actionType === 'series' ||
-      item.actionType === 'live-tv' ||
-      item.actionType === 'music') &&
+      item.actionType === 'live-tv') &&
     item.genreFilter
   ) {
     return `${base} · ${item.genreFilter}`;
@@ -131,8 +130,7 @@ export function SiteAppearanceSettings({
           actionType !== 'home' &&
           actionType !== 'movies' &&
           actionType !== 'series' &&
-          actionType !== 'live-tv' &&
-          actionType !== 'music'
+          actionType !== 'live-tv'
         ) {
           delete next.genreFilter;
         }
@@ -227,8 +225,7 @@ export function SiteAppearanceSettings({
         newActionType === 'home' ||
         newActionType === 'movies' ||
         newActionType === 'series' ||
-        newActionType === 'live-tv' ||
-        newActionType === 'music')
+        newActionType === 'live-tv')
         ? { genreFilter: newGenreFilter.trim().slice(0, 40) }
         : {}),
       ...(safeUrl ? { url: safeUrl } : {}),
@@ -511,8 +508,7 @@ export function SiteAppearanceSettings({
             newActionType === 'home' ||
             newActionType === 'movies' ||
             newActionType === 'series' ||
-            newActionType === 'live-tv' ||
-            newActionType === 'music') && (
+            newActionType === 'live-tv') && (
             <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
               <span>
                 {newActionType === 'genre'
@@ -745,8 +741,7 @@ export function SiteAppearanceSettings({
                         item.actionType === 'home' ||
                         item.actionType === 'movies' ||
                         item.actionType === 'series' ||
-                        item.actionType === 'live-tv' ||
-                        item.actionType === 'music') && (
+                        item.actionType === 'live-tv') && (
                         <label className="flex flex-col gap-1 text-xs font-medium text-[#b7c0d1]">
                           <span>
                             {item.actionType === 'genre' ? 'Genre filter' : 'Optional genre filter'}

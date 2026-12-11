@@ -212,9 +212,14 @@ export function SubscribeModal({
   onWatchNow,
   onClose,
 }: SubscribeModalProps) {
+  const includeAgentPlan =
+    preferredPlan === 'agent' || autoStartDraft?.planId === 'agent';
   const plans = useMemo(
-    () => pricingPlans.filter((p) => p.id !== 'agent'),
-    [pricingPlans]
+    () =>
+      includeAgentPlan
+        ? pricingPlans
+        : pricingPlans.filter((p) => p.id !== 'agent'),
+    [pricingPlans, includeAgentPlan]
   );
 
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>(() => {

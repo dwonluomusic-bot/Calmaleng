@@ -385,8 +385,9 @@ export function DetailModal({
     if (!item || catalogItems.length === 0) return [];
     const candidates = catalogItems.filter((candidate) => {
       if (candidate.id === item.id) return false;
+      if (isLiveTv) return candidate.type === 'live-tv';
       if (isMusic) return candidate.type === 'music';
-      return candidate.type !== 'music';
+      return candidate.type === 'movie' || candidate.type === 'series';
     });
 
     const sorted = [...candidates].sort((a, b) => {
@@ -405,7 +406,7 @@ export function DetailModal({
       return bScore - aScore;
     });
     return sorted.slice(0, 12);
-  }, [catalogItems, item, isMusic]);
+  }, [catalogItems, item, isLiveTv, isMusic]);
 
   const nextEpisode = useMemo(() => {
     if (!item?.episodes || item.episodes.length === 0) return null;

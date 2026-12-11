@@ -309,7 +309,7 @@ service cloud.firestore {
           'globe', 'clapperboard', 'folder', 'cartoon', 'external-link'
         ]
         && item.actionType in [
-          'home', 'movies', 'series', 'live-tv', 'music',
+          'home', 'movies', 'series', 'live-tv', 'music', 'agent',
           'watchlist', 'genre', 'login', 'subscribe', 'external-url'
         ]
         && (!('genreFilter' in item) || (item.genreFilter is string && item.genreFilter.size() <= 40))

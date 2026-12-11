@@ -4,7 +4,6 @@ import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 
 interface HeaderProps {
   onLogoClick: () => void;
-  onUploadClick: () => void;
   onSubscribeClick: () => void;
   onLoginClick: () => void;
   onAdminClick: () => void;

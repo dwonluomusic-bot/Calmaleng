@@ -54,13 +54,13 @@ import {
 import { Header } from './components/Header';
 import { HomeFooter, type FooterBrowseTarget } from './components/HomeFooter';
 import { PosterGrid } from './components/PosterGrid';
+import { AgentPage } from './components/AgentPage';
 import { BottomNav, NavTab } from './components/BottomNav';
 import { DetailModal, type WatchDisplayMode } from './components/DetailModal';
 import { SubscribeModal, type AutoStartCheckoutDraft, type ConfirmedCustomPaymentReceipt } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
-import { MusicUploadModal } from './components/MusicUploadModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OpeningAdOverlay, type WelcomeAudioStatus } from './components/OpeningAdOverlay';
@@ -167,7 +167,6 @@ export default function App() {
   const [watchMode, setWatchMode] = useState<WatchDisplayMode>('full');
   const [autoPlayNonce, setAutoPlayNonce] = useState(0);
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
@@ -660,12 +659,7 @@ export default function App() {
       }
 
       if (typeof window !== 'undefined') {
-        const pendingUpload = window.sessionStorage.getItem('calmaleng-pending-music-upload');
-        if (pendingUpload) {
-          window.sessionStorage.removeItem('calmaleng-pending-music-upload');
-          setIsAuthOpen(false);
-          setIsUploadOpen(true);
-        }
+        window.sessionStorage.removeItem('calmaleng-pending-music-upload');
 
         const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
         if (rawPending) {
@@ -1414,7 +1408,7 @@ export default function App() {
       item.actionType === 'movies' ||
       item.actionType === 'series' ||
       item.actionType === 'live-tv' ||
-      item.actionType === 'music'
+      item.actionType === 'agent'
         ? item.actionType
         : 'home';
     setActiveTab(mappedTab);
@@ -1454,13 +1448,12 @@ export default function App() {
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return catalogItems.filter((item) => {
+      if (item.type === 'music') return false;
       if (showWatchlistOnly && !watchlist.includes(item.id)) return false;
       if (activeTab !== 'live-tv' && !showWatchlistOnly && item.type === 'live-tv') return false;
-      if (activeTab !== 'music' && !showWatchlistOnly && item.type === 'music') return false;
       if (activeTab === 'movies' && item.type !== 'movie') return false;
       if (activeTab === 'series' && item.type !== 'series') return false;
       if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
-      if (activeTab === 'music' && item.type !== 'music') return false;
       if (selectedGenre !== 'All') {
         const targetGenre = selectedGenre.trim().toLowerCase();
         const itemGenre = item.genre.trim().toLowerCase();
@@ -1514,11 +1507,11 @@ export default function App() {
           ? activeNavItem.label
           : siteAppearance.navigationLabels.liveTv || 'Live TV'
       );
-    } else if (activeTab === 'music') {
+    } else if (activeTab === 'agent') {
       parts.push(
-        activeNavItem?.actionType === 'music'
+        activeNavItem?.actionType === 'agent'
           ? activeNavItem.label
-          : siteAppearance.navigationLabels.music || 'Music Video'
+          : siteAppearance.navigationLabels.music || 'Agent'
       );
     } else if (activeNavItem?.actionType === 'genre') {
       parts.push(activeNavItem.label);
@@ -1709,10 +1702,6 @@ export default function App() {
     >
       <Header
         onLogoClick={handleResetFilters}
-        onUploadClick={() => {
-          setNowMs(Date.now());
-          setIsUploadOpen(true);
-        }}
         onSubscribeClick={() => handleOpenSubscribe()}
         onLoginClick={() => setIsAuthOpen(true)}
         onAdminClick={() => {
@@ -1725,7 +1714,18 @@ export default function App() {
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(value) => {
+          setSearchQuery(value);
+          if (value.trim() && activeTab === 'agent') {
+            const defaultHome =
+              siteAppearance.navigationItems.find((item) => item.actionType === 'home' && !item.genreFilter) ||
+              siteAppearance.navigationItems[0];
+            setActiveTab('home');
+            setActiveNavItemId(defaultHome?.id || 'home');
+            setSelectedGenre('All');
+            setShowWatchlistOnly(false);
+          }
+        }}
       />
 
       {showInstallBanner && (
@@ -1736,32 +1736,47 @@ export default function App() {
         />
       )}
 
-      {(() => {
-        const showHomeFooter =
-          activeTab === 'home' && !showWatchlistOnly && !activeLabel && filteredItems.length > 0;
-        return (
-          <>
-            <PosterGrid
-              items={filteredItems}
-              resolvedDurations={resolvedDurations}
-              onSelectItem={handleOpenWatchItem}
-              onResetFilters={handleResetFilters}
-              onUploadMusic={() => {
-                setNowMs(Date.now());
-                setIsUploadOpen(true);
-              }}
-              isHomeTab={activeTab === 'home' && !showWatchlistOnly}
-              isMusicTab={activeTab === 'music'}
-              isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
-              hasFooter={showHomeFooter}
-              activeLabel={activeLabel}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-            />
-            {showHomeFooter && <HomeFooter onBrowseTab={handleFooterBrowse} />}
-          </>
-        );
-      })()}
+      {activeTab === 'agent' && !showWatchlistOnly ? (
+        <AgentPage
+          catalogItems={catalogItems}
+          resolvedDurations={resolvedDurations}
+          pricingPlans={pricingPlans}
+          currentUser={currentUser}
+          isAdmin={isAdmin}
+          hasFullCatalogPass={hasFullCatalogPass}
+          hasActiveTimedPass={hasActiveTimedPass}
+          isWatchOnlyTimedPass={isWatchOnlyTimedPass}
+          passExpiresAtMs={passExpiresAtMs}
+          unlockedMovies={unlockedMovies}
+          downloads={downloads}
+          activePlanLabel={activePlanLabel}
+          nowMs={nowMs}
+          onSelectItem={handleOpenWatchItem}
+          onBrowseMovies={handleResetFilters}
+          onOpenSubscribe={(preferredPlan) => handleOpenSubscribe(null, preferredPlan)}
+          onOpenAuth={() => setIsAuthOpen(true)}
+        />
+      ) : (
+        (() => {
+          const showHomeFooter =
+            activeTab === 'home' && !showWatchlistOnly && !activeLabel && filteredItems.length > 0;
+          return (
+            <>
+              <PosterGrid
+                items={filteredItems}
+                resolvedDurations={resolvedDurations}
+                onSelectItem={handleOpenWatchItem}
+                onResetFilters={handleResetFilters}
+                isHomeTab={activeTab === 'home' && !showWatchlistOnly}
+                isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
+                hasFooter={showHomeFooter}
+                activeLabel={activeLabel}
+              />
+              {showHomeFooter && <HomeFooter onBrowseTab={handleFooterBrowse} />}
+            </>
+          );
+        })()
+      )}
 
       <BottomNav
         items={siteAppearance.navigationItems}
@@ -1829,28 +1844,6 @@ export default function App() {
           setSelectedItem(null);
           setWatchMode('full');
         }}
-      />
-
-      <MusicUploadModal
-        isOpen={isUploadOpen}
-        user={currentUser}
-        isAdmin={isAdmin}
-        hasMusicUploadPass={hasMusicUploadPass}
-        musicUploadExpiresAtMs={musicUploadExpiresAtMs}
-        nowMs={nowMs}
-        onRequireLogin={() => {
-          if (typeof window !== 'undefined') {
-            window.sessionStorage.setItem('calmaleng-pending-music-upload', '1');
-          }
-          setIsUploadOpen(false);
-          setIsAuthOpen(true);
-        }}
-        onUploaded={() => {
-          setActiveTab('music');
-          const musicNav = siteAppearance.navigationItems.find((item) => item.actionType === 'music');
-          if (musicNav) setActiveNavItemId(musicNav.id);
-        }}
-        onClose={() => setIsUploadOpen(false)}
       />
 
       <SubscribeModal

@@ -1,6 +1,6 @@
 import { Mail, Phone } from 'lucide-react';
 
-export type FooterBrowseTarget = 'movies' | 'series' | 'live-tv' | 'music';
+export type FooterBrowseTarget = 'movies' | 'series' | 'live-tv' | 'agent';
 
 interface HomeFooterProps {
   onBrowseTab: (target: FooterBrowseTarget) => void;
@@ -10,7 +10,7 @@ const BROWSE_LINKS: ReadonlyArray<{ id: FooterBrowseTarget; label: string }> = [
   { id: 'movies', label: 'Nigerian' },
   { id: 'series', label: 'Action' },
   { id: 'live-tv', label: 'Live TV' },
-  { id: 'music', label: 'Music' },
+  { id: 'agent', label: 'Agent' },
 ];
 
 const PRODUCER_CONTACTS = [
