@@ -131,6 +131,36 @@ describe('payment gateway credentials', () => {
     );
   });
 
+  it('strips an accidental Bearer prefix and rejects webhook secrets pasted as NardoPay API key', async () => {
+    const nardoDef = resolveGatewayDefinition('nardopay');
+    const normalized = normalizeGatewayCredentials(
+      { apiKey: '  Bearer np_live_demo_123 \n', webhookSecret: ' ' },
+      nardoDef
+    );
+    assert.deepEqual(normalized, {
+      apiKey: 'np_live_demo_123',
+      webhookSecret: '',
+      mode: 'live',
+    });
+
+    let capturedAuthHeader = '';
+    globalThis.fetch = (async (_input, init) => {
+      const headers = (init?.headers || {}) as Record<string, string>;
+      capturedAuthHeader = headers.Authorization || '';
+      return json({ error: 'title is required' }, 400);
+    }) as typeof fetch;
+
+    await assert.doesNotReject(
+      testGatewayCredentials('nardopay', { apiKey: 'Bearer np_live_demo_123', mode: 'live' }, nardoDef)
+    );
+    assert.equal(capturedAuthHeader, 'Bearer np_live_demo_123');
+
+    await assert.rejects(
+      testGatewayCredentials('nardopay', { apiKey: 'whsec_12345', mode: 'live' }, nardoDef),
+      /Webhook signing secret/i
+    );
+  });
+
   it('trims pasted whitespace from credentials and defaults environment mode to live', async () => {
     const pesapalDef = resolveGatewayDefinition('pesapal');
     const normalized = normalizeGatewayCredentials(

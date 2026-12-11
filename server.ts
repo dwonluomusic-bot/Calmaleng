@@ -4762,7 +4762,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     try {
       const { authResult, verifiedAdmin } = await resolveGatewayCallerAccess(req);
       const provider = String(req.params.provider || '').trim();
-      const rawCredentials = (req.body as { credentials?: unknown })?.credentials;
+      const bodyPayload = req.body as { credentials?: unknown; activate?: unknown };
+      const rawCredentials = bodyPayload?.credentials;
+      const activateRequested = bodyPayload?.activate === true;
       if (!rawCredentials || typeof rawCredentials !== 'object' || Array.isArray(rawCredentials)) {
         res.status(400).json({ error: 'Gateway credentials are required.' });
         return;
@@ -4783,7 +4785,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const validatedAt = new Date().toISOString();
         store.credentials[provider] = credentials;
         store.validatedAt[provider] = validatedAt;
-        const autoActivated = !store.activeGateway;
+        const autoActivated =
+          !store.activeGateway || (activateRequested && store.activeGateway !== provider);
         if (autoActivated) {
           store.activeGateway = provider;
         }

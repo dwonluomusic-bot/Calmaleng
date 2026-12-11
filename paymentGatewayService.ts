@@ -617,6 +617,11 @@ export function normalizeGatewayCredentials(
       normalized[key] = value.trim();
     }
   }
+  const isNardoPay =
+    gatewayDef?.id === 'nardopay' || gatewayDef?.presetProvider === 'nardopay';
+  if (typeof normalized.apiKey === 'string' && (isNardoPay || /^bearer\s+/i.test(normalized.apiKey))) {
+    normalized.apiKey = normalized.apiKey.replace(/^bearer\s+/i, '').trim();
+  }
   const hasEnvField = gatewayDef?.fields.some((field) => field.type === 'environment');
   if (hasEnvField && !normalized.mode) {
     normalized.mode = 'live';
@@ -734,6 +739,11 @@ function providerError(provider: string, status: number, data: Record<string, an
   if (provider === 'pesapal' && code === 'invalid_consumer_key_or_secret_provided') {
     return new Error('Pesapal rejected the consumer key or secret. Confirm both keys belong to the selected live or sandbox account.');
   }
+  if (provider === 'nardopay' && (status === 401 || status === 403)) {
+    return new Error(
+      `NardoPay rejected the API key (${status} Unauthorized). Confirm you copied the full Live API key from NardoPay Dashboard → Developer Tools → API Keys.`
+    );
+  }
   const message = data.error?.message || data.message || data.error_description;
   const formatted = message
     ? `${provider} request failed: ${String(message).slice(0, 180)}`
@@ -845,6 +855,11 @@ export async function testGatewayCredentials(
         })();
 
   if (preset === 'nardopay') {
+    if (/^whsec_/i.test(cleanCredentials.apiKey)) {
+      throw new Error(
+        'That looks like a Webhook signing secret (whsec_...). Paste your NardoPay API key in the API key field instead.'
+      );
+    }
     const base = gatewayBase(preset, cleanCredentials.mode);
     const { response, data } = await jsonRequest(`${base}/create-payment-link-api`, {
       method: 'POST',

@@ -283,17 +283,31 @@ export function AuthModal({
             )}
 
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenAdmin();
-                }}
-                className="w-full h-11 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-              >
-                <Shield className="w-4 h-4" />
-                <span>Open Admin Dashboard</span>
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAdmin();
+                  }}
+                  className="w-full h-11 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                >
+                  <Shield className="w-4 h-4" />
+                  <span>Open Admin Dashboard</span>
+                </button>
+                {onOpenGatewaySetup && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenGatewaySetup();
+                    }}
+                    className="w-full h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <span>Connect NardoPay / Payment Gateway</span>
+                  </button>
+                )}
+              </div>
             )}
 
             {!user.emailVerified && isGatewaySetupUnlocked && onOpenGatewaySetup && (

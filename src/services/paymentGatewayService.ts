@@ -231,7 +231,8 @@ export async function testPaymentGatewayCredentials(
 
 export async function savePaymentGatewayCredentials(
   provider: PaymentGatewayId,
-  credentials: PaymentGatewayCredentials
+  credentials: PaymentGatewayCredentials,
+  options?: { activate?: boolean }
 ): Promise<{
   saved: boolean;
   configured: boolean;
@@ -247,7 +248,10 @@ export async function savePaymentGatewayCredentials(
   const response = await fetchWithOptionalAuth(endpoint, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credentials }),
+    body: JSON.stringify({
+      credentials,
+      ...(options?.activate ? { activate: true } : {}),
+    }),
   });
   return readJson(response, 'Unable to save gateway credentials.');
 }

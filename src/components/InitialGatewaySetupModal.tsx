@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Check, Eye, EyeOff, Lock, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Lock, X } from 'lucide-react';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
   type PaymentGatewayCredentials,
@@ -14,7 +14,10 @@ import {
 interface InitialGatewaySetupModalProps {
   isOpen: boolean;
   isUnlocked: boolean;
+  isAdmin?: boolean;
+  activeGatewayName?: string | null;
   gateways?: PaymentGatewayDefinition[];
+  onOpenLogin?: () => void;
   onSetupComplete: () => Promise<void> | void;
   onClose: () => void;
 }
@@ -33,7 +36,11 @@ function normalizeDraft(
     if (field.type === 'environment') {
       normalized[field.id] = draft[field.id] === 'sandbox' ? 'sandbox' : 'live';
     } else {
-      normalized[field.id] = (draft[field.id] || '').trim();
+      let value = (draft[field.id] || '').trim();
+      if (field.id === 'apiKey' && (gateway.id === 'nardopay' || /^bearer\s+/i.test(value))) {
+        value = value.replace(/^bearer\s+/i, '').trim();
+      }
+      normalized[field.id] = value;
     }
   }
   return normalized;
@@ -42,7 +49,10 @@ function normalizeDraft(
 export function InitialGatewaySetupModal({
   isOpen,
   isUnlocked,
+  isAdmin = false,
+  activeGatewayName = null,
   gateways,
+  onOpenLogin,
   onSetupComplete,
   onClose,
 }: InitialGatewaySetupModalProps) {
@@ -60,11 +70,17 @@ export function InitialGatewaySetupModal({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [completedGatewayName, setCompletedGatewayName] = useState<string | null>(null);
+  const [webhookCopied, setWebhookCopied] = useState(false);
 
   const selectedGateway = useMemo(
     () => availableGateways.find((item) => item.id === selectedId) || availableGateways[0],
     [availableGateways, selectedId]
   );
+
+  const nardoPayWebhookUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/nardopay/webhook`
+      : '/api/nardopay/webhook';
 
   useEffect(() => {
     if (!isOpen) {
@@ -73,6 +89,7 @@ export function InitialGatewaySetupModal({
       setBusyAction(null);
       setRevealedFields({});
       setCompletedGatewayName(null);
+      setWebhookCopied(false);
       setDraft(buildInitialDraft(selectedGateway));
     }
   }, [isOpen, selectedGateway]);
@@ -125,12 +142,12 @@ export function InitialGatewaySetupModal({
     }
     setBusyAction('save');
     try {
-      await savePaymentGatewayCredentials(selectedGateway.id, normalized);
+      await savePaymentGatewayCredentials(selectedGateway.id, normalized, { activate: true });
       setDraft(buildInitialDraft(selectedGateway));
       setRevealedFields({});
       setCompletedGatewayName(selectedGateway.name);
       setNotice(
-        `${selectedGateway.name} credentials verified, encrypted on the server, and activated. Public setup is now locked.`
+        `${selectedGateway.name} credentials verified, encrypted on the server, and activated for live checkout.`
       );
       await onSetupComplete();
     } catch (err) {
@@ -140,7 +157,19 @@ export function InitialGatewaySetupModal({
     }
   };
 
-  const isLockedOut = !isUnlocked && !completedGatewayName;
+  const handleCopyWebhookUrl = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(nardoPayWebhookUrl);
+        setWebhookCopied(true);
+        window.setTimeout(() => setWebhookCopied(false), 2000);
+      }
+    } catch {
+      // Ignore clipboard permission denials
+    }
+  };
+
+  const isLockedOut = !isUnlocked && !isAdmin && !completedGatewayName;
 
   return (
     <div
@@ -157,7 +186,7 @@ export function InitialGatewaySetupModal({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#fb954d]">
-              First-time setup · Built-in gateways
+              {isAdmin && !isUnlocked ? 'Admin Gateway Setup · Built-in providers' : 'First-time setup · Built-in gateways'}
             </p>
             <h2
               id="initial-gateway-setup-title"
@@ -166,7 +195,9 @@ export function InitialGatewaySetupModal({
               Connect Payment Gateway API
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
-              Add your first payment provider’s API credentials without logging in. Once verified and saved, public setup locks automatically.
+              {isAdmin && !isUnlocked
+                ? 'Validate and activate your NardoPay or other built-in gateway API credentials for live checkout.'
+                : 'Add your payment provider’s API credentials without logging in. Once verified and saved, public setup locks automatically.'}
             </p>
           </div>
           <button
@@ -184,19 +215,32 @@ export function InitialGatewaySetupModal({
             <div className="rounded-xl border border-[#2a364d] bg-[#0f1622] p-4 flex items-start gap-3">
               <Lock className="w-4 h-4 text-[#fb954d] shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="text-sm font-semibold text-white">Setup is already locked</p>
+                <p className="text-sm font-semibold text-white">Setup is locked for visitors</p>
                 <p className="text-xs leading-relaxed text-[#9aa5ba]">
-                  A payment gateway is already configured. Log in with a verified admin account and open the Admin Dashboard to rotate keys or add custom gateways.
+                  {activeGatewayName
+                    ? `${activeGatewayName} is currently active. Log in with your admin account to connect or switch to NardoPay.`
+                    : 'A payment gateway is already configured. Log in with your admin account to connect or switch gateways.'}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full h-11 rounded-full bg-[#1b2333] hover:bg-[#253045] border border-[#2f3541] text-sm font-medium text-white whitespace-nowrap"
-            >
-              Close
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {onOpenLogin && (
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="flex-1 h-11 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-sm font-semibold text-white whitespace-nowrap"
+                >
+                  Log in as Admin
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 h-11 px-4 rounded-full bg-[#1b2333] hover:bg-[#253045] border border-[#2f3541] text-sm font-medium text-white whitespace-nowrap"
+              >
+                Close
+              </button>
+            </div>
           </div>
         ) : completedGatewayName ? (
           <div className="space-y-4">
@@ -255,6 +299,39 @@ export function InitialGatewaySetupModal({
                 </p>
               </div>
 
+              {selectedGateway.id === 'nardopay' && (
+                <div className="rounded-lg border border-[#2a364d] bg-[#131a26] p-3 space-y-2 text-[11px] leading-relaxed text-[#b7c0d1]">
+                  <p className="font-semibold text-white">
+                    Get your NardoPay Live API key (dwonluomovies@gmail.com)
+                  </p>
+                  <ol className="list-decimal list-inside space-y-1 text-[#9aa5ba]">
+                    <li>
+                      Sign in on <span className="text-white font-medium">nardopay.com</span> with{' '}
+                      <span className="text-white font-medium">dwonluomovies@gmail.com</span>.
+                    </li>
+                    <li>
+                      Open <span className="text-white font-medium">Dashboard → Developer Tools → API Keys</span> and copy your <span className="text-white font-medium">Live API Key</span>.
+                    </li>
+                    <li>
+                      Paste only the key below (leave Webhook signing secret blank if optional) and click <span className="text-white font-medium">Test connection</span>.
+                    </li>
+                  </ol>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1f293b]">
+                    <span className="truncate text-[10px] text-[#8e98ad]">
+                      Webhook URL: {nardoPayWebhookUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyWebhookUrl()}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#2a364d] bg-[#0f1622] px-2 py-1 text-[10px] font-medium text-white hover:border-[#fb954d] shrink-0"
+                    >
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                      <span>{webhookCopied ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid gap-3 sm:grid-cols-2">
                 {selectedGateway.fields.map((field) => {
                   const isPassword = field.type === 'password';
@@ -288,7 +365,12 @@ export function InitialGatewaySetupModal({
                             type={isPassword && !isRevealed ? 'password' : 'text'}
                             autoComplete="off"
                             maxLength={512}
-                            required
+                            required={!field.optional}
+                            placeholder={
+                              selectedGateway.id === 'nardopay' && field.id === 'apiKey'
+                                ? 'np_live_...'
+                                : undefined
+                            }
                             value={draft[field.id] || ''}
                             onChange={(e) => {
                               setError(null);

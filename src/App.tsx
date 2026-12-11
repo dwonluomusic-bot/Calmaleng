@@ -1911,7 +1911,13 @@ export default function App() {
       <InitialGatewaySetupModal
         isOpen={isGatewaySetupOpen}
         isUnlocked={Boolean(gatewaySetupState?.unlocked)}
+        isAdmin={isAdmin}
+        activeGatewayName={activePaymentGateway?.name || null}
         gateways={gatewaySetupState?.gateways}
+        onOpenLogin={() => {
+          setIsGatewaySetupOpen(false);
+          setIsAuthOpen(true);
+        }}
         onSetupComplete={async () => {
           await refreshGatewaySetupState();
           const gateway = await fetchActivePaymentGateway().catch(() => null);
