@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
-import { getDisplayDuration } from '../hooks/useResolvedDurations';
-import { getItemPartCode, getSafeVideoSynopsis, isVideoCatalogType } from '../utils/mediaPart';
+import { isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface FeaturedHeroProps {
@@ -12,22 +11,9 @@ interface FeaturedHeroProps {
   onSelectItem: (item: CatalogItem) => void;
 }
 
-function getCategoryLabel(type: CatalogItem['type']): string {
-  switch (type) {
-    case 'series':
-      return 'Series';
-    case 'live-tv':
-      return 'Live TV';
-    case 'music':
-      return 'Music Video';
-    default:
-      return 'Movie';
-  }
-}
-
 export function FeaturedHero({
   items,
-  resolvedDurations,
+  resolvedDurations: _resolvedDurations,
   autoRotateMs = 6000,
   onSelectItem,
 }: FeaturedHeroProps) {
@@ -80,11 +66,6 @@ export function FeaturedHero({
 
   const item = items[normalizedIndex];
   const previousItem = normalizedPrevious !== null ? items[normalizedPrevious] : null;
-  const displayDuration = getDisplayDuration(item, resolvedDurations);
-  const isVideoTitle = isVideoCatalogType(item.type);
-  const partCode = getItemPartCode(item);
-  const safeSynopsis = getSafeVideoSynopsis(item);
-  const categoryLabel = getCategoryLabel(item.type);
 
   const goTo = (direction: number) => {
     transitionTo(normalizedIndex + direction);
@@ -138,61 +119,32 @@ export function FeaturedHero({
           />
         </div>
 
-        {/* Bottom-weighted cinema scrim + desktop readability scrim */}
+        {/* Bottom-weighted cinema scrim */}
         <div
           className="absolute inset-0 z-20"
           style={{
             background:
-              'linear-gradient(to bottom, transparent 40%, rgba(9, 9, 11, 0.25) 68%, #09090b 100%)',
+              'linear-gradient(to bottom, transparent 50%, rgba(9, 9, 11, 0.28) 76%, #09090b 100%)',
           }}
         />
-        <div className="absolute inset-0 z-20 bg-gradient-to-r from-[#09090b]/80 via-[#09090b]/35 to-transparent" />
       </div>
 
-      {/* Foreground Content: bottom-anchored frosted card on mobile, centered open layout on desktop */}
-      <div className="relative z-10 flex flex-1 items-end md:items-center">
-        <div className="mx-auto w-full max-w-7xl px-12 pb-3.5 pt-6 min-[480px]:px-14 md:px-16 md:py-8 lg:px-20">
-          <button
-            type="button"
-            onClick={() => onSelectItem(item)}
-            className="group inline-block max-w-full cursor-pointer rounded-[10px] border border-white/10 bg-[#09090b]/75 px-3 py-2.5 text-left backdrop-blur-md transition-colors hover:border-[#ea580c]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] md:block md:max-w-[560px] md:rounded-none md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
-          >
-            <p className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#f97316] md:mb-2.5 md:text-[11px]">
-              Featured <span aria-hidden="true">·</span> {categoryLabel}
-            </p>
+      {/* Tap anywhere on the featured poster to open the title */}
+      <button
+        type="button"
+        onClick={() => onSelectItem(item)}
+        aria-label={
+          isVideoCatalogType(item.type) ? 'Open featured title' : `Open ${item.title}`
+        }
+        className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ea580c]"
+      />
 
-            {isVideoTitle ? (
-              partCode ? (
-                <h1 className="font-display text-[clamp(1.05rem,3.6vw,3rem)] font-extrabold leading-[1.1] tracking-tight text-white tabular-nums transition-colors group-hover:text-zinc-100 md:text-[clamp(1.85rem,3.8vw,3rem)]">
-                  {partCode}
-                </h1>
-              ) : null
-            ) : (
-              <h1 className="font-display text-[clamp(1.05rem,3.6vw,3rem)] font-extrabold leading-[1.1] tracking-tight text-white text-balance transition-colors group-hover:text-zinc-100 md:text-[clamp(1.85rem,3.8vw,3rem)]">
-                {item.title}
-              </h1>
-            )}
-
-            {safeSynopsis && (
-              <p className="hidden sm:mt-2.5 sm:line-clamp-2 sm:max-w-lg sm:text-sm sm:leading-relaxed sm:text-zinc-200 md:text-base">
-                {safeSynopsis}
-              </p>
-            )}
-
-            <p className="mt-1.5 text-xs sm:text-sm text-zinc-300 tabular-nums md:mt-3">
-              {item.year} <span aria-hidden="true">·</span> {item.genre}
-              {displayDuration ? (
-                <>
-                  {' '}
-                  <span aria-hidden="true">·</span> {displayDuration}
-                </>
-              ) : null}
-            </p>
-          </button>
-
-          {itemCount > 1 && (
+      {/* Bar indicators */}
+      {itemCount > 1 && (
+        <div className="pointer-events-none relative z-20 flex flex-1 items-end">
+          <div className="mx-auto w-full max-w-7xl px-12 pb-3.5 min-[480px]:px-14 md:px-16 md:pb-5 lg:px-20">
             <div
-              className="mt-2.5 flex items-center gap-[7px] md:mt-6"
+              className="pointer-events-auto inline-flex items-center gap-[7px]"
               aria-label={`Featured title ${normalizedIndex + 1} of ${itemCount}`}
             >
               {visibleDots.map((dot, offset) => {
@@ -220,9 +172,9 @@ export function FeaturedHero({
                 </span>
               )}
             </div>
-          )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Lower-positioned frosted carousel arrows */}
       {itemCount > 1 && (
