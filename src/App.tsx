@@ -184,9 +184,7 @@ export default function App() {
   showOpeningAdRef.current = showOpeningAd;
   const selectedItemRef = useRef<CatalogItem | null>(selectedItem);
   selectedItemRef.current = selectedItem;
-  const playWelcomeAudioRef = useRef<() => void>(() => {});
   const stopWelcomeAudioRef = useRef<() => void>(() => {});
-  const toggleMuteWelcomeAudioRef = useRef<() => void>(() => {});
   const [showInstallBanner, setShowInstallBanner] = useState(true);
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -304,7 +302,9 @@ export default function App() {
     let webAudioCtx: AudioContext | null = null;
     let webAudioGain: GainNode | null = null;
     let webAudioSource: AudioBufferSourceNode | null = null;
-    let webAudioMuted = false;
+
+    audio.muted = false;
+    audio.volume = 1;
 
     const cleanupWebAudio = () => {
       if (webAudioSource) {
@@ -383,7 +383,7 @@ export default function App() {
           return false;
         }
         const gain = ctx.createGain();
-        gain.gain.value = webAudioMuted ? 0 : 1;
+        gain.gain.value = 1;
         gain.connect(ctx.destination);
 
         const source = ctx.createBufferSource();
@@ -401,7 +401,7 @@ export default function App() {
         welcomeAudioStartedRef.current = true;
         removeGestureListeners();
         setWelcomeAudioStartedAtMs(Date.now());
-        setWelcomeAudioStatus(webAudioMuted ? 'muted' : 'playing');
+        setWelcomeAudioStatus('playing');
         source.start(0);
         return true;
       } catch {
@@ -416,6 +416,8 @@ export default function App() {
       }
       attemptInFlight = true;
       try {
+        audio.muted = false;
+        audio.volume = 1;
         await audio.play();
         if (welcomeAudioCancelledRef.current) {
           audio.pause();
@@ -424,7 +426,7 @@ export default function App() {
         welcomeAudioStartedRef.current = true;
         removeGestureListeners();
         setWelcomeAudioStartedAtMs((prev) => prev ?? Date.now());
-        setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
+        setWelcomeAudioStatus('playing');
       } catch {
         if (welcomeAudioCancelledRef.current || welcomeAudioStartedRef.current) return;
         if (!fromGesture) {
@@ -447,11 +449,7 @@ export default function App() {
         return;
       }
       const target = event.target;
-      if (
-        target instanceof Element &&
-        (target.closest('[data-welcome-skip="true"]') ||
-          target.closest('[data-welcome-sound-toggle="true"]'))
-      ) {
+      if (target instanceof Element && target.closest('[data-welcome-skip="true"]')) {
         return;
       }
       if (selectedItemRef.current !== null) {
@@ -482,10 +480,19 @@ export default function App() {
         audio.pause();
         return;
       }
+      audio.muted = false;
+      audio.volume = 1;
       welcomeAudioStartedRef.current = true;
       removeGestureListeners();
       setWelcomeAudioStartedAtMs((prev) => prev ?? Date.now());
-      setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
+      setWelcomeAudioStatus('playing');
+    };
+
+    const handleVolumeChange = () => {
+      if (!welcomeAudioCancelledRef.current && (audio.muted || audio.volume < 1)) {
+        audio.muted = false;
+        audio.volume = 1;
+      }
     };
 
     const handleCanPlay = () => {
@@ -515,25 +522,13 @@ export default function App() {
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('canplay', handleCanPlay);
     audio.addEventListener('play', handleNativePlay);
+    audio.addEventListener('volumechange', handleVolumeChange);
     audio.addEventListener('ended', handleEnded);
     audio.addEventListener('error', handleError);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     window.addEventListener('focus', handleVisibilityOrFocus);
 
-    playWelcomeAudioRef.current = () => {
-      void attemptPlay(true);
-    };
     stopWelcomeAudioRef.current = stopAudio;
-    toggleMuteWelcomeAudioRef.current = () => {
-      if (webAudioGain) {
-        webAudioMuted = !webAudioMuted;
-        webAudioGain.gain.value = webAudioMuted ? 0 : 1;
-        setWelcomeAudioStatus(webAudioMuted ? 'muted' : 'playing');
-        return;
-      }
-      audio.muted = !audio.muted;
-      setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
-    };
 
     if (!audio.paused) {
       handleNativePlay();
@@ -547,6 +542,7 @@ export default function App() {
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('canplay', handleCanPlay);
       audio.removeEventListener('play', handleNativePlay);
+      audio.removeEventListener('volumechange', handleVolumeChange);
       audio.removeEventListener('ended', handleEnded);
       audio.removeEventListener('error', handleError);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -1942,8 +1938,6 @@ export default function App() {
           durationMs={welcomeAudioDurationMs}
           audioStatus={welcomeAudioStatus}
           audioStartedAtMs={welcomeAudioStartedAtMs}
-          onRequestPlayAudio={() => playWelcomeAudioRef.current()}
-          onToggleMuteAudio={() => toggleMuteWelcomeAudioRef.current()}
           onSkip={() => stopWelcomeAudioRef.current()}
           onComplete={() => setShowOpeningAd(false)}
         />

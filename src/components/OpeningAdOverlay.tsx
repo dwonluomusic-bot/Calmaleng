@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
-export type WelcomeAudioStatus = 'loading' | 'playing' | 'blocked' | 'muted' | 'ended';
+export type WelcomeAudioStatus = 'loading' | 'playing' | 'blocked' | 'ended';
 
 interface OpeningAdOverlayProps {
   durationMs?: number;
   audioStatus: WelcomeAudioStatus;
   audioStartedAtMs: number | null;
-  onRequestPlayAudio: () => void;
-  onToggleMuteAudio: () => void;
   onSkip: () => void;
   imageSrc?: string;
   onComplete: () => void;
@@ -20,8 +18,6 @@ export function OpeningAdOverlay({
   durationMs = 13600,
   audioStatus,
   audioStartedAtMs,
-  onRequestPlayAudio,
-  onToggleMuteAudio,
   onSkip,
   imageSrc = DEFAULT_AD_IMAGE,
   onComplete,
@@ -36,7 +32,7 @@ export function OpeningAdOverlay({
   onCompleteRef.current = onComplete;
   onSkipRef.current = onSkip;
 
-  const isAudioActive = audioStatus === 'playing' || audioStatus === 'muted';
+  const isAudioActive = audioStatus === 'playing';
   const timelineOriginMs = isAudioActive && audioStartedAtMs ? audioStartedAtMs : mountedAtRef.current;
 
   const dismiss = (skipped: boolean) => {
@@ -136,39 +132,16 @@ export function OpeningAdOverlay({
         <span className="text-xs font-medium tracking-wide text-white/85">
           Wanluomovies · Welcome
         </span>
-        <div className="flex items-center gap-2">
-          {(audioStatus === 'playing' || audioStatus === 'muted') && (
-            <button
-              type="button"
-              data-welcome-sound-toggle="true"
-              onClick={onToggleMuteAudio}
-              aria-label={
-                audioStatus === 'muted'
-                  ? 'Unmute welcome sound'
-                  : 'Mute welcome sound'
-              }
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/35 px-3.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
-            >
-              {audioStatus === 'muted' ? (
-                <VolumeX className="h-4 w-4 text-white/80" aria-hidden="true" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-[#fde047]" aria-hidden="true" />
-              )}
-              <span>{audioStatus === 'muted' ? 'Muted' : 'Sound on'}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            data-welcome-skip="true"
-            onClick={() => dismiss(true)}
-            aria-label="Skip advertisement"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/35 px-4 text-xs font-semibold text-white backdrop-blur-sm tabular-nums transition-colors hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
-          >
-            <span>Skip ({secondsLeft}s)</span>
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          type="button"
+          data-welcome-skip="true"
+          onClick={() => dismiss(true)}
+          aria-label="Skip advertisement"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/35 px-4 text-xs font-semibold text-white backdrop-blur-sm tabular-nums transition-colors hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
+        >
+          <span>Skip ({secondsLeft}s)</span>
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </div>
 
       <div className="flex w-full max-w-6xl items-center justify-center">
