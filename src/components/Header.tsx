@@ -59,13 +59,13 @@ export function Header({
             <button
               type="button"
               onClick={onSubscribeClick}
-              className={`h-11 px-3.5 sm:px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f97316] ${
+              className={`h-9 px-3 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f97316] ${
                 isSubscribed
                   ? 'bg-[#ea580c]/20 text-[#fdba74] border border-[#ea580c]/60'
                   : 'bg-[#ea580c] hover:bg-[#c2410c] text-white shadow-sm shadow-[#ea580c]/30'
               }`}
             >
-              {isSubscribed && <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />}
+              {isSubscribed && <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" aria-hidden="true" />}
               <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
             </button>
           )}
