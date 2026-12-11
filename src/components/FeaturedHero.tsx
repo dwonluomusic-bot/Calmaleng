@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
@@ -8,21 +8,45 @@ import { ResilientPosterImage } from './ResilientPosterImage';
 interface FeaturedHeroProps {
   items: CatalogItem[];
   resolvedDurations?: Record<string, string>;
+  autoRotateMs?: number;
   onSelectItem: (item: CatalogItem) => void;
 }
 
-export function FeaturedHero({ items, resolvedDurations, onSelectItem }: FeaturedHeroProps) {
+export function FeaturedHero({
+  items,
+  resolvedDurations,
+  autoRotateMs = 6000,
+  onSelectItem,
+}: FeaturedHeroProps) {
   const [activeIndex, setActiveIndex] = useState(0);
-  if (items.length === 0) return null;
+  const itemCount = items.length;
+  const normalizedIndex = itemCount > 0 ? activeIndex % itemCount : 0;
 
-  const item = items[activeIndex % items.length];
+  useEffect(() => {
+    if (itemCount <= 1) return;
+    const timer = window.setTimeout(() => {
+      setActiveIndex((current) => (current + 1) % itemCount);
+    }, autoRotateMs);
+    return () => window.clearTimeout(timer);
+  }, [normalizedIndex, itemCount, autoRotateMs]);
+
+  if (itemCount === 0) return null;
+
+  const item = items[normalizedIndex];
   const displayDuration = getDisplayDuration(item, resolvedDurations);
   const isVideoTitle = isVideoCatalogType(item.type);
   const partCode = getItemPartCode(item);
   const safeSynopsis = getSafeVideoSynopsis(item);
   const goTo = (direction: number) => {
-    setActiveIndex((current) => (current + direction + items.length) % items.length);
+    setActiveIndex((current) => (current + direction + itemCount) % itemCount);
   };
+
+  const maxDots = 8;
+  const dotWindowStart =
+    itemCount <= maxDots
+      ? 0
+      : Math.min(Math.max(0, normalizedIndex - Math.floor(maxDots / 2)), itemCount - maxDots);
+  const visibleDots = items.slice(dotWindowStart, dotWindowStart + maxDots);
 
   return (
     <section aria-label="Featured title" className="relative isolate overflow-hidden bg-[#09090b] text-white">
@@ -74,7 +98,7 @@ export function FeaturedHero({ items, resolvedDurations, onSelectItem }: Feature
           </div>
         </div>
       </div>
-      {items.length > 1 && (
+      {itemCount > 1 && (
         <>
           <button type="button" aria-label="Previous featured title" onClick={() => goTo(-1)} className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#09090b]/70 text-white backdrop-blur hover:bg-[#09090b] sm:left-6">
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
@@ -82,16 +106,24 @@ export function FeaturedHero({ items, resolvedDurations, onSelectItem }: Feature
           <button type="button" aria-label="Next featured title" onClick={() => goTo(1)} className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-[#09090b]/70 text-white backdrop-blur hover:bg-[#09090b] sm:right-6">
             <ChevronRight className="h-5 w-5" aria-hidden="true" />
           </button>
-          <div className="absolute bottom-3 right-5 flex gap-1.5" aria-label={`Featured title ${activeIndex + 1} of ${items.length}`}>
-            {items.slice(0, 8).map((dot, index) => (
-              <button
-                key={dot.id}
-                type="button"
-                aria-label={isVideoCatalogType(dot.type) ? `Show featured title ${index + 1}` : `Show ${dot.title}`}
-                onClick={() => setActiveIndex(index)}
-                className={`h-1.5 rounded-full transition-all ${index === activeIndex ? 'w-7 bg-[#ea580c]' : 'w-1.5 bg-white/35 hover:bg-white/75'}`}
-              />
-            ))}
+          <div className="absolute bottom-3 right-5 flex items-center gap-1.5" aria-label={`Featured title ${normalizedIndex + 1} of ${itemCount}`}>
+            {itemCount > maxDots && (
+              <span className="mr-1 text-[11px] font-medium text-white/75 tabular-nums">
+                {normalizedIndex + 1}/{itemCount}
+              </span>
+            )}
+            {visibleDots.map((dot, offset) => {
+              const index = dotWindowStart + offset;
+              return (
+                <button
+                  key={dot.id}
+                  type="button"
+                  aria-label={isVideoCatalogType(dot.type) ? `Show featured title ${index + 1}` : `Show ${dot.title}`}
+                  onClick={() => setActiveIndex(index)}
+                  className={`h-1.5 rounded-full transition-all ${index === normalizedIndex ? 'w-7 bg-[#ea580c]' : 'w-1.5 bg-white/35 hover:bg-white/75'}`}
+                />
+              );
+            })}
           </div>
         </>
       )}

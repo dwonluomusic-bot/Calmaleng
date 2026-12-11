@@ -231,7 +231,7 @@ export function PosterGrid({
       {!activeLabel && (
         <>
           <FeaturedHero
-            items={homeSpotlightItems.slice(0, 5)}
+            items={homeSpotlightItems}
             resolvedDurations={resolvedDurations}
             onSelectItem={onSelectItem}
           />
