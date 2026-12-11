@@ -61,7 +61,7 @@ import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal'
 import { MusicUploadModal } from './components/MusicUploadModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { OpeningAdOverlay } from './components/OpeningAdOverlay';
+import { OpeningAdOverlay, type WelcomeAudioStatus } from './components/OpeningAdOverlay';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewaySetupState,
@@ -89,6 +89,9 @@ const EMPTY_LOCAL_VERIFIED_PASSES: LocalVerifiedPassCache = {
   perMovieUnlocks: {},
   subscriptions: [],
 };
+
+const WELCOME_AD_AUDIO_SRC = '/assets/aistudio/advert_b7e202c4.mp3';
+const DEFAULT_WELCOME_AD_DURATION_MS = 13600;
 
 function getLocalVerifiedPassStorageKey(uid: string): string {
   return `wanluomovies-verified-passes-v1:${uid}`;
@@ -166,7 +169,23 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
-  const [showOpeningAd, setShowOpeningAd] = useState(true);
+  const isCheckoutRelayFrame =
+    typeof window !== 'undefined' &&
+    window.self !== window.top &&
+    window.name === 'calmaleng-checkout-frame';
+  const [showOpeningAd, setShowOpeningAd] = useState(!isCheckoutRelayFrame);
+  const [welcomeAudioStatus, setWelcomeAudioStatus] = useState<WelcomeAudioStatus>('loading');
+  const [welcomeAudioDurationMs, setWelcomeAudioDurationMs] = useState(DEFAULT_WELCOME_AD_DURATION_MS);
+  const [welcomeAudioStartedAtMs, setWelcomeAudioStartedAtMs] = useState<number | null>(null);
+  const welcomeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const welcomeAudioStartedRef = useRef(false);
+  const welcomeAudioCancelledRef = useRef(false);
+  const showOpeningAdRef = useRef(showOpeningAd);
+  showOpeningAdRef.current = showOpeningAd;
+  const selectedItemRef = useRef<CatalogItem | null>(selectedItem);
+  selectedItemRef.current = selectedItem;
+  const playWelcomeAudioRef = useRef<() => void>(() => {});
+  const stopWelcomeAudioRef = useRef<() => void>(() => {});
   const [showInstallBanner, setShowInstallBanner] = useState(true);
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -270,6 +289,131 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  // Play the welcome advert audio once per fresh app open (with first-tap fallback if autoplay is blocked)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isCheckoutRelayFrame) return;
+
+    const audio = new Audio(WELCOME_AD_AUDIO_SRC);
+    audio.preload = 'auto';
+    audio.loop = false;
+    welcomeAudioRef.current = audio;
+
+    let gestureListenersAttached = false;
+
+    const removeGestureListeners = () => {
+      if (!gestureListenersAttached) return;
+      gestureListenersAttached = false;
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+
+    const stopAudio = () => {
+      welcomeAudioCancelledRef.current = true;
+      welcomeAudioStartedRef.current = true;
+      removeGestureListeners();
+      audio.pause();
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // Ignore seek reset errors before metadata loads
+      }
+      setWelcomeAudioStatus('ended');
+    };
+
+    const attemptPlay = async () => {
+      if (welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) return;
+      try {
+        await audio.play();
+        if (welcomeAudioCancelledRef.current) {
+          audio.pause();
+          return;
+        }
+        welcomeAudioStartedRef.current = true;
+        removeGestureListeners();
+        setWelcomeAudioStartedAtMs(Date.now());
+        setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
+      } catch {
+        if (welcomeAudioCancelledRef.current || welcomeAudioStartedRef.current) return;
+        setWelcomeAudioStatus('blocked');
+        attachGestureListeners();
+      }
+    };
+
+    function handleFirstGesture(event: Event) {
+      if (welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) {
+        removeGestureListeners();
+        return;
+      }
+      if (event instanceof KeyboardEvent && event.key === 'Escape' && showOpeningAdRef.current) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        (target.closest('[data-welcome-skip="true"]') ||
+          target.closest('[data-welcome-sound-toggle="true"]'))
+      ) {
+        return;
+      }
+      if (selectedItemRef.current !== null) {
+        stopAudio();
+        return;
+      }
+      void attemptPlay();
+    }
+
+    function attachGestureListeners() {
+      if (gestureListenersAttached || welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) {
+        return;
+      }
+      gestureListenersAttached = true;
+      window.addEventListener('pointerdown', handleFirstGesture, true);
+      window.addEventListener('keydown', handleFirstGesture, true);
+    }
+
+    const handleLoadedMetadata = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setWelcomeAudioDurationMs(Math.max(4000, Math.ceil(audio.duration * 1000)));
+      }
+    };
+
+    const handleEnded = () => {
+      welcomeAudioStartedRef.current = true;
+      removeGestureListeners();
+      setWelcomeAudioStatus('ended');
+    };
+
+    const handleError = () => {
+      welcomeAudioCancelledRef.current = true;
+      welcomeAudioStartedRef.current = true;
+      removeGestureListeners();
+      setWelcomeAudioStatus('ended');
+    };
+
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('error', handleError);
+
+    playWelcomeAudioRef.current = () => {
+      void attemptPlay();
+    };
+    stopWelcomeAudioRef.current = stopAudio;
+
+    void attemptPlay();
+
+    return () => {
+      removeGestureListeners();
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleError);
+      audio.pause();
+      audio.src = '';
+      if (welcomeAudioRef.current === audio) {
+        welcomeAudioRef.current = null;
+      }
+    };
+  }, [isCheckoutRelayFrame]);
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -775,6 +919,7 @@ export default function App() {
   };
 
   const handleOpenWatchItem = (item: CatalogItem) => {
+    stopWelcomeAudioRef.current();
     setSelectedItem(item);
     setWatchMode('full');
   };
@@ -1028,6 +1173,7 @@ export default function App() {
       null;
 
     if (targetToWatch) {
+      stopWelcomeAudioRef.current();
       setSelectedItem(targetToWatch);
       setWatchMode('full');
       setAutoPlayNonce((n) => n + 1);
@@ -1642,7 +1788,17 @@ export default function App() {
       )}
       {showOpeningAd && (
         <OpeningAdOverlay
-          durationMs={4000}
+          durationMs={welcomeAudioDurationMs}
+          audioStatus={welcomeAudioStatus}
+          audioStartedAtMs={welcomeAudioStartedAtMs}
+          onRequestPlayAudio={() => playWelcomeAudioRef.current()}
+          onToggleMuteAudio={() => {
+            const audio = welcomeAudioRef.current;
+            if (!audio) return;
+            audio.muted = !audio.muted;
+            setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
+          }}
+          onSkip={() => stopWelcomeAudioRef.current()}
           onComplete={() => setShowOpeningAd(false)}
         />
       )}
