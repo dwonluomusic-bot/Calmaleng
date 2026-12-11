@@ -34,11 +34,13 @@ export function PosterGrid({
   onSearchChange,
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
+  const [selectedLiveNetwork, setSelectedLiveNetwork] = useState<'All' | 'StarTimes' | 'DStv'>('All');
   const [selectedArtist, setSelectedArtist] = useState<string>('All');
 
   useEffect(() => {
     if (!isLiveTvTab) {
       setSelectedLiveCategory('All');
+      setSelectedLiveNetwork('All');
     }
   }, [isLiveTvTab]);
 
@@ -48,15 +50,56 @@ export function PosterGrid({
     }
   }, [isMusicTab]);
 
+  const liveNetworkItems = useMemo(() => {
+    if (!isLiveTvTab || selectedLiveNetwork === 'All') return items;
+    if (selectedLiveNetwork === 'StarTimes') {
+      return items.filter(
+        (item) =>
+          item.id.startsWith('startimes-') ||
+          item.duration.startsWith('StarTimes') ||
+          item.cast.some((c) => c.toLowerCase().includes('startimes'))
+      );
+    }
+    return items.filter(
+      (item) =>
+        item.id.startsWith('dstv-') ||
+        item.duration.startsWith('DStv') ||
+        item.cast.some((c) => c.toLowerCase() === 'dstv')
+    );
+  }, [isLiveTvTab, selectedLiveNetwork, items]);
+
+  const liveNetworkCounts = useMemo(() => {
+    if (!isLiveTvTab) return { All: 0, StarTimes: 0, DStv: 0 };
+    let starTimesCount = 0;
+    let dstvCount = 0;
+    for (const item of items) {
+      if (
+        item.id.startsWith('startimes-') ||
+        item.duration.startsWith('StarTimes') ||
+        item.cast.some((c) => c.toLowerCase().includes('startimes'))
+      ) {
+        starTimesCount += 1;
+      }
+      if (
+        item.id.startsWith('dstv-') ||
+        item.duration.startsWith('DStv') ||
+        item.cast.some((c) => c.toLowerCase() === 'dstv')
+      ) {
+        dstvCount += 1;
+      }
+    }
+    return { All: items.length, StarTimes: starTimesCount, DStv: dstvCount };
+  }, [isLiveTvTab, items]);
+
   const liveCategoryCounts = useMemo(() => {
     if (!isLiveTvTab) return new Map<string, number>();
     const counts = new Map<string, number>();
-    counts.set('All', items.length);
-    for (const item of items) {
+    counts.set('All', liveNetworkItems.length);
+    for (const item of liveNetworkItems) {
       counts.set(item.genre, (counts.get(item.genre) ?? 0) + 1);
     }
     return counts;
-  }, [isLiveTvTab, items]);
+  }, [isLiveTvTab, liveNetworkItems]);
 
   const musicArtistData = useMemo(() => {
     if (!isMusicTab) {
@@ -86,8 +129,11 @@ export function PosterGrid({
   }, [isMusicTab, items]);
 
   const displayedItems = useMemo(() => {
-    if (isLiveTvTab && selectedLiveCategory !== 'All') {
-      return items.filter((item) => item.genre === selectedLiveCategory);
+    if (isLiveTvTab) {
+      if (selectedLiveCategory !== 'All') {
+        return liveNetworkItems.filter((item) => item.genre === selectedLiveCategory);
+      }
+      return liveNetworkItems;
     }
     if (isMusicTab && selectedArtist !== 'All') {
       return items.filter((item) => {
@@ -96,7 +142,7 @@ export function PosterGrid({
       });
     }
     return items;
-  }, [isLiveTvTab, selectedLiveCategory, isMusicTab, selectedArtist, items]);
+  }, [isLiveTvTab, selectedLiveCategory, liveNetworkItems, isMusicTab, selectedArtist, items]);
 
   const hasMusicSearch = isMusicTab && Boolean(searchQuery.trim());
 
@@ -393,7 +439,40 @@ export function PosterGrid({
       )}
 
       {isLiveTvTab && (
-        <div className="mx-auto max-w-7xl px-4 pb-4 sm:px-6">
+        <div className="mx-auto max-w-7xl px-4 pb-4 sm:px-6 space-y-2.5">
+          <div className="flex items-center gap-2 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter Live TV by network">
+            {([
+              { id: 'All', label: 'All Live Networks' },
+              { id: 'StarTimes', label: 'StarTimes Live' },
+              { id: 'DStv', label: 'DStv Live' },
+            ] as const).map((net) => {
+              const active = selectedLiveNetwork === net.id;
+              const count = liveNetworkCounts[net.id];
+              return (
+                <button
+                  key={net.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setSelectedLiveNetwork(net.id);
+                    setSelectedLiveCategory('All');
+                  }}
+                  className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                    active
+                      ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{net.label}</span>
+                  <span className={`tabular-nums text-[10px] ${active ? 'text-white/80' : 'text-slate-400'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {DSTV_LIVE_TV_CATEGORIES.map((category) => {
               const count = liveCategoryCounts.get(category) ?? 0;
@@ -404,7 +483,7 @@ export function PosterGrid({
                   key={category}
                   type="button"
                   onClick={() => setSelectedLiveCategory(category)}
-                  className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
+                  className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
                     active
                       ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
                       : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
@@ -427,7 +506,10 @@ export function PosterGrid({
           <p className="text-sm text-slate-600">No live channels match this category filter.</p>
           <button
             type="button"
-            onClick={() => setSelectedLiveCategory('All')}
+            onClick={() => {
+              setSelectedLiveNetwork('All');
+              setSelectedLiveCategory('All');
+            }}
             className="mt-3 h-10 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -568,7 +650,7 @@ export function PosterGrid({
                       </h3>
                       <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">
                         {isLiveTv
-                          ? item.duration.startsWith('DStv')
+                          ? item.duration.startsWith('DStv') || item.duration.startsWith('StarTimes')
                             ? `${item.duration} · ${item.genre}`
                             : `Free · ${item.duration}`
                           : `${item.artist || item.cast[0] || 'Artist'}${durationText ? ` · ${durationText}` : ''} · ${item.year}`}
