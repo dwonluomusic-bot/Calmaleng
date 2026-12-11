@@ -4,6 +4,7 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -11,7 +12,22 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
 
-export const db = getFirestore(app, databaseId);
+function createFirestoreInstance() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      databaseId
+    );
+  } catch {
+    return getFirestore(app, databaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 storage.maxUploadRetryTime = 8000;
@@ -19,11 +35,29 @@ storage.maxOperationRetryTime = 8000;
 
 async function testConnection() {
   if (typeof window === 'undefined') return;
-  try {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+  const probe = async () => {
     await getDocFromServer(doc(db, 'test', 'connection'));
+  };
+
+  try {
+    await probe();
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration or network connection.');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      try {
+        await probe();
+      } catch (retryError) {
+        if (
+          retryError instanceof Error &&
+          retryError.message.includes('the client is offline') &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false)
+        ) {
+          console.error('Please check your Firebase configuration or network connection.');
+        }
+      }
     }
   }
 }

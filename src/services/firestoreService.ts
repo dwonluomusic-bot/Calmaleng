@@ -35,6 +35,7 @@ import {
   RETIRED_DEFAULT_CATALOG_IDS,
 } from '../data/catalog';
 import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   DEFAULT_SITE_APPEARANCE,
   sanitizeSiteAppearance,
@@ -557,10 +558,9 @@ function sanitizeId(raw: string): string {
   return cleaned || `item-${Date.now()}`;
 }
 
-function mapCatalogDoc(d: QueryDocumentSnapshot): CatalogItem {
-  const data = d.data();
+function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogItem {
   return {
-    id: String(data.id ?? d.id),
+    id: String(data.id ?? docId),
     title: String(data.title ?? ''),
     year: Number(data.year ?? 2026),
     type:
@@ -599,6 +599,65 @@ function mapCatalogDoc(d: QueryDocumentSnapshot): CatalogItem {
   };
 }
 
+function mapCatalogDoc(d: QueryDocumentSnapshot): CatalogItem {
+  return mapCatalogData(d.id, d.data() as Record<string, unknown>);
+}
+
+function decodeFirestoreRestValue(val: unknown): unknown {
+  if (!val || typeof val !== 'object') return undefined;
+  const v = val as Record<string, unknown>;
+  if ('stringValue' in v) return String(v.stringValue ?? '');
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('booleanValue' in v) return Boolean(v.booleanValue);
+  if ('nullValue' in v) return null;
+  if ('timestampValue' in v) return String(v.timestampValue ?? '');
+  if ('arrayValue' in v) {
+    const values = (v.arrayValue as { values?: unknown[] } | undefined)?.values;
+    return Array.isArray(values) ? values.map(decodeFirestoreRestValue) : [];
+  }
+  if ('mapValue' in v) {
+    const fields = (v.mapValue as { fields?: Record<string, unknown> } | undefined)?.fields;
+    return decodeFirestoreRestFields(fields);
+  }
+  return undefined;
+}
+
+function decodeFirestoreRestFields(fields?: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!fields || typeof fields !== 'object') return out;
+  for (const [key, raw] of Object.entries(fields)) {
+    const decoded = decodeFirestoreRestValue(raw);
+    if (decoded !== undefined) {
+      out[key] = decoded;
+    }
+  }
+  return out;
+}
+
+function firestoreRestDocUrl(docPath: string): string {
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const encodedPath = docPath
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents/${encodedPath}`;
+}
+
+async function fetchPublicFirestoreDocRest(docPath: string): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch(firestoreRestDocUrl(docPath));
+    if (res.status === 404) return {};
+    if (!res.ok) return null;
+    const json = (await res.json()) as { fields?: Record<string, unknown> };
+    return decodeFirestoreRestFields(json.fields);
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchCatalogOnce(): Promise<CatalogItem[] | null> {
   const path = 'catalog';
   try {
@@ -606,7 +665,23 @@ export async function fetchCatalogOnce(): Promise<CatalogItem[] | null> {
     const snapshot = await getDocs(q);
     return snapshot.docs.map(mapCatalogDoc);
   } catch {
-    return null;
+    try {
+      const res = await fetch(
+        `${firestoreRestDocUrl('catalog')}?pageSize=200&orderBy=createdAt`
+      );
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        documents?: Array<{ name?: string; fields?: Record<string, unknown> }>;
+      };
+      const docs = Array.isArray(json.documents) ? json.documents : [];
+      return docs.map((entry) => {
+        const nameParts = String(entry.name || '').split('/');
+        const docId = nameParts[nameParts.length - 1] || '';
+        return mapCatalogData(docId, decodeFirestoreRestFields(entry.fields));
+      });
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -2026,6 +2101,16 @@ export async function fetchPricingPlansOnce(): Promise<{
     }
     return parsePricingPlansFromDoc(snap.data() as Record<string, unknown>);
   } catch {
+    const restDoc = await fetchPublicFirestoreDocRest('settings/pricing');
+    if (restDoc) {
+      if (Object.keys(restDoc).length === 0) {
+        return {
+          plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
+          requiresMigration: false,
+        };
+      }
+      return parsePricingPlansFromDoc(restDoc);
+    }
     return {
       plans: null,
       requiresMigration: false,
@@ -2251,6 +2336,10 @@ export async function fetchSiteAppearanceOnce(): Promise<SiteAppearanceSettings>
     const snap = await getDoc(doc(db, 'settings', 'appearance'));
     return snap.exists() ? sanitizeSiteAppearance(snap.data()) : DEFAULT_SITE_APPEARANCE;
   } catch {
+    const restDoc = await fetchPublicFirestoreDocRest('settings/appearance');
+    if (restDoc && Object.keys(restDoc).length > 0) {
+      return sanitizeSiteAppearance(restDoc);
+    }
     return DEFAULT_SITE_APPEARANCE;
   }
 }
