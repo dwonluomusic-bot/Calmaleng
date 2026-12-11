@@ -1963,6 +1963,13 @@ async function getLiveUgandaPlanCatalog(): Promise<
         field: docData.fields?.perMovieUgx,
       },
       {
+        id: 'agent',
+        title: DEFAULT_PLAN_CATALOG.agent.title,
+        accessType: DEFAULT_PLAN_CATALOG.agent.accessType,
+        durationMinutes: DEFAULT_PLAN_CATALOG.agent.durationMinutes,
+        field: docData.fields?.allMoviesUgx,
+      },
+      {
         id: 'music-upload',
         title: 'Music Upload Pass',
         accessType: 'music-upload',

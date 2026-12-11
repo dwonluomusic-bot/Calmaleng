@@ -2061,6 +2061,14 @@ function buildPlansFromLegacyScalars(
       durationMinutes: 1440,
     },
     {
+      key: 'allMoviesUgx',
+      id: 'agent',
+      label: DEFAULT_AGENT_PLAN.label,
+      subtitle: DEFAULT_AGENT_PLAN.subtitle,
+      accessType: DEFAULT_AGENT_PLAN.accessType,
+      durationMinutes: DEFAULT_AGENT_PLAN.durationMinutes,
+    },
+    {
       key: 'musicUploadUgx',
       id: 'music-upload',
       label: 'Music Upload Pass',

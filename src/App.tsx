@@ -229,7 +229,7 @@ export default function App() {
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v5');
+        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v6');
         if (raw) {
           const parsed = JSON.parse(raw) as unknown;
           if (
@@ -266,7 +266,7 @@ export default function App() {
   const persistPricingCache = (plans: PricingPlan[]) => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem('wanluo-cached-pricing-plans-v5', JSON.stringify(plans));
+      window.localStorage.setItem('wanluo-cached-pricing-plans-v6', JSON.stringify(plans));
     } catch {
       // Ignore storage quota errors
     }
