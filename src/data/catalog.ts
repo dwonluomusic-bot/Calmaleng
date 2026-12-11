@@ -25,6 +25,7 @@ export interface CatalogItem {
   streamUrl?: string;
   downloadUrl?: string;
   episodes?: Episode[];
+  createdAtMs?: number;
 }
 
 export const RETIRED_DEFAULT_CATALOG_IDS: readonly string[] = [

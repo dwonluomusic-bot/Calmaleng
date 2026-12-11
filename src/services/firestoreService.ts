@@ -558,6 +558,27 @@ function sanitizeId(raw: string): string {
   return cleaned || `item-${Date.now()}`;
 }
 
+function parseCatalogTimestampMs(raw: unknown): number | undefined {
+  if (!raw) return undefined;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  if (typeof raw === 'object') {
+    const ts = raw as { toMillis?: () => number; seconds?: number; _seconds?: number };
+    if (typeof ts.toMillis === 'function') {
+      const ms = ts.toMillis();
+      return Number.isFinite(ms) ? ms : undefined;
+    }
+    const sec = typeof ts.seconds === 'number' ? ts.seconds : ts._seconds;
+    if (typeof sec === 'number' && Number.isFinite(sec)) {
+      return sec * 1000;
+    }
+  }
+  return undefined;
+}
+
 function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogItem {
   return {
     id: String(data.id ?? docId),
@@ -582,6 +603,7 @@ function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogIt
     streamUrl: typeof data.streamUrl === 'string' ? sanitizeMediaUrl(data.streamUrl) : undefined,
     downloadUrl:
       typeof data.downloadUrl === 'string' ? sanitizeMediaUrl(data.downloadUrl) : undefined,
+    createdAtMs: parseCatalogTimestampMs(data.createdAt),
     episodes: Array.isArray(data.episodes)
       ? data.episodes.map((ep: Record<string, unknown>, idx: number): Episode => ({
           number: Number(ep.number ?? idx + 1),

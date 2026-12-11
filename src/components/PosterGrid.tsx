@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Film, Music, Play, Radio, RotateCcw, Search, Sparkles, Upload, X } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES, KAMPALA_TOP_ARTISTS } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
-import { ProducerCreditStrip } from './ProducerCreditStrip';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { isDirectAudioUrl } from '../utils/mediaDuration';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
@@ -16,6 +15,7 @@ interface PosterGridProps {
   onUploadMusic?: () => void;
   isMusicTab?: boolean;
   isLiveTvTab?: boolean;
+  hasFooter?: boolean;
   activeLabel?: string;
   searchQuery?: string;
   onSearchChange?: (value: string) => void;
@@ -29,6 +29,7 @@ export function PosterGrid({
   onUploadMusic,
   isMusicTab = false,
   isLiveTvTab = false,
+  hasFooter = false,
   activeLabel,
   searchQuery = '',
   onSearchChange,
@@ -145,44 +146,7 @@ export function PosterGrid({
   }, [isLiveTvTab, selectedLiveCategory, liveNetworkItems, isMusicTab, selectedArtist, items]);
 
   const hasMusicSearch = isMusicTab && Boolean(searchQuery.trim());
-
-  if (items.length === 0 && !hasMusicSearch) {
-    return (
-      <div className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-[calc(96px+env(safe-area-inset-bottom))] flex flex-col items-center justify-center text-center">
-        <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-[#ea580c] mb-4">
-          {isMusicTab ? <Music className="w-6 h-6" /> : <Film className="w-6 h-6 text-slate-400" />}
-        </div>
-        <h2 className="text-base font-semibold text-slate-900">
-          {isMusicTab ? 'No music videos available yet' : 'No titles found'}
-        </h2>
-        <p className="text-xs text-slate-600 mt-1 max-w-xs">
-          {isMusicTab
-            ? 'Browse Ugandan music videos or upload tracks to build the Kampala music video collection.'
-            : 'Try a different title, actor, or genre filter to browse the catalog.'}
-        </p>
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-          {isMusicTab && onUploadMusic && (
-            <button
-              type="button"
-              onClick={onUploadMusic}
-              className="h-11 px-5 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-[#ea580c]/25 transition-colors"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Upload Music Video</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onResetFilters}
-            className="h-11 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Show all titles</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const isEmptyCatalog = items.length === 0 && !hasMusicSearch;
 
   const videoItems = displayedItems.filter((item) => item.type === 'movie' || item.type === 'series');
   const homeSpotlightItems = videoItems.length > 0 ? videoItems : displayedItems;
@@ -272,17 +236,97 @@ export function PosterGrid({
     );
   };
 
+  const showHeroSearchBar = !isMusicTab && Boolean(onSearchChange);
+
   return (
-    <main className="flex-1 w-full max-w-[1600px] mx-auto pb-[calc(84px+env(safe-area-inset-bottom))]">
-      {!activeLabel && (
+    <main
+      className={`flex-1 w-full max-w-[1600px] mx-auto ${
+        hasFooter ? 'pb-10 sm:pb-14' : 'pb-[calc(84px+env(safe-area-inset-bottom))]'
+      }`}
+    >
+      {!activeLabel && !isEmptyCatalog && (
+        <FeaturedHero
+          items={homeSpotlightItems}
+          resolvedDurations={resolvedDurations}
+          onSelectItem={onSelectItem}
+        />
+      )}
+
+      {showHeroSearchBar && onSearchChange && (
+        <div className="border-y border-white/10 bg-[#121216]">
+          <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6">
+            <label className="relative flex w-full items-center">
+              <Search
+                className="pointer-events-none absolute left-4 h-4 w-4 shrink-0 text-zinc-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchQuery) {
+                    onSearchChange('');
+                  }
+                }}
+                placeholder="Search movies, series, genres, or actors..."
+                aria-label="Search movies and series"
+                className="h-11 w-full rounded-full border border-white/15 bg-[#1a1a20] pl-11 pr-11 text-sm text-white placeholder-zinc-400 transition-colors focus:border-[#ea580c] focus:outline-none focus:ring-1 focus:ring-[#ea580c]/50"
+              />
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 rounded-full p-2 text-zinc-400 transition-colors hover:text-white"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </label>
+          </div>
+        </div>
+      )}
+
+      {isEmptyCatalog ? (
+        <div className="w-full px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-12 flex flex-col items-center justify-center text-center">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-[#ea580c] mb-4">
+            {isMusicTab ? <Music className="w-6 h-6" /> : <Film className="w-6 h-6 text-slate-400" />}
+          </div>
+          <h2 className="text-base font-semibold text-slate-900">
+            {isMusicTab ? 'No music videos available yet' : 'No titles found'}
+          </h2>
+          <p className="text-xs text-slate-600 mt-1 max-w-xs">
+            {isMusicTab
+              ? 'Browse Ugandan music videos or upload tracks to build the Kampala music video collection.'
+              : 'Try a different title, actor, or genre filter to browse the catalog.'}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {isMusicTab && onUploadMusic && (
+              <button
+                type="button"
+                onClick={onUploadMusic}
+                className="h-11 px-5 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-[#ea580c]/25 transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Upload Music Video</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="h-11 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Show all titles</span>
+            </button>
+          </div>
+        </div>
+      ) : (
         <>
-          <FeaturedHero
-            items={homeSpotlightItems}
-            resolvedDurations={resolvedDurations}
-            onSelectItem={onSelectItem}
-          />
-          <ProducerCreditStrip />
-          <section className="px-4 pt-5 pb-6 sm:px-6" aria-labelledby="latest-heading">
+          {!activeLabel && (
+            <>
+              <section className="px-4 pt-5 pb-6 sm:px-6" aria-labelledby="latest-heading">
             <div className="mx-auto max-w-7xl">
               <div className="mb-4 flex items-end justify-between">
                 <div>
@@ -662,6 +706,8 @@ export function PosterGrid({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </main>
   );

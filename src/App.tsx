@@ -52,6 +52,7 @@ import {
   UserProfile,
 } from './services/firestoreService';
 import { Header } from './components/Header';
+import { HomeFooter, type FooterBrowseTarget } from './components/HomeFooter';
 import { PosterGrid } from './components/PosterGrid';
 import { BottomNav, NavTab } from './components/BottomNav';
 import { DetailModal, type WatchDisplayMode } from './components/DetailModal';
@@ -1434,6 +1435,33 @@ export default function App() {
     setShowWatchlistOnly(false);
   };
 
+  const handleOpenLiveTv = () => {
+    if (selectedItem && watchMode === 'full') {
+      setWatchMode('mini');
+    }
+    const liveTvNav = siteAppearance.navigationItems.find((item) => item.actionType === 'live-tv');
+    setActiveTab('live-tv');
+    setActiveNavItemId(liveTvNav?.id || 'live-tv');
+    setShowWatchlistOnly(false);
+    setSelectedGenre('All');
+  };
+
+  const handleFooterBrowse = (target: FooterBrowseTarget) => {
+    const matchedNav = siteAppearance.navigationItems.find((item) => item.actionType === target);
+    if (matchedNav) {
+      handleSelectNavigationItem(matchedNav);
+    } else {
+      if (selectedItem && watchMode === 'full') {
+        setWatchMode('mini');
+      }
+      setShowWatchlistOnly(false);
+      setSelectedGenre('All');
+      setActiveTab(target);
+      setActiveNavItemId(target);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return catalogItems.filter((item) => {
@@ -1691,9 +1719,9 @@ export default function App() {
       } as CSSProperties}
     >
       <Header
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
         onLogoClick={handleResetFilters}
+        onLiveTvClick={handleOpenLiveTv}
+        isLiveTvActive={activeTab === 'live-tv' && !showWatchlistOnly}
         onUploadClick={() => {
           setNowMs(Date.now());
           setIsUploadOpen(true);
@@ -1719,21 +1747,31 @@ export default function App() {
         />
       )}
 
-      <PosterGrid
-        items={filteredItems}
-        resolvedDurations={resolvedDurations}
-        onSelectItem={handleOpenWatchItem}
-        onResetFilters={handleResetFilters}
-        onUploadMusic={() => {
-          setNowMs(Date.now());
-          setIsUploadOpen(true);
-        }}
-        isMusicTab={activeTab === 'music'}
-        isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
-        activeLabel={activeLabel}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-      />
+      {(() => {
+        const showHomeFooter =
+          activeTab === 'home' && !showWatchlistOnly && !activeLabel && filteredItems.length > 0;
+        return (
+          <>
+            <PosterGrid
+              items={filteredItems}
+              resolvedDurations={resolvedDurations}
+              onSelectItem={handleOpenWatchItem}
+              onResetFilters={handleResetFilters}
+              onUploadMusic={() => {
+                setNowMs(Date.now());
+                setIsUploadOpen(true);
+              }}
+              isMusicTab={activeTab === 'music'}
+              isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
+              hasFooter={showHomeFooter}
+              activeLabel={activeLabel}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+            />
+            {showHomeFooter && <HomeFooter onBrowseTab={handleFooterBrowse} />}
+          </>
+        );
+      })()}
 
       <BottomNav
         items={siteAppearance.navigationItems}
