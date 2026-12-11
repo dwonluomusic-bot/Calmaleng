@@ -137,15 +137,13 @@ export function OpeningAdOverlay({
           Wanluomovies · Welcome
         </span>
         <div className="flex items-center gap-2">
-          {audioStatus !== 'ended' && (
+          {(audioStatus === 'playing' || audioStatus === 'muted') && (
             <button
               type="button"
               data-welcome-sound-toggle="true"
-              onClick={audioStatus === 'blocked' ? onRequestPlayAudio : onToggleMuteAudio}
+              onClick={onToggleMuteAudio}
               aria-label={
-                audioStatus === 'blocked'
-                  ? 'Tap for welcome sound'
-                  : audioStatus === 'muted'
+                audioStatus === 'muted'
                   ? 'Unmute welcome sound'
                   : 'Mute welcome sound'
               }
@@ -156,13 +154,7 @@ export function OpeningAdOverlay({
               ) : (
                 <Volume2 className="h-4 w-4 text-[#fde047]" aria-hidden="true" />
               )}
-              <span>
-                {audioStatus === 'blocked'
-                  ? 'Tap for sound'
-                  : audioStatus === 'muted'
-                  ? 'Muted'
-                  : 'Sound on'}
-              </span>
+              <span>{audioStatus === 'muted' ? 'Muted' : 'Sound on'}</span>
             </button>
           )}
 

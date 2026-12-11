@@ -186,6 +186,7 @@ export default function App() {
   selectedItemRef.current = selectedItem;
   const playWelcomeAudioRef = useRef<() => void>(() => {});
   const stopWelcomeAudioRef = useRef<() => void>(() => {});
+  const toggleMuteWelcomeAudioRef = useRef<() => void>(() => {});
   const [showInstallBanner, setShowInstallBanner] = useState(true);
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -290,21 +291,43 @@ export default function App() {
     };
   }, []);
 
-  // Play the welcome advert audio once per fresh app open (with first-tap fallback if autoplay is blocked)
+  // Play the welcome advert audio automatically once per fresh app open
   useEffect(() => {
     if (typeof window === 'undefined' || isCheckoutRelayFrame) return;
 
-    const audio = new Audio(WELCOME_AD_AUDIO_SRC);
-    audio.preload = 'auto';
-    audio.loop = false;
-    welcomeAudioRef.current = audio;
+    const audio = welcomeAudioRef.current;
+    if (!audio) return;
 
     let gestureListenersAttached = false;
+    let attemptInFlight = false;
+    let webAudioTried = false;
+    let webAudioCtx: AudioContext | null = null;
+    let webAudioGain: GainNode | null = null;
+    let webAudioSource: AudioBufferSourceNode | null = null;
+    let webAudioMuted = false;
+
+    const cleanupWebAudio = () => {
+      if (webAudioSource) {
+        try {
+          webAudioSource.onended = null;
+          webAudioSource.stop();
+        } catch {
+          // Ignore already stopped source
+        }
+        webAudioSource = null;
+      }
+      if (webAudioCtx) {
+        void webAudioCtx.close().catch(() => undefined);
+        webAudioCtx = null;
+      }
+      webAudioGain = null;
+    };
 
     const removeGestureListeners = () => {
       if (!gestureListenersAttached) return;
       gestureListenersAttached = false;
       window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('touchstart', handleFirstGesture, true);
       window.removeEventListener('keydown', handleFirstGesture, true);
     };
 
@@ -312,6 +335,7 @@ export default function App() {
       welcomeAudioCancelledRef.current = true;
       welcomeAudioStartedRef.current = true;
       removeGestureListeners();
+      cleanupWebAudio();
       audio.pause();
       try {
         audio.currentTime = 0;
@@ -321,8 +345,76 @@ export default function App() {
       setWelcomeAudioStatus('ended');
     };
 
-    const attemptPlay = async () => {
-      if (welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) return;
+    const handleEnded = () => {
+      welcomeAudioStartedRef.current = true;
+      removeGestureListeners();
+      cleanupWebAudio();
+      setWelcomeAudioStatus('ended');
+    };
+
+    const tryWebAudioAutoplay = async (): Promise<boolean> => {
+      if (webAudioTried || welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) {
+        return false;
+      }
+      webAudioTried = true;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return false;
+
+      const ctx = new AudioCtx();
+      try {
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => undefined);
+        }
+        if (ctx.state !== 'running' || welcomeAudioCancelledRef.current || welcomeAudioStartedRef.current) {
+          void ctx.close().catch(() => undefined);
+          return false;
+        }
+        const res = await fetch(WELCOME_AD_AUDIO_SRC);
+        if (!res.ok) {
+          void ctx.close().catch(() => undefined);
+          return false;
+        }
+        const buf = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(buf);
+        if (welcomeAudioCancelledRef.current || welcomeAudioStartedRef.current) {
+          void ctx.close().catch(() => undefined);
+          return false;
+        }
+        const gain = ctx.createGain();
+        gain.gain.value = webAudioMuted ? 0 : 1;
+        gain.connect(ctx.destination);
+
+        const source = ctx.createBufferSource();
+        source.buffer = decoded;
+        source.connect(gain);
+        source.onended = handleEnded;
+
+        webAudioCtx = ctx;
+        webAudioGain = gain;
+        webAudioSource = source;
+
+        if (Number.isFinite(decoded.duration) && decoded.duration > 0) {
+          setWelcomeAudioDurationMs(Math.max(4000, Math.ceil(decoded.duration * 1000)));
+        }
+        welcomeAudioStartedRef.current = true;
+        removeGestureListeners();
+        setWelcomeAudioStartedAtMs(Date.now());
+        setWelcomeAudioStatus(webAudioMuted ? 'muted' : 'playing');
+        source.start(0);
+        return true;
+      } catch {
+        void ctx.close().catch(() => undefined);
+        return false;
+      }
+    };
+
+    const attemptPlay = async (fromGesture = false) => {
+      if (welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current || attemptInFlight) {
+        return;
+      }
+      attemptInFlight = true;
       try {
         await audio.play();
         if (welcomeAudioCancelledRef.current) {
@@ -331,12 +423,18 @@ export default function App() {
         }
         welcomeAudioStartedRef.current = true;
         removeGestureListeners();
-        setWelcomeAudioStartedAtMs(Date.now());
+        setWelcomeAudioStartedAtMs((prev) => prev ?? Date.now());
         setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
       } catch {
         if (welcomeAudioCancelledRef.current || welcomeAudioStartedRef.current) return;
+        if (!fromGesture) {
+          const startedViaWebAudio = await tryWebAudioAutoplay();
+          if (startedViaWebAudio) return;
+        }
         setWelcomeAudioStatus('blocked');
         attachGestureListeners();
+      } finally {
+        attemptInFlight = false;
       }
     };
 
@@ -360,7 +458,7 @@ export default function App() {
         stopAudio();
         return;
       }
-      void attemptPlay();
+      void attemptPlay(true);
     }
 
     function attachGestureListeners() {
@@ -369,6 +467,7 @@ export default function App() {
       }
       gestureListenersAttached = true;
       window.addEventListener('pointerdown', handleFirstGesture, true);
+      window.addEventListener('touchstart', handleFirstGesture, true);
       window.addEventListener('keydown', handleFirstGesture, true);
     }
 
@@ -378,40 +477,81 @@ export default function App() {
       }
     };
 
-    const handleEnded = () => {
+    const handleNativePlay = () => {
+      if (welcomeAudioCancelledRef.current) {
+        audio.pause();
+        return;
+      }
       welcomeAudioStartedRef.current = true;
       removeGestureListeners();
-      setWelcomeAudioStatus('ended');
+      setWelcomeAudioStartedAtMs((prev) => prev ?? Date.now());
+      setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
+    };
+
+    const handleCanPlay = () => {
+      if (!welcomeAudioStartedRef.current && !welcomeAudioCancelledRef.current) {
+        void attemptPlay(false);
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        !welcomeAudioStartedRef.current &&
+        !welcomeAudioCancelledRef.current
+      ) {
+        void attemptPlay(false);
+      }
     };
 
     const handleError = () => {
       welcomeAudioCancelledRef.current = true;
       welcomeAudioStartedRef.current = true;
       removeGestureListeners();
+      cleanupWebAudio();
       setWelcomeAudioStatus('ended');
     };
 
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('canplay', handleCanPlay);
+    audio.addEventListener('play', handleNativePlay);
     audio.addEventListener('ended', handleEnded);
     audio.addEventListener('error', handleError);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
 
     playWelcomeAudioRef.current = () => {
-      void attemptPlay();
+      void attemptPlay(true);
     };
     stopWelcomeAudioRef.current = stopAudio;
+    toggleMuteWelcomeAudioRef.current = () => {
+      if (webAudioGain) {
+        webAudioMuted = !webAudioMuted;
+        webAudioGain.gain.value = webAudioMuted ? 0 : 1;
+        setWelcomeAudioStatus(webAudioMuted ? 'muted' : 'playing');
+        return;
+      }
+      audio.muted = !audio.muted;
+      setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
+    };
 
-    void attemptPlay();
+    if (!audio.paused) {
+      handleNativePlay();
+    } else {
+      void attemptPlay(false);
+    }
 
     return () => {
       removeGestureListeners();
+      cleanupWebAudio();
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('canplay', handleCanPlay);
+      audio.removeEventListener('play', handleNativePlay);
       audio.removeEventListener('ended', handleEnded);
       audio.removeEventListener('error', handleError);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
       audio.pause();
-      audio.src = '';
-      if (welcomeAudioRef.current === audio) {
-        welcomeAudioRef.current = null;
-      }
     };
   }, [isCheckoutRelayFrame]);
 
@@ -1786,18 +1926,24 @@ export default function App() {
           onClose={() => setIsAdminOpen(false)}
         />
       )}
+      {!isCheckoutRelayFrame && (
+        <audio
+          ref={welcomeAudioRef}
+          src={WELCOME_AD_AUDIO_SRC}
+          autoPlay
+          playsInline
+          preload="auto"
+          aria-hidden="true"
+          className="hidden"
+        />
+      )}
       {showOpeningAd && (
         <OpeningAdOverlay
           durationMs={welcomeAudioDurationMs}
           audioStatus={welcomeAudioStatus}
           audioStartedAtMs={welcomeAudioStartedAtMs}
           onRequestPlayAudio={() => playWelcomeAudioRef.current()}
-          onToggleMuteAudio={() => {
-            const audio = welcomeAudioRef.current;
-            if (!audio) return;
-            audio.muted = !audio.muted;
-            setWelcomeAudioStatus(audio.muted ? 'muted' : 'playing');
-          }}
+          onToggleMuteAudio={() => toggleMuteWelcomeAudioRef.current()}
           onSkip={() => stopWelcomeAudioRef.current()}
           onComplete={() => setShowOpeningAd(false)}
         />
