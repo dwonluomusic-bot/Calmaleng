@@ -9,12 +9,14 @@ interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'card';
   onDismiss?: () => void;
   autoCycle?: boolean;
+  className?: string;
 }
 
 export function PWAInstallButton({
   variant = 'header',
   onDismiss,
   autoCycle = false,
+  className = 'inline-flex',
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -63,12 +65,14 @@ export function PWAInstallButton({
         <button
           type="button"
           onClick={() => void handleInstallAction()}
-          aria-label="Download Wanluomovies app"
-          title="Download App for Android, Tablet & iPhone"
-          className="hidden sm:inline-flex h-11 px-3.5 rounded-full bg-[#16161b] hover:bg-[#222229] border border-[#ea580c]/60 text-white text-sm font-semibold whitespace-nowrap shrink-0 items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
+          aria-label="Get App"
+          title="Get App for Android, Tablet & iPhone"
+          className={`w-11 h-11 rounded-full flex-col items-center justify-center gap-0.5 shrink-0 bg-[#16161b] hover:bg-[#222229] border border-[#ea580c]/60 text-white transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${className}`}
         >
-          <Download className="w-4 h-4 text-[#f97316]" aria-hidden="true" />
-          <span>Get App</span>
+          <Download className="w-3.5 h-3.5 text-[#f97316]" aria-hidden="true" />
+          <span className="text-[8px] font-bold uppercase leading-none tracking-tight text-zinc-200">
+            App
+          </span>
         </button>
       )}
 

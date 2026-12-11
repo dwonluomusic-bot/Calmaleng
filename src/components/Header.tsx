@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Search, Shield, User, X } from 'lucide-react';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   onLogoClick: () => void;
@@ -143,6 +144,11 @@ export function Header({
               </button>
             ))}
 
+          <PWAInstallButton
+            variant="header"
+            className={isSearchOpen ? 'hidden sm:inline-flex' : 'inline-flex'}
+          />
+
           {isAdmin ? (
             <button
               type="button"
@@ -176,8 +182,8 @@ export function Header({
           <button
             type="button"
             onClick={onLoginClick}
-            aria-label={userEmail ? `Account: ${userEmail}` : 'Log in'}
-            title={userEmail ? userEmail : 'Log in'}
+            aria-label={userEmail ? `Profile: ${userEmail}` : 'Profile'}
+            title={userEmail ? `Profile · ${userEmail}` : 'Profile'}
             className={`w-11 h-11 rounded-full items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
               isSearchOpen ? 'hidden sm:flex' : 'flex'
             } ${

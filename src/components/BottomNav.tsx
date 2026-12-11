@@ -28,8 +28,12 @@ export function BottomNav({
     ? 'w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0'
     : 'w-5 h-5 shrink-0';
 
+  const hasLongLabel = !isDenseGrid && safeItems.some((item) => item.label.trim().length > 9);
+
   const labelClassName = isDenseGrid
     ? 'mt-0.5 w-full truncate text-center text-[9px] min-[390px]:text-[10px] sm:text-xs font-medium tracking-[-0.025em] sm:tracking-normal leading-none'
+    : hasLongLabel
+    ? 'mt-0.5 w-full truncate px-0.5 text-center text-[9.5px] min-[390px]:text-[10.5px] sm:text-xs font-medium tracking-[-0.02em] sm:tracking-normal leading-none'
     : 'mt-0.5 w-full truncate px-0.5 text-center text-[11px] sm:text-xs font-medium leading-none';
 
   return (

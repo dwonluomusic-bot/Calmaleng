@@ -143,7 +143,7 @@ export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] 
   { id: 'series', label: 'Series' },
   { id: 'live-tv', label: 'Live TV' },
   { id: 'music', label: 'Music' },
-  { id: 'login', label: 'Account' },
+  { id: 'login', label: 'Profile' },
   { id: 'flame', label: 'Trending' },
   { id: 'star', label: 'Featured' },
   { id: 'sparkles', label: 'New' },

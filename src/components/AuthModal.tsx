@@ -1,5 +1,20 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { X, Shield, LogOut, Eye, EyeOff, Mail } from 'lucide-react';
+import {
+  X,
+  Shield,
+  LogOut,
+  Eye,
+  EyeOff,
+  Mail,
+  User as UserIcon,
+  Pencil,
+  Check,
+  Crown,
+  Bookmark,
+  Download,
+  Film,
+  ChevronRight,
+} from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
@@ -19,12 +34,44 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface AuthModalProps {
   isOpen: boolean;
   user: User | null;
+  userDisplayName?: string;
   isAdmin: boolean;
+  activePlanLabel?: string | null;
+  hasFullCatalogPass?: boolean;
+  hasActiveTimedPass?: boolean;
+  isWatchOnlyTimedPass?: boolean;
+  passExpiresAtMs?: number;
+  hasMusicUploadPass?: boolean;
+  musicUploadExpiresAtMs?: number;
+  unlockedMoviesCount?: number;
+  watchlistCount?: number;
+  downloadsCount?: number;
+  nowMs?: number;
   isGatewaySetupUnlocked?: boolean;
   onOpenGatewaySetup?: () => void;
+  onOpenSubscribe?: () => void;
+  onOpenWatchlist?: () => void;
+  onProfileNameUpdated?: (nextName: string) => void;
   onVerificationRefreshed?: (user: User) => Promise<void>;
   onOpenAdmin: () => void;
   onClose: () => void;
+}
+
+function formatPassRemaining(msRemaining: number): string {
+  const totalSeconds = Math.max(0, Math.floor(msRemaining / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  if (days > 0) {
+    return `${days}d ${hours}h left`;
+  }
+  if (hours > 0) {
+    return `${hours}h ${mins.toString().padStart(2, '0')}m left`;
+  }
+  if (mins > 0) {
+    return `${mins}m left`;
+  }
+  return `${totalSeconds}s left`;
 }
 
 function mapFirebaseAuthError(err: unknown): string {
@@ -63,9 +110,24 @@ function mapFirebaseAuthError(err: unknown): string {
 export function AuthModal({
   isOpen,
   user,
+  userDisplayName = '',
   isAdmin,
+  activePlanLabel = null,
+  hasFullCatalogPass = false,
+  hasActiveTimedPass = false,
+  isWatchOnlyTimedPass = false,
+  passExpiresAtMs = 0,
+  hasMusicUploadPass = false,
+  musicUploadExpiresAtMs = 0,
+  unlockedMoviesCount = 0,
+  watchlistCount = 0,
+  downloadsCount = 0,
+  nowMs = Date.now(),
   isGatewaySetupUnlocked,
   onOpenGatewaySetup,
+  onOpenSubscribe,
+  onOpenWatchlist,
+  onProfileNameUpdated,
   onVerificationRefreshed,
   onOpenAdmin,
   onClose,
@@ -78,16 +140,54 @@ export function AuthModal({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [editedName, setEditedName] = useState('');
+  const [isSavingName, setIsSavingName] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+
+  const resolvedProfileName =
+    userDisplayName.trim() ||
+    user?.displayName?.trim() ||
+    (user?.email ? user.email.split('@')[0] : '') ||
+    'Member';
 
   useEffect(() => {
     if (!isOpen) {
       setError('');
       setNotice('');
       setPassword('');
+      setIsEditingName(false);
+    } else if (user) {
+      setEditedName(userDisplayName.trim() || user.displayName?.trim() || '');
+      setAvatarLoadError(false);
     }
-  }, [isOpen]);
+  }, [isOpen, user, userDisplayName]);
 
   if (!isOpen) return null;
+
+  const handleSaveProfileName = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const cleanName = editedName.trim().slice(0, 100);
+    if (!cleanName) {
+      setError('Display name cannot be empty.');
+      return;
+    }
+    setError('');
+    setNotice('');
+    setIsSavingName(true);
+    try {
+      await updateProfile(user, { displayName: cleanName });
+      await updateUserDisplayName(user.uid, cleanName);
+      onProfileNameUpdated?.(cleanName);
+      setIsEditingName(false);
+      setNotice('Profile name updated.');
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setIsSavingName(false);
+    }
+  };
 
   const handleEmailAuth = async (e: FormEvent) => {
     e.preventDefault();
@@ -211,6 +311,28 @@ export function AuthModal({
     }
   };
 
+  const planHeadline = isAdmin
+    ? 'Admin · Free Access'
+    : hasFullCatalogPass
+    ? activePlanLabel || 'Full Catalog Pass'
+    : hasActiveTimedPass
+    ? activePlanLabel || 'Active Timed Pass'
+    : unlockedMoviesCount > 0
+    ? `${unlockedMoviesCount} Unlocked ${unlockedMoviesCount === 1 ? 'Movie' : 'Movies'}`
+    : 'Free Member';
+
+  const planSubtext = isAdmin
+    ? 'Full catalog, agent tools & admin controls enabled'
+    : hasFullCatalogPass
+    ? 'Unlimited watching & downloads across the catalog'
+    : hasActiveTimedPass
+    ? `${isWatchOnlyTimedPass ? 'Watch access' : 'Watch & download access'} · ${formatPassRemaining(
+        passExpiresAtMs - nowMs
+      )}`
+    : unlockedMoviesCount > 0
+    ? 'Active single-movie unlocks ready to stream'
+    : 'Choose a plan to unlock unlimited movies & downloads';
+
   return (
     <div
       className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-0 sm:p-4"
@@ -229,18 +351,22 @@ export function AuthModal({
               id="auth-modal-title"
               className="font-display text-xl font-bold text-slate-900"
             >
-              {user ? 'Account' : authMode === 'login' ? 'Log in to Wanluomovies' : 'Create Account'}
+              {user
+                ? 'Profile'
+                : authMode === 'login'
+                ? 'Profile'
+                : 'Create Profile'}
             </h2>
             {!user && (
               <p className="text-xs text-slate-500 mt-1">
-                Log in with Google or email to access your watchlist and pass.
+                Log in with Google or email to view your profile, watchlist, and active pass.
               </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close account modal"
+            aria-label="Close profile modal"
             className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
@@ -251,6 +377,153 @@ export function AuthModal({
           <div className="space-y-3.5">
             {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
             {notice && <p className="text-xs text-[#ea580c] font-medium">{notice}</p>}
+
+            {/* Identity Card */}
+            <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-3">
+              <div className="flex items-center gap-3.5">
+                {user.photoURL && !avatarLoadError ? (
+                  <img
+                    src={user.photoURL}
+                    alt={resolvedProfileName}
+                    onError={() => setAvatarLoadError(true)}
+                    className="w-12 h-12 rounded-full object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-orange-50 border border-[#ea580c]/30 text-[#ea580c] flex items-center justify-center font-display text-lg font-bold uppercase shrink-0">
+                    {resolvedProfileName.charAt(0) || <UserIcon className="w-5 h-5" />}
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    {resolvedProfileName}
+                  </p>
+                  {user.email && (
+                    <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                  )}
+                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                    {isAdmin
+                      ? 'Administrator'
+                      : user.emailVerified
+                      ? 'Verified profile'
+                      : 'Email verification pending'}
+                  </p>
+                </div>
+
+                {!isEditingName && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditedName(userDisplayName.trim() || user.displayName?.trim() || '');
+                      setIsEditingName(true);
+                      setError('');
+                      setNotice('');
+                    }}
+                    aria-label="Edit display name"
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 shrink-0 transition-colors"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Edit</span>
+                  </button>
+                )}
+              </div>
+
+              {isEditingName && (
+                <form onSubmit={handleSaveProfileName} className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={editedName}
+                    onChange={(e) => setEditedName(e.target.value)}
+                    placeholder="Enter your name"
+                    aria-label="Display name"
+                    className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#ea580c]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSavingName}
+                    className="h-9 px-3 rounded-lg bg-[#ea580c] hover:bg-[#c2410c] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{isSavingName ? 'Saving' : 'Save'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingName(false)}
+                    className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:text-slate-900 shrink-0"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {/* Pass & Plan Card */}
+            <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-orange-50 border border-[#ea580c]/20 text-[#ea580c] flex items-center justify-center shrink-0 mt-0.5">
+                    <Crown className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Current Plan
+                    </p>
+                    <p className="text-sm font-bold text-slate-900 truncate">{planHeadline}</p>
+                    <p className="text-xs text-slate-500 mt-0.5 leading-snug">{planSubtext}</p>
+                    {hasMusicUploadPass && !isAdmin && musicUploadExpiresAtMs > nowMs && (
+                      <p className="text-[11px] font-medium text-[#ea580c] mt-1">
+                        Music Upload Pass · {formatPassRemaining(musicUploadExpiresAtMs - nowMs)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {onOpenSubscribe && !isAdmin && (
+                  <button
+                    type="button"
+                    onClick={onOpenSubscribe}
+                    className="h-8 px-3 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    {hasFullCatalogPass || hasActiveTimedPass ? 'Plans' : 'Upgrade'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Activity Summary Row */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenWatchlist?.()}
+                disabled={!onOpenWatchlist}
+                className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-left hover:border-[#ea580c]/40 transition-colors disabled:hover:border-slate-200/80"
+              >
+                <div className="flex items-center justify-between text-slate-400">
+                  <Bookmark className="w-3.5 h-3.5 text-[#ea580c]" />
+                  {onOpenWatchlist && <ChevronRight className="w-3.5 h-3.5" />}
+                </div>
+                <p className="mt-1.5 text-base font-bold tabular-nums text-slate-900">
+                  {watchlistCount}
+                </p>
+                <p className="text-[11px] font-medium text-slate-500">Saved</p>
+              </button>
+
+              <div className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
+                <Film className="w-3.5 h-3.5 text-[#ea580c]" />
+                <p className="mt-1.5 text-base font-bold tabular-nums text-slate-900">
+                  {unlockedMoviesCount}
+                </p>
+                <p className="text-[11px] font-medium text-slate-500">Unlocked</p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
+                <Download className="w-3.5 h-3.5 text-[#ea580c]" />
+                <p className="mt-1.5 text-base font-bold tabular-nums text-slate-900">
+                  {downloadsCount}
+                </p>
+                <p className="text-[11px] font-medium text-slate-500">Downloads</p>
+              </div>
+            </div>
 
             {!user.emailVerified && user.email && (
               <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-2">

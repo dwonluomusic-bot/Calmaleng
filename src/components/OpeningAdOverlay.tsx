@@ -7,6 +7,7 @@ interface OpeningAdOverlayProps {
   durationMs?: number;
   audioStatus: WelcomeAudioStatus;
   audioStartedAtMs: number | null;
+  onUnlockSound?: () => void;
   onSkip: () => void;
   imageSrc?: string;
   onComplete: () => void;
@@ -18,6 +19,7 @@ export function OpeningAdOverlay({
   durationMs = 13600,
   audioStatus,
   audioStartedAtMs,
+  onUnlockSound,
   onSkip,
   imageSrc = DEFAULT_AD_IMAGE,
   onComplete,
@@ -124,18 +126,26 @@ export function OpeningAdOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="Wanluomovies welcome advertisement"
+      onClick={() => {
+        if (!isAudioActive) {
+          onUnlockSound?.();
+        }
+      }}
       className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[radial-gradient(circle_at_center,#006bff_0%,#0049c7_65%,#002e8a_100%)] px-3 py-4 sm:px-6 transition-opacity duration-300 ease-out ${
         isClosing ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
       <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
-        <span className="text-xs font-medium tracking-wide text-white/85">
+        <span className="text-xs font-medium tracking-wide text-white/85 truncate">
           Wanluomovies · Welcome
         </span>
         <button
           type="button"
           data-welcome-skip="true"
-          onClick={() => dismiss(true)}
+          onClick={(event) => {
+            event.stopPropagation();
+            dismiss(true);
+          }}
           aria-label="Skip advertisement"
           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/35 px-4 text-xs font-semibold text-white backdrop-blur-sm tabular-nums transition-colors hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
         >

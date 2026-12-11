@@ -30,7 +30,7 @@ const ACTION_OPTIONS: { value: NavigationActionType; label: string; hint: string
   { value: 'agent', label: 'Agent', hint: 'Opens the Agent portal page' },
   { value: 'genre', label: 'Genre / Category', hint: 'Filters catalog by a genre' },
   { value: 'watchlist', label: 'My Saved List', hint: 'Shows user watchlist' },
-  { value: 'login', label: 'Login / Account', hint: 'Opens sign-in modal' },
+  { value: 'login', label: 'Profile / Login', hint: 'Opens profile & sign-in modal' },
   { value: 'subscribe', label: 'Subscribe / Plans', hint: 'Opens pass checkout modal' },
   { value: 'external-url', label: 'External Link', hint: 'Opens an https:// link' },
 ];

@@ -63,7 +63,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
-  { id: 'login', label: 'Login', icon: 'login', actionType: 'login' },
+  { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
 
 export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
@@ -73,7 +73,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     series: 'Action',
     liveTv: 'Live TV',
     music: 'Agent',
-    login: 'Login',
+    login: 'Profile',
   },
   navigationItems: DEFAULT_NAVIGATION_ITEMS,
   navigationStyle: 'bar',
@@ -141,19 +141,28 @@ function normalizeAgentLabel(rawLabel?: string | null): string {
   return trimmed.slice(0, 24);
 }
 
+function normalizeProfileLabel(rawLabel?: string | null): string {
+  const trimmed = (rawLabel || '').trim();
+  if (!trimmed || /^(?:log\s*in|user\s*profile)$/i.test(trimmed)) {
+    return 'Profile';
+  }
+  return trimmed.slice(0, 24);
+}
+
 export function buildNavigationItemsFromLabels(
   labels: Record<PublicNavigationId, string>
 ): NavigationItem[] {
   const moviesLabel = !labels.movies || labels.movies === 'Movies' ? 'Nigerian' : labels.movies;
   const seriesLabel = !labels.series || labels.series === 'Series' ? 'Action' : labels.series;
   const agentLabel = normalizeAgentLabel(labels.music);
+  const profileLabel = normalizeProfileLabel(labels.login);
   return [
     { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
     { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
     { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
     { id: 'live-tv', label: labels.liveTv || 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
     { id: 'agent', label: agentLabel, icon: 'music', actionType: 'agent' },
-    { id: 'login', label: labels.login || 'Login', icon: 'login', actionType: 'login' },
+    { id: 'login', label: profileLabel, icon: 'login', actionType: 'login' },
   ];
 }
 
@@ -204,7 +213,11 @@ export function sanitizeNavigationItems(
       ? item.actionType
       : 'home';
 
-    const label = wasLegacyMusic ? normalizeAgentLabel(rawLabel) : rawLabel;
+    const label = wasLegacyMusic
+      ? normalizeAgentLabel(rawLabel)
+      : actionType === 'login'
+      ? normalizeProfileLabel(rawLabel)
+      : rawLabel;
 
     const icon: NavigationIconId = isNavigationIconId(item.icon)
       ? item.icon
@@ -277,7 +290,11 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
     const candidate = labels?.[key];
     if (typeof candidate === 'string' && candidate.trim()) {
       navigationLabels[key] =
-        key === 'music' ? normalizeAgentLabel(candidate) : candidate.trim().slice(0, 24);
+        key === 'music'
+          ? normalizeAgentLabel(candidate)
+          : key === 'login'
+          ? normalizeProfileLabel(candidate)
+          : candidate.trim().slice(0, 24);
     }
   }
 
@@ -301,7 +318,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       { ...navigationItems[2], label: 'Action' },
       navigationItems[3],
       { ...navigationItems[4], id: 'agent', label: 'Agent', actionType: 'agent' },
-      navigationItems[5],
+      { ...navigationItems[5], label: normalizeProfileLabel(navigationItems[5]?.label) },
     ];
   }
 
@@ -311,6 +328,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
         ...navigationLabels,
         movies: navigationItems.find((i) => i.actionType === 'movies')?.label || 'Nigerian',
         series: navigationItems.find((i) => i.actionType === 'series')?.label || 'Action',
+        login: navigationItems.find((i) => i.actionType === 'login')?.label || 'Profile',
       });
 
   const dismissedDefaultCatalogIds = Array.isArray(input.dismissedDefaultCatalogIds)
