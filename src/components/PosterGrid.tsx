@@ -236,8 +236,6 @@ export function PosterGrid({
     );
   };
 
-  const showHeroSearchBar = !isMusicTab && Boolean(onSearchChange);
-
   return (
     <main
       className={`flex-1 w-full max-w-[1600px] mx-auto ${
@@ -250,42 +248,6 @@ export function PosterGrid({
           resolvedDurations={resolvedDurations}
           onSelectItem={onSelectItem}
         />
-      )}
-
-      {showHeroSearchBar && onSearchChange && (
-        <div className="border-y border-white/10 bg-[#121216]">
-          <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6">
-            <label className="relative flex w-full items-center">
-              <Search
-                className="pointer-events-none absolute left-4 h-4 w-4 shrink-0 text-zinc-400"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && searchQuery) {
-                    onSearchChange('');
-                  }
-                }}
-                placeholder="Search movies, series, genres, or actors..."
-                aria-label="Search movies and series"
-                className="h-11 w-full rounded-full border border-white/15 bg-[#1a1a20] pl-11 pr-11 text-sm text-white placeholder-zinc-400 transition-colors focus:border-[#ea580c] focus:outline-none focus:ring-1 focus:ring-[#ea580c]/50"
-              />
-              {searchQuery.trim() && (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange('')}
-                  aria-label="Clear search"
-                  className="absolute right-2 rounded-full p-2 text-zinc-400 transition-colors hover:text-white"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </label>
-          </div>
-        </div>
       )}
 
       {isEmptyCatalog ? (

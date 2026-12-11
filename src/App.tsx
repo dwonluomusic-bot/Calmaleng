@@ -1724,6 +1724,8 @@ export default function App() {
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
       />
 
       {showInstallBanner && (
