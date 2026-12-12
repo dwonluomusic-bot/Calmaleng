@@ -14,6 +14,11 @@ import {
   Maximize2,
   Tv,
   ChevronUp,
+  Share2,
+  SkipBack,
+  SkipForward,
+  Star,
+  Flag,
 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import { type User } from 'firebase/auth';
@@ -212,6 +217,8 @@ export function DetailModal({
   const [liveEpisodeDurations, setLiveEpisodeDurations] = useState<Record<number, string>>({});
   const [isSynopsisExpanded, setIsSynopsisExpanded] = useState(false);
   const [miniProgress, setMiniProgress] = useState({ currentTime: 0, duration: 0 });
+  const [shareCopied, setShareCopied] = useState(false);
+  const [reportSubmitted, setReportSubmitted] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const watchScrollRef = useRef<HTMLDivElement | null>(null);
@@ -232,6 +239,8 @@ export function DetailModal({
     setLiveEpisodeDurations({});
     setIsSynopsisExpanded(false);
     setMiniProgress({ currentTime: 0, duration: 0 });
+    setShareCopied(false);
+    setReportSubmitted(false);
     if (!controlledWatchMode) {
       setInternalWatchMode('full');
     }
@@ -429,6 +438,38 @@ export function DetailModal({
     });
     return sorted.slice(0, 12);
   }, [catalogItems, item, isVideoTitle, sameMovieParts, isLiveTv, isMusic]);
+
+  // Related titles for the bottom 2:3 poster grid (Luo Ancient Movies watch page style)
+  const relatedItems = useMemo(() => {
+    if (!item || catalogItems.length === 0) return [];
+    const partIds = new Set(sameMovieParts.map((p) => p.id));
+    partIds.add(item.id);
+    const primaryGenre = (item.genre || '').toLowerCase().split(',')[0]?.trim() || '';
+    const candidates = catalogItems.filter((candidate) => {
+      if (partIds.has(candidate.id)) return false;
+      if (isLiveTv) return candidate.type === 'live-tv';
+      if (isMusic) return candidate.type === 'music';
+      return candidate.type === item.type;
+    });
+    const seenBaseTitles = new Set<string>();
+    const deduped: CatalogItem[] = [];
+    const sorted = [...candidates].sort((a, b) => {
+      const aMatch = primaryGenre && (a.genre || '').toLowerCase().includes(primaryGenre) ? 2 : 1;
+      const bMatch = primaryGenre && (b.genre || '').toLowerCase().includes(primaryGenre) ? 2 : 1;
+      if (bMatch !== aMatch) return bMatch - aMatch;
+      return (b.year || 0) - (a.year || 0);
+    });
+    for (const candidate of sorted) {
+      if (isVideoCatalogType(candidate.type)) {
+        const key = (extractBaseMovieTitle(candidate.title) || candidate.title).toLowerCase();
+        if (seenBaseTitles.has(key)) continue;
+        seenBaseTitles.add(key);
+      }
+      deduped.push(candidate);
+      if (deduped.length >= 12) break;
+    }
+    return deduped;
+  }, [catalogItems, item, sameMovieParts, isLiveTv, isMusic]);
 
   const nextEpisode = useMemo(() => {
     if (!item?.episodes || item.episodes.length === 0) return null;
@@ -698,10 +739,296 @@ export function DetailModal({
     }
   };
 
+  const handleShare = async () => {
+    const shareTitle =
+      isVideoTitle && item.type === 'series' && currentEp
+        ? `${item.title} · P${currentEp.number}`
+        : item.title;
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: shareTitle,
+          text: `Watch ${shareTitle} on Wanluomovies`,
+          url: shareUrl,
+        });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard && shareUrl) {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareCopied(true);
+        window.setTimeout(() => setShareCopied(false), 2200);
+      }
+    } catch {
+      // Share cancelled or unavailable
+    }
+  };
+
   const miniPercent =
     miniProgress.duration > 0
       ? Math.min(100, Math.max(0, (miniProgress.currentTime / miniProgress.duration) * 100))
       : 0;
+
+  const hasEpisodesPanel = Boolean(item.episodes && item.episodes.length > 0);
+  const hasMultiPartPanel = Boolean(
+    isVideoTitle &&
+      sameMovieParts.length > 0 &&
+      (!item.episodes || item.episodes.length === 0 || sameMovieParts.length > 1)
+  );
+  const hasSidebarContent = Boolean(
+    hasEpisodesPanel || hasMultiPartPanel || (!isVideoTitle && upNextItems.length > 0)
+  );
+  const displayRatingValue =
+    item.rating && item.rating.trim() ? item.rating.trim() : isLiveTv ? 'LIVE' : 'HD';
+  const activeCodeBadge =
+    isVideoTitle && item.type === 'series' && currentEp
+      ? `P${String(currentEp.number).padStart(2, '0')}`
+      : itemPartCode || null;
+
+  const renderEpisodesAndPartsPanel = (compactMobile: boolean) => (
+    <div className={compactMobile ? 'p-4 space-y-4' : 'p-4 space-y-4'}>
+      {hasEpisodesPanel && item.episodes && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#171f2e] flex items-center gap-2 min-w-0">
+              <span className="rounded-md bg-[#0077c1] px-2 py-0.5 text-xs font-bold text-white shrink-0">
+                {item.type === 'movie' ? 'Parts' : 'Ep'}
+              </span>
+              <span className="truncate">
+                {item.type === 'movie'
+                  ? `All Parts (${item.episodes.length})`
+                  : `Episodes (${item.episodes.length})`}
+              </span>
+            </h3>
+            <span className="text-xs font-medium text-[#0077c1] shrink-0">Tap box to play</span>
+          </div>
+
+          <div
+            className={
+              compactMobile
+                ? 'grid grid-cols-5 sm:grid-cols-6 md:grid-cols-8 gap-2'
+                : 'grid grid-cols-5 gap-1.5'
+            }
+          >
+            {item.episodes.map((ep) => {
+              const selected = ep.number === activeEpisode;
+              return (
+                <button
+                  key={ep.number}
+                  type="button"
+                  onClick={() => {
+                    setActiveEpisode(ep.number);
+                    if (!canWatch) {
+                      setGateNotice('watch');
+                      onRequireSubscribe(item);
+                      return;
+                    }
+                    setIsPlaying(true);
+                    setPlayTrigger((n) => n + 1);
+                  }}
+                  aria-label={`Play part ${ep.number}`}
+                  className={`relative aspect-square min-h-[44px] flex flex-col items-center justify-center rounded-lg text-xs font-bold tabular-nums transition-all active:scale-95 ${
+                    selected
+                      ? 'bg-[#0077c1] text-white shadow-md shadow-[#0077c1]/25 ring-2 ring-[#0077c1]/30'
+                      : 'bg-[#e3e8ee]/80 hover:bg-[#6bd8de]/35 text-[#171f2e] border border-white/80'
+                  }`}
+                >
+                  {!canWatch && (
+                    <Lock
+                      className={`absolute top-1 right-1 w-2.5 h-2.5 ${
+                        selected ? 'text-white/90' : 'text-[#0077c1]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {selected && canWatch ? (
+                    <Play className="w-3.5 h-3.5 fill-current mb-0.5" aria-hidden="true" />
+                  ) : null}
+                  <span>{String(ep.number).padStart(2, '0')}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {currentEp && (
+            <div className="rounded-lg bg-white/80 border border-[#171f2e]/10 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#171f2e] truncate">
+                {currentEp.title?.trim() &&
+                currentEp.title.trim().toLowerCase() !== `p${currentEp.number}` &&
+                currentEp.title.trim().toLowerCase() !== `part ${currentEp.number}`
+                  ? `P${currentEp.number} · ${currentEp.title.trim()}`
+                  : `Part ${currentEp.number}`}
+              </span>
+              <span className="text-[#596475] tabular-nums shrink-0">
+                {liveEpisodeDurations[currentEp.number] ||
+                  (!isGenericDurationLabel(currentEp.duration)
+                    ? currentEp.duration
+                    : currentEp.duration)}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {hasMultiPartPanel && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#171f2e] truncate">
+              Parts · {movieBaseTitle}
+            </h3>
+            <span className="text-xs font-medium text-[#0077c1] shrink-0">Tap box to play</span>
+          </div>
+
+          <div
+            className={
+              compactMobile
+                ? 'grid grid-cols-5 sm:grid-cols-6 md:grid-cols-8 gap-2'
+                : 'grid grid-cols-4 gap-1.5'
+            }
+          >
+            {sameMovieParts.map((partItem, idx) => {
+              const isCurrentPart = partItem.id === item.id;
+              const partCode = getItemPartCode(partItem);
+              const shortCode = partCode || `P${String(idx + 1).padStart(2, '0')}`;
+              const isPartUnlocked = Boolean(
+                user &&
+                  (hasFullCatalogPass ||
+                    hasActiveTimedPass ||
+                    unlockedMovies.includes(partItem.id))
+              );
+              return (
+                <button
+                  key={partItem.id}
+                  type="button"
+                  onClick={() => {
+                    if (isCurrentPart) {
+                      handlePlayAttempt();
+                    } else {
+                      onSelectItem?.(partItem);
+                    }
+                  }}
+                  title={partItem.title}
+                  className={`relative aspect-square min-h-[44px] flex flex-col items-center justify-center rounded-lg text-xs font-bold tabular-nums transition-all active:scale-95 ${
+                    isCurrentPart
+                      ? 'bg-[#0077c1] text-white shadow-md shadow-[#0077c1]/25 ring-2 ring-[#0077c1]/30'
+                      : 'bg-[#e3e8ee]/80 hover:bg-[#6bd8de]/35 text-[#171f2e] border border-white/80'
+                  }`}
+                >
+                  {!isPartUnlocked && (
+                    <Lock
+                      className={`absolute top-1 right-1 w-2.5 h-2.5 ${
+                        isCurrentPart ? 'text-white/90' : 'text-[#0077c1]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {isCurrentPart && isPartUnlocked ? (
+                    <Play className="w-3.5 h-3.5 fill-current mb-0.5" aria-hidden="true" />
+                  ) : null}
+                  <span className="truncate max-w-full px-1">{shortCode}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {!compactMobile && sameMovieParts.length > 1 && (
+            <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-0.5 pt-1">
+              {sameMovieParts.map((partItem, idx) => {
+                const isCurrentPart = partItem.id === item.id;
+                const partDuration = getDisplayDuration(partItem, resolvedDurations);
+                const partCode = getItemPartCode(partItem);
+                return (
+                  <button
+                    key={partItem.id}
+                    type="button"
+                    onClick={() => {
+                      if (isCurrentPart) {
+                        handlePlayAttempt();
+                      } else {
+                        onSelectItem?.(partItem);
+                      }
+                    }}
+                    className={`w-full min-h-[44px] text-left px-2.5 py-2 rounded-lg border text-xs transition-colors flex items-center justify-between gap-2 ${
+                      isCurrentPart
+                        ? 'bg-[#0077c1]/10 border-[#0077c1] text-[#0077c1] font-semibold'
+                        : 'bg-white/70 border-[#171f2e]/10 text-[#171f2e] hover:bg-white'
+                    }`}
+                  >
+                    <span className="truncate">
+                      {partCode ? `${partCode} · ` : `P${idx + 1} · `}
+                      {partItem.title}
+                    </span>
+                    {partDuration && (
+                      <span className="text-[11px] text-[#596475] tabular-nums shrink-0">
+                        {partDuration}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isVideoTitle && upNextItems.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#171f2e]">
+              {isLiveTv ? 'Live Channels' : 'Up Next'}
+            </h3>
+            <span className="text-xs text-[#596475] tabular-nums">
+              {upNextItems.length} {isLiveTv ? 'channels' : 'tracks'}
+            </span>
+          </div>
+          <div className="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
+            {upNextItems.map((nextItem) => {
+              const nextDuration = getDisplayDuration(nextItem, resolvedDurations);
+              const isNextLive = nextItem.type === 'live-tv';
+              return (
+                <button
+                  key={nextItem.id}
+                  type="button"
+                  onClick={() => onSelectItem?.(nextItem)}
+                  className="w-full min-h-[48px] group text-left flex items-center gap-2.5 p-1.5 rounded-lg bg-white/60 hover:bg-white border border-white/80 hover:border-[#0077c1]/30 transition-colors"
+                >
+                  <div className="relative w-20 aspect-video rounded-md overflow-hidden bg-[#171f2e] shrink-0">
+                    <ResilientPosterImage
+                      src={nextItem.poster}
+                      alt={nextItem.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center bg-[#171f2e]">
+                          <Film className="w-4 h-4 text-slate-400" />
+                        </div>
+                      }
+                    />
+                    {isNextLive ? (
+                      <span className="absolute bottom-0.5 right-0.5 px-1 py-0.5 rounded bg-[#0077c1] text-[9px] font-bold uppercase text-white">
+                        Live
+                      </span>
+                    ) : nextDuration ? (
+                      <span className="absolute bottom-0.5 right-0.5 px-1 py-0.5 rounded bg-black/80 text-[9px] font-medium text-white tabular-nums">
+                        {nextDuration}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-[#171f2e] line-clamp-2 group-hover:text-[#0077c1] transition-colors">
+                      {nextItem.title}
+                    </p>
+                    <p className="text-[11px] text-[#596475] truncate tabular-nums mt-0.5">
+                      {nextItem.artist || `${nextItem.year} · ${nextItem.genre}`}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -711,31 +1038,43 @@ export function DetailModal({
       aria-labelledby="detail-modal-title"
       className={
         isMini
-          ? 'fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-[390px] z-40 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 text-slate-900 shadow-2xl overflow-hidden'
-          : 'fixed inset-0 z-50 bg-white text-slate-900 overflow-y-auto'
+          ? 'fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-[390px] z-40 rounded-2xl bg-white/95 backdrop-blur-md border border-[#171f2e]/15 text-[#171f2e] shadow-[0_30px_80px_-20px_rgba(24,56,110,0.45)] overflow-hidden'
+          : 'fixed inset-0 z-50 bg-[#eef4fb] text-[#171f2e] overflow-y-auto'
       }
     >
+      {/* Subtle Luo Ancient Sky-Glass Ambient Gradient Backdrop (Full Mode Only) */}
+      {!isMini && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden"
+          style={{
+            background:
+              'radial-gradient(600px circle at 10% 8%, rgba(103,213,245,0.22), transparent 60%), radial-gradient(540px circle at 92% 12%, rgba(243,188,237,0.18), transparent 60%), radial-gradient(580px circle at 80% 88%, rgba(162,243,199,0.16), transparent 60%)',
+          }}
+        />
+      )}
+
       {/* Watch Page Top Bar (Full Mode Only) */}
       {!isMini && (
-        <header className="sticky top-0 z-40 h-12 sm:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-2 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+        <header className="sticky top-0 z-40 h-12 sm:h-14 bg-[#eef4fb]/85 backdrop-blur-md border-b border-[#171f2e]/10 px-2 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setWatchMode('mini')}
               aria-label="Minimize to mini-player"
               title="Minimize to mini-player"
-              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors shrink-0"
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/80 text-[#596475] hover:text-[#171f2e] flex items-center justify-center transition-colors shrink-0"
             >
               <ChevronDown className="w-5 h-5" />
             </button>
             <div className="min-w-0 flex items-center gap-2">
-              <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+              <span className="font-display text-sm sm:text-base font-bold tracking-tight text-[#171f2e] whitespace-nowrap shrink-0">
                 Wanluomovies
               </span>
-              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+              <span className="text-[#596475]/50 hidden sm:inline" aria-hidden="true">
                 /
               </span>
-              <span className="text-xs text-slate-500 truncate hidden sm:inline tabular-nums">
+              <span className="text-xs text-[#596475] truncate hidden sm:inline tabular-nums">
                 {isVideoTitle && item.type === 'series' && currentEp
                   ? `${item.title} · P${currentEp.number}`
                   : item.title}
@@ -747,7 +1086,7 @@ export function DetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close player"
-            className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/80 text-[#596475] hover:text-[#171f2e] flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -759,9 +1098,7 @@ export function DetailModal({
         className={
           isMini
             ? 'flex items-center relative'
-            : isTheater && !isAudioOnlyMusic
-            ? 'w-full pb-12'
-            : 'max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-5 pb-12'
+            : 'relative z-10 w-full max-w-[1440px] mx-auto pb-20 lg:pb-10'
         }
       >
         <div
@@ -769,808 +1106,726 @@ export function DetailModal({
             isMini
               ? 'flex items-center w-full'
               : isTheater && !isAudioOnlyMusic
-              ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
-              : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
+              ? 'flex flex-col'
+              : 'flex flex-col lg:flex-row lg:items-start'
           }
         >
-          {/* SLOT 1: Single Mounted Media Stage (Video / Theater / Mini Thumbnail OR Audio Music Stage) */}
-          <div
-            className={
-              isMini
-                ? isAudioOnlyMusic
-                  ? 'w-16 h-14 shrink-0 bg-[#121216] relative overflow-hidden cursor-pointer'
-                  : 'w-28 aspect-video shrink-0 bg-black relative overflow-hidden'
-                : isAudioOnlyMusic
-                ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#121216] overflow-hidden border border-slate-200 shadow-sm'
-                : isTheater
-                ? 'lg:col-span-2 w-full bg-black border-b border-slate-200'
-                : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-2xl overflow-hidden border-b sm:border border-slate-200 shadow-sm'
-            }
-          >
-            {isAudioOnlyMusic ? (
-              isMini ? (
-                <button
-                  type="button"
-                  onClick={handleExpandFromMini}
-                  aria-label="Expand song player"
-                  className="w-full h-full relative block"
-                >
-                  <ResilientPosterImage
-                    src={item.poster}
-                    alt={item.title}
-                    className="w-full h-full object-cover"
-                    fallback={
-                      <div className="w-full h-full flex items-center justify-center bg-[#121216]">
-                        <Music className="w-6 h-6 text-[#f97316]" />
-                      </div>
-                    }
-                  />
-                </button>
-              ) : (
-                <div className="relative">
-                  <ResilientPosterImage
-                    src={item.poster}
-                    alt=""
-                    ariaHidden
-                    className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110 pointer-events-none"
-                  />
-                  <div className="relative z-10 p-5 sm:p-6 flex flex-col gap-5 bg-gradient-to-b from-black/40 to-[#121216]/95">
-                    <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-5">
-                      <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#09090b] border border-white/10 shadow-2xl shrink-0">
-                        <ResilientPosterImage
-                          src={item.poster}
-                          alt={item.title}
-                          className="w-full h-full object-contain"
-                          fallback={
-                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#1a1a20] to-[#09090b]">
-                              <Music className="w-10 h-10 text-[#f97316]" />
-                            </div>
-                          }
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f97316]">
-                          <Music className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{item.artist || item.cast[0] || 'Artist'} · Audio Only</span>
-                        </div>
-                        <h1
-                          id="detail-modal-title"
-                          className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight break-words"
-                        >
-                          {item.title}
-                        </h1>
-                        <p className="text-xs text-zinc-400 tabular-nums">
-                          {item.year} · {displayDuration || 'Audio'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )
-            ) : (
-              <div
-                className={
-                  !isMini && isTheater
-                    ? 'max-w-[1400px] mx-auto w-full aspect-video max-h-[76dvh]'
-                    : 'w-full h-full'
-                }
-              >
-                <YouTubeVideoPlayer
-                  item={item}
-                  currentEp={currentEpForStream}
-                  episodes={item.episodes}
-                  activeEpisode={activeEpisode}
-                  onSelectEpisode={(epNum) => {
-                    setActiveEpisode(epNum);
-                    if (!canWatch) {
-                      setGateNotice('watch');
-                      onRequireSubscribe(item);
-                      return;
-                    }
-                    setIsPlaying(true);
-                    setPlayTrigger((n) => n + 1);
-                  }}
-                  movieParts={sameMovieParts}
-                  upNextItems={upNextItems}
-                  onSelectUpNextItem={(nextItem) => {
-                    setWatchMode('full');
-                    onSelectItem?.(nextItem);
-                  }}
-                  unlockedMovies={unlockedMovies}
-                  resolvedDurations={resolvedDurations}
-                  layoutVariant={
-                    item.type === 'movie' || item.type === 'series' ? 'cinematic' : 'classic'
-                  }
-                  resolvedStreamUrl={resolvedStreamUrl}
-                  hasDirectVideo={hasDirectVideo}
-                  hasHlsStream={hasHlsStream}
-                  hasExternalStream={hasExternalStream}
-                  needsLiveChannelResolution={needsLiveChannelResolution}
-                  resolvedLiveEmbedUrl={resolvedLiveEmbedUrl}
-                  isResolvingLive={isResolvingLive}
-                  streamError={streamError}
-                  onStreamError={setStreamError}
-                  streamRetryNonce={streamRetryNonce}
-                  onRetryStream={handleRetryStream}
-                  canWatch={canWatch}
-                  isLiveTv={isLiveTv}
-                  isMini={isMini}
-                  isTheater={isTheater}
-                  isPlaying={isPlaying}
-                  onPlayingChange={setIsPlaying}
-                  onPlaybackTick={handlePlaybackTick}
-                  onToggleTheater={handleToggleTheater}
-                  onMinimize={() => setWatchMode('mini')}
-                  onExpandFromMini={handleExpandFromMini}
-                  onPrevious={previousEpisodeAction?.trigger}
-                  previousTitle={previousEpisodeAction?.label}
-                  onNextUp={firstPlayableUpNext?.trigger}
-                  nextUpTitle={firstPlayableUpNext?.label}
-                  isInWatchlist={isInWatchlist}
-                  onToggleWatchlist={() => onToggleWatchlist(item.id)}
-                  isDownloaded={isDownloaded}
-                  canDownload={canDownload}
-                  downloadPct={downloadPct}
-                  onDownload={handleDownloadAttempt}
-                  onRequireSubscribe={() => onRequireSubscribe(item)}
-                  pricingPlans={pricingPlans}
-                  hasActiveTimedPass={hasActiveTimedPass}
-                  hasFullCatalogPass={hasFullCatalogPass}
-                  timedRemainingSeconds={timedRemainingSeconds}
-                  onResolvedDuration={handlePlayerResolvedDuration}
-                  onLiveDurationChange={handleLiveDurationChange}
-                  playTrigger={playTrigger}
-                />
-              </div>
-            )}
-
-            {/* Keep <audio> mounted for Audio-Only Music across Full & Mini modes */}
-            {isAudioOnlyMusic && resolvedAudioUrl && (
-              <div className={isMini ? 'hidden' : 'relative z-10 px-5 sm:px-6 pb-5'}>
-                <div className="rounded-xl bg-[#09090b]/90 border border-white/10 p-3">
-                  {driveAudioId && useDriveAudioFallback ? (
-                    <iframe
-                      src={`https://drive.google.com/file/d/${encodeURIComponent(driveAudioId)}/preview`}
-                      title={item.title}
-                      allow="autoplay"
-                      className="w-full h-20 border-0 rounded-lg bg-[#09090b]"
-                    />
-                  ) : (
-                    <audio
-                      ref={audioRef}
-                      src={resolvedAudioUrl}
-                      controls
-                      preload="metadata"
-                      onLoadedMetadata={(e) => {
-                        const dur = e.currentTarget.duration;
-                        if (Number.isFinite(dur) && dur > 0) {
-                          setLiveMediaDurationSec(dur);
-                          onResolvedDuration?.(item.id, resolvedAudioUrl, dur);
-                        }
-                      }}
-                      onTimeUpdate={(e) => {
-                        setMiniProgress({
-                          currentTime: e.currentTarget.currentTime,
-                          duration: Number.isFinite(e.currentTarget.duration)
-                            ? e.currentTarget.duration
-                            : 0,
-                        });
-                      }}
-                      onPlay={() => {
-                        setStreamError(null);
-                        setIsPlaying(true);
-                      }}
-                      onPause={() => setIsPlaying(false)}
-                      onError={() => {
-                        if (driveAudioId) {
-                          setUseDriveAudioFallback(true);
-                        } else {
-                          setStreamError('Unable to load audio file.');
-                        }
-                      }}
-                      className="w-full h-10"
-                    />
-                  )}
-                  {streamError && <p className="mt-2 text-xs text-rose-400">{streamError}</p>}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Mini-Player Metadata & Controls */}
-          {isMini && (
-            <>
-              <button
-                type="button"
-                onClick={handleExpandFromMini}
-                className="flex-1 min-w-0 px-3 py-2 text-left hover:bg-slate-50 transition-colors"
-              >
-                <p
-                  id="detail-modal-title"
-                  className="text-xs font-semibold text-slate-900 truncate tabular-nums"
-                >
-                  {isVideoTitle && item.type === 'series' && currentEp
-                    ? `${item.title} · P${currentEp.number}`
-                    : item.title}
-                </p>
-                <p className="text-[11px] text-slate-500 truncate tabular-nums mt-0.5">
-                  {isLiveTv
-                    ? 'Live TV'
-                    : miniProgress.duration > 0
-                    ? `${formatPlaybackClock(miniProgress.currentTime)} / ${formatPlaybackClock(miniProgress.duration)}`
-                    : isMusic
-                    ? item.artist || item.cast[0] || 'Music Video'
-                    : item.genre}
-                </p>
-              </button>
-
-              <div className="flex items-center pr-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={handlePlayAttempt}
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-900 flex items-center justify-center transition-colors"
-                >
-                  {!canWatch ? (
-                    <Lock className="w-4 h-4 text-[#ea580c]" />
-                  ) : isPlaying ? (
-                    <Pause className="w-4 h-4 fill-current" />
-                  ) : (
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExpandFromMini}
-                  aria-label="Expand player"
-                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-500 hover:text-slate-900 hidden sm:flex items-center justify-center transition-colors"
-                >
-                  <Maximize2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close mini-player"
-                  className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Orange Mini-Player Progress Line */}
-              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-slate-200 pointer-events-none">
-                <div
-                  className="h-full bg-[#ea580c] transition-[width] duration-150"
-                  style={{ width: `${isLiveTv ? 100 : miniPercent}%` }}
-                />
-              </div>
-            </>
-          )}
-
-          {/* SLOT 2: Primary Watch Info, Actions & Synopsis (Full Mode Only) */}
-          {!isMini && (
+          {/* PRIMARY WATCH COLUMN: Player Stage + Action Bar + Mobile Episodes + Info */}
+          <div className={isMini ? 'flex items-center w-full' : 'flex-1 min-w-0'}>
+            {/* SLOT 1: Single Mounted Media Stage */}
             <div
+              id="video-player"
               className={
-                isTheater && !isAudioOnlyMusic
-                  ? 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4 px-3 sm:px-6 lg:pr-0 lg:pl-6 max-w-4xl lg:max-w-none w-full'
-                  : 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4'
+                isMini
+                  ? isAudioOnlyMusic
+                    ? 'w-16 h-14 shrink-0 bg-[#171f2e] relative overflow-hidden cursor-pointer'
+                    : 'w-28 aspect-video shrink-0 bg-[#171f2e] relative overflow-hidden'
+                  : isAudioOnlyMusic
+                  ? 'relative w-full lg:m-4 lg:w-[calc(100%-2rem)] lg:rounded-xl bg-[#171f2e] overflow-hidden shadow-[0_20px_40px_-20px_rgba(24,56,110,0.45)]'
+                  : isTheater
+                  ? 'w-full bg-[#0e0f12] border-b border-[#171f2e]/15'
+                  : 'relative w-full aspect-video bg-[#171f2e] lg:mt-4 lg:ml-6 lg:w-[calc(100%-1.5rem)] lg:rounded-lg overflow-hidden shadow-[0_20px_40px_-20px_rgba(24,56,110,0.45)]'
               }
             >
-              {!isAudioOnlyMusic && (
-                <div className="space-y-1.5">
-                  <h1
-                    id="detail-modal-title"
-                    className="font-display text-lg sm:text-2xl font-bold text-slate-900 tracking-tight [text-wrap:balance]"
+              {isAudioOnlyMusic ? (
+                isMini ? (
+                  <button
+                    type="button"
+                    onClick={handleExpandFromMini}
+                    aria-label="Expand song player"
+                    className="w-full h-full relative block"
                   >
-                    {isVideoTitle && item.type === 'series' && currentEp
-                      ? `${item.title} · P${currentEp.number}`
-                      : item.title}
-                  </h1>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
-                    {isMusic && (
-                      <>
-                        <span className="font-semibold text-slate-900">
-                          {item.artist || item.cast[0] || 'Artist'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                      </>
-                    )}
-                    <span>{item.year}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="capitalize">
-                      {item.type === 'live-tv' ? 'Live TV' : isMusicVideo ? 'Music Video' : item.type}
-                    </span>
-                    {!isMusic && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.genre}</span>
-                      </>
-                    )}
-                    {displayDuration ? (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{displayDuration}</span>
-                      </>
-                    ) : null}
-                    {item.rating && item.rating !== 'PG-13' ? (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.rating}</span>
-                      </>
-                    ) : null}
+                    <ResilientPosterImage
+                      src={item.poster}
+                      alt={item.title}
+                      className="w-full h-full object-cover"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center bg-[#171f2e]">
+                          <Music className="w-6 h-6 text-[#42c2e6]" />
+                        </div>
+                      }
+                    />
+                  </button>
+                ) : (
+                  <div className="relative">
+                    <ResilientPosterImage
+                      src={item.poster}
+                      alt=""
+                      ariaHidden
+                      className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110 pointer-events-none"
+                    />
+                    <div className="relative z-10 p-5 sm:p-6 flex flex-col gap-5 bg-gradient-to-b from-[#171f2e]/60 to-[#0e0f12]/95">
+                      <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-5">
+                        <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#0e0f12] border border-white/15 shadow-2xl shrink-0">
+                          <ResilientPosterImage
+                            src={item.poster}
+                            alt={item.title}
+                            className="w-full h-full object-contain"
+                            fallback={
+                              <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#1d1f23] to-[#0e0f12]">
+                                <Music className="w-10 h-10 text-[#42c2e6]" />
+                              </div>
+                            }
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
+                          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#42c2e6]">
+                            <Music className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{item.artist || item.cast[0] || 'Artist'} · Audio Only</span>
+                          </div>
+                          <h1
+                            id="detail-modal-title"
+                            className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight break-words"
+                          >
+                            {item.title}
+                          </h1>
+                          <p className="text-xs text-slate-300 tabular-nums">
+                            {item.year} · {displayDuration || 'Audio'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
                   </div>
+                )
+              ) : (
+                <div
+                  className={
+                    !isMini && isTheater
+                      ? 'max-w-[1400px] mx-auto w-full aspect-video max-h-[76dvh]'
+                      : 'w-full h-full'
+                  }
+                >
+                  <YouTubeVideoPlayer
+                    item={item}
+                    currentEp={currentEpForStream}
+                    episodes={item.episodes}
+                    activeEpisode={activeEpisode}
+                    onSelectEpisode={(epNum) => {
+                      setActiveEpisode(epNum);
+                      if (!canWatch) {
+                        setGateNotice('watch');
+                        onRequireSubscribe(item);
+                        return;
+                      }
+                      setIsPlaying(true);
+                      setPlayTrigger((n) => n + 1);
+                    }}
+                    movieParts={sameMovieParts}
+                    upNextItems={upNextItems}
+                    onSelectUpNextItem={(nextItem) => {
+                      setWatchMode('full');
+                      onSelectItem?.(nextItem);
+                    }}
+                    unlockedMovies={unlockedMovies}
+                    resolvedDurations={resolvedDurations}
+                    layoutVariant={
+                      item.type === 'movie' || item.type === 'series' ? 'cinematic' : 'classic'
+                    }
+                    resolvedStreamUrl={resolvedStreamUrl}
+                    hasDirectVideo={hasDirectVideo}
+                    hasHlsStream={hasHlsStream}
+                    hasExternalStream={hasExternalStream}
+                    needsLiveChannelResolution={needsLiveChannelResolution}
+                    resolvedLiveEmbedUrl={resolvedLiveEmbedUrl}
+                    isResolvingLive={isResolvingLive}
+                    streamError={streamError}
+                    onStreamError={setStreamError}
+                    streamRetryNonce={streamRetryNonce}
+                    onRetryStream={handleRetryStream}
+                    canWatch={canWatch}
+                    isLiveTv={isLiveTv}
+                    isMini={isMini}
+                    isTheater={isTheater}
+                    isPlaying={isPlaying}
+                    onPlayingChange={setIsPlaying}
+                    onPlaybackTick={handlePlaybackTick}
+                    onToggleTheater={handleToggleTheater}
+                    onMinimize={() => setWatchMode('mini')}
+                    onExpandFromMini={handleExpandFromMini}
+                    onPrevious={previousEpisodeAction?.trigger}
+                    previousTitle={previousEpisodeAction?.label}
+                    onNextUp={firstPlayableUpNext?.trigger}
+                    nextUpTitle={firstPlayableUpNext?.label}
+                    isInWatchlist={isInWatchlist}
+                    onToggleWatchlist={() => onToggleWatchlist(item.id)}
+                    isDownloaded={isDownloaded}
+                    canDownload={canDownload}
+                    downloadPct={downloadPct}
+                    onDownload={handleDownloadAttempt}
+                    onRequireSubscribe={() => onRequireSubscribe(item)}
+                    pricingPlans={pricingPlans}
+                    hasActiveTimedPass={hasActiveTimedPass}
+                    hasFullCatalogPass={hasFullCatalogPass}
+                    timedRemainingSeconds={timedRemainingSeconds}
+                    onResolvedDuration={handlePlayerResolvedDuration}
+                    onLiveDurationChange={handleLiveDurationChange}
+                    playTrigger={playTrigger}
+                  />
                 </div>
               )}
 
-              {/* Single-Line Actions Row */}
-              <div className="flex flex-wrap items-center gap-2">
-                {isLiveTv && !resolvedStreamUrl ? (
-                  <span className="min-h-[44px] px-4 rounded-full bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                    <Tv className="w-3.5 h-3.5 text-[#ea580c]" aria-hidden="true" />
-                    <span>DStv Channel Guide</span>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handlePlayAttempt}
-                    className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
-                      canWatch
-                        ? 'bg-[#ea580c] hover:bg-[#c2410c] text-white shadow-sm shadow-[#ea580c]/25'
-                        : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800'
-                    }`}
-                  >
-                    {!canWatch ? (
-                      <Lock className="w-3.5 h-3.5 text-[#ea580c]" />
-                    ) : isPlaying ? (
-                      <Pause className="w-3.5 h-3.5 fill-current" />
+              {/* Keep <audio> mounted for Audio-Only Music across Full & Mini modes */}
+              {isAudioOnlyMusic && resolvedAudioUrl && (
+                <div className={isMini ? 'hidden' : 'relative z-10 px-5 sm:px-6 pb-5'}>
+                  <div className="rounded-xl bg-[#0e0f12]/90 border border-white/10 p-3">
+                    {driveAudioId && useDriveAudioFallback ? (
+                      <iframe
+                        src={`https://drive.google.com/file/d/${encodeURIComponent(driveAudioId)}/preview`}
+                        title={item.title}
+                        allow="autoplay"
+                        className="w-full h-20 border-0 rounded-lg bg-[#0e0f12]"
+                      />
                     ) : (
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    )}
-                    <span>
-                      {isAudioOnlyMusic
-                        ? isPlaying
-                          ? 'Pause Song'
-                          : 'Listen Free'
-                        : isMusicVideo
-                        ? isPlaying
-                          ? 'Pause Video'
-                          : 'Watch Video'
-                        : !canWatch
-                        ? 'Unlock to Watch'
-                        : isPlaying
-                        ? 'Pause'
-                        : item.type === 'series'
-                        ? `Watch P${activeEpisode}`
-                        : item.type === 'live-tv'
-                        ? 'Watch Live'
-                        : 'Play Movie'}
-                    </span>
-                  </button>
-                )}
-
-                {item.type !== 'live-tv' && (!isMusic || Boolean(resolvedDownloadUrl)) && (
-                  <button
-                    type="button"
-                    onClick={handleDownloadAttempt}
-                    disabled={downloadPct !== null}
-                    title={
-                      !canDownload && canWatch
-                        ? 'Your active pass is watch-only. Unlock Per Movie to download this title.'
-                        : undefined
-                    }
-                    className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                      !canDownload
-                        ? 'bg-slate-100 border-slate-200 text-slate-600 hover:border-[#ea580c]/50 hover:text-slate-900'
-                        : isMusic
-                        ? 'bg-white border-orange-200 text-slate-900 hover:bg-orange-50'
-                        : isDownloaded
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
-                    }`}
-                  >
-                    {!canDownload ? (
-                      <Lock className="w-3.5 h-3.5 text-[#ea580c]" />
-                    ) : !isMusic && isDownloaded ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5 text-[#ea580c]" />
-                    )}
-                    <span>
-                      {isMusic
-                        ? 'Download Free'
-                        : !canDownload
-                        ? 'Download'
-                        : downloadPct !== null
-                        ? `Downloading ${downloadPct}%`
-                        : isDownloaded
-                        ? 'Downloaded'
-                        : 'Download'}
-                    </span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => onToggleWatchlist(item.id)}
-                  className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                    isInWatchlist
-                      ? 'bg-orange-50 border-[#ea580c] text-[#ea580c]'
-                      : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
-                  }`}
-                >
-                  {isInWatchlist ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>In My List</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>My List</span>
-                    </>
-                  )}
-                </button>
-
-                {canDeleteMusic &&
-                  (confirmDeleteMusic ? (
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isDeletingMusic}
-                        onClick={async () => {
-                          if (!onDeleteMusic) return;
-                          setIsDeletingMusic(true);
-                          try {
-                            await onDeleteMusic(item);
-                            onClose();
-                          } finally {
-                            setIsDeletingMusic(false);
+                      <audio
+                        ref={audioRef}
+                        src={resolvedAudioUrl}
+                        controls
+                        preload="metadata"
+                        onLoadedMetadata={(e) => {
+                          const dur = e.currentTarget.duration;
+                          if (Number.isFinite(dur) && dur > 0) {
+                            setLiveMediaDurationSec(dur);
+                            onResolvedDuration?.(item.id, resolvedAudioUrl, dur);
                           }
                         }}
-                        className="min-h-[44px] px-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        {isDeletingMusic ? 'Deleting…' : 'Confirm Delete'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteMusic(false)}
-                        className="min-h-[44px] px-3 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteMusic(true)}
-                      className="min-h-[44px] px-4 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Delete Song</span>
-                    </button>
-                  ))}
-              </div>
-
-              {gateNotice && (
-                <p className="text-xs font-medium text-[#ea580c]">
-                  {gateNotice === 'download-upgrade'
-                    ? 'Offline downloads require unlocking this title with Per Movie.'
-                    : !user
-                    ? 'Select a price first, then log in to watch or download titles.'
-                    : 'Choose a streaming pass to unlock.'}
-                </p>
-              )}
-
-              {/* YouTube-Style Description Box */}
-              {(isMusic || safeSynopsis || item.cast.length > 0) && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
-                  {!isMusic && safeSynopsis && (
-                    <>
-                      <p
-                        className={`text-sm leading-relaxed text-slate-700 ${
-                          !isSynopsisExpanded ? 'line-clamp-3' : ''
-                        }`}
-                      >
-                        {safeSynopsis}
-                      </p>
-                      {safeSynopsis.length > 140 && (
-                        <button
-                          type="button"
-                          onClick={() => setIsSynopsisExpanded((prev) => !prev)}
-                          className="text-xs font-semibold text-slate-900 hover:text-[#ea580c] inline-flex items-center gap-1 transition-colors"
-                        >
-                          <span>{isSynopsisExpanded ? 'Show less' : 'Show more'}</span>
-                          {isSynopsisExpanded ? (
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      )}
-                    </>
-                  )}
-
-                  <div className="text-xs text-slate-500 pt-1">
-                    <span className="text-slate-900 font-medium">
-                      {isMusic ? 'Artist: ' : 'Cast: '}
-                    </span>
-                    {isMusic
-                      ? item.artist || item.cast[0] || 'Artist'
-                      : item.cast.length > 0
-                      ? item.cast.join(', ')
-                      : 'Featured Cast'}
+                        onTimeUpdate={(e) => {
+                          setMiniProgress({
+                            currentTime: e.currentTarget.currentTime,
+                            duration: Number.isFinite(e.currentTarget.duration)
+                              ? e.currentTarget.duration
+                              : 0,
+                          });
+                        }}
+                        onPlay={() => {
+                          setStreamError(null);
+                          setIsPlaying(true);
+                        }}
+                        onPause={() => setIsPlaying(false)}
+                        onError={() => {
+                          if (driveAudioId) {
+                            setUseDriveAudioFallback(true);
+                          } else {
+                            setStreamError('Unable to load audio file.');
+                          }
+                        }}
+                        className="w-full h-10"
+                      />
+                    )}
+                    {streamError && <p className="mt-2 text-xs text-rose-400">{streamError}</p>}
                   </div>
                 </div>
               )}
             </div>
-          )}
 
-          {/* SLOT 3: Right Rail — Episodes & Up Next Queue (Full Mode Only) */}
-          {!isMini && (
-            <aside
-              className={
-                isTheater && !isAudioOnlyMusic
-                  ? 'lg:col-start-2 lg:row-start-2 space-y-5 px-3 sm:px-6 lg:pl-0 lg:pr-6'
-                  : 'lg:col-start-2 lg:row-start-1 lg:row-span-2 space-y-5'
-              }
-            >
-              {/* Series Episodes / Multi-Part Selector */}
-              {item.episodes && item.episodes.length > 0 && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      {item.type === 'movie' ? 'All Parts' : 'All Parts & Episodes'}
-                    </h2>
-                    {currentEp && (
-                      <span className="text-xs text-slate-500 tabular-nums">
-                        {activeEpisode}/{item.episodes.length}
-                      </span>
+            {/* Mini-Player Metadata & Controls */}
+            {isMini && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExpandFromMini}
+                  className="flex-1 min-w-0 px-3 py-2 text-left hover:bg-[#eef4fb]/70 transition-colors"
+                >
+                  <p
+                    id="detail-modal-title"
+                    className="text-xs font-semibold text-[#171f2e] truncate tabular-nums"
+                  >
+                    {isVideoTitle && item.type === 'series' && currentEp
+                      ? `${item.title} · P${currentEp.number}`
+                      : item.title}
+                  </p>
+                  <p className="text-[11px] text-[#596475] truncate tabular-nums mt-0.5">
+                    {isLiveTv
+                      ? 'Live TV'
+                      : miniProgress.duration > 0
+                      ? `${formatPlaybackClock(miniProgress.currentTime)} / ${formatPlaybackClock(miniProgress.duration)}`
+                      : isMusic
+                      ? item.artist || item.cast[0] || 'Music Video'
+                      : item.genre}
+                  </p>
+                </button>
+
+                <div className="flex items-center pr-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handlePlayAttempt}
+                    aria-label={isPlaying ? 'Pause' : 'Play'}
+                    className="min-w-[44px] min-h-[44px] rounded-full hover:bg-[#eef4fb] text-[#171f2e] flex items-center justify-center transition-colors"
+                  >
+                    {!canWatch ? (
+                      <Lock className="w-4 h-4 text-[#0077c1]" />
+                    ) : isPlaying ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
                     )}
-                  </div>
-                  <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-0.5">
-                    {item.episodes.map((ep) => {
-                      const selected = ep.number === activeEpisode;
-                      const epDisplayDuration =
-                        liveEpisodeDurations[ep.number] ||
-                        (!isGenericDurationLabel(ep.duration) ? ep.duration : ep.duration);
-                      const cleanEpTitle = ep.title?.trim();
-                      const showEpTitle =
-                        cleanEpTitle &&
-                        cleanEpTitle.toLowerCase() !== `p${ep.number}` &&
-                        cleanEpTitle.toLowerCase() !== `part ${ep.number}` &&
-                        cleanEpTitle.toLowerCase() !== `episode ${ep.number}`;
-                      return (
-                        <button
-                          key={ep.number}
-                          type="button"
-                          onClick={() => {
-                            setActiveEpisode(ep.number);
-                            if (!canWatch) {
-                              setGateNotice('watch');
-                              onRequireSubscribe(item);
-                              return;
-                            }
-                            setIsPlaying(true);
-                            setPlayTrigger((n) => n + 1);
-                          }}
-                          className={`w-full min-h-[48px] text-left p-2.5 rounded-lg border transition-colors flex items-start justify-between gap-2.5 ${
-                            selected
-                              ? 'bg-orange-50 border-[#ea580c]'
-                              : 'bg-white border-slate-200 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1.5">
-                              {!canWatch ? (
-                                <Lock className="w-3 h-3 text-[#ea580c] shrink-0" aria-hidden="true" />
-                              ) : selected ? (
-                                <Play className="w-3 h-3 text-[#ea580c] fill-current shrink-0" aria-hidden="true" />
-                              ) : null}
-                              <span className="truncate tabular-nums">
-                                {showEpTitle ? `P${ep.number} · ${cleanEpTitle}` : `Part ${ep.number}`}
-                              </span>
-                            </p>
-                            {ep.synopsis && (
-                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
-                                {ep.synopsis}
-                              </p>
-                            )}
-                          </div>
-                          <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                            {epDisplayDuration}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExpandFromMini}
+                    aria-label="Expand player"
+                    className="min-w-[44px] min-h-[44px] rounded-full hover:bg-[#eef4fb] text-[#596475] hover:text-[#171f2e] hidden sm:flex items-center justify-center transition-colors"
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close mini-player"
+                    className="min-w-[44px] min-h-[44px] rounded-full hover:bg-[#eef4fb] text-[#596475] hover:text-[#171f2e] flex items-center justify-center transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              )}
 
-              {/* All Parts of the Chosen Movie (never shows unrelated movies or Live TV) */}
-              {isVideoTitle &&
-                sameMovieParts.length > 0 &&
-                (!item.episodes || item.episodes.length === 0 || sameMovieParts.length > 1) && (
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <h2 className="text-sm font-semibold text-slate-900 truncate">
-                          All Parts · {movieBaseTitle}
-                        </h2>
-                      </div>
-                      <span className="text-xs text-slate-500 tabular-nums shrink-0">
-                        {sameMovieParts.length} {sameMovieParts.length === 1 ? 'part' : 'parts'}
+                {/* Luo Ancient Blue Mini-Player Progress Line */}
+                <div className="absolute inset-x-0 bottom-0 h-0.5 bg-[#e3e8ee] pointer-events-none">
+                  <div
+                    className="h-full bg-[#0077c1] transition-[width] duration-150"
+                    style={{ width: `${isLiveTv ? 100 : miniPercent}%` }}
+                  />
+                </div>
+              </>
+            )}
+
+            {/* LUO ANCIENT ACTION BAR DIRECTLY BELOW PLAYER (Full Mode Only) */}
+            {!isMini && (
+              <>
+                <div className="flex flex-wrap items-center justify-around gap-2 border-b border-[#171f2e]/10 py-3 px-3 sm:px-6 bg-white/75 backdrop-blur-md lg:mt-3 lg:mx-6 lg:rounded-xl lg:border lg:border-white/80 lg:shadow-[0_1px_0_0_rgba(255,255,255,0.9)_inset,0_20px_40px_-20px_rgba(45,71,114,0.2)]">
+                  {/* Share */}
+                  <button
+                    type="button"
+                    onClick={handleShare}
+                    className="min-w-[52px] min-h-[44px] flex flex-col items-center justify-center gap-1 text-[#596475] hover:text-[#171f2e] transition-colors"
+                  >
+                    {shareCopied ? (
+                      <Check className="w-5 h-5 text-[#24a965]" aria-hidden="true" />
+                    ) : (
+                      <Share2 className="w-5 h-5" aria-hidden="true" />
+                    )}
+                    <span className="text-xs font-medium whitespace-nowrap">
+                      {shareCopied ? 'Copied' : 'Share'}
+                    </span>
+                  </button>
+
+                  {/* My List */}
+                  <button
+                    type="button"
+                    onClick={() => onToggleWatchlist(item.id)}
+                    className={`min-w-[52px] min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
+                      isInWatchlist
+                        ? 'text-[#0077c1]'
+                        : 'text-[#596475] hover:text-[#171f2e]'
+                    }`}
+                  >
+                    {isInWatchlist ? (
+                      <Check className="w-5 h-5" aria-hidden="true" />
+                    ) : (
+                      <Plus className="w-5 h-5" aria-hidden="true" />
+                    )}
+                    <span className="text-xs font-medium whitespace-nowrap">
+                      {isInWatchlist ? 'Saved' : 'My List'}
+                    </span>
+                  </button>
+
+                  {/* Prev Ep / Previous */}
+                  <button
+                    type="button"
+                    onClick={() => previousEpisodeAction?.trigger()}
+                    disabled={!previousEpisodeAction}
+                    className={`min-w-[56px] min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
+                      previousEpisodeAction
+                        ? 'text-[#596475] hover:text-[#171f2e]'
+                        : 'text-[#596475]/40 cursor-not-allowed'
+                    }`}
+                  >
+                    <SkipBack className="w-5 h-5" aria-hidden="true" />
+                    <span className="text-xs font-medium whitespace-nowrap">
+                      {item.type === 'series' ? 'Prev Ep' : 'Previous'}
+                    </span>
+                  </button>
+
+                  {/* Next Ep / Next */}
+                  <button
+                    type="button"
+                    onClick={() => firstPlayableUpNext?.trigger()}
+                    disabled={!firstPlayableUpNext}
+                    className={`min-w-[56px] min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
+                      firstPlayableUpNext
+                        ? 'text-[#596475] hover:text-[#171f2e]'
+                        : 'text-[#596475]/40 cursor-not-allowed'
+                    }`}
+                  >
+                    <SkipForward className="w-5 h-5" aria-hidden="true" />
+                    <span className="text-xs font-medium whitespace-nowrap">
+                      {item.type === 'series' ? 'Next Ep' : 'Next'}
+                    </span>
+                  </button>
+
+                  {/* Primary Action CTA(s): Watch/Subscribe + Signature Blue Download Button */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isLiveTv && !resolvedStreamUrl ? (
+                      <span className="min-h-[44px] px-4 rounded-lg bg-[#e3e8ee] text-[#171f2e] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <Tv className="w-4 h-4 text-[#0077c1]" aria-hidden="true" />
+                        <span>Channel Guide</span>
                       </span>
-                    </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handlePlayAttempt}
+                        className={`min-h-[44px] px-4 rounded-lg text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors active:scale-95 ${
+                          !canWatch || isLiveTv
+                            ? 'bg-[#0077c1] hover:bg-[#0063a3] text-white shadow-sm'
+                            : 'bg-white hover:bg-[#eef4fb] text-[#171f2e] border border-[#171f2e]/15'
+                        }`}
+                      >
+                        {!canWatch ? (
+                          <Lock className="w-4 h-4" aria-hidden="true" />
+                        ) : isPlaying ? (
+                          <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
+                        ) : (
+                          <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isAudioOnlyMusic
+                            ? isPlaying
+                              ? 'Pause'
+                              : 'Listen'
+                            : isMusicVideo
+                            ? isPlaying
+                              ? 'Pause'
+                              : 'Watch'
+                            : !canWatch
+                            ? 'Subscribe'
+                            : isPlaying
+                            ? 'Pause'
+                            : isLiveTv
+                            ? 'Watch Live'
+                            : 'Watch'}
+                        </span>
+                      </button>
+                    )}
 
-                    <div className="space-y-2">
-                      {sameMovieParts.map((partItem, idx) => {
-                        const isCurrentPart = partItem.id === item.id;
-                        const partDuration = getDisplayDuration(partItem, resolvedDurations);
-                        const partCode = getItemPartCode(partItem);
-                        const partLabel =
-                          partCode || (sameMovieParts.length === 1 ? 'Full Movie' : `Part ${idx + 1}`);
-                        const isPartUnlocked = Boolean(
-                          user &&
-                            (hasFullCatalogPass ||
-                              hasActiveTimedPass ||
-                              unlockedMovies.includes(partItem.id))
-                        );
+                    {item.type !== 'live-tv' && (!isMusic || Boolean(resolvedDownloadUrl)) && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadAttempt}
+                        disabled={downloadPct !== null}
+                        title={
+                          !canDownload && canWatch
+                            ? 'Your active pass is watch-only. Unlock Per Movie to download this title.'
+                            : undefined
+                        }
+                        className={`min-h-[44px] px-4 rounded-lg text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 ${
+                          isDownloaded && !isMusic
+                            ? 'bg-[#24a965] hover:bg-[#1f9558] text-white shadow-sm'
+                            : 'bg-[#0077c1] hover:bg-[#0063a3] text-white shadow-sm'
+                        }`}
+                      >
+                        {!canDownload ? (
+                          <Lock className="w-4 h-4" aria-hidden="true" />
+                        ) : !isMusic && isDownloaded ? (
+                          <Check className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <Download className="w-4 h-4" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isMusic
+                            ? 'Download'
+                            : downloadPct !== null
+                            ? `${downloadPct}%`
+                            : isDownloaded
+                            ? 'Downloaded'
+                            : 'Download'}
+                        </span>
+                      </button>
+                    )}
 
-                        return (
+                    {canDeleteMusic &&
+                      (confirmDeleteMusic ? (
+                        <div className="inline-flex items-center gap-1.5">
                           <button
-                            key={partItem.id}
                             type="button"
-                            onClick={() => {
-                              if (isCurrentPart) {
-                                handlePlayAttempt();
-                              } else {
-                                onSelectItem?.(partItem);
+                            disabled={isDeletingMusic}
+                            onClick={async () => {
+                              if (!onDeleteMusic) return;
+                              setIsDeletingMusic(true);
+                              try {
+                                await onDeleteMusic(item);
+                                onClose();
+                              } finally {
+                                setIsDeletingMusic(false);
                               }
                             }}
-                            className={`w-full min-h-[56px] group text-left flex items-start gap-3 p-2 rounded-xl border transition-colors ${
-                              isCurrentPart
-                                ? 'bg-orange-50 border-[#ea580c]'
-                                : 'bg-white border-slate-200 hover:border-slate-300'
-                            }`}
+                            className="min-h-[44px] px-3.5 rounded-lg bg-[#de3b3d] hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap transition-colors"
                           >
-                            <div className="relative w-28 aspect-video rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                              <ResilientPosterImage
-                                src={partItem.poster}
-                                alt={partItem.title}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                fallback={
-                                  <div className="w-full h-full flex items-center justify-center bg-slate-100">
-                                    <Film className="w-5 h-5 text-slate-400" />
-                                  </div>
-                                }
-                              />
-                              {partDuration && (
-                                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 text-[10px] font-medium text-white tabular-nums">
-                                  {partDuration}
-                                </span>
-                              )}
-                              {!isPartUnlocked && (
-                                <span
-                                  aria-label="Locked"
-                                  className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#f97316] flex items-center justify-center"
-                                >
-                                  <Lock className="w-2.5 h-2.5" />
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1 py-0.5 space-y-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className={`text-[11px] font-bold uppercase tracking-wider tabular-nums ${
-                                    isCurrentPart ? 'text-[#ea580c]' : 'text-slate-600'
-                                  }`}
-                                >
-                                  {partLabel}
-                                </span>
-                                {isCurrentPart && (
-                                  <span className="text-[10px] font-semibold text-[#ea580c]">
-                                    Watching
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs font-semibold text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
-                                {partItem.title}
-                              </p>
-                              <p className="text-[11px] text-slate-500 truncate tabular-nums">
-                                {partDuration || `${partItem.year} · ${partItem.genre}`}
-                              </p>
-                            </div>
+                            {isDeletingMusic ? 'Deleting…' : 'Confirm'}
                           </button>
-                        );
-                      })}
-                    </div>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteMusic(false)}
+                            className="min-h-[44px] px-3 rounded-lg bg-[#e3e8ee] hover:bg-slate-200 text-[#171f2e] text-xs font-medium whitespace-nowrap transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteMusic(true)}
+                          className="min-h-[44px] px-3.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                {gateNotice && (
+                  <div className="px-4 lg:px-6 pt-3">
+                    <p className="text-xs font-semibold text-[#0077c1]">
+                      {gateNotice === 'download-upgrade'
+                        ? 'Offline downloads require unlocking this title with Per Movie.'
+                        : !user
+                        ? 'Select a price first, then log in to watch or download titles.'
+                        : 'Choose a streaming pass to unlock.'}
+                    </p>
                   </div>
                 )}
 
-              {/* Up Next Recommendations (Live TV / non-video only) */}
-              {!isVideoTitle && upNextItems.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-slate-900">Up Next</h2>
-                    <span className="text-xs text-slate-500 tabular-nums">
-                      {upNextItems.length} titles
-                    </span>
+                {/* MOBILE EPISODES / PARTS TILE GRID (Luo Ancient Mobile Watch Layout) */}
+                {hasSidebarContent && (
+                  <div className="lg:hidden bg-white/75 backdrop-blur-md border-b border-[#171f2e]/10">
+                    {renderEpisodesAndPartsPanel(true)}
+                  </div>
+                )}
+
+                {/* TITLE, PIPE-SEPARATED METADATA & 2-COLUMN INFO SECTION */}
+                <div className="px-4 lg:px-6 py-5">
+                  {!isAudioOnlyMusic && (
+                    <div className="flex items-start justify-between gap-3 mb-4">
+                      <div className="min-w-0">
+                        <h1
+                          id="detail-modal-title"
+                          className="font-display text-xl lg:text-2xl font-bold text-[#171f2e] tracking-tight flex flex-wrap items-center gap-2 [text-wrap:balance]"
+                        >
+                          <span>{item.title}</span>
+                          {activeCodeBadge && (
+                            <span className="text-base font-normal text-[#596475] tabular-nums">
+                              {activeCodeBadge}
+                            </span>
+                          )}
+                        </h1>
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-[#596475] mt-1.5 tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Star
+                              className="w-4 h-4 text-[#e49e22] fill-[#e49e22]"
+                              aria-hidden="true"
+                            />
+                            <span className="text-[#171f2e] font-semibold">
+                              {displayRatingValue}
+                            </span>
+                          </span>
+                          <span aria-hidden="true">|</span>
+                          <span>{item.year}</span>
+                          {!isMusic && item.genre && (
+                            <>
+                              <span aria-hidden="true">|</span>
+                              <span>{item.genre}</span>
+                            </>
+                          )}
+                          {isMusic && (
+                            <>
+                              <span aria-hidden="true">|</span>
+                              <span>{item.artist || item.cast[0] || 'Artist'}</span>
+                            </>
+                          )}
+                          {displayDuration && (
+                            <>
+                              <span aria-hidden="true">|</span>
+                              <span>{displayDuration}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2-Column Story Overview & Rating Block (Luo Ancient Watch Layout) */}
+                  <div className="grid md:grid-cols-2 gap-6 py-5 border-t border-[#171f2e]/10">
+                    <div className="space-y-2 min-w-0">
+                      <h2 className="text-lg font-bold text-[#171f2e]">
+                        {isVideoTitle && currentEp?.title
+                          ? currentEp.title
+                          : !isMusic
+                          ? 'Story Overview'
+                          : item.title}
+                      </h2>
+                      <p className="text-xs font-medium text-[#596475] tabular-nums">
+                        {item.year}
+                        {displayDuration ? ` · ${displayDuration}` : ''}
+                      </p>
+                      {!isMusic && safeSynopsis ? (
+                        <>
+                          <p
+                            className={`text-sm text-[#596475] leading-relaxed ${
+                              !isSynopsisExpanded ? 'line-clamp-4' : ''
+                            }`}
+                          >
+                            {safeSynopsis}
+                          </p>
+                          {safeSynopsis.length > 180 && (
+                            <button
+                              type="button"
+                              onClick={() => setIsSynopsisExpanded((prev) => !prev)}
+                              className="text-xs font-semibold text-[#0077c1] hover:underline inline-flex items-center gap-1 pt-0.5"
+                            >
+                              <span>{isSynopsisExpanded ? 'Show less' : 'Show more'}</span>
+                              {isSynopsisExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-sm text-[#596475] leading-relaxed">
+                          {isMusic
+                            ? `${item.artist || item.cast[0] || 'Featured Artist'} — Stream and download free on Wanluomovies.`
+                            : `Watch ${item.title} on Wanluomovies.`}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-3 md:border-l md:border-[#171f2e]/10 md:pl-6">
+                      <div className="flex items-center gap-2.5">
+                        <Star
+                          className="w-8 h-8 text-[#e49e22] fill-[#e49e22] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="text-3xl font-bold text-[#171f2e] tabular-nums">
+                          {displayRatingValue}
+                        </span>
+                      </div>
+                      <div className="text-sm text-[#596475] space-y-1.5">
+                        <p>
+                          <span className="font-semibold text-[#171f2e]">
+                            {isMusic ? 'Artist: ' : 'Genre: '}
+                          </span>
+                          {isMusic ? item.artist || item.cast[0] || 'Artist' : item.genre}
+                        </p>
+                        {!isMusic && (
+                          <p>
+                            <span className="font-semibold text-[#171f2e]">Cast: </span>
+                            {item.cast.length > 0 ? item.cast.join(', ') : 'Featured Cast'}
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="space-y-2.5">
-                    {upNextItems.map((nextItem) => {
-                      const nextDuration = getDisplayDuration(nextItem, resolvedDurations);
-                      const isNextLive = nextItem.type === 'live-tv';
-                      const isNextUnlocked =
-                        isNextLive ||
-                        nextItem.type === 'music' ||
-                        Boolean(
-                          user &&
-                            (hasFullCatalogPass ||
-                              hasActiveTimedPass ||
-                              unlockedMovies.includes(nextItem.id))
-                        );
-
-                      return (
-                        <button
-                          key={nextItem.id}
-                          type="button"
-                          onClick={() => {
-                            if (onSelectItem) {
-                              onSelectItem(nextItem);
-                            }
-                          }}
-                          className="w-full min-h-[48px] group text-left flex items-start gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-slate-100 transition-colors"
-                        >
-                          <div className="relative w-36 aspect-video rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                            <ResilientPosterImage
-                              src={nextItem.poster}
-                              alt={nextItem.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                              fallback={
-                                <div className="w-full h-full flex items-center justify-center bg-slate-100">
-                                  <Film className="w-5 h-5 text-slate-400" />
-                                </div>
-                              }
-                            />
-                            {isNextLive ? (
-                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#ea580c] text-[10px] font-bold uppercase text-white inline-flex items-center gap-1">
-                                <Tv className="w-2.5 h-2.5" />
-                                Live
-                              </span>
-                            ) : nextDuration ? (
-                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 text-[10px] font-medium text-white tabular-nums">
-                                {nextDuration}
-                              </span>
-                            ) : null}
-                            {!isNextUnlocked && (
-                              <span
-                                aria-label="Locked"
-                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#f97316] flex items-center justify-center"
-                              >
-                                <Lock className="w-2.5 h-2.5" />
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="min-w-0 flex-1 py-0.5 space-y-1">
-                            <p className="text-xs font-semibold text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
-                              {nextItem.title}
-                            </p>
-                            <p className="text-[11px] text-slate-500 truncate tabular-nums">
-                              {`${nextItem.year} · ${nextItem.genre}`}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
+                  {/* Rights & Report Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-t border-[#171f2e]/10 text-xs sm:text-sm text-[#596475]">
+                    <p>
+                      {reportSubmitted
+                        ? 'Thanks — your playback issue report has been noted.'
+                        : 'Find any content issue or broken stream? Let us know.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setReportSubmitted((prev) => !prev)}
+                      className="min-h-[40px] px-2.5 rounded-lg inline-flex items-center gap-1.5 hover:text-[#171f2e] hover:bg-white/70 transition-colors shrink-0"
+                    >
+                      <Flag className="w-4 h-4" aria-hidden="true" />
+                      <span>{reportSubmitted ? 'Reported' : 'Report'}</span>
+                    </button>
                   </div>
                 </div>
-              )}
+              </>
+            )}
+          </div>
+
+          {/* RIGHT DESKTOP SIDEBAR: Episodes / Parts Tile Grid (Full Mode Only) */}
+          {!isMini && hasSidebarContent && (
+            <aside
+              className={
+                isTheater && !isAudioOnlyMusic
+                  ? 'hidden lg:block w-full px-6 pb-4'
+                  : 'hidden lg:block lg:w-72 xl:w-80 shrink-0 bg-white/75 backdrop-blur-md border-l border-[#171f2e]/10 lg:mt-4 lg:mr-6 lg:rounded-xl lg:border lg:border-white/80 lg:shadow-[0_1px_0_0_rgba(255,255,255,0.9)_inset,0_20px_40px_-20px_rgba(45,71,114,0.2)]'
+              }
+            >
+              {renderEpisodesAndPartsPanel(false)}
             </aside>
           )}
         </div>
+
+        {/* RELATED MOVIES / SERIES 2:3 POSTER GRID (Full Mode Only — Luo Ancient Style) */}
+        {!isMini && relatedItems.length > 0 && (
+          <section className="px-4 lg:px-6 pt-6">
+            <h2 className="font-display text-xl lg:text-2xl font-bold text-[#171f2e] mb-4">
+              {isLiveTv
+                ? 'More Live Channels'
+                : isMusic
+                ? 'Related Music'
+                : item.type === 'series'
+                ? 'Related Series'
+                : 'Related Movies'}
+            </h2>
+
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-7 gap-2.5 lg:gap-3.5">
+              {relatedItems.map((relItem) => {
+                const isRelUnlocked =
+                  relItem.type === 'live-tv' ||
+                  relItem.type === 'music' ||
+                  Boolean(
+                    user &&
+                      (hasFullCatalogPass ||
+                        hasActiveTimedPass ||
+                        unlockedMovies.includes(relItem.id))
+                  );
+                return (
+                  <button
+                    key={relItem.id}
+                    type="button"
+                    onClick={() => onSelectItem?.(relItem)}
+                    className="group text-left flex flex-col gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0077c1] rounded-lg"
+                  >
+                    <div className="relative w-full aspect-[2/3] rounded-md overflow-hidden bg-[#171f2e] shadow-[0_8px_18px_-8px_rgba(45,71,114,0.35)] ring-1 ring-white/80">
+                      <ResilientPosterImage
+                        src={relItem.poster}
+                        alt={relItem.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        fallback={
+                          <div className="w-full h-full flex items-center justify-center bg-[#171f2e]">
+                            <Film className="w-6 h-6 text-slate-400" />
+                          </div>
+                        }
+                      />
+                      {!isRelUnlocked && (
+                        <span
+                          aria-label="Locked"
+                          className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-[#171f2e]/80 text-[#42c2e6] flex items-center justify-center backdrop-blur-sm"
+                        >
+                          <Lock className="w-2.5 h-2.5" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 px-0.5">
+                      <p className="text-xs font-semibold text-[#171f2e] line-clamp-2 group-hover:text-[#0077c1] transition-colors leading-snug">
+                        {relItem.title}
+                      </p>
+                      <p className="text-[11px] text-[#596475] truncate tabular-nums mt-0.5">
+                        {relItem.year}
+                        {relItem.genre ? ` · ${relItem.genre}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );
