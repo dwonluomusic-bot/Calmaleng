@@ -430,6 +430,38 @@ export function DetailModal({
     return sorted.slice(0, 12);
   }, [catalogItems, item, isVideoTitle, sameMovieParts, isLiveTv, isMusic]);
 
+  // Populate the player's "More videos" sheet: movie parts first, supplemented by related catalog videos
+  const moreVideosItems = useMemo(() => {
+    if (!item || catalogItems.length === 0) return [];
+    const seen = new Set<string>();
+    const results: CatalogItem[] = [];
+    const pushUnique = (candidate: CatalogItem) => {
+      if (seen.has(candidate.id)) return;
+      seen.add(candidate.id);
+      results.push(candidate);
+    };
+    if (isVideoTitle && sameMovieParts.length > 1) {
+      sameMovieParts.forEach(pushUnique);
+    }
+    const related = catalogItems
+      .filter((candidate) => {
+        if (candidate.id === item.id || seen.has(candidate.id)) return false;
+        if (isLiveTv) return candidate.type === 'live-tv';
+        if (isMusic) return candidate.type === 'music';
+        return isVideoCatalogType(candidate.type);
+      })
+      .sort((a, b) => {
+        const aScore = a.genre.toLowerCase() === item.genre.toLowerCase() ? 2 : 1;
+        const bScore = b.genre.toLowerCase() === item.genre.toLowerCase() ? 2 : 1;
+        return bScore - aScore;
+      });
+    for (const candidate of related) {
+      if (results.length >= 12) break;
+      pushUnique(candidate);
+    }
+    return results;
+  }, [catalogItems, item, isVideoTitle, sameMovieParts, isLiveTv, isMusic]);
+
   const nextEpisode = useMemo(() => {
     if (!item?.episodes || item.episodes.length === 0) return null;
     const idx = item.episodes.findIndex((ep) => ep.number === activeEpisode);
@@ -784,7 +816,7 @@ export function DetailModal({
                 ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#121216] overflow-hidden border border-slate-200 shadow-sm'
                 : isTheater
                 ? 'lg:col-span-2 w-full bg-black border-b border-slate-200'
-                : 'lg:col-start-1 lg:row-start-1 -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full aspect-video bg-black sm:rounded-2xl overflow-hidden border-b sm:border border-slate-200 shadow-sm'
+                : 'lg:col-start-1 lg:row-start-1 w-full aspect-video bg-black rounded-2xl sm:rounded-[22px] overflow-hidden border border-slate-200/80 shadow-md'
             }
           >
             {isAudioOnlyMusic ? (
@@ -872,15 +904,15 @@ export function DetailModal({
                   }}
                   movieParts={sameMovieParts}
                   upNextItems={upNextItems}
+                  moreVideosItems={moreVideosItems}
                   onSelectUpNextItem={(nextItem) => {
                     setWatchMode('full');
                     onSelectItem?.(nextItem);
                   }}
                   unlockedMovies={unlockedMovies}
                   resolvedDurations={resolvedDurations}
-                  layoutVariant={
-                    item.type === 'movie' || item.type === 'series' ? 'cinematic' : 'classic'
-                  }
+                  layoutVariant="cinematic"
+                  viewerName={user?.displayName || user?.email?.split('@')[0] || 'Viewer'}
                   resolvedStreamUrl={resolvedStreamUrl}
                   hasDirectVideo={hasDirectVideo}
                   hasHlsStream={hasHlsStream}

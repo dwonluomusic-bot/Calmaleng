@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Film, Phone, Radio, RotateCcw, Sparkles, Star } from 'lucide-react';
+import { Film, Radio, RotateCcw, Sparkles, Star } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
@@ -204,15 +204,14 @@ export function PosterGrid({
             <a
               href="tel:0783018655"
               aria-label="Call us on 0783018655"
-              className="group inline-flex min-h-[44px] items-center justify-center gap-3 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
+              className="inline-flex items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121216]"
             >
-              <span className="text-sm sm:text-base font-semibold tracking-wide text-zinc-100 tabular-nums">
-                0783018655
-              </span>
-              <span className="inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-full bg-[#ea580c] px-4 text-xs sm:text-sm font-bold text-white shadow-sm shadow-[#ea580c]/30 transition-all group-hover:bg-[#c2410c] group-active:scale-95 whitespace-nowrap shrink-0">
-                <Phone className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-                <span>Call us</span>
-              </span>
+              <img
+                src="/assets/aistudio/Glossy_Green_Phone_Contact_Badge_2fc9fb7d.png"
+                alt="Call 0783018655"
+                className="h-12 sm:h-14 md:h-16 w-auto max-w-full object-contain select-none"
+                draggable={false}
+              />
             </a>
           </div>
         </div>
