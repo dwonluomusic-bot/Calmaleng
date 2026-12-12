@@ -1,6 +1,6 @@
 export interface SecurityTestCase {
   name: string;
-  collection: 'catalog' | 'users' | 'subscriptions' | 'admins' | 'settings' | 'payment_gateways' | 'payment_gateway_secrets';
+  collection: 'catalog' | 'users' | 'subscriptions' | 'admins' | 'settings' | 'payment_gateways' | 'payment_gateway_secrets' | 'agent_registrations';
   operation: 'create' | 'update' | 'get' | 'list' | 'delete';
   expected: 'PERMISSION_DENIED';
   payload?: Record<string, unknown>;
@@ -129,5 +129,25 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     operation: 'update',
     expected: 'PERMISSION_DENIED',
     payload: { navigationItems: [{ id: 'bad-link', label: 'Bad', icon: 'globe', actionType: 'external-url', url: 'javascript:alert(1)' }] },
+  },
+  {
+    name: 'Cross-User Agent Registration PII List Scraping',
+    collection: 'agent_registrations',
+    operation: 'list',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: 'Agent Registration Self-Approval Spoofing',
+    collection: 'agent_registrations',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'reg-1', userId: 'uid1', fullName: 'Okello', phone: '0783018655', location: 'Kampala', businessName: '', status: 'approved' },
+  },
+  {
+    name: 'Non-Admin Agent Registration Status Tampering',
+    collection: 'agent_registrations',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { status: 'approved' },
   },
 ];

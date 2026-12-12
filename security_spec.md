@@ -9,6 +9,7 @@
 6. **Verified Email Requirement**: Standard authenticated writes and admin email checks require `request.auth.token.email_verified == true` (admin checks) and non-anonymous sign-in for member actions.
 7. **Admin-Only Payment Gateway Registry & Encrypted Secrets**: `/payment_gateways/{gatewayId}` and `/payment_gateway_secrets/{gatewayId}` are strictly readable and writable only by admins (`isAdmin()`). Custom API URLs must use `https://` and encrypted envelopes must strictly use `aes-256-gcm` ciphertext fields.
 8. **Admin-Only Navigation & Appearance Settings**: `/settings/appearance` is publicly readable and writable strictly by verified admins (`isAdmin()`), bounded to at most 12 validated `navigationItems` with allowlisted icons/action types and `https://` external URLs.
+9. **Agent Registration PII Isolation & Status Integrity**: `/agent_registrations/{registrationId}` contains contact PII (`fullName`, `phone`, `location`, `businessName`, `userEmail`). Only the submitting owner or an admin may read a registration (`get`/`list`). Standard signed-in non-anonymous members may only `create` registrations tied to their own `request.auth.uid` with `status == 'pending'`. Only verified admins may `update` (`status`, `updatedAt`) or `delete` agent registrations.
 
 ## The "Dirty Dozen" Attack Payloads (All Must Return PERMISSION_DENIED)
 1. **Unauthenticated Catalog Write**: `create /catalog/hacked` with `auth == null`.
@@ -29,3 +30,5 @@
 16. **Non-Admin Pricing Manipulation**: `update /settings/pricing` by non-admin user adding or deleting pricing tiers.
 17. **Non-Admin Navigation Tampering**: `update /settings/appearance` by non-admin user adding or renaming navigation buttons.
 18. **Insecure Navigation External Link**: `update /settings/appearance` with `actionType: 'external-url'` pointing to `javascript:` or non-HTTPS URL.
+19. **Cross-User Agent Registration PII Read**: `list /agent_registrations` or `get /agent_registrations/reg-other` by non-owner non-admin user.
+20. **Agent Self-Approval & Identity Spoofing**: `create /agent_registrations/reg-1` with `status: 'approved'` or spoofed `userId` by non-admin user, or `update` by non-admin user.

@@ -35,9 +35,11 @@ import {
   PricingPlan,
   pricingPlansToPriceMap,
   sanitizePricingPlanId,
+  AgentRegistrationRecord,
   StorageAssetRecord,
   SubscriptionRecord,
   subscribeToAdminStatus,
+  subscribeToAgentRegistrations,
   subscribeToSiteAppearance,
   subscribeToAllSubscriptions,
   subscribeToAllUsers,
@@ -224,6 +226,7 @@ export default function App() {
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allSubscriptions, setAllSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
+  const [agentRegistrations, setAgentRegistrations] = useState<AgentRegistrationRecord[]>([]);
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
@@ -779,10 +782,15 @@ export default function App() {
       setStorageAssets,
       handleAdminListenerError
     );
+    const unsubAgentRegs = subscribeToAgentRegistrations(
+      setAgentRegistrations,
+      handleAdminListenerError
+    );
     return () => {
       unsubUsers();
       unsubSubs();
       unsubStorage();
+      unsubAgentRegs();
     };
   }, [authReady, currentUser, isAdmin, isAdminOpen]);
 
@@ -2025,6 +2033,7 @@ export default function App() {
           users={allUsers}
           subscriptions={allSubscriptions}
           storageAssets={storageAssets}
+          agentRegistrations={agentRegistrations}
           prices={pricing}
           pricingPlans={pricingPlans}
           siteAppearance={siteAppearance}

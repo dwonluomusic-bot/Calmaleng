@@ -693,6 +693,82 @@
         "uploadedBy",
         "createdAt"
       ]
+    },
+    "AgentRegistration": {
+      "title": "AgentRegistration",
+      "description": "Submitted Wanluomovies agent registration details for bibanda, video halls, and local distribution.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "URL-safe unique registration document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the registering user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Account email address of the registering user (may be empty if unavailable).",
+          "maxLength": 200
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Agent's full name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "Agent's Uganda mobile contact number.",
+          "minLength": 7,
+          "maxLength": 32
+        },
+        "location": {
+          "type": "string",
+          "description": "Agent's town or district.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Optional bibanda or shop name.",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "description": "Admin review status of the registration.",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userEmail",
+        "fullName",
+        "phone",
+        "location",
+        "businessName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -727,6 +803,10 @@
     "/storage_files/{fileId}": {
       "schema": { "$ref": "#/entities/StorageAsset" },
       "description": "Admin-only index of uploaded video and poster assets stored in Firebase Cloud Storage or local uploads."
+    },
+    "/agent_registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/AgentRegistration" },
+      "description": "Submitted agent registrations containing contact PII; created by signed-in members with status 'pending' and reviewed/managed by admins."
     }
   }
 }

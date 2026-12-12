@@ -4104,3 +4104,141 @@ export async function deleteStorageAsset(asset: StorageAssetRecord): Promise<voi
     }
   }
 }
+
+export type AgentRegistrationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AgentRegistrationRecord {
+  id: string;
+  userId: string;
+  userEmail: string;
+  fullName: string;
+  phone: string;
+  location: string;
+  businessName: string;
+  status: AgentRegistrationStatus;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface SubmitAgentRegistrationInput {
+  fullName: string;
+  phone: string;
+  location: string;
+  businessName?: string;
+}
+
+export async function submitAgentRegistration(
+  user: User,
+  input: SubmitAgentRegistrationInput
+): Promise<AgentRegistrationRecord> {
+  const fullName = input.fullName.trim().slice(0, 120);
+  const phone = input.phone.trim().slice(0, 32);
+  const location = input.location.trim().slice(0, 120);
+  const businessName = (input.businessName || '').trim().slice(0, 120);
+  const userEmail = (user.email || '').trim().slice(0, 200);
+
+  if (!fullName) {
+    throw new Error('Enter your full name to save your agent registration.');
+  }
+  if (phone.length < 7) {
+    throw new Error('Enter a valid Uganda mobile number (e.g. 0783018655).');
+  }
+  if (!location) {
+    throw new Error('Enter your town or district (e.g. Kampala, Gulu, Lira).');
+  }
+
+  const randomSuffix = Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, '') || 'reg';
+  const id = `agent-${Date.now().toString(36)}-${randomSuffix}`;
+  const path = `agent_registrations/${id}`;
+
+  const payload = {
+    id,
+    userId: user.uid,
+    userEmail,
+    fullName,
+    phone,
+    location,
+    businessName,
+    status: 'pending' as AgentRegistrationStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'agent_registrations', id), payload);
+    return {
+      id,
+      userId: user.uid,
+      userEmail,
+      fullName,
+      phone,
+      location,
+      businessName,
+      status: 'pending',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeToAgentRegistrations(
+  onData: (registrations: AgentRegistrationRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'agent_registrations';
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(
+        snapshot.docs.map((d) => {
+          const data = d.data() as Partial<AgentRegistrationRecord>;
+          return {
+            id: typeof data.id === 'string' && data.id ? data.id : d.id,
+            userId: typeof data.userId === 'string' ? data.userId : '',
+            userEmail: typeof data.userEmail === 'string' ? data.userEmail : '',
+            fullName: typeof data.fullName === 'string' ? data.fullName : '',
+            phone: typeof data.phone === 'string' ? data.phone : '',
+            location: typeof data.location === 'string' ? data.location : '',
+            businessName: typeof data.businessName === 'string' ? data.businessName : '',
+            status:
+              data.status === 'approved' || data.status === 'rejected'
+                ? data.status
+                : 'pending',
+            createdAt: data.createdAt ?? null,
+            updatedAt: data.updatedAt ?? null,
+          };
+        })
+      );
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function adminUpdateAgentRegistrationStatus(
+  registrationId: string,
+  status: AgentRegistrationStatus
+): Promise<void> {
+  const path = `agent_registrations/${registrationId}`;
+  try {
+    await updateDoc(doc(db, 'agent_registrations', registrationId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteAgentRegistration(registrationId: string): Promise<void> {
+  const path = `agent_registrations/${registrationId}`;
+  try {
+    await deleteDoc(doc(db, 'agent_registrations', registrationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

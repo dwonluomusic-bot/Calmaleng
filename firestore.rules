@@ -394,6 +394,27 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAgentRegistration(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userEmail', 'fullName', 'phone',
+          'location', 'businessName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'fullName', 'phone',
+          'location', 'businessName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 32
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && data.businessName is string && data.businessName.size() <= 120
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -675,6 +696,37 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
 
       allow delete: if isAdmin() && isValidId(fileId);
+    }
+
+    // --- Agent Registrations Collection (Owner Create/Read, Admin Review/Manage) ---
+    match /agent_registrations/{registrationId} {
+      allow get: if isValidId(registrationId) && (
+        (isSignedIn() && existing().userId == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+
+      allow create: if isNonAnonymousMember()
+        && isValidId(registrationId)
+        && isValidAgentRegistration(incoming())
+        && incoming().id == registrationId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().userId == request.auth.uid && incoming().status == 'pending') ||
+          isAdmin()
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(registrationId)
+        && isValidAgentRegistration(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(registrationId);
     }
   }
 }
