@@ -266,7 +266,7 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
   cinematic: {
     label: 'Cinematic',
     body: "'Plus Jakarta Sans', sans-serif",
-    display: "'Outfit', sans-serif",
+    display: "'Plus Jakarta Sans', sans-serif",
   },
   editorial: {
     label: 'Editorial',

@@ -709,7 +709,9 @@ function firestoreRestDocUrl(docPath: string): string {
 
 async function fetchPublicFirestoreDocRest(docPath: string): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(firestoreRestDocUrl(docPath));
+    const res = await fetch(firestoreRestDocUrl(docPath), {
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(6000) : undefined,
+    });
     if (res.status === 404) return {};
     if (!res.ok) return null;
     const json = (await res.json()) as { fields?: Record<string, unknown> };
@@ -719,46 +721,55 @@ async function fetchPublicFirestoreDocRest(docPath: string): Promise<Record<stri
   }
 }
 
+async function fetchCatalogRest(): Promise<CatalogItem[] | null> {
+  try {
+    const keyParam = firebaseConfig.apiKey
+      ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}`
+      : '';
+    const res = await fetch(`${firestoreRestBaseUrl()}:runQuery${keyParam}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(6000) : undefined,
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'catalog' }],
+          orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+          limit: 200,
+        },
+      }),
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{
+      document?: { name?: string; fields?: Record<string, unknown> };
+    }>;
+    if (!Array.isArray(rows)) return null;
+    return rows
+      .map((row) => row.document)
+      .filter((docEntry): docEntry is { name?: string; fields?: Record<string, unknown> } =>
+        Boolean(docEntry && docEntry.name)
+      )
+      .map((entry) => {
+        const nameParts = String(entry.name || '').split('/');
+        const docId = nameParts[nameParts.length - 1] || '';
+        return mapCatalogData(docId, decodeFirestoreRestFields(entry.fields));
+      });
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchCatalogOnce(): Promise<CatalogItem[] | null> {
+  const restItems = await fetchCatalogRest();
+  if (restItems !== null) {
+    return restItems;
+  }
   const path = 'catalog';
   try {
     const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(200));
     const snapshot = await getDocs(q);
     return snapshot.docs.map(mapCatalogDoc);
   } catch {
-    try {
-      const keyParam = firebaseConfig.apiKey
-        ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}`
-        : '';
-      const res = await fetch(`${firestoreRestBaseUrl()}:runQuery${keyParam}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          structuredQuery: {
-            from: [{ collectionId: 'catalog' }],
-            orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
-            limit: 200,
-          },
-        }),
-      });
-      if (!res.ok) return null;
-      const rows = (await res.json()) as Array<{
-        document?: { name?: string; fields?: Record<string, unknown> };
-      }>;
-      if (!Array.isArray(rows)) return null;
-      return rows
-        .map((row) => row.document)
-        .filter((docEntry): docEntry is { name?: string; fields?: Record<string, unknown> } =>
-          Boolean(docEntry && docEntry.name)
-        )
-        .map((entry) => {
-          const nameParts = String(entry.name || '').split('/');
-          const docId = nameParts[nameParts.length - 1] || '';
-          return mapCatalogData(docId, decodeFirestoreRestFields(entry.fields));
-        });
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
@@ -2407,6 +2418,16 @@ export async function fetchPricingPlansOnce(): Promise<{
   plans: PricingPlan[] | null;
   requiresMigration: boolean;
 }> {
+  const restDoc = await fetchPublicFirestoreDocRest('settings/pricing');
+  if (restDoc) {
+    if (Object.keys(restDoc).length === 0) {
+      return {
+        plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
+        requiresMigration: false,
+      };
+    }
+    return parsePricingPlansFromDoc(restDoc);
+  }
   try {
     const snap = await getDoc(doc(db, 'settings', 'pricing'));
     if (!snap.exists()) {
@@ -2417,16 +2438,6 @@ export async function fetchPricingPlansOnce(): Promise<{
     }
     return parsePricingPlansFromDoc(snap.data() as Record<string, unknown>);
   } catch {
-    const restDoc = await fetchPublicFirestoreDocRest('settings/pricing');
-    if (restDoc) {
-      if (Object.keys(restDoc).length === 0) {
-        return {
-          plans: DEFAULT_PRICING_PLANS.map((p) => ({ ...p })),
-          requiresMigration: false,
-        };
-      }
-      return parsePricingPlansFromDoc(restDoc);
-    }
     return {
       plans: null,
       requiresMigration: false,
@@ -2648,14 +2659,16 @@ export function subscribeToPaymentSettings(
 }
 
 export async function fetchSiteAppearanceOnce(): Promise<SiteAppearanceSettings> {
+  const restDoc = await fetchPublicFirestoreDocRest('settings/appearance');
+  if (restDoc) {
+    return Object.keys(restDoc).length > 0
+      ? sanitizeSiteAppearance(restDoc)
+      : DEFAULT_SITE_APPEARANCE;
+  }
   try {
     const snap = await getDoc(doc(db, 'settings', 'appearance'));
     return snap.exists() ? sanitizeSiteAppearance(snap.data()) : DEFAULT_SITE_APPEARANCE;
   } catch {
-    const restDoc = await fetchPublicFirestoreDocRest('settings/appearance');
-    if (restDoc && Object.keys(restDoc).length > 0) {
-      return sanitizeSiteAppearance(restDoc);
-    }
     return DEFAULT_SITE_APPEARANCE;
   }
 }

@@ -58,7 +58,6 @@ import {
   UserProfile,
 } from './services/firestoreService';
 import { Header } from './components/Header';
-import { HomeFooter, type FooterBrowseTarget } from './components/HomeFooter';
 import { PosterGrid } from './components/PosterGrid';
 import { AgentPage } from './components/AgentPage';
 import { BottomNav, NavTab } from './components/BottomNav';
@@ -1635,23 +1634,6 @@ export default function App() {
     setShowDownloadedOnly(false);
   };
 
-  const handleFooterBrowse = (target: FooterBrowseTarget) => {
-    const matchedNav = siteAppearance.navigationItems.find((item) => item.actionType === target);
-    if (matchedNav) {
-      handleSelectNavigationItem(matchedNav);
-    } else {
-      if (selectedItem && watchMode === 'full') {
-        setWatchMode('mini');
-      }
-      setShowWatchlistOnly(false);
-      setShowDownloadedOnly(false);
-      setSelectedGenre('All');
-      setActiveTab(target);
-      setActiveNavItemId(target);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const libraryDownloadedCount = useMemo(() => {
     const downloadSet = new Set(downloads);
     return catalogItems.filter(
@@ -2025,46 +2007,27 @@ export default function App() {
           onCatalogChanged={refreshServerAgentMovies}
         />
       ) : (
-        (() => {
-          const showHomeFooter =
-            siteAppearance.footer.enabled &&
-            activeTab === 'home' &&
-            !showWatchlistOnly &&
-            !activeLabel &&
-            filteredItems.length > 0;
-          return (
-            <>
-              <PosterGrid
-                items={filteredItems}
-                resolvedDurations={resolvedDurations}
-                onSelectItem={handleOpenWatchItem}
-                onResetFilters={handleResetFilters}
-                homeSections={siteAppearance.homeSections}
-                footerContacts={siteAppearance.footer.contacts}
-                isHomeTab={activeTab === 'home' && !showWatchlistOnly}
-                isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
-                showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
-                downloads={downloads}
-                downloadedCount={libraryDownloadedCount}
-                showDownloadedOnly={showDownloadedOnly}
-                onToggleDownloadedOnly={setShowDownloadedOnly}
-                onRemoveDownload={handleRemoveDownload}
-                hasFooter={showHomeFooter}
-                activeLabel={activeLabel}
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                searchPlaceholder={siteAppearance.branding.searchPlaceholder}
-              />
-              {showHomeFooter && (
-                <HomeFooter
-                  footerSettings={siteAppearance.footer}
-                  siteName={siteAppearance.branding.siteName}
-                  onBrowseTab={handleFooterBrowse}
-                />
-              )}
-            </>
-          );
-        })()
+        <PosterGrid
+          items={filteredItems}
+          resolvedDurations={resolvedDurations}
+          onSelectItem={handleOpenWatchItem}
+          onResetFilters={handleResetFilters}
+          homeSections={siteAppearance.homeSections}
+          footerContacts={siteAppearance.footer.contacts}
+          isHomeTab={activeTab === 'home' && !showWatchlistOnly}
+          isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
+          showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
+          downloads={downloads}
+          downloadedCount={libraryDownloadedCount}
+          showDownloadedOnly={showDownloadedOnly}
+          onToggleDownloadedOnly={setShowDownloadedOnly}
+          onRemoveDownload={handleRemoveDownload}
+          hasFooter={false}
+          activeLabel={activeLabel}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder={siteAppearance.branding.searchPlaceholder}
+        />
       )}
 
       <BottomNav

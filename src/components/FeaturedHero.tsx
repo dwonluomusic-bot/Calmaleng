@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Phone } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
 import { isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -8,6 +8,7 @@ interface FeaturedHeroProps {
   items: CatalogItem[];
   resolvedDurations?: Record<string, string>;
   autoRotateMs?: number;
+  callPhone?: string;
   onSelectItem: (item: CatalogItem) => void;
 }
 
@@ -15,6 +16,7 @@ export function FeaturedHero({
   items,
   resolvedDurations: _resolvedDurations,
   autoRotateMs = 6000,
+  callPhone,
   onSelectItem,
 }: FeaturedHeroProps) {
   const [activeIndex, setActiveIndex] = useState(0);
@@ -66,6 +68,8 @@ export function FeaturedHero({
 
   const item = items[normalizedIndex];
   const previousItem = normalizedPrevious !== null ? items[normalizedPrevious] : null;
+  const trimmedCallPhone = (callPhone || '').trim();
+  const telHref = trimmedCallPhone.replace(/[^+\d]/g, '');
 
   const goTo = (direction: number) => {
     transitionTo(normalizedIndex + direction);
@@ -139,39 +143,57 @@ export function FeaturedHero({
         className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
       />
 
-      {/* Bar indicators */}
-      {itemCount > 1 && (
+      {/* Bar indicators & Call Us pill */}
+      {(itemCount > 1 || Boolean(telHref)) && (
         <div className="pointer-events-none relative z-20 flex flex-1 items-end">
-          <div className="mx-auto w-full max-w-7xl px-12 pb-3.5 min-[480px]:px-14 md:px-16 md:pb-5 lg:px-20">
-            <div
-              className="pointer-events-auto inline-flex items-center gap-[7px]"
-              aria-label={`Featured title ${normalizedIndex + 1} of ${itemCount}`}
-            >
-              {visibleDots.map((dot, offset) => {
-                const index = dotWindowStart + offset;
-                const isActive = index === normalizedIndex;
-                return (
-                  <button
-                    key={dot.id}
-                    type="button"
-                    aria-label={
-                      isVideoCatalogType(dot.type)
-                        ? `Show featured title ${index + 1}`
-                        : `Show ${dot.title}`
-                    }
-                    onClick={() => transitionTo(index)}
-                    className={`relative h-1 rounded-[2px] transition-all duration-300 cursor-pointer after:absolute after:-inset-x-1 after:-inset-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                      isActive ? 'w-6 bg-brand' : 'w-[5px] bg-white/30 hover:bg-white/65'
-                    }`}
-                  />
-                );
-              })}
-              {itemCount > maxDots && (
-                <span className="ml-1 text-[11px] font-medium text-white/75 tabular-nums">
-                  {normalizedIndex + 1}/{itemCount}
+          <div className="mx-auto flex w-full max-w-7xl flex-col items-center gap-2 px-12 pb-2.5 min-[480px]:px-14 md:px-16 md:pb-3.5 lg:px-20">
+            {itemCount > 1 && (
+              <div
+                className="pointer-events-auto inline-flex items-center gap-[7px]"
+                aria-label={`Featured title ${normalizedIndex + 1} of ${itemCount}`}
+              >
+                {visibleDots.map((dot, offset) => {
+                  const index = dotWindowStart + offset;
+                  const isActive = index === normalizedIndex;
+                  return (
+                    <button
+                      key={dot.id}
+                      type="button"
+                      aria-label={
+                        isVideoCatalogType(dot.type)
+                          ? `Show featured title ${index + 1}`
+                          : `Show ${dot.title}`
+                      }
+                      onClick={() => transitionTo(index)}
+                      className={`relative h-1 rounded-[2px] transition-all duration-300 cursor-pointer after:absolute after:-inset-x-1 after:-inset-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                        isActive ? 'w-6 bg-brand' : 'w-[5px] bg-white/30 hover:bg-white/65'
+                      }`}
+                    />
+                  );
+                })}
+                {itemCount > maxDots && (
+                  <span className="ml-1 text-[11px] font-medium text-white/75 tabular-nums">
+                    {normalizedIndex + 1}/{itemCount}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {telHref && (
+              <a
+                href={`tel:${telHref}`}
+                aria-label={`Call Us on ${trimmedCallPhone}`}
+                title={`Call Us · ${trimmedCallPhone}`}
+                className="pointer-events-auto h-10 sm:h-11 px-5 sm:px-6 rounded-full bg-black/75 hover:bg-black/90 border border-white/30 hover:border-brand backdrop-blur-md text-white text-sm sm:text-base font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-2 shadow-md transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <Phone className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 text-brand" aria-hidden="true" />
+                <span>Call Us</span>
+                <span aria-hidden="true" className="text-white/45">
+                  ·
                 </span>
-              )}
-            </div>
+                <span className="tabular-nums">{trimmedCallPhone}</span>
+              </a>
+            )}
           </div>
         </div>
       )}

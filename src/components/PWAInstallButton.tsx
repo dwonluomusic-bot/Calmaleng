@@ -6,7 +6,7 @@ const GET_APP_VISIBLE_MS = 6000;
 const GET_APP_HIDDEN_MS = 10000;
 
 interface PWAInstallButtonProps {
-  variant?: 'header' | 'banner' | 'card';
+  variant?: 'header' | 'banner' | 'card' | 'pill';
   onDismiss?: () => void;
   autoCycle?: boolean;
   className?: string;
@@ -73,6 +73,19 @@ export function PWAInstallButton({
           <span className="text-[8px] font-bold uppercase leading-none tracking-tight text-zinc-200">
             App
           </span>
+        </button>
+      )}
+
+      {isTriggerVisible && variant === 'pill' && (
+        <button
+          type="button"
+          onClick={() => void handleInstallAction()}
+          aria-label="Get App"
+          title="Get App for Android, Tablet & iPhone"
+          className={`h-9 min-w-[130px] shrink-0 rounded-full border border-slate-200 bg-white hover:border-brand/50 text-slate-700 hover:text-slate-900 px-3.5 text-xs font-semibold transition-colors items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
+        >
+          <Download className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+          <span>Get App</span>
         </button>
       )}
 
