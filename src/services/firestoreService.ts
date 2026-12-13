@@ -4226,10 +4226,33 @@ export interface SubmitAgentRegistrationInput {
   businessName?: string;
 }
 
+function mapServerAgentRegistration(raw: Record<string, unknown>): AgentRegistrationRecord {
+  const createdMs = typeof raw.createdAtMs === 'number' && Number.isFinite(raw.createdAtMs) ? raw.createdAtMs : 0;
+  const updatedMs = typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : 0;
+  const status =
+    raw.status === 'approved' || raw.status === 'rejected' ? raw.status : 'pending';
+  return {
+    id: typeof raw.id === 'string' ? raw.id : '',
+    userId: typeof raw.userId === 'string' ? raw.userId : '',
+    userEmail: typeof raw.userEmail === 'string' ? raw.userEmail : '',
+    fullName: typeof raw.fullName === 'string' ? raw.fullName : '',
+    phone: typeof raw.phone === 'string' ? raw.phone : '',
+    location: typeof raw.location === 'string' ? raw.location : '',
+    businessName: typeof raw.businessName === 'string' ? raw.businessName : '',
+    status,
+    createdAt: createdMs > 0 ? Timestamp.fromMillis(createdMs) : null,
+    updatedAt: updatedMs > 0 ? Timestamp.fromMillis(updatedMs) : null,
+  };
+}
+
 export async function submitAgentRegistration(
   user: User,
   input: SubmitAgentRegistrationInput
 ): Promise<AgentRegistrationRecord> {
+  if (!user || user.isAnonymous) {
+    throw new Error('Please sign in with Google or email to save your agent registration.');
+  }
+
   const fullName = input.fullName.trim().slice(0, 120);
   const phone = input.phone.trim().slice(0, 32);
   const location = input.location.trim().slice(0, 120);
@@ -4263,8 +4286,56 @@ export async function submitAgentRegistration(
     updatedAt: serverTimestamp(),
   };
 
-  try {
-    await setDoc(doc(db, 'agent_registrations', id), payload);
+  let firestoreError: unknown = null;
+  let serverError: unknown = null;
+  let firestoreSaved = false;
+  let serverSavedRecord: AgentRegistrationRecord | null = null;
+
+  const firestorePromise = setDoc(doc(db, 'agent_registrations', id), payload)
+    .then(() => {
+      firestoreSaved = true;
+    })
+    .catch((err) => {
+      firestoreError = err;
+    });
+
+  const serverPromise = (async () => {
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/agent-registrations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          id,
+          fullName,
+          phone,
+          location,
+          businessName,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        registration?: Record<string, unknown>;
+      };
+      if (!res.ok || !data.registration) {
+        throw new Error(data.error || `Server save failed (${res.status}).`);
+      }
+      serverSavedRecord = mapServerAgentRegistration(data.registration);
+    } catch (err) {
+      serverError = err;
+    }
+  })();
+
+  await Promise.all([firestorePromise, serverPromise]);
+
+  if (serverSavedRecord) {
+    return serverSavedRecord;
+  }
+
+  if (firestoreSaved) {
     return {
       id,
       userId: user.uid,
@@ -4275,8 +4346,32 @@ export async function submitAgentRegistration(
       businessName,
       status: 'pending',
     };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  if (serverError instanceof Error && serverError.message) {
+    throw serverError;
+  }
+
+  handleFirestoreError(firestoreError, OperationType.CREATE, path);
+}
+
+export async function fetchServerAgentRegistrations(user: User): Promise<AgentRegistrationRecord[]> {
+  if (!user || user.isAnonymous) return [];
+  try {
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/agent-registrations', {
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as {
+      registrations?: Array<Record<string, unknown>>;
+    };
+    if (!Array.isArray(data.registrations)) return [];
+    return data.registrations.map(mapServerAgentRegistration).filter((r) => Boolean(r.id));
+  } catch {
+    return [];
   }
 }
 
@@ -4322,22 +4417,102 @@ export async function adminUpdateAgentRegistrationStatus(
   status: AgentRegistrationStatus
 ): Promise<void> {
   const path = `agent_registrations/${registrationId}`;
-  try {
-    await updateDoc(doc(db, 'agent_registrations', registrationId), {
-      status,
-      updatedAt: serverTimestamp(),
+  let firestoreOk = false;
+  let firestoreError: unknown = null;
+  let serverOk = false;
+  let serverError: unknown = null;
+
+  const fsTask = updateDoc(doc(db, 'agent_registrations', registrationId), {
+    status,
+    updatedAt: serverTimestamp(),
+  })
+    .then(() => {
+      firestoreOk = true;
+    })
+    .catch((err) => {
+      firestoreError = err;
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+
+  const serverTask = (async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/agent-registrations/${encodeURIComponent(registrationId)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        serverOk = true;
+      } else if (res.status !== 404) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        serverError = new Error(data.error || `Unable to update status (${res.status}).`);
+      }
+    } catch (err) {
+      serverError = err;
+    }
+  })();
+
+  await Promise.all([fsTask, serverTask]);
+
+  if (firestoreOk || serverOk) {
+    return;
   }
+  if (serverError instanceof Error) {
+    throw serverError;
+  }
+  handleFirestoreError(firestoreError, OperationType.UPDATE, path);
 }
 
 export async function adminDeleteAgentRegistration(registrationId: string): Promise<void> {
   const path = `agent_registrations/${registrationId}`;
-  try {
-    await deleteDoc(doc(db, 'agent_registrations', registrationId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+  let firestoreOk = false;
+  let firestoreError: unknown = null;
+  let serverOk = false;
+  let serverError: unknown = null;
+
+  const fsTask = deleteDoc(doc(db, 'agent_registrations', registrationId))
+    .then(() => {
+      firestoreOk = true;
+    })
+    .catch((err) => {
+      firestoreError = err;
+    });
+
+  const serverTask = (async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/agent-registrations/${encodeURIComponent(registrationId)}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      if (res.ok) {
+        serverOk = true;
+      } else {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        serverError = new Error(data.error || `Unable to delete registration (${res.status}).`);
+      }
+    } catch (err) {
+      serverError = err;
+    }
+  })();
+
+  await Promise.all([fsTask, serverTask]);
+
+  if (firestoreOk || serverOk) {
+    return;
   }
+  if (serverError instanceof Error) {
+    throw serverError;
+  }
+  handleFirestoreError(firestoreError, OperationType.DELETE, path);
 }
 

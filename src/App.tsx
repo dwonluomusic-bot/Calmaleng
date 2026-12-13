@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect, type CSSProperties } from 'react';
+import { useCallback, useMemo, useRef, useState, useEffect, type CSSProperties } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   CATALOG_ITEMS,
@@ -27,6 +27,7 @@ import {
   ensureUserProfile,
   fetchCatalogOnce,
   fetchPricingPlansOnce,
+  fetchServerAgentRegistrations,
   fetchSiteAppearanceOnce,
   getDefaultDurationMinutesForPlan,
   inferPlanAccessType,
@@ -227,7 +228,8 @@ export default function App() {
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allSubscriptions, setAllSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
-  const [agentRegistrations, setAgentRegistrations] = useState<AgentRegistrationRecord[]>([]);
+  const [firestoreAgentRegs, setFirestoreAgentRegs] = useState<AgentRegistrationRecord[]>([]);
+  const [serverAgentRegs, setServerAgentRegs] = useState<AgentRegistrationRecord[]>([]);
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
@@ -690,6 +692,8 @@ export default function App() {
         setAllUsers([]);
         setAllSubscriptions([]);
         setStorageAssets([]);
+        setFirestoreAgentRegs([]);
+        setServerAgentRegs([]);
         setAdminSyncError(null);
         return;
       }
@@ -792,6 +796,8 @@ export default function App() {
         setAllUsers([]);
         setAllSubscriptions([]);
         setStorageAssets([]);
+        setFirestoreAgentRegs([]);
+        setServerAgentRegs([]);
       }
     });
     return () => {
@@ -834,12 +840,26 @@ export default function App() {
       },
       handleAdminListenerError
     );
+    void fetchServerAgentRegistrations(currentUser).then((regs) => {
+      setServerAgentRegs(regs);
+    });
+
     const unsubAgentRegs = subscribeToAgentRegistrations(
       (nextRegs) => {
         setAdminSyncError(null);
-        setAgentRegistrations(nextRegs);
+        setFirestoreAgentRegs(nextRegs);
       },
-      handleAdminListenerError
+      (err) => {
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          msg.includes('Missing or insufficient permissions') ||
+          msg.includes('permission-denied')
+        ) {
+          console.warn('Firestore agent_registrations listener fallback to server records.');
+          return;
+        }
+        handleAdminListenerError(err);
+      }
     );
     return () => {
       unsubUsers();
@@ -848,6 +868,42 @@ export default function App() {
       unsubAgentRegs();
     };
   }, [authReady, currentUser, isAdmin, isAdminOpen]);
+
+  const refreshServerAgentRegistrations = useCallback(async () => {
+    if (!currentUser || !isAdmin) return;
+    const regs = await fetchServerAgentRegistrations(currentUser);
+    setServerAgentRegs(regs);
+  }, [currentUser, isAdmin]);
+
+  const agentRegistrations = useMemo(() => {
+    const map = new Map<string, AgentRegistrationRecord>();
+    for (const reg of serverAgentRegs) {
+      map.set(reg.id, reg);
+    }
+    for (const reg of firestoreAgentRegs) {
+      const existing = map.get(reg.id);
+      if (!existing) {
+        map.set(reg.id, reg);
+      } else {
+        const fsUpdated =
+          reg.updatedAt && typeof reg.updatedAt.toMillis === 'function'
+            ? reg.updatedAt.toMillis()
+            : 0;
+        const srvUpdated =
+          existing.updatedAt && typeof existing.updatedAt.toMillis === 'function'
+            ? existing.updatedAt.toMillis()
+            : 0;
+        if (fsUpdated >= srvUpdated) {
+          map.set(reg.id, reg);
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const aMs = a.createdAt && typeof a.createdAt.toMillis === 'function' ? a.createdAt.toMillis() : 0;
+      const bMs = b.createdAt && typeof b.createdAt.toMillis === 'function' ? b.createdAt.toMillis() : 0;
+      return bMs - aMs;
+    });
+  }, [firestoreAgentRegs, serverAgentRegs]);
 
   const legacyCleanupRanRef = useRef(false);
   const pricingMigrationRanRef = useRef(false);
@@ -2161,6 +2217,7 @@ export default function App() {
           subscriptions={allSubscriptions}
           storageAssets={storageAssets}
           agentRegistrations={agentRegistrations}
+          onRefreshAgentRegistrations={refreshServerAgentRegistrations}
           prices={pricing}
           pricingPlans={pricingPlans}
           siteAppearance={siteAppearance}

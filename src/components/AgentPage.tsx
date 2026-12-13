@@ -69,7 +69,7 @@ function readRegistrationDraft(): AgentRegistrationDraft {
 function getFriendlySaveError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err || '');
   if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
-    return 'Unable to save registration right now. Please sign in and try again, or verify Firestore rules are deployed.';
+    return 'Unable to save registration right now. Please sign in with Google or email and try again.';
   }
   try {
     const parsed = JSON.parse(raw) as { error?: string };
@@ -149,7 +149,9 @@ export function AgentPage({
   }, []);
 
   useEffect(() => {
-    if (!currentUser || !pendingSaveAfterAuthRef.current || isSaving) return;
+    if (!currentUser || currentUser.isAnonymous || !pendingSaveAfterAuthRef.current || isSaving) {
+      return;
+    }
     pendingSaveAfterAuthRef.current = false;
     const latestDraft = draftRef.current;
     const validationErr = validateDraft(latestDraft);
@@ -169,9 +171,9 @@ export function AgentPage({
       setFormSuccess('');
       return;
     }
-    if (!currentUser) {
+    if (!currentUser || currentUser.isAnonymous) {
       pendingSaveAfterAuthRef.current = true;
-      setFormError('Sign in to save your registration so our admin team can view it.');
+      setFormError('Sign in with Google or email to save your registration so our admin team can view it.');
       setFormSuccess('');
       onOpenAuth();
       return;

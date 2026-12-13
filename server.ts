@@ -7130,6 +7130,263 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  interface ServerAgentRegistrationRecord {
+    id: string;
+    userId: string;
+    userEmail: string;
+    fullName: string;
+    phone: string;
+    location: string;
+    businessName: string;
+    status: 'pending' | 'approved' | 'rejected';
+    createdAtMs: number;
+    updatedAtMs: number;
+  }
+
+  const AGENT_REG_DATA_DIR = process.env.VERCEL
+    ? path.join('/tmp', 'calmaleng-data')
+    : path.resolve(process.cwd(), '.data');
+  const AGENT_REG_FILE = path.join(AGENT_REG_DATA_DIR, 'agent-registrations.json');
+  let agentRegWriteChain: Promise<unknown> = Promise.resolve();
+
+  function enqueueAgentRegOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = agentRegWriteChain.then(fn, fn);
+    agentRegWriteChain = next.catch(() => undefined);
+    return next;
+  }
+
+  async function readServerAgentRegistrations(): Promise<ServerAgentRegistrationRecord[]> {
+    try {
+      const raw = await fs.promises.readFile(AGENT_REG_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((item): item is ServerAgentRegistrationRecord => {
+        if (!item || typeof item !== 'object') return false;
+        const rec = item as Partial<ServerAgentRegistrationRecord>;
+        return (
+          typeof rec.id === 'string' &&
+          /^[a-zA-Z0-9_-]{1,128}$/.test(rec.id) &&
+          typeof rec.userId === 'string' &&
+          rec.userId.length > 0 &&
+          typeof rec.fullName === 'string' &&
+          typeof rec.phone === 'string' &&
+          typeof rec.location === 'string'
+        );
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function writeServerAgentRegistrations(records: ServerAgentRegistrationRecord[]): Promise<void> {
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${AGENT_REG_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(records, null, 2), 'utf8');
+    await fs.promises.rename(tempPath, AGENT_REG_FILE);
+  }
+
+  app.get('/api/agent-registrations', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (authResult.user.signInProvider === 'anonymous') {
+        res.status(403).json({ error: 'Please sign in with Google or email to view registrations.' });
+        return;
+      }
+
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      const allRecords = await readServerAgentRegistrations();
+      const visible = isAdminCaller
+        ? allRecords
+        : allRecords.filter((rec) => rec.userId === authResult.user.uid);
+      const sorted = [...visible].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      res.json({ registrations: sorted.slice(0, 200) });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load agent registrations.',
+      });
+    }
+  });
+
+  app.post('/api/agent-registrations', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Please sign in with Google or email to save your registration.' });
+        return;
+      }
+      if (authResult.user.signInProvider === 'anonymous') {
+        res.status(403).json({ error: 'Please sign in with Google or email (not guest mode) to save your registration.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 120) : '';
+      const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : '';
+      const location = typeof body.location === 'string' ? body.location.trim().slice(0, 120) : '';
+      const businessName =
+        typeof body.businessName === 'string' ? body.businessName.trim().slice(0, 120) : '';
+      const requestedId = typeof body.id === 'string' ? body.id.trim() : '';
+
+      if (!fullName) {
+        res.status(400).json({ error: 'Enter your full name to save your agent registration.' });
+        return;
+      }
+      if (phone.length < 7) {
+        res.status(400).json({ error: 'Enter a valid Uganda mobile number (e.g. 0783018655).' });
+        return;
+      }
+      if (!location) {
+        res.status(400).json({ error: 'Enter your town or district (e.g. Kampala, Gulu, Lira).' });
+        return;
+      }
+
+      const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(requestedId)
+        ? requestedId
+        : `agent-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+
+      const result = await enqueueAgentRegOp(async () => {
+        const records = await readServerAgentRegistrations();
+        const existingIndex = records.findIndex((item) => item.id === safeId);
+        const now = Date.now();
+        if (existingIndex >= 0) {
+          const existing = records[existingIndex];
+          if (existing.userId !== authResult.user.uid) {
+            return { conflict: true as const };
+          }
+          const updated: ServerAgentRegistrationRecord = {
+            ...existing,
+            userEmail: authResult.user.email.slice(0, 200),
+            fullName,
+            phone,
+            location,
+            businessName,
+            updatedAtMs: now,
+          };
+          records[existingIndex] = updated;
+          await writeServerAgentRegistrations(records);
+          return { conflict: false as const, record: updated };
+        }
+
+        const created: ServerAgentRegistrationRecord = {
+          id: safeId,
+          userId: authResult.user.uid,
+          userEmail: authResult.user.email.slice(0, 200),
+          fullName,
+          phone,
+          location,
+          businessName,
+          status: 'pending',
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+        records.unshift(created);
+        await writeServerAgentRegistrations(records);
+        return { conflict: false as const, record: created };
+      });
+
+      if (result.conflict) {
+        res.status(409).json({ error: 'Registration ID belongs to another user.' });
+        return;
+      }
+
+      res.status(201).json({ registration: result.record });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save registration right now.',
+      });
+    }
+  });
+
+  app.patch('/api/agent-registrations/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const rawId = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+        res.status(400).json({ error: 'Invalid registration ID.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const status = body.status;
+      if (status !== 'pending' && status !== 'approved' && status !== 'rejected') {
+        res.status(400).json({ error: 'Status must be pending, approved, or rejected.' });
+        return;
+      }
+
+      const updated = await enqueueAgentRegOp(async () => {
+        const records = await readServerAgentRegistrations();
+        const idx = records.findIndex((item) => item.id === rawId);
+        if (idx < 0) return null;
+        records[idx] = {
+          ...records[idx],
+          status,
+          updatedAtMs: Date.now(),
+        };
+        await writeServerAgentRegistrations(records);
+        return records[idx];
+      });
+
+      if (!updated) {
+        res.status(404).json({ error: 'Registration not found on server.' });
+        return;
+      }
+      res.json({ registration: updated });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to update registration status.',
+      });
+    }
+  });
+
+  app.delete('/api/agent-registrations/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const rawId = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+        res.status(400).json({ error: 'Invalid registration ID.' });
+        return;
+      }
+
+      await enqueueAgentRegOp(async () => {
+        const records = await readServerAgentRegistrations();
+        const next = records.filter((item) => item.id !== rawId);
+        if (next.length !== records.length) {
+          await writeServerAgentRegistrations(next);
+        }
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to delete registration.',
+      });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

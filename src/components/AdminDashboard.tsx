@@ -135,6 +135,7 @@ interface AdminDashboardProps {
   subscriptions: SubscriptionRecord[];
   storageAssets: StorageAssetRecord[];
   agentRegistrations?: AgentRegistrationRecord[];
+  onRefreshAgentRegistrations?: () => Promise<void> | void;
   prices: Record<UgandaPlanId, number>;
   pricingPlans: PricingPlan[];
   siteAppearance: SiteAppearanceSettings;
@@ -256,6 +257,7 @@ export function AdminDashboard({
   subscriptions,
   storageAssets,
   agentRegistrations = [],
+  onRefreshAgentRegistrations,
   prices,
   pricingPlans,
   siteAppearance,
@@ -2644,9 +2646,10 @@ export function AdminDashboard({
                                 value={reg.status}
                                 onChange={(e) => {
                                   const nextStatus = e.target.value as AgentRegistrationStatus;
-                                  void runAction(`Updating ${reg.fullName}'s status...`, () =>
-                                    adminUpdateAgentRegistrationStatus(reg.id, nextStatus)
-                                  );
+                                  void runAction(`Updating ${reg.fullName}'s status...`, async () => {
+                                    await adminUpdateAgentRegistrationStatus(reg.id, nextStatus);
+                                    await onRefreshAgentRegistrations?.();
+                                  });
                                 }}
                                 className={`h-8 px-2.5 rounded-lg bg-[#0f1622] border text-xs font-medium focus:outline-none focus:border-[#fb954d] ${
                                   reg.status === 'approved'
@@ -2668,9 +2671,10 @@ export function AdminDashboard({
                                     type="button"
                                     onClick={() => {
                                       setConfirmDeleteAgentId(null);
-                                      void runAction('Deleting agent registration...', () =>
-                                        adminDeleteAgentRegistration(reg.id)
-                                      );
+                                      void runAction('Deleting agent registration...', async () => {
+                                        await adminDeleteAgentRegistration(reg.id);
+                                        await onRefreshAgentRegistrations?.();
+                                      });
                                     }}
                                     className="h-8 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#b91c1c] text-white text-[11px] font-semibold transition-colors"
                                   >
