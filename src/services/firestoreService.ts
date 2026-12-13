@@ -283,6 +283,7 @@ export function sanitizeMediaUrl(raw?: string | null): string {
     trimmed.startsWith('/uploads/') ||
     trimmed.startsWith('/audio/') ||
     trimmed.startsWith('/images/') ||
+    trimmed.startsWith('/assets/') ||
     trimmed.startsWith('/src/assets/') ||
     trimmed.startsWith('/api/media/r2/') ||
     trimmed.startsWith('/api/media/poster-proxy')
@@ -1578,6 +1579,28 @@ export async function adminSetUserRole(
   }
 }
 
+export async function adminUpdateUserDisplayName(
+  targetUser: UserProfile,
+  displayName: string
+) {
+  const cleanName = displayName.trim().slice(0, 100);
+  if (!cleanName) {
+    throw new Error('Display name cannot be empty.');
+  }
+  const path = `users/${targetUser.uid}`;
+  try {
+    const userPatch: Record<string, unknown> = {
+      displayName: cleanName,
+      updatedAt: serverTimestamp(),
+    };
+    if (!Array.isArray(targetUser.watchlist)) userPatch.watchlist = [];
+    if (!Array.isArray(targetUser.downloads)) userPatch.downloads = [];
+    await updateDoc(doc(db, 'users', targetUser.uid), userPatch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function adminClearUserUnlockedMovies(targetUser: UserProfile) {
   const path = `users/${targetUser.uid}`;
   try {
@@ -2561,6 +2584,12 @@ export async function adminUpdateSiteAppearance(
     navigationItems: serializedItems,
     navigationStyle: safeSettings.navigationStyle,
     fontStyle: safeSettings.fontStyle,
+    branding: safeSettings.branding,
+    theme: safeSettings.theme,
+    welcomeAd: safeSettings.welcomeAd,
+    homeSections: safeSettings.homeSections,
+    footer: safeSettings.footer,
+    agentPage: safeSettings.agentPage,
     updatedBy: adminUid,
     updatedAt: serverTimestamp(),
   };

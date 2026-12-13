@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Search, Shield, User, X } from 'lucide-react';
-import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
+import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
+  branding?: SiteBrandingSettings;
   onLogoClick: () => void;
   onSubscribeClick: () => void;
   onLoginClick: () => void;
@@ -16,6 +17,7 @@ interface HeaderProps {
 }
 
 export function Header({
+  branding = DEFAULT_SITE_BRANDING,
   onLogoClick,
   onSubscribeClick,
   onLoginClick,
@@ -36,6 +38,9 @@ export function Header({
   }, [isSearchOpen]);
 
   const hasQuery = Boolean(searchQuery.trim());
+  const siteName = branding.siteName || DEFAULT_SITE_BRANDING.siteName;
+  const logoSrc = branding.logoUrl || DEFAULT_SITE_BRANDING.logoUrl;
+  const logoFallback = branding.logoFallbackUrl || DEFAULT_SITE_BRANDING.logoFallbackUrl;
 
   const handleCloseSearch = () => {
     onSearchChange?.('');
@@ -43,7 +48,10 @@ export function Header({
   };
 
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-white/10 bg-[#09090b]/95 text-white pt-[env(safe-area-inset-top)] backdrop-blur-md">
+    <header
+      className="sticky top-0 z-30 w-full border-b border-white/10 text-white pt-[env(safe-area-inset-top)] backdrop-blur-md"
+      style={{ backgroundColor: 'color-mix(in srgb, var(--header-bg, #09090b) 95%, transparent)' }}
+    >
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2.5 px-3 py-1.5 sm:gap-4 sm:px-6 sm:py-2.5">
         <button
           type="button"
@@ -51,16 +59,16 @@ export function Header({
             setIsSearchOpen(false);
             onLogoClick();
           }}
-          className="group flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
-          aria-label="Wanluomovies home"
+          className="group flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          aria-label={`${siteName} home`}
         >
           <img
-            src={BRAND_LOGO_SOURCE}
+            src={logoSrc}
             onError={(event) => {
               event.currentTarget.onerror = null;
-              event.currentTarget.src = BRAND_LOGO_FALLBACK;
+              event.currentTarget.src = logoFallback;
             }}
-            alt="Wanluomovies logo"
+            alt={`${siteName} logo`}
             decoding="async"
             className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 object-contain bg-transparent animate-header-logo-wobble"
           />
@@ -94,9 +102,9 @@ export function Header({
                         }
                       }
                     }}
-                    placeholder="Search movies, series..."
+                    placeholder={branding.searchPlaceholder || DEFAULT_SITE_BRANDING.searchPlaceholder}
                     aria-label="Search movies and series"
-                    className="h-11 w-full rounded-full border border-[#ea580c]/60 bg-[#16161b] pl-10 pr-10 text-sm text-white placeholder-zinc-400 transition-colors focus:border-[#ea580c] focus:outline-none focus:ring-1 focus:ring-[#ea580c]/50"
+                    className="h-11 w-full rounded-full border border-brand/60 bg-[#16161b] pl-10 pr-10 text-sm text-white placeholder-zinc-400 transition-colors focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand/50"
                   />
                   {hasQuery ? (
                     <button
@@ -123,7 +131,7 @@ export function Header({
                   type="button"
                   onClick={handleCloseSearch}
                   aria-label="Close search"
-                  className="sm:hidden w-11 h-11 rounded-full flex items-center justify-center shrink-0 bg-[#16161b] hover:bg-[#222229] border border-white/15 text-white transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
+                  className="sm:hidden w-11 h-11 rounded-full flex items-center justify-center shrink-0 bg-[#16161b] hover:bg-[#222229] border border-white/15 text-white transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -134,9 +142,9 @@ export function Header({
                 onClick={() => setIsSearchOpen(true)}
                 aria-label="Search titles"
                 title="Search"
-                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
+                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   hasQuery
-                    ? 'bg-[#ea580c]/20 border border-[#ea580c] text-[#f97316]'
+                    ? 'bg-brand/20 border border-brand text-brand'
                     : 'bg-[#16161b] hover:bg-[#222229] border border-white/15 text-white'
                 }`}
               >
@@ -155,27 +163,31 @@ export function Header({
               onClick={onAdminClick}
               aria-label="Open Admin Dashboard"
               title="Admin Dashboard"
-              className={`h-11 px-3.5 sm:px-4 rounded-full bg-[#16161b] hover:bg-[#222229] border border-[#ea580c]/60 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
+              className={`h-11 px-3.5 sm:px-4 rounded-full bg-[#16161b] hover:bg-[#222229] border border-brand/60 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                 isSearchOpen ? 'hidden sm:inline-flex' : 'inline-flex'
               }`}
             >
-              <Shield className="w-4 h-4 text-[#f97316]" aria-hidden="true" />
+              <Shield className="w-4 h-4 text-brand" aria-hidden="true" />
               <span>Admin</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={onSubscribeClick}
-              className={`h-9 px-3 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f97316] ${
+              className={`h-9 px-3 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                 isSearchOpen ? 'hidden sm:flex' : 'flex'
               } ${
                 isSubscribed
-                  ? 'bg-[#ea580c]/20 text-[#fdba74] border border-[#ea580c]/60'
-                  : 'bg-[#ea580c] hover:bg-[#c2410c] text-white shadow-sm shadow-[#ea580c]/30'
+                  ? 'bg-brand/20 text-brand border border-brand/60'
+                  : 'bg-brand hover:opacity-90 text-white shadow-sm shadow-brand/30'
               }`}
             >
               {isSubscribed && <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" aria-hidden="true" />}
-              <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
+              <span>
+                {isSubscribed
+                  ? branding.subscribedLabel || DEFAULT_SITE_BRANDING.subscribedLabel
+                  : branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
+              </span>
             </button>
           )}
 
@@ -184,11 +196,11 @@ export function Header({
             onClick={onLoginClick}
             aria-label={userEmail ? `Profile: ${userEmail}` : 'Profile'}
             title={userEmail ? `Profile · ${userEmail}` : 'Profile'}
-            className={`w-11 h-11 rounded-full items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
+            className={`w-11 h-11 rounded-full items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
               isSearchOpen ? 'hidden sm:flex' : 'flex'
             } ${
               userEmail
-                ? 'bg-[#ea580c]/20 border border-[#ea580c] text-[#f97316] text-sm font-bold uppercase'
+                ? 'bg-brand/20 border border-brand text-brand text-sm font-bold uppercase'
                 : 'bg-[#16161b] hover:bg-[#222229] border border-white/15 text-white'
             }`}
           >

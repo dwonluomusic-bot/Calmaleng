@@ -6,8 +6,10 @@ import { PricingPlan, submitAgentRegistration } from '../services/firestoreServi
 import type { CheckoutPlanId } from '../services/paymentGatewayService';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { ResilientPosterImage } from './ResilientPosterImage';
+import { DEFAULT_AGENT_PAGE_SETTINGS, type AgentPageSettings } from '../data/siteAppearance';
 
 interface AgentPageProps {
+  agentPage?: AgentPageSettings;
   catalogItems: CatalogItem[];
   resolvedDurations?: Record<string, string>;
   pricingPlans: PricingPlan[];
@@ -81,6 +83,7 @@ function getFriendlySaveError(err: unknown): string {
 }
 
 export function AgentPage({
+  agentPage = DEFAULT_AGENT_PAGE_SETTINGS,
   catalogItems,
   resolvedDurations,
   currentUser,
@@ -186,13 +189,18 @@ export function AgentPage({
   return (
     <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-[calc(92px+env(safe-area-inset-bottom))] space-y-10">
       <section className="border-b border-slate-200 pb-7">
-        <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#ea580c]">
-          Wanluomovies · Uganda
-        </p>
+        {agentPage.eyebrow && (
+          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
+            {agentPage.eyebrow}
+          </p>
+        )}
         <div className="mt-2 max-w-2xl">
-          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-900">
-            Wanluomovies Agent
+          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
+            {agentPage.title}
           </h1>
+          {agentPage.subtitle && (
+            <p className="mt-2 text-sm text-muted leading-relaxed">{agentPage.subtitle}</p>
+          )}
         </div>
       </section>
 
@@ -206,13 +214,15 @@ export function AgentPage({
               id="agent-registration-heading"
               className="font-display text-lg sm:text-xl font-bold text-slate-900"
             >
-              Agent Registration
+              {agentPage.formHeading}
             </h2>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">Full Name</span>
+              <span className="text-xs font-semibold text-slate-700">
+                {agentPage.fullNameLabel}
+              </span>
               <input
                 type="text"
                 maxLength={120}
@@ -223,12 +233,12 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="Okello Patrick"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#ea580c] focus:ring-1 focus:ring-[#ea580c]/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">Mobile Number</span>
+              <span className="text-xs font-semibold text-slate-700">{agentPage.phoneLabel}</span>
               <input
                 type="tel"
                 maxLength={32}
@@ -239,12 +249,14 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="0783018655"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 tabular-nums focus:outline-none focus:border-[#ea580c] focus:ring-1 focus:ring-[#ea580c]/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 tabular-nums focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">Town / District</span>
+              <span className="text-xs font-semibold text-slate-700">
+                {agentPage.locationLabel}
+              </span>
               <input
                 type="text"
                 maxLength={120}
@@ -255,12 +267,14 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="Kampala / Lira / Gulu"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#ea580c] focus:ring-1 focus:ring-[#ea580c]/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">Bibanda / Shop Name</span>
+              <span className="text-xs font-semibold text-slate-700">
+                {agentPage.businessNameLabel}
+              </span>
               <input
                 type="text"
                 maxLength={120}
@@ -271,7 +285,7 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="Optional shop or hall name"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#ea580c] focus:ring-1 focus:ring-[#ea580c]/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
           </div>
@@ -292,7 +306,7 @@ export function AgentPage({
             <button
               type="submit"
               disabled={isSaving}
-              className="min-h-[44px] px-6 rounded-full bg-[#ea580c] hover:bg-[#c2410c] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[44px] px-6 rounded-full bg-brand hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
             >
               {isSaving ? (
                 <>
@@ -302,7 +316,7 @@ export function AgentPage({
               ) : (
                 <>
                   <Save className="w-4 h-4" aria-hidden="true" />
-                  <span>Save Registration</span>
+                  <span>{agentPage.submitButtonLabel}</span>
                 </>
               )}
             </button>
@@ -314,11 +328,13 @@ export function AgentPage({
         <section aria-labelledby="agent-catalog-heading" className="space-y-4 border-t border-slate-200 pt-8">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#ea580c]">
-                Offline Ready
-              </p>
-              <h2 id="agent-catalog-heading" className="mt-1 font-display text-xl sm:text-2xl font-bold text-slate-900">
-                Latest Download-Ready Titles
+              {agentPage.catalogEyebrow && (
+                <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
+                  {agentPage.catalogEyebrow}
+                </p>
+              )}
+              <h2 id="agent-catalog-heading" className="mt-1 font-display text-xl sm:text-2xl font-bold text-foreground">
+                {agentPage.catalogHeading}
               </h2>
             </div>
             <button
@@ -326,8 +342,8 @@ export function AgentPage({
               onClick={onBrowseMovies}
               className="min-h-[44px] px-4 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-xs sm:text-sm font-semibold text-slate-900 inline-flex items-center gap-1.5 transition-colors"
             >
-              <span>Browse full catalog</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#ea580c]" aria-hidden="true" />
+              <span>{agentPage.browseButtonLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
             </button>
           </div>
 
@@ -341,7 +357,7 @@ export function AgentPage({
                   onClick={() => onSelectItem(item)}
                   className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
                 >
-                  <div className="relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-[1.03] group-hover:border-[#ea580c] group-focus-visible:border-[#ea580c]">
+                  <div className="relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-[1.03] group-hover:border-brand group-focus-visible:border-brand">
                     <ResilientPosterImage
                       src={item.poster}
                       alt={item.title}
@@ -357,10 +373,10 @@ export function AgentPage({
                       }
                     />
                   </div>
-                  <h3 className="mt-1.5 w-full px-0.5 text-center text-[11px] font-bold leading-tight text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
+                  <h3 className="mt-1.5 w-full px-0.5 text-center text-[11px] font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand transition-colors">
                     {item.title}
                   </h3>
-                  <p className="mt-0.5 text-[10px] text-slate-500 truncate tabular-nums">
+                  <p className="mt-0.5 text-[10px] text-muted truncate tabular-nums">
                     {durationText || `${item.year} · ${item.genre}`}
                   </p>
                 </button>

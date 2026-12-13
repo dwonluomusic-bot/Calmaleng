@@ -1,6 +1,9 @@
+import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from './brand';
+
 export type PublicNavigationId = 'home' | 'movies' | 'series' | 'liveTv' | 'music' | 'login';
 export type PublicNavigationStyle = 'bar' | 'floating';
 export type SiteFontStyle = 'cinematic' | 'editorial' | 'system';
+export type FooterLinkTarget = 'home' | 'movies' | 'series' | 'live-tv' | 'agent';
 
 export const NAVIGATION_ICON_IDS = [
   'home',
@@ -48,12 +51,102 @@ export interface NavigationItem {
   url?: string;
 }
 
+export interface SiteBrandingSettings {
+  siteName: string;
+  tagline: string;
+  logoUrl: string;
+  logoFallbackUrl: string;
+  searchPlaceholder: string;
+  subscribeLabel: string;
+  subscribedLabel: string;
+  adminSubtitle: string;
+}
+
+export interface SiteThemeSettings {
+  brandColor: string;
+  backgroundColor: string;
+  foregroundColor: string;
+  mutedColor: string;
+  headerBackgroundColor: string;
+  footerBackgroundColor: string;
+}
+
+export interface WelcomeAdSettings {
+  enabled: boolean;
+  topLabel: string;
+  imageUrl: string;
+  imageAlt: string;
+  audioUrl: string;
+  durationSeconds: number;
+  showSkipButton: boolean;
+  skipButtonLabel: string;
+}
+
+export interface HomeSectionsSettings {
+  showHero: boolean;
+  heroAutoRotateMs: number;
+  featuredCatalogIds: string[];
+  showCallStrip: boolean;
+  callStripPhone: string;
+  callStripImageUrl: string;
+  callStripAlt: string;
+  showProducerStrip: boolean;
+  showLatestSection: boolean;
+  latestEyebrow: string;
+  latestHeading: string;
+  allContentEyebrow: string;
+  allContentHeading: string;
+  allMoviesTabLabel: string;
+  downloadedTabLabel: string;
+}
+
+export interface FooterContactItem {
+  name: string;
+  phone: string;
+}
+
+export interface FooterLinkItem {
+  target: FooterLinkTarget;
+  label: string;
+}
+
+export interface FooterSettings {
+  enabled: boolean;
+  browseHeading: string;
+  supportHeading: string;
+  supportEmail: string;
+  copyrightText: string;
+  contacts: FooterContactItem[];
+  links: FooterLinkItem[];
+}
+
+export interface AgentPageSettings {
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  formHeading: string;
+  submitButtonLabel: string;
+  fullNameLabel: string;
+  phoneLabel: string;
+  locationLabel: string;
+  businessNameLabel: string;
+  catalogEyebrow: string;
+  catalogHeading: string;
+  browseButtonLabel: string;
+}
+
 export interface SiteAppearanceSettings {
   navigationLabels: Record<PublicNavigationId, string>;
   navigationItems: NavigationItem[];
   navigationStyle: PublicNavigationStyle;
   fontStyle: SiteFontStyle;
   dismissedDefaultCatalogIds?: string[];
+  branding: SiteBrandingSettings;
+  theme: SiteThemeSettings;
+  welcomeAd: WelcomeAdSettings;
+  homeSections: HomeSectionsSettings;
+  footer: FooterSettings;
+  agentPage: AgentPageSettings;
 }
 
 export const MAX_NAVIGATION_ITEMS = 12;
@@ -65,6 +158,89 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
+
+export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
+  siteName: 'Wanluomovies',
+  tagline: 'Movies & Series',
+  logoUrl: BRAND_LOGO_SOURCE,
+  logoFallbackUrl: BRAND_LOGO_FALLBACK,
+  searchPlaceholder: 'Search movies, series...',
+  subscribeLabel: 'Subscribe',
+  subscribedLabel: 'Subscribed',
+  adminSubtitle: 'Admin Console',
+};
+
+export const DEFAULT_SITE_THEME: SiteThemeSettings = {
+  brandColor: '#ea580c',
+  backgroundColor: '#ffffff',
+  foregroundColor: '#0f172a',
+  mutedColor: '#64748b',
+  headerBackgroundColor: '#09090b',
+  footerBackgroundColor: '#09090b',
+};
+
+export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
+  enabled: true,
+  topLabel: 'Wanluomovies · Welcome',
+  imageUrl: '/assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png',
+  imageAlt:
+    'Wanluomovies — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact +256783018655 or 0748791234.',
+  audioUrl: '/assets/aistudio/advert_b7e202c4.mp3',
+  durationSeconds: 14,
+  showSkipButton: true,
+  skipButtonLabel: 'Skip',
+};
+
+export const DEFAULT_HOME_SECTIONS: HomeSectionsSettings = {
+  showHero: true,
+  heroAutoRotateMs: 6000,
+  featuredCatalogIds: [],
+  showCallStrip: true,
+  callStripPhone: '0783018655',
+  callStripImageUrl: '/assets/aistudio/Glossy_Green_Phone_Contact_Badge_2fc9fb7d.png',
+  callStripAlt: 'Call 0783018655',
+  showProducerStrip: false,
+  showLatestSection: true,
+  latestEyebrow: 'Fresh picks',
+  latestHeading: 'Latest Movies',
+  allContentEyebrow: 'All content',
+  allContentHeading: 'Movies & series',
+  allMoviesTabLabel: 'All Movies',
+  downloadedTabLabel: 'Downloaded',
+};
+
+export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
+  enabled: true,
+  browseHeading: 'Browse Catalog',
+  supportHeading: 'Production & Support',
+  supportEmail: 'wanluomovies@gmail.com',
+  copyrightText: 'Wanluomovies',
+  contacts: [
+    { name: 'Producer Robinson', phone: '0783018655' },
+    { name: 'Producer Tommis Brown', phone: '0786037459' },
+  ],
+  links: [
+    { target: 'movies', label: 'Nigerian' },
+    { target: 'series', label: 'Action' },
+    { target: 'live-tv', label: 'Live TV' },
+    { target: 'agent', label: 'Agent' },
+  ],
+};
+
+export const DEFAULT_AGENT_PAGE_SETTINGS: AgentPageSettings = {
+  eyebrow: 'Wanluomovies · Uganda',
+  title: 'Wanluomovies Agent',
+  subtitle: '',
+  formHeading: 'Agent Registration',
+  submitButtonLabel: 'Save Registration',
+  fullNameLabel: 'Full Name',
+  phoneLabel: 'Mobile Number',
+  locationLabel: 'Town / District',
+  businessNameLabel: 'Bibanda / Shop Name',
+  catalogEyebrow: 'Offline Ready',
+  catalogHeading: 'Latest Download-Ready Titles',
+  browseButtonLabel: 'Browse full catalog',
+};
 
 export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
   navigationLabels: {
@@ -78,6 +254,12 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
   navigationItems: DEFAULT_NAVIGATION_ITEMS,
   navigationStyle: 'bar',
   fontStyle: 'cinematic',
+  branding: DEFAULT_SITE_BRANDING,
+  theme: DEFAULT_SITE_THEME,
+  welcomeAd: DEFAULT_WELCOME_AD,
+  homeSections: DEFAULT_HOME_SECTIONS,
+  footer: DEFAULT_FOOTER_SETTINGS,
+  agentPage: DEFAULT_AGENT_PAGE_SETTINGS,
 };
 
 export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: string; display: string }> = {
@@ -98,8 +280,60 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
   },
 };
 
+export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
+  {
+    name: 'Wanluo Sunset (Default)',
+    theme: { ...DEFAULT_SITE_THEME },
+  },
+  {
+    name: 'Royal Gold',
+    theme: {
+      brandColor: '#d97706',
+      backgroundColor: '#ffffff',
+      foregroundColor: '#111827',
+      mutedColor: '#6b7280',
+      headerBackgroundColor: '#09090b',
+      footerBackgroundColor: '#09090b',
+    },
+  },
+  {
+    name: 'Crimson Cinema',
+    theme: {
+      brandColor: '#dc2626',
+      backgroundColor: '#ffffff',
+      foregroundColor: '#0f172a',
+      mutedColor: '#64748b',
+      headerBackgroundColor: '#09090b',
+      footerBackgroundColor: '#09090b',
+    },
+  },
+  {
+    name: 'Emerald Studio',
+    theme: {
+      brandColor: '#059669',
+      backgroundColor: '#ffffff',
+      foregroundColor: '#0f172a',
+      mutedColor: '#64748b',
+      headerBackgroundColor: '#062019',
+      footerBackgroundColor: '#062019',
+    },
+  },
+  {
+    name: 'Electric Indigo',
+    theme: {
+      brandColor: '#4f46e5',
+      backgroundColor: '#f8fafc',
+      foregroundColor: '#0f172a',
+      mutedColor: '#64748b',
+      headerBackgroundColor: '#0b1021',
+      footerBackgroundColor: '#0b1021',
+    },
+  },
+];
+
 const ICON_SET = new Set<string>(NAVIGATION_ICON_IDS);
 const ACTION_SET = new Set<string>(NAVIGATION_ACTION_TYPES);
+const FOOTER_TARGET_SET = new Set<string>(['home', 'movies', 'series', 'live-tv', 'agent']);
 
 export function sanitizeNavigationId(raw: string, fallbackIndex = 0): string {
   const cleaned = raw
@@ -123,6 +357,44 @@ export function sanitizeNavigationHttpsUrl(raw?: string | null): string {
   } catch {
     return '';
   }
+}
+
+export function sanitizeSiteAssetUrl(raw?: string | null, fallback = ''): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('/uploads/') ||
+    trimmed.startsWith('/audio/') ||
+    trimmed.startsWith('/images/') ||
+    trimmed.startsWith('/assets/') ||
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/api/media/')
+  ) {
+    return !/\s/.test(trimmed) ? trimmed.slice(0, 500) : fallback;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 500);
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
+export function sanitizeHexColor(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : fallback;
+}
+
+function sanitizeText(raw: unknown, fallback: string, maxLen: number, allowEmpty = false): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim().slice(0, maxLen);
+  if (!trimmed && !allowEmpty) return fallback;
+  return trimmed;
 }
 
 export function isNavigationIconId(value: unknown): value is NavigationIconId {
@@ -280,6 +552,254 @@ export function sanitizeNavigationItems(
   return sanitized.length > 0 ? sanitized : buildNavigationItemsFromLabels(fallbackLabels);
 }
 
+function sanitizeBranding(raw: unknown): SiteBrandingSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SITE_BRANDING };
+  const input = raw as Partial<SiteBrandingSettings>;
+  const logoUrl =
+    sanitizeSiteAssetUrl(input.logoUrl, DEFAULT_SITE_BRANDING.logoUrl) ||
+    DEFAULT_SITE_BRANDING.logoUrl;
+  const logoFallbackUrl =
+    sanitizeSiteAssetUrl(input.logoFallbackUrl, DEFAULT_SITE_BRANDING.logoFallbackUrl) ||
+    DEFAULT_SITE_BRANDING.logoFallbackUrl;
+  return {
+    siteName: sanitizeText(input.siteName, DEFAULT_SITE_BRANDING.siteName, 60),
+    tagline: sanitizeText(input.tagline, DEFAULT_SITE_BRANDING.tagline, 120, true),
+    logoUrl,
+    logoFallbackUrl,
+    searchPlaceholder: sanitizeText(
+      input.searchPlaceholder,
+      DEFAULT_SITE_BRANDING.searchPlaceholder,
+      60
+    ),
+    subscribeLabel: sanitizeText(input.subscribeLabel, DEFAULT_SITE_BRANDING.subscribeLabel, 32),
+    subscribedLabel: sanitizeText(input.subscribedLabel, DEFAULT_SITE_BRANDING.subscribedLabel, 32),
+    adminSubtitle: sanitizeText(input.adminSubtitle, DEFAULT_SITE_BRANDING.adminSubtitle, 40),
+  };
+}
+
+function sanitizeTheme(raw: unknown): SiteThemeSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SITE_THEME };
+  const input = raw as Partial<SiteThemeSettings>;
+  return {
+    brandColor: sanitizeHexColor(input.brandColor, DEFAULT_SITE_THEME.brandColor),
+    backgroundColor: sanitizeHexColor(input.backgroundColor, DEFAULT_SITE_THEME.backgroundColor),
+    foregroundColor: sanitizeHexColor(input.foregroundColor, DEFAULT_SITE_THEME.foregroundColor),
+    mutedColor: sanitizeHexColor(input.mutedColor, DEFAULT_SITE_THEME.mutedColor),
+    headerBackgroundColor: sanitizeHexColor(
+      input.headerBackgroundColor,
+      DEFAULT_SITE_THEME.headerBackgroundColor
+    ),
+    footerBackgroundColor: sanitizeHexColor(
+      input.footerBackgroundColor,
+      DEFAULT_SITE_THEME.footerBackgroundColor
+    ),
+  };
+}
+
+function sanitizeWelcomeAd(raw: unknown): WelcomeAdSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_WELCOME_AD };
+  const input = raw as Partial<WelcomeAdSettings>;
+  const rawDur =
+    typeof input.durationSeconds === 'number' && Number.isFinite(input.durationSeconds)
+      ? Math.round(input.durationSeconds)
+      : DEFAULT_WELCOME_AD.durationSeconds;
+  return {
+    enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_WELCOME_AD.enabled,
+    topLabel: sanitizeText(input.topLabel, DEFAULT_WELCOME_AD.topLabel, 60, true),
+    imageUrl: sanitizeSiteAssetUrl(input.imageUrl, DEFAULT_WELCOME_AD.imageUrl),
+    imageAlt: sanitizeText(input.imageAlt, DEFAULT_WELCOME_AD.imageAlt, 240, true),
+    audioUrl: sanitizeSiteAssetUrl(input.audioUrl, DEFAULT_WELCOME_AD.audioUrl),
+    durationSeconds: Math.min(60, Math.max(3, rawDur)),
+    showSkipButton:
+      typeof input.showSkipButton === 'boolean'
+        ? input.showSkipButton
+        : DEFAULT_WELCOME_AD.showSkipButton,
+    skipButtonLabel: sanitizeText(
+      input.skipButtonLabel,
+      DEFAULT_WELCOME_AD.skipButtonLabel,
+      24
+    ),
+  };
+}
+
+function sanitizeHomeSections(raw: unknown): HomeSectionsSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_HOME_SECTIONS };
+  const input = raw as Partial<HomeSectionsSettings>;
+  const rawRotate =
+    typeof input.heroAutoRotateMs === 'number' && Number.isFinite(input.heroAutoRotateMs)
+      ? Math.round(input.heroAutoRotateMs)
+      : DEFAULT_HOME_SECTIONS.heroAutoRotateMs;
+  const featuredCatalogIds = Array.isArray(input.featuredCatalogIds)
+    ? Array.from(
+        new Set(
+          input.featuredCatalogIds
+            .filter((id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id.trim()))
+            .map((id) => id.trim())
+        )
+      ).slice(0, 20)
+    : [];
+  return {
+    showHero:
+      typeof input.showHero === 'boolean' ? input.showHero : DEFAULT_HOME_SECTIONS.showHero,
+    heroAutoRotateMs: Math.min(30000, Math.max(2000, rawRotate)),
+    featuredCatalogIds,
+    showCallStrip:
+      typeof input.showCallStrip === 'boolean'
+        ? input.showCallStrip
+        : DEFAULT_HOME_SECTIONS.showCallStrip,
+    callStripPhone: sanitizeText(
+      input.callStripPhone,
+      DEFAULT_HOME_SECTIONS.callStripPhone,
+      32,
+      true
+    ),
+    callStripImageUrl: sanitizeSiteAssetUrl(
+      input.callStripImageUrl,
+      DEFAULT_HOME_SECTIONS.callStripImageUrl
+    ),
+    callStripAlt: sanitizeText(input.callStripAlt, DEFAULT_HOME_SECTIONS.callStripAlt, 120, true),
+    showProducerStrip:
+      typeof input.showProducerStrip === 'boolean'
+        ? input.showProducerStrip
+        : DEFAULT_HOME_SECTIONS.showProducerStrip,
+    showLatestSection:
+      typeof input.showLatestSection === 'boolean'
+        ? input.showLatestSection
+        : DEFAULT_HOME_SECTIONS.showLatestSection,
+    latestEyebrow: sanitizeText(
+      input.latestEyebrow,
+      DEFAULT_HOME_SECTIONS.latestEyebrow,
+      40,
+      true
+    ),
+    latestHeading: sanitizeText(input.latestHeading, DEFAULT_HOME_SECTIONS.latestHeading, 60),
+    allContentEyebrow: sanitizeText(
+      input.allContentEyebrow,
+      DEFAULT_HOME_SECTIONS.allContentEyebrow,
+      40,
+      true
+    ),
+    allContentHeading: sanitizeText(
+      input.allContentHeading,
+      DEFAULT_HOME_SECTIONS.allContentHeading,
+      60
+    ),
+    allMoviesTabLabel: sanitizeText(
+      input.allMoviesTabLabel,
+      DEFAULT_HOME_SECTIONS.allMoviesTabLabel,
+      32
+    ),
+    downloadedTabLabel: sanitizeText(
+      input.downloadedTabLabel,
+      DEFAULT_HOME_SECTIONS.downloadedTabLabel,
+      32
+    ),
+  };
+}
+
+function sanitizeFooter(raw: unknown): FooterSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_FOOTER_SETTINGS };
+  const input = raw as Partial<FooterSettings>;
+  const contacts: FooterContactItem[] = Array.isArray(input.contacts)
+    ? input.contacts
+        .filter((c): c is FooterContactItem => Boolean(c && typeof c === 'object'))
+        .map((c) => ({
+          name: typeof c.name === 'string' ? c.name.trim().slice(0, 60) : '',
+          phone: typeof c.phone === 'string' ? c.phone.trim().slice(0, 32) : '',
+        }))
+        .filter((c) => c.name.length > 0 && c.phone.length > 0)
+        .slice(0, 10)
+    : [...DEFAULT_FOOTER_SETTINGS.contacts];
+
+  const links: FooterLinkItem[] = Array.isArray(input.links)
+    ? input.links
+        .filter((l): l is FooterLinkItem => Boolean(l && typeof l === 'object'))
+        .filter((l) => typeof l.target === 'string' && FOOTER_TARGET_SET.has(l.target))
+        .map((l) => ({
+          target: l.target,
+          label: typeof l.label === 'string' ? l.label.trim().slice(0, 32) : '',
+        }))
+        .filter((l) => l.label.length > 0)
+        .slice(0, 10)
+    : [...DEFAULT_FOOTER_SETTINGS.links];
+
+  return {
+    enabled:
+      typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_FOOTER_SETTINGS.enabled,
+    browseHeading: sanitizeText(
+      input.browseHeading,
+      DEFAULT_FOOTER_SETTINGS.browseHeading,
+      40
+    ),
+    supportHeading: sanitizeText(
+      input.supportHeading,
+      DEFAULT_FOOTER_SETTINGS.supportHeading,
+      40
+    ),
+    supportEmail: sanitizeText(
+      input.supportEmail,
+      DEFAULT_FOOTER_SETTINGS.supportEmail,
+      200,
+      true
+    ),
+    copyrightText: sanitizeText(
+      input.copyrightText,
+      DEFAULT_FOOTER_SETTINGS.copyrightText,
+      120
+    ),
+    contacts,
+    links,
+  };
+}
+
+function sanitizeAgentPage(raw: unknown): AgentPageSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_AGENT_PAGE_SETTINGS };
+  const input = raw as Partial<AgentPageSettings>;
+  return {
+    eyebrow: sanitizeText(input.eyebrow, DEFAULT_AGENT_PAGE_SETTINGS.eyebrow, 60, true),
+    title: sanitizeText(input.title, DEFAULT_AGENT_PAGE_SETTINGS.title, 80),
+    subtitle: sanitizeText(input.subtitle, DEFAULT_AGENT_PAGE_SETTINGS.subtitle, 240, true),
+    formHeading: sanitizeText(input.formHeading, DEFAULT_AGENT_PAGE_SETTINGS.formHeading, 80),
+    submitButtonLabel: sanitizeText(
+      input.submitButtonLabel,
+      DEFAULT_AGENT_PAGE_SETTINGS.submitButtonLabel,
+      40
+    ),
+    fullNameLabel: sanitizeText(
+      input.fullNameLabel,
+      DEFAULT_AGENT_PAGE_SETTINGS.fullNameLabel,
+      40
+    ),
+    phoneLabel: sanitizeText(input.phoneLabel, DEFAULT_AGENT_PAGE_SETTINGS.phoneLabel, 40),
+    locationLabel: sanitizeText(
+      input.locationLabel,
+      DEFAULT_AGENT_PAGE_SETTINGS.locationLabel,
+      40
+    ),
+    businessNameLabel: sanitizeText(
+      input.businessNameLabel,
+      DEFAULT_AGENT_PAGE_SETTINGS.businessNameLabel,
+      40
+    ),
+    catalogEyebrow: sanitizeText(
+      input.catalogEyebrow,
+      DEFAULT_AGENT_PAGE_SETTINGS.catalogEyebrow,
+      60,
+      true
+    ),
+    catalogHeading: sanitizeText(
+      input.catalogHeading,
+      DEFAULT_AGENT_PAGE_SETTINGS.catalogHeading,
+      80
+    ),
+    browseButtonLabel: sanitizeText(
+      input.browseButtonLabel,
+      DEFAULT_AGENT_PAGE_SETTINGS.browseButtonLabel,
+      40
+    ),
+  };
+}
+
 export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
   if (!value || typeof value !== 'object') return DEFAULT_SITE_APPEARANCE;
   const input = value as Partial<SiteAppearanceSettings>;
@@ -350,5 +870,11 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
         ? input.fontStyle
         : 'cinematic',
     ...(dismissedDefaultCatalogIds.length > 0 ? { dismissedDefaultCatalogIds } : {}),
+    branding: sanitizeBranding(input.branding),
+    theme: sanitizeTheme(input.theme),
+    welcomeAd: sanitizeWelcomeAd(input.welcomeAd),
+    homeSections: sanitizeHomeSections(input.homeSections),
+    footer: sanitizeFooter(input.footer),
+    agentPage: sanitizeAgentPage(input.agentPage),
   };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { DEFAULT_WELCOME_AD, type WelcomeAdSettings } from '../data/siteAppearance';
 
 export type WelcomeAudioStatus = 'loading' | 'playing' | 'blocked' | 'ended';
 
@@ -10,10 +11,10 @@ interface OpeningAdOverlayProps {
   onUnlockSound?: () => void;
   onSkip: () => void;
   imageSrc?: string;
+  welcomeAd?: WelcomeAdSettings;
+  siteName?: string;
   onComplete: () => void;
 }
-
-const DEFAULT_AD_IMAGE = '/assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png';
 
 export function OpeningAdOverlay({
   durationMs = 13600,
@@ -21,7 +22,9 @@ export function OpeningAdOverlay({
   audioStartedAtMs,
   onUnlockSound,
   onSkip,
-  imageSrc = DEFAULT_AD_IMAGE,
+  imageSrc,
+  welcomeAd = DEFAULT_WELCOME_AD,
+  siteName = 'Wanluomovies',
   onComplete,
 }: OpeningAdOverlayProps) {
   const mountedAtRef = useRef<number>(Date.now());
@@ -36,6 +39,11 @@ export function OpeningAdOverlay({
 
   const isAudioActive = audioStatus === 'playing';
   const timelineOriginMs = isAudioActive && audioStartedAtMs ? audioStartedAtMs : mountedAtRef.current;
+  const resolvedImageSrc = imageSrc || welcomeAd.imageUrl || DEFAULT_WELCOME_AD.imageUrl;
+  const resolvedImageAlt = welcomeAd.imageAlt || DEFAULT_WELCOME_AD.imageAlt;
+  const resolvedTopLabel = welcomeAd.topLabel;
+  const showSkip = welcomeAd.showSkipButton !== false;
+  const skipLabel = welcomeAd.skipButtonLabel || 'Skip';
 
   const dismiss = (skipped: boolean) => {
     if (completedRef.current) return;
@@ -125,7 +133,7 @@ export function OpeningAdOverlay({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Wanluomovies welcome advertisement"
+      aria-label={`${siteName} welcome advertisement`}
       onClick={() => {
         if (!isAudioActive) {
           onUnlockSound?.();
@@ -137,31 +145,37 @@ export function OpeningAdOverlay({
     >
       <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
         <span className="text-xs font-medium tracking-wide text-white/85 truncate">
-          Wanluomovies · Welcome
+          {resolvedTopLabel}
         </span>
-        <button
-          type="button"
-          data-welcome-skip="true"
-          onClick={(event) => {
-            event.stopPropagation();
-            dismiss(true);
-          }}
-          aria-label="Skip advertisement"
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/35 px-4 text-xs font-semibold text-white backdrop-blur-sm tabular-nums transition-colors hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
-        >
-          <span>Skip ({secondsLeft}s)</span>
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        {showSkip && (
+          <button
+            type="button"
+            data-welcome-skip="true"
+            onClick={(event) => {
+              event.stopPropagation();
+              dismiss(true);
+            }}
+            aria-label="Skip advertisement"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/35 px-4 text-xs font-semibold text-white backdrop-blur-sm tabular-nums transition-colors hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
+          >
+            <span>
+              {skipLabel} ({secondsLeft}s)
+            </span>
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
-      <div className="flex w-full max-w-6xl items-center justify-center">
-        <img
-          src={imageSrc}
-          referrerPolicy="no-referrer"
-          alt="Wanluomovies — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact +256783018655 or 0748791234."
-          className="max-h-[80dvh] w-full rounded-xl object-contain shadow-2xl shadow-black/35 sm:rounded-2xl"
-        />
-      </div>
+      {resolvedImageSrc && (
+        <div className="flex w-full max-w-6xl items-center justify-center">
+          <img
+            src={resolvedImageSrc}
+            referrerPolicy="no-referrer"
+            alt={resolvedImageAlt}
+            className="max-h-[80dvh] w-full rounded-xl object-contain shadow-2xl shadow-black/35 sm:rounded-2xl"
+          />
+        </div>
+      )}
 
       <div
         aria-hidden="true"

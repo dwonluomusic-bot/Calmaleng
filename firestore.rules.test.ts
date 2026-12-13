@@ -131,6 +131,13 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     payload: { navigationItems: [{ id: 'bad-link', label: 'Bad', icon: 'globe', actionType: 'external-url', url: 'javascript:alert(1)' }] },
   },
   {
+    name: 'Non-Admin Site Branding & Theme Tampering',
+    collection: 'settings',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { branding: { siteName: 'Hacked Site' }, theme: { brandColor: '#000000' } },
+  },
+  {
     name: 'Cross-User Agent Registration PII List Scraping',
     collection: 'agent_registrations',
     operation: 'list',

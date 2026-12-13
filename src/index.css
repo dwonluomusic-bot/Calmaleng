@@ -9,6 +9,8 @@
   --brand: #ea580c;
   --brand-foreground: #ffffff;
   --panel: #f4f5f8;
+  --header-bg: #09090b;
+  --footer-bg: #09090b;
 }
 
 @theme inline {

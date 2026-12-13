@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, Film, Radio, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
+import {
+  DEFAULT_FOOTER_SETTINGS,
+  DEFAULT_HOME_SECTIONS,
+  type FooterContactItem,
+  type HomeSectionsSettings,
+} from '../data/siteAppearance';
 import { FeaturedHero } from './FeaturedHero';
+import { ProducerCreditStrip } from './ProducerCreditStrip';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -11,6 +18,8 @@ interface PosterGridProps {
   resolvedDurations?: Record<string, string>;
   onSelectItem: (item: CatalogItem) => void;
   onResetFilters: () => void;
+  homeSections?: HomeSectionsSettings;
+  footerContacts?: FooterContactItem[];
   isHomeTab?: boolean;
   isLiveTvTab?: boolean;
   showDownloadFilter?: boolean;
@@ -28,6 +37,8 @@ export function PosterGrid({
   resolvedDurations,
   onSelectItem,
   onResetFilters,
+  homeSections = DEFAULT_HOME_SECTIONS,
+  footerContacts = DEFAULT_FOOTER_SETTINGS.contacts,
   isHomeTab = false,
   isLiveTvTab = false,
   showDownloadFilter = false,
@@ -117,6 +128,15 @@ export function PosterGrid({
 
   const videoItems = displayedItems.filter((item) => item.type === 'movie' || item.type === 'series');
   const homeSpotlightItems = videoItems.length > 0 ? videoItems : displayedItems;
+  const heroItems = useMemo(() => {
+    const pinnedIds = homeSections.featuredCatalogIds ?? [];
+    if (pinnedIds.length === 0) return homeSpotlightItems;
+    const byId = new Map(displayedItems.map((item) => [item.id, item]));
+    const pinned = pinnedIds
+      .map((id) => byId.get(id))
+      .filter((item): item is CatalogItem => Boolean(item));
+    return pinned.length > 0 ? pinned : homeSpotlightItems;
+  }, [homeSections.featuredCatalogIds, displayedItems, homeSpotlightItems]);
   const latestMovies = homeSpotlightItems.slice(0, 8);
   const shouldAutoScrollLatest = latestMovies.length > 1;
   const latestRepeatCount = shouldAutoScrollLatest
@@ -143,7 +163,7 @@ export function PosterGrid({
               : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
           }`}
         >
-          <span>All Movies</span>
+          <span>{homeSections.allMoviesTabLabel || DEFAULT_HOME_SECTIONS.allMoviesTabLabel}</span>
         </button>
         <button
           type="button"
@@ -152,20 +172,20 @@ export function PosterGrid({
           onClick={() => onToggleDownloadedOnly(true)}
           className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
             showDownloadedOnly
-              ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-[#ea580c]/50 hover:text-slate-900'
+              ? 'border-brand bg-brand text-white shadow-sm'
+              : 'border-slate-200 bg-white text-slate-700 hover:border-brand/50 hover:text-slate-900'
           }`}
         >
           <Download
-            className={`w-3.5 h-3.5 ${showDownloadedOnly ? 'text-white' : 'text-[#ea580c]'}`}
+            className={`w-3.5 h-3.5 ${showDownloadedOnly ? 'text-white' : 'text-brand'}`}
             aria-hidden="true"
           />
-          <span>Downloaded</span>
+          <span>{homeSections.downloadedTabLabel || DEFAULT_HOME_SECTIONS.downloadedTabLabel}</span>
           <span
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
               showDownloadedOnly
                 ? 'bg-white/20 text-white'
-                : 'bg-orange-50 text-[#ea580c] border border-orange-200/80'
+                : 'bg-brand/10 text-brand border border-brand/25'
             }`}
           >
             {resolvedDownloadedBadgeCount}
@@ -255,31 +275,46 @@ export function PosterGrid({
         hasFooter ? 'pb-10 sm:pb-14' : 'pb-[calc(84px+env(safe-area-inset-bottom))]'
       }`}
     >
-      {!activeLabel && !isEmptyCatalog && (
+      {homeSections.showHero && !activeLabel && !isEmptyCatalog && (
         <FeaturedHero
-          items={homeSpotlightItems}
+          items={heroItems}
           resolvedDurations={resolvedDurations}
+          autoRotateMs={homeSections.heroAutoRotateMs}
           onSelectItem={onSelectItem}
         />
       )}
 
-      {isHomeTab && !activeLabel && !isEmptyCatalog && (
-        <div className="border-y border-white/10 bg-[#121216]">
-          <div className="mx-auto flex max-w-7xl items-center justify-center px-4 py-2 sm:px-6 sm:py-2.5">
-            <a
-              href="tel:0783018655"
-              aria-label="Call us on 0783018655"
-              className="inline-flex items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121216]"
-            >
-              <img
-                src="/assets/aistudio/Glossy_Green_Phone_Contact_Badge_2fc9fb7d.png"
-                alt="Call 0783018655"
-                className="h-12 sm:h-14 md:h-16 w-auto max-w-full object-contain select-none"
-                draggable={false}
-              />
-            </a>
+      {isHomeTab &&
+        !activeLabel &&
+        !isEmptyCatalog &&
+        homeSections.showCallStrip &&
+        (homeSections.callStripPhone || homeSections.callStripImageUrl) && (
+          <div className="border-y border-white/10 bg-[#121216]">
+            <div className="mx-auto flex max-w-7xl items-center justify-center px-4 py-2 sm:px-6 sm:py-2.5">
+              <a
+                href={`tel:${(homeSections.callStripPhone || DEFAULT_HOME_SECTIONS.callStripPhone).replace(/\s+/g, '')}`}
+                aria-label={`Call us on ${homeSections.callStripPhone || DEFAULT_HOME_SECTIONS.callStripPhone}`}
+                className="inline-flex items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-[#121216]"
+              >
+                {homeSections.callStripImageUrl ? (
+                  <img
+                    src={homeSections.callStripImageUrl}
+                    alt={homeSections.callStripAlt || `Call ${homeSections.callStripPhone}`}
+                    className="h-12 sm:h-14 md:h-16 w-auto max-w-full object-contain select-none"
+                    draggable={false}
+                  />
+                ) : (
+                  <span className="px-5 py-2.5 rounded-full bg-brand text-white text-sm font-bold tabular-nums">
+                    Call {homeSections.callStripPhone}
+                  </span>
+                )}
+              </a>
+            </div>
           </div>
-        </div>
+        )}
+
+      {isHomeTab && !activeLabel && !isEmptyCatalog && homeSections.showProducerStrip && (
+        <ProducerCreditStrip contacts={footerContacts} />
       )}
 
       {isEmptyCatalog ? (
@@ -348,63 +383,82 @@ export function PosterGrid({
         <>
           {!activeLabel && (
             <>
-              <section className="px-4 pt-5 pb-6 sm:px-6" aria-labelledby="latest-heading">
-            <div className="mx-auto max-w-7xl">
-              <div className="mb-4 flex items-end justify-between">
-                <div>
-                  <p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-brand"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Fresh picks</p>
-                  <h2 id="latest-heading" className="font-display text-xl font-bold text-foreground sm:text-2xl">Latest Movies</h2>
-                </div>
-                <span className="pb-1 text-xs font-semibold uppercase tracking-widest text-muted">{homeSpotlightItems.length} titles</span>
-              </div>
-              {shouldAutoScrollLatest ? (
-                <div className="latest-marquee-viewport relative -mx-4 overflow-hidden pb-2 sm:-mx-6">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-background to-transparent sm:w-8"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-background to-transparent sm:w-8"
-                  />
-                  <div className="animate-latest-marquee flex w-max items-start">
-                    <div className="flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3">
-                      {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
-                        latestMovies.map((item) =>
-                          renderLatestCard(item, `latest-a-${copyIndex}-${item.id}`, copyIndex > 0)
-                        )
+              {homeSections.showLatestSection && (
+                <>
+                  <section className="px-4 pt-5 pb-6 sm:px-6" aria-labelledby="latest-heading">
+                    <div className="mx-auto max-w-7xl">
+                      <div className="mb-4 flex items-end justify-between">
+                        <div>
+                          {homeSections.latestEyebrow && (
+                            <p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{' '}
+                              {homeSections.latestEyebrow}
+                            </p>
+                          )}
+                          <h2 id="latest-heading" className="font-display text-xl font-bold text-foreground sm:text-2xl">
+                            {homeSections.latestHeading}
+                          </h2>
+                        </div>
+                        <span className="pb-1 text-xs font-semibold uppercase tracking-widest text-muted">
+                          {homeSpotlightItems.length} titles
+                        </span>
+                      </div>
+                      {shouldAutoScrollLatest ? (
+                        <div className="latest-marquee-viewport relative -mx-4 overflow-hidden pb-2 sm:-mx-6">
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-background to-transparent sm:w-8"
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-background to-transparent sm:w-8"
+                          />
+                          <div className="animate-latest-marquee flex w-max items-start">
+                            <div className="flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3">
+                              {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
+                                latestMovies.map((item) =>
+                                  renderLatestCard(item, `latest-a-${copyIndex}-${item.id}`, copyIndex > 0)
+                                )
+                              )}
+                            </div>
+                            <div
+                              className="latest-marquee-clone flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3"
+                              aria-hidden="true"
+                            >
+                              {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
+                                latestMovies.map((item) =>
+                                  renderLatestCard(item, `latest-b-${copyIndex}-${item.id}`, true)
+                                )
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:gap-3">
+                          {latestMovies.map((item) => renderLatestCard(item, `latest-single-${item.id}`))}
+                        </div>
                       )}
                     </div>
-                    <div
-                      className="latest-marquee-clone flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3"
-                      aria-hidden="true"
-                    >
-                      {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
-                        latestMovies.map((item) =>
-                          renderLatestCard(item, `latest-b-${copyIndex}-${item.id}`, true)
-                        )
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:gap-3">
-                  {latestMovies.map((item) => renderLatestCard(item, `latest-single-${item.id}`))}
-                </div>
-              )}
-            </div>
-          </section>
+                  </section>
 
-          <div className="mx-4 border-t border-slate-200 sm:mx-6" />
-          <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-brand">All content</p>
-              <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">Movies &amp; series</h2>
-            </div>
-            {renderDownloadFilterPills()}
-          </div>
-        </>
-      )}
+                  <div className="mx-4 border-t border-slate-200 sm:mx-6" />
+                </>
+              )}
+              <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  {homeSections.allContentEyebrow && (
+                    <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
+                      {homeSections.allContentEyebrow}
+                    </p>
+                  )}
+                  <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">
+                    {homeSections.allContentHeading}
+                  </h2>
+                </div>
+                {renderDownloadFilterPills()}
+              </div>
+            </>
+          )}
 
       {activeLabel && (
         <div className="mx-auto max-w-7xl px-4 pt-4 pb-3 sm:px-6 space-y-2.5">
@@ -471,11 +525,11 @@ export function PosterGrid({
                   onClick={() => setSelectedLiveCategory(category)}
                   className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
                     active
-                      ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
+                      ? 'border-brand bg-brand text-white shadow-sm'
                       : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                   }`}
                 >
-                  {category === 'All' && <Radio className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-[#ea580c]'}`} aria-hidden="true" />}
+                  {category === 'All' && <Radio className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-brand'}`} aria-hidden="true" />}
                   <span>{category === 'All' ? 'All Live Channels' : category}</span>
                   <span className={`tabular-nums text-[10px] ${active ? 'text-white/85' : 'text-slate-400'}`}>
                     {count}
@@ -542,7 +596,7 @@ export function PosterGrid({
                   <div
                     className={
                       isVideoTitle
-                        ? 'relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-105 group-hover:border-[#ea580c] group-hover:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-focus-visible:border-[#ea580c] group-focus-visible:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-active:scale-[0.98]'
+                        ? 'relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]'
                         : 'relative w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
                     }
                   >
@@ -580,7 +634,7 @@ export function PosterGrid({
                           </div>
                         )}
                         {isRecentUpload && (
-                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#ea580c] text-white text-[8px] font-bold uppercase tracking-wide shadow-[0_0_8px_rgba(234,88,12,0.55)]">
+                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-brand text-white text-[8px] font-bold uppercase tracking-wide shadow-sm">
                             NEW
                           </span>
                         )}
@@ -593,7 +647,7 @@ export function PosterGrid({
                           </span>
                         )}
                         {episodeCount > 0 && (
-                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#ea580c]/95 text-white text-[9px] font-bold tabular-nums shadow border border-white/20 backdrop-blur-sm">
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-brand/95 text-white text-[9px] font-bold tabular-nums shadow border border-white/20 backdrop-blur-sm">
                             {episodeCount} ep
                           </span>
                         )}
@@ -601,7 +655,7 @@ export function PosterGrid({
                     )}
                     {isLiveTv && (
                       item.streamUrl ? (
-                        <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#ea580c] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                        <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
                           <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                           Live
                         </span>
@@ -615,12 +669,12 @@ export function PosterGrid({
                   </div>
 
                   {isVideoTitle ? (
-                    <h3 className="mt-1.5 w-full px-0.5 text-center text-[10px] md:text-[11px] font-bold leading-tight text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
+                    <h3 className="mt-1.5 w-full px-0.5 text-center text-[10px] md:text-[11px] font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand transition-colors">
                       {item.title}
                     </h3>
                   ) : (
                     <div className="mt-1.5 w-full px-0.5">
-                      <h3 className="text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors uppercase">
+                      <h3 className="text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-foreground truncate group-hover:text-brand transition-colors uppercase">
                         {item.title}
                       </h3>
                       <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">

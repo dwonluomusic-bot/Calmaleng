@@ -297,10 +297,11 @@ export function SiteAppearanceSettings({
 
   const resetDraft = async () => {
     const resetSettings: AppearanceSettings = {
-      ...DEFAULT_SITE_APPEARANCE,
-      ...(settings.dismissedDefaultCatalogIds?.length
-        ? { dismissedDefaultCatalogIds: settings.dismissedDefaultCatalogIds }
-        : {}),
+      ...settings,
+      navigationLabels: { ...DEFAULT_SITE_APPEARANCE.navigationLabels },
+      navigationItems: [...DEFAULT_SITE_APPEARANCE.navigationItems],
+      navigationStyle: DEFAULT_SITE_APPEARANCE.navigationStyle,
+      fontStyle: DEFAULT_SITE_APPEARANCE.fontStyle,
     };
     setDraft(resetSettings);
     setOpenIconPickerForId(null);

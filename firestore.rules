@@ -324,13 +324,182 @@ service cloud.firestore {
         );
     }
 
+    function isValidHexColor(c) {
+      return c is string && c.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidSafeAssetUrl(u) {
+      return u is string
+        && u.size() <= 500
+        && (
+          u == '' ||
+          u.matches('^/(uploads|audio|images|assets|src/assets|api/media)/[^\\s]+$') ||
+          u.matches('^https?://[^\\s]+$')
+        );
+    }
+
+    function isValidBrandingSettings(b) {
+      return b is map
+        && b.keys().hasAll([
+          'siteName', 'tagline', 'logoUrl', 'logoFallbackUrl',
+          'searchPlaceholder', 'subscribeLabel', 'subscribedLabel', 'adminSubtitle'
+        ])
+        && b.keys().hasOnly([
+          'siteName', 'tagline', 'logoUrl', 'logoFallbackUrl',
+          'searchPlaceholder', 'subscribeLabel', 'subscribedLabel', 'adminSubtitle'
+        ])
+        && b.siteName is string && b.siteName.size() >= 1 && b.siteName.size() <= 60
+        && b.tagline is string && b.tagline.size() <= 120
+        && isValidSafeAssetUrl(b.logoUrl)
+        && isValidSafeAssetUrl(b.logoFallbackUrl)
+        && b.searchPlaceholder is string && b.searchPlaceholder.size() >= 1 && b.searchPlaceholder.size() <= 60
+        && b.subscribeLabel is string && b.subscribeLabel.size() >= 1 && b.subscribeLabel.size() <= 32
+        && b.subscribedLabel is string && b.subscribedLabel.size() >= 1 && b.subscribedLabel.size() <= 32
+        && b.adminSubtitle is string && b.adminSubtitle.size() >= 1 && b.adminSubtitle.size() <= 40;
+    }
+
+    function isValidThemeSettings(t) {
+      return t is map
+        && t.keys().hasAll([
+          'brandColor', 'backgroundColor', 'foregroundColor', 'mutedColor',
+          'headerBackgroundColor', 'footerBackgroundColor'
+        ])
+        && t.keys().hasOnly([
+          'brandColor', 'backgroundColor', 'foregroundColor', 'mutedColor',
+          'headerBackgroundColor', 'footerBackgroundColor'
+        ])
+        && isValidHexColor(t.brandColor)
+        && isValidHexColor(t.backgroundColor)
+        && isValidHexColor(t.foregroundColor)
+        && isValidHexColor(t.mutedColor)
+        && isValidHexColor(t.headerBackgroundColor)
+        && isValidHexColor(t.footerBackgroundColor);
+    }
+
+    function isValidWelcomeAdSettings(w) {
+      return w is map
+        && w.keys().hasAll([
+          'enabled', 'topLabel', 'imageUrl', 'imageAlt',
+          'audioUrl', 'durationSeconds', 'showSkipButton', 'skipButtonLabel'
+        ])
+        && w.keys().hasOnly([
+          'enabled', 'topLabel', 'imageUrl', 'imageAlt',
+          'audioUrl', 'durationSeconds', 'showSkipButton', 'skipButtonLabel'
+        ])
+        && w.enabled is bool
+        && w.topLabel is string && w.topLabel.size() <= 60
+        && isValidSafeAssetUrl(w.imageUrl)
+        && w.imageAlt is string && w.imageAlt.size() <= 240
+        && isValidSafeAssetUrl(w.audioUrl)
+        && w.durationSeconds is int && w.durationSeconds >= 3 && w.durationSeconds <= 60
+        && w.showSkipButton is bool
+        && w.skipButtonLabel is string && w.skipButtonLabel.size() >= 1 && w.skipButtonLabel.size() <= 24;
+    }
+
+    function isValidHomeSectionsSettings(h) {
+      return h is map
+        && h.keys().hasAll([
+          'showHero', 'heroAutoRotateMs', 'featuredCatalogIds',
+          'showCallStrip', 'callStripPhone', 'callStripImageUrl', 'callStripAlt',
+          'showProducerStrip', 'showLatestSection', 'latestEyebrow', 'latestHeading',
+          'allContentEyebrow', 'allContentHeading', 'allMoviesTabLabel', 'downloadedTabLabel'
+        ])
+        && h.keys().hasOnly([
+          'showHero', 'heroAutoRotateMs', 'featuredCatalogIds',
+          'showCallStrip', 'callStripPhone', 'callStripImageUrl', 'callStripAlt',
+          'showProducerStrip', 'showLatestSection', 'latestEyebrow', 'latestHeading',
+          'allContentEyebrow', 'allContentHeading', 'allMoviesTabLabel', 'downloadedTabLabel'
+        ])
+        && h.showHero is bool
+        && h.heroAutoRotateMs is int && h.heroAutoRotateMs >= 2000 && h.heroAutoRotateMs <= 30000
+        && h.featuredCatalogIds is list && h.featuredCatalogIds.size() <= 20
+        && (h.featuredCatalogIds.size() == 0 || isValidId(h.featuredCatalogIds[0]))
+        && h.showCallStrip is bool
+        && h.callStripPhone is string && h.callStripPhone.size() <= 32
+        && isValidSafeAssetUrl(h.callStripImageUrl)
+        && h.callStripAlt is string && h.callStripAlt.size() <= 120
+        && h.showProducerStrip is bool
+        && h.showLatestSection is bool
+        && h.latestEyebrow is string && h.latestEyebrow.size() <= 40
+        && h.latestHeading is string && h.latestHeading.size() >= 1 && h.latestHeading.size() <= 60
+        && h.allContentEyebrow is string && h.allContentEyebrow.size() <= 40
+        && h.allContentHeading is string && h.allContentHeading.size() >= 1 && h.allContentHeading.size() <= 60
+        && h.allMoviesTabLabel is string && h.allMoviesTabLabel.size() >= 1 && h.allMoviesTabLabel.size() <= 32
+        && h.downloadedTabLabel is string && h.downloadedTabLabel.size() >= 1 && h.downloadedTabLabel.size() <= 32;
+    }
+
+    function isValidFooterContact(c) {
+      return c is map
+        && c.keys().hasAll(['name', 'phone'])
+        && c.keys().hasOnly(['name', 'phone'])
+        && c.name is string && c.name.size() >= 1 && c.name.size() <= 60
+        && c.phone is string && c.phone.size() >= 1 && c.phone.size() <= 32;
+    }
+
+    function isValidFooterLink(l) {
+      return l is map
+        && l.keys().hasAll(['target', 'label'])
+        && l.keys().hasOnly(['target', 'label'])
+        && l.target in ['home', 'movies', 'series', 'live-tv', 'agent']
+        && l.label is string && l.label.size() >= 1 && l.label.size() <= 32;
+    }
+
+    function isValidFooterSettings(f) {
+      return f is map
+        && f.keys().hasAll([
+          'enabled', 'browseHeading', 'supportHeading',
+          'supportEmail', 'copyrightText', 'contacts', 'links'
+        ])
+        && f.keys().hasOnly([
+          'enabled', 'browseHeading', 'supportHeading',
+          'supportEmail', 'copyrightText', 'contacts', 'links'
+        ])
+        && f.enabled is bool
+        && f.browseHeading is string && f.browseHeading.size() >= 1 && f.browseHeading.size() <= 40
+        && f.supportHeading is string && f.supportHeading.size() >= 1 && f.supportHeading.size() <= 40
+        && f.supportEmail is string && f.supportEmail.size() <= 200
+        && f.copyrightText is string && f.copyrightText.size() >= 1 && f.copyrightText.size() <= 120
+        && f.contacts is list && f.contacts.size() <= 10
+        && (f.contacts.size() == 0 || isValidFooterContact(f.contacts[0]))
+        && f.links is list && f.links.size() <= 10
+        && (f.links.size() == 0 || isValidFooterLink(f.links[0]));
+    }
+
+    function isValidAgentPageSettings(a) {
+      return a is map
+        && a.keys().hasAll([
+          'eyebrow', 'title', 'subtitle', 'formHeading', 'submitButtonLabel',
+          'fullNameLabel', 'phoneLabel', 'locationLabel', 'businessNameLabel',
+          'catalogEyebrow', 'catalogHeading', 'browseButtonLabel'
+        ])
+        && a.keys().hasOnly([
+          'eyebrow', 'title', 'subtitle', 'formHeading', 'submitButtonLabel',
+          'fullNameLabel', 'phoneLabel', 'locationLabel', 'businessNameLabel',
+          'catalogEyebrow', 'catalogHeading', 'browseButtonLabel'
+        ])
+        && a.eyebrow is string && a.eyebrow.size() <= 60
+        && a.title is string && a.title.size() >= 1 && a.title.size() <= 80
+        && a.subtitle is string && a.subtitle.size() <= 240
+        && a.formHeading is string && a.formHeading.size() >= 1 && a.formHeading.size() <= 80
+        && a.submitButtonLabel is string && a.submitButtonLabel.size() >= 1 && a.submitButtonLabel.size() <= 40
+        && a.fullNameLabel is string && a.fullNameLabel.size() >= 1 && a.fullNameLabel.size() <= 40
+        && a.phoneLabel is string && a.phoneLabel.size() >= 1 && a.phoneLabel.size() <= 40
+        && a.locationLabel is string && a.locationLabel.size() >= 1 && a.locationLabel.size() <= 40
+        && a.businessNameLabel is string && a.businessNameLabel.size() >= 1 && a.businessNameLabel.size() <= 40
+        && a.catalogEyebrow is string && a.catalogEyebrow.size() <= 60
+        && a.catalogHeading is string && a.catalogHeading.size() >= 1 && a.catalogHeading.size() <= 80
+        && a.browseButtonLabel is string && a.browseButtonLabel.size() >= 1 && a.browseButtonLabel.size() <= 40;
+    }
+
     function isValidAppearanceSettings(data) {
       return data.keys().hasAll([
           'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
-          'dismissedDefaultCatalogIds', 'updatedBy', 'updatedAt'
+          'dismissedDefaultCatalogIds',
+          'branding', 'theme', 'welcomeAd', 'homeSections', 'footer', 'agentPage',
+          'updatedBy', 'updatedAt'
         ])
         && data.navigationLabels is map
         && data.navigationLabels.keys().hasAll(['home', 'movies', 'series', 'login'])
@@ -367,6 +536,12 @@ service cloud.firestore {
             isValidId(data.dismissedDefaultCatalogIds[0])
           )
         ))
+        && (!('branding' in data) || isValidBrandingSettings(data.branding))
+        && (!('theme' in data) || isValidThemeSettings(data.theme))
+        && (!('welcomeAd' in data) || isValidWelcomeAdSettings(data.welcomeAd))
+        && (!('homeSections' in data) || isValidHomeSectionsSettings(data.homeSections))
+        && (!('footer' in data) || isValidFooterSettings(data.footer))
+        && (!('agentPage' in data) || isValidAgentPageSettings(data.agentPage))
         && data.navigationStyle in ['bar', 'floating']
         && data.fontStyle in ['cinematic', 'editorial', 'system']
         && isValidId(data.updatedBy)
@@ -644,7 +819,9 @@ service cloud.firestore {
             && isValidAppearanceSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
-              'dismissedDefaultCatalogIds', 'updatedBy', 'updatedAt'
+              'dismissedDefaultCatalogIds',
+              'branding', 'theme', 'welcomeAd', 'homeSections', 'footer', 'agentPage',
+              'updatedBy', 'updatedAt'
             ]))
         );
     }

@@ -366,7 +366,7 @@
     },
     "AppearanceSettings": {
       "title": "AppearanceSettings",
-      "description": "Admin-configurable public bottom navigation buttons, navigation style, and typography preset.",
+      "description": "Admin-configurable public bottom navigation, typography, branding, theme colors, welcome ad, home sections, footer, and agent page content.",
       "type": "object",
       "properties": {
         "navigationLabels": {
@@ -390,6 +390,30 @@
         "dismissedDefaultCatalogIds": {
           "type": "array",
           "description": "Optional list of built-in Live TV or Music catalog IDs hidden by an admin."
+        },
+        "branding": {
+          "type": "object",
+          "description": "Optional admin-configured site name, tagline, logo URLs, search placeholder, and CTA labels."
+        },
+        "theme": {
+          "type": "object",
+          "description": "Optional admin-configured hex color tokens for brand accent, background, text, header, and footer."
+        },
+        "welcomeAd": {
+          "type": "object",
+          "description": "Optional admin-configured opening banner image, audio, duration, and skip controls."
+        },
+        "homeSections": {
+          "type": "object",
+          "description": "Optional admin-configured hero carousel, featured pins, call badge strip, producer strip, and section headings."
+        },
+        "footer": {
+          "type": "object",
+          "description": "Optional admin-configured footer visibility, links, producer contacts, support email, and copyright text."
+        },
+        "agentPage": {
+          "type": "object",
+          "description": "Optional admin-configured headings, form labels, and catalog titles for the Agent portal."
         },
         "updatedBy": {
           "type": "string",

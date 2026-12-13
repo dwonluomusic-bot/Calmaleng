@@ -266,6 +266,29 @@ export default function App() {
   pricingPlansRef.current = pricingPlans;
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const siteName = siteAppearance.branding?.siteName?.trim() || 'Wanluomovies';
+    const tagline = siteAppearance.branding?.tagline?.trim();
+    document.title = tagline ? `${siteName} — ${tagline}` : siteName;
+
+    const theme = siteAppearance.theme;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--brand', theme.brandColor);
+    rootStyle.setProperty('--background', theme.backgroundColor);
+    rootStyle.setProperty('--foreground', theme.foregroundColor);
+    rootStyle.setProperty('--muted', theme.mutedColor);
+    rootStyle.setProperty('--header-bg', theme.headerBackgroundColor);
+    rootStyle.setProperty('--footer-bg', theme.footerBackgroundColor);
+  }, [siteAppearance.branding, siteAppearance.theme]);
+
+  useEffect(() => {
+    if (!siteAppearance.welcomeAd.enabled) {
+      stopWelcomeAudioRef.current();
+      setShowOpeningAd(false);
+    }
+  }, [siteAppearance.welcomeAd.enabled]);
+
   const persistPricingCache = (plans: PricingPlan[]) => {
     if (typeof window === 'undefined') return;
     try {
@@ -296,8 +319,12 @@ export default function App() {
   }, []);
 
   // Play the welcome advert audio automatically once per fresh app open
+  const welcomeAdAudioSrc = siteAppearance.welcomeAd.audioUrl?.trim() || '';
+  const welcomeAdEnabled = siteAppearance.welcomeAd.enabled;
   useEffect(() => {
-    if (typeof window === 'undefined' || isCheckoutRelayFrame) return;
+    if (typeof window === 'undefined' || isCheckoutRelayFrame || !welcomeAdEnabled || !welcomeAdAudioSrc) {
+      return;
+    }
 
     const audio = welcomeAudioRef.current;
     if (!audio) return;
@@ -315,7 +342,7 @@ export default function App() {
     audio.volume = 1;
 
     // Pre-fetch advert MP3 bytes so WebAudio fallback can start synchronously on gesture
-    const bufferFetchPromise = fetch(WELCOME_AD_AUDIO_SRC)
+    const bufferFetchPromise = fetch(welcomeAdAudioSrc)
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .then((buf) => {
         if (!disposed && buf) {
@@ -615,7 +642,7 @@ export default function App() {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       audio.pause();
     };
-  }, [isCheckoutRelayFrame]);
+  }, [isCheckoutRelayFrame, welcomeAdEnabled, welcomeAdAudioSrc]);
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -1597,7 +1624,9 @@ export default function App() {
     if (selectedGenre !== 'All' && activeNavItem?.label.toLowerCase() !== selectedGenre.toLowerCase()) {
       parts.push(selectedGenre);
     }
-    if (showDownloadedOnly) parts.push('Downloaded');
+    if (showDownloadedOnly) {
+      parts.push(siteAppearance.homeSections.downloadedTabLabel || 'Downloaded');
+    }
     if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
     if (parts.length === 0) return undefined;
     return `${parts.join(' · ')} (${filteredItems.length})`;
@@ -1610,6 +1639,7 @@ export default function App() {
     showDownloadedOnly,
     filteredItems.length,
     siteAppearance.navigationLabels,
+    siteAppearance.homeSections.downloadedTabLabel,
   ]);
 
   // Relay checkout-iframe return immediately without blocking on child-frame Firebase Auth
@@ -1778,9 +1808,16 @@ export default function App() {
       style={{
         '--app-font-sans': SITE_FONT_PRESETS[siteAppearance.fontStyle].body,
         '--app-font-display': SITE_FONT_PRESETS[siteAppearance.fontStyle].display,
+        '--brand': siteAppearance.theme.brandColor,
+        '--background': siteAppearance.theme.backgroundColor,
+        '--foreground': siteAppearance.theme.foregroundColor,
+        '--muted': siteAppearance.theme.mutedColor,
+        '--header-bg': siteAppearance.theme.headerBackgroundColor,
+        '--footer-bg': siteAppearance.theme.footerBackgroundColor,
       } as CSSProperties}
     >
       <Header
+        branding={siteAppearance.branding}
         onLogoClick={handleResetFilters}
         onSubscribeClick={() => handleOpenSubscribe()}
         onLoginClick={() => setIsAuthOpen(true)}
@@ -1810,6 +1847,7 @@ export default function App() {
 
       {activeTab === 'agent' && !showWatchlistOnly ? (
         <AgentPage
+          agentPage={siteAppearance.agentPage}
           catalogItems={catalogItems}
           resolvedDurations={resolvedDurations}
           pricingPlans={pricingPlans}
@@ -1831,7 +1869,11 @@ export default function App() {
       ) : (
         (() => {
           const showHomeFooter =
-            activeTab === 'home' && !showWatchlistOnly && !activeLabel && filteredItems.length > 0;
+            siteAppearance.footer.enabled &&
+            activeTab === 'home' &&
+            !showWatchlistOnly &&
+            !activeLabel &&
+            filteredItems.length > 0;
           return (
             <>
               <PosterGrid
@@ -1839,6 +1881,8 @@ export default function App() {
                 resolvedDurations={resolvedDurations}
                 onSelectItem={handleOpenWatchItem}
                 onResetFilters={handleResetFilters}
+                homeSections={siteAppearance.homeSections}
+                footerContacts={siteAppearance.footer.contacts}
                 isHomeTab={activeTab === 'home' && !showWatchlistOnly}
                 isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
                 showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
@@ -1850,7 +1894,13 @@ export default function App() {
                 hasFooter={showHomeFooter}
                 activeLabel={activeLabel}
               />
-              {showHomeFooter && <HomeFooter onBrowseTab={handleFooterBrowse} />}
+              {showHomeFooter && (
+                <HomeFooter
+                  footerSettings={siteAppearance.footer}
+                  siteName={siteAppearance.branding.siteName}
+                  onBrowseTab={handleFooterBrowse}
+                />
+              )}
             </>
           );
         })()
@@ -2122,10 +2172,10 @@ export default function App() {
           onClose={() => setIsAdminOpen(false)}
         />
       )}
-      {!isCheckoutRelayFrame && (
+      {!isCheckoutRelayFrame && siteAppearance.welcomeAd.enabled && welcomeAdAudioSrc && (
         <audio
           ref={welcomeAudioRef}
-          src={WELCOME_AD_AUDIO_SRC}
+          src={welcomeAdAudioSrc}
           autoPlay
           playsInline
           preload="auto"
@@ -2133,11 +2183,17 @@ export default function App() {
           className="pointer-events-none fixed h-0 w-0 opacity-0"
         />
       )}
-      {showOpeningAd && (
+      {showOpeningAd && siteAppearance.welcomeAd.enabled && (
         <OpeningAdOverlay
-          durationMs={welcomeAudioDurationMs}
-          audioStatus={welcomeAudioStatus}
+          durationMs={
+            welcomeAudioStatus === 'playing'
+              ? welcomeAudioDurationMs
+              : siteAppearance.welcomeAd.durationSeconds * 1000
+          }
+          audioStatus={welcomeAdAudioSrc ? welcomeAudioStatus : 'loading'}
           audioStartedAtMs={welcomeAudioStartedAtMs}
+          welcomeAd={siteAppearance.welcomeAd}
+          siteName={siteAppearance.branding.siteName}
           onUnlockSound={() => unlockWelcomeAudioRef.current()}
           onSkip={() => stopWelcomeAudioRef.current()}
           onComplete={() => {

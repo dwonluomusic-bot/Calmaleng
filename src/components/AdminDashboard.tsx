@@ -30,6 +30,10 @@ import {
   Compass,
   UserCheck,
   Phone,
+  Palette,
+  Star,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
@@ -52,6 +56,7 @@ import {
   adminSetUserRole,
   adminUpdateAgentRegistrationStatus,
   adminUpdateSubscriptionStatus,
+  adminUpdateUserDisplayName,
   AgentRegistrationRecord,
   AgentRegistrationStatus,
   BOOTSTRAPPED_ADMIN_EMAILS,
@@ -107,6 +112,7 @@ import {
 } from '../services/paymentGatewayService';
 import { PaymentGatewayModal } from './PaymentGatewayModal';
 import { SiteAppearanceSettings as NavigationSettingsPanel } from './SiteAppearanceSettings';
+import { SiteContentEditor } from './SiteContentEditor';
 
 type AdminSection =
   | 'overview'
@@ -116,6 +122,7 @@ type AdminSection =
   | 'agents'
   | 'payments'
   | 'pricing'
+  | 'site-editor'
   | 'navigation'
   | 'settings';
 
@@ -341,6 +348,8 @@ export function AdminDashboard({
     plan: PricingPlan;
   } | null>(null);
   const [perMovieSelectedId, setPerMovieSelectedId] = useState('');
+  const [editingUserUid, setEditingUserUid] = useState<string | null>(null);
+  const [editingUserNameDraft, setEditingUserNameDraft] = useState('');
 
   const refreshR2Credentials = async () => {
     try {
@@ -1073,6 +1082,19 @@ export function AdminDashboard({
     });
   };
 
+  const handleMovePricingPlan = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= planDrafts.length) return;
+    setPricingNotice(null);
+    setIsPricingDirty(true);
+    setPlanDrafts((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
   const handleRestoreDefaultPricing = async () => {
     setPricingNotice(null);
     await runAction('Restoring default Uganda prices...', async () => {
@@ -1328,6 +1350,7 @@ export function AdminDashboard({
     { id: 'agents', label: 'Agents', icon: UserCheck },
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
+    { id: 'site-editor', label: 'Site Editor', icon: Palette },
     { id: 'navigation', label: 'Navigation', icon: Compass },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -1337,12 +1360,18 @@ export function AdminDashboard({
     catalog: 'Publish and maintain the films and series available to your audience.',
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
-    agents: 'Review saved Wanluomovies agent registrations, contact details, and approval status.',
+    agents: 'Review saved agent registrations, contact details, and approval status.',
     payments: 'Monitor pass records and manage subscription access.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
+    'site-editor': 'Edit site branding, colors, hero, welcome banner, footer contacts, and agent page copy.',
     navigation: 'Add, rename, choose icons, reorder, or delete bottom navigation buttons.',
     settings: 'Configure payment services and secure provider credentials.',
   };
+
+  const brandSiteName = siteAppearance.branding?.siteName || 'Wanluomovies';
+  const brandAdminSubtitle = siteAppearance.branding?.adminSubtitle || 'Admin Console';
+  const brandLogoUrl = siteAppearance.branding?.logoUrl || BRAND_LOGO_SOURCE;
+  const brandLogoFallbackUrl = siteAppearance.branding?.logoFallbackUrl || BRAND_LOGO_FALLBACK;
 
   return (
     <div className="fixed inset-0 z-50 h-dvh w-full bg-[#0d131d] text-white flex flex-col lg:flex-row overflow-hidden">
@@ -1351,20 +1380,20 @@ export function AdminDashboard({
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <img
-              src={BRAND_LOGO_SOURCE}
+              src={brandLogoUrl}
               onError={(event) => {
                 event.currentTarget.onerror = null;
-                event.currentTarget.src = BRAND_LOGO_FALLBACK;
+                event.currentTarget.src = brandLogoFallbackUrl;
               }}
-              alt="Wanluomovies logo"
+              alt={`${brandSiteName} logo`}
               decoding="async"
               className="h-12 w-12 shrink-0 object-contain mix-blend-screen bg-transparent"
             />
             <div className="min-w-0">
               <p className="font-display text-base font-black tracking-tight truncate">
-                Wanluomovies
+                {brandSiteName}
               </p>
-              <p className="text-[11px] text-[#8b93f8] font-medium">Admin Console</p>
+              <p className="text-[11px] text-[#8b93f8] font-medium">{brandAdminSubtitle}</p>
             </div>
           </div>
 
@@ -1412,10 +1441,10 @@ export function AdminDashboard({
         {/* Top Bar */}
         <header className="h-[56px] shrink-0 bg-[#111824] border-b border-[#1e2738] px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 min-w-0 text-sm">
-            <span className="text-[#6d778a] hidden sm:inline">Wanluomovies</span>
+            <span className="text-[#6d778a] hidden sm:inline">{brandSiteName}</span>
             <span className="text-[#3a465e] hidden sm:inline">/</span>
             <span className="font-semibold text-white truncate capitalize">
-              Admin Console · {section}
+              {brandAdminSubtitle} · {section.replace('-', ' ')}
             </span>
           </div>
 
@@ -1472,10 +1501,10 @@ export function AdminDashboard({
           <div className="flex flex-col gap-1 border-b border-[#1e2738] pb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
             <div>
               <p className="text-[11px] font-semibold tracking-[0.08em] text-[#fb954d]">
-                Wanluomovies · Admin
+                {brandSiteName} · Admin
               </p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight text-white capitalize sm:text-3xl">
-                {section}
+                {section === 'site-editor' ? 'Site Editor' : section}
               </h1>
             </div>
             <p className="max-w-xl text-sm leading-relaxed text-[#9aa5ba]">
@@ -1643,6 +1672,25 @@ export function AdminDashboard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {(siteAppearance.dismissedDefaultCatalogIds?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runAction('Restoring hidden default titles...', () =>
+                          onSaveSiteAppearance({
+                            ...siteAppearance,
+                            dismissedDefaultCatalogIds: [],
+                          })
+                        )
+                      }
+                      className="h-9 px-3 rounded-xl border border-[#2a364d] bg-[#182131] hover:bg-[#212c40] text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>
+                        Restore Hidden Defaults ({siteAppearance.dismissedDefaultCatalogIds?.length})
+                      </span>
+                    </button>
+                  )}
                   <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
                     {(['all', 'movie', 'series', 'live-tv', 'music'] as const).map((typeOpt) => (
                       <button
@@ -1714,6 +1762,40 @@ export function AdminDashboard({
                           </td>
                           <td className="py-2.5 px-4 text-right">
                             <div className="inline-flex items-center gap-1.5">
+                              {item.type !== 'music' && (() => {
+                                const featuredIds = siteAppearance.homeSections?.featuredCatalogIds ?? [];
+                                const isPinned = featuredIds.includes(item.id);
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextIds = isPinned
+                                        ? featuredIds.filter((id) => id !== item.id)
+                                        : [...featuredIds, item.id].slice(0, 20);
+                                      void runAction(
+                                        isPinned ? 'Removing from Hero...' : 'Pinning to Hero...',
+                                        () =>
+                                          onSaveSiteAppearance({
+                                            ...siteAppearance,
+                                            homeSections: {
+                                              ...siteAppearance.homeSections,
+                                              featuredCatalogIds: nextIds,
+                                            },
+                                          })
+                                      );
+                                    }}
+                                    title={isPinned ? 'Unpin from Hero carousel' : 'Pin to Hero carousel'}
+                                    aria-label={isPinned ? `Unpin ${item.title} from Hero` : `Pin ${item.title} to Hero`}
+                                    className={`h-9 px-2.5 rounded-lg inline-flex items-center gap-1 transition-colors ${
+                                      isPinned
+                                        ? 'bg-[#2a1d14] border border-[#fb954d]/50 text-[#fb954d]'
+                                        : 'bg-[#1a2436] hover:bg-[#233048] text-[#8e98ad] hover:text-white'
+                                    }`}
+                                  >
+                                    <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-[#fb954d]' : ''}`} />
+                                  </button>
+                                );
+                              })()}
                               <button
                                 type="button"
                                 onClick={() => openEditForm(item)}
@@ -2214,7 +2296,55 @@ export function AdminDashboard({
                         return (
                           <tr key={u.uid} className="hover:bg-[#172030]/60">
                             <td className="py-3 px-4">
-                              <p className="font-semibold text-white">{u.displayName}</p>
+                              {editingUserUid === u.uid ? (
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    maxLength={80}
+                                    aria-label={`Display name for ${u.email}`}
+                                    value={editingUserNameDraft}
+                                    onChange={(e) => setEditingUserNameDraft(e.target.value)}
+                                    className="h-8 w-40 rounded-lg border border-[#fb954d] bg-[#0f1622] px-2 text-xs text-white outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction(`Renaming ${u.email}...`, async () => {
+                                        await adminUpdateUserDisplayName(u, editingUserNameDraft);
+                                        setEditingUserUid(null);
+                                      })
+                                    }
+                                    aria-label="Save user name"
+                                    className="h-8 px-2 rounded-lg bg-[#162721] text-[#a7f3d0] hover:bg-[#1e372e]"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingUserUid(null)}
+                                    aria-label="Cancel renaming user"
+                                    className="h-8 px-2 rounded-lg bg-[#1a2436] text-[#9aa5ba] hover:text-white"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <p className="font-semibold text-white">{u.displayName}</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingUserUid(u.uid);
+                                      setEditingUserNameDraft(u.displayName);
+                                    }}
+                                    title="Edit display name"
+                                    aria-label={`Edit name for ${u.displayName}`}
+                                    className="p-1 rounded text-[#7c869a] hover:text-white hover:bg-[#1f293b]"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              )}
                               <p className="text-[11px] text-[#7c869a]">{u.email}</p>
                             </td>
                             <td className="py-3 px-4">
@@ -2236,6 +2366,9 @@ export function AdminDashboard({
                                   {u.isSubscribed ? (
                                     <span className="block text-[#a7f3d0] font-medium tabular-nums">
                                       {u.activePlanLabel || 'Active Pass'}
+                                      {typeof u.passExpiresAtMs === 'number' && u.passExpiresAtMs > Date.now()
+                                        ? ` · until ${new Date(u.passExpiresAtMs).toLocaleDateString()}`
+                                        : ''}
                                     </span>
                                   ) : (
                                     <span className="block text-[#6d778a]">No watch pass</span>
@@ -2658,17 +2791,30 @@ export function AdminDashboard({
                                 </button>
                               )}
                               {sub.status === 'active' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    runAction('Revoking pass...', () =>
-                                      adminUpdateSubscriptionStatus(sub, 'revoked')
-                                    )
-                                  }
-                                  className="h-8 px-2.5 rounded-lg bg-[#2a1d14] text-[#fbbf24] hover:bg-[#3b281b]"
-                                >
-                                  Revoke
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Pausing pass...', () =>
+                                        adminUpdateSubscriptionStatus(sub, 'paused')
+                                      )
+                                    }
+                                    className="h-8 px-2.5 rounded-lg bg-[#1a2436] text-[#fde68a] hover:bg-[#233048]"
+                                  >
+                                    Pause
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Revoking pass...', () =>
+                                        adminUpdateSubscriptionStatus(sub, 'revoked')
+                                      )
+                                    }
+                                    className="h-8 px-2.5 rounded-lg bg-[#2a1d14] text-[#fbbf24] hover:bg-[#3b281b]"
+                                  >
+                                    Revoke
+                                  </button>
+                                </>
                               )}
                               {confirmDeleteSubscriptionId === sub.id ? (
                                 <div className="inline-flex items-center gap-1">
@@ -2985,15 +3131,35 @@ export function AdminDashboard({
                               </button>
                             </div>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeletePlanId(draft.id)}
-                              aria-label={`Delete price ${draft.label}`}
-                              className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#351f26] text-[#fca5a5] inline-flex items-center gap-1 text-[11px] font-medium shrink-0"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Delete</span>
-                            </button>
+                            <div className="inline-flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleMovePricingPlan(idx, -1)}
+                                aria-label={`Move ${draft.label} up`}
+                                className="h-9 w-8 rounded-lg bg-[#131a26] border border-[#2a364d] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === planDrafts.length - 1}
+                                onClick={() => handleMovePricingPlan(idx, 1)}
+                                aria-label={`Move ${draft.label} down`}
+                                className="h-9 w-8 rounded-lg bg-[#131a26] border border-[#2a364d] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePlanId(draft.id)}
+                                aria-label={`Delete price ${draft.label}`}
+                                className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#351f26] text-[#fca5a5] inline-flex items-center gap-1 text-[11px] font-medium shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -3180,6 +3346,16 @@ export function AdminDashboard({
                 </div>
               </form>
             </div>
+          )}
+
+          {section === 'site-editor' && (
+            <SiteContentEditor
+              settings={siteAppearance}
+              catalog={catalog}
+              storageAssets={mergedStorageAssets}
+              uploadProviderChoice={uploadBackendChoice}
+              onSave={onSaveSiteAppearance}
+            />
           )}
 
           {section === 'navigation' && (

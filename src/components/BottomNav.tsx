@@ -73,13 +73,13 @@ export function BottomNav({
 
           const baseClassName = `${
             isDenseGrid ? 'mx-0 px-[1px] sm:mx-0.5 sm:px-1' : 'mx-0.5'
-          } my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ea580c] ${
+          } my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${
             isScrollable ? 'min-w-[72px] flex-1 shrink-0 px-2' : 'min-w-0'
           } ${
             isActive
               ? navigationStyle === 'floating'
-                ? 'bg-orange-50 text-[#ea580c]'
-                : 'text-[#ea580c]'
+                ? 'bg-brand/10 text-brand'
+                : 'text-brand'
               : 'text-slate-500 hover:text-slate-900'
           }`;
 

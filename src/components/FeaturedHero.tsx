@@ -136,7 +136,7 @@ export function FeaturedHero({
         aria-label={
           isVideoCatalogType(item.type) ? 'Open featured title' : `Open ${item.title}`
         }
-        className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ea580c]"
+        className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
       />
 
       {/* Bar indicators */}
@@ -160,8 +160,8 @@ export function FeaturedHero({
                         : `Show ${dot.title}`
                     }
                     onClick={() => transitionTo(index)}
-                    className={`relative h-1 rounded-[2px] transition-all duration-300 cursor-pointer after:absolute after:-inset-x-1 after:-inset-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
-                      isActive ? 'w-6 bg-[#ea580c]' : 'w-[5px] bg-white/30 hover:bg-white/65'
+                    className={`relative h-1 rounded-[2px] transition-all duration-300 cursor-pointer after:absolute after:-inset-x-1 after:-inset-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      isActive ? 'w-6 bg-brand' : 'w-[5px] bg-white/30 hover:bg-white/65'
                     }`}
                   />
                 );
@@ -183,7 +183,7 @@ export function FeaturedHero({
             type="button"
             aria-label="Previous featured title"
             onClick={() => goTo(-1)}
-            className="absolute left-2.5 md:left-5 top-[75%] md:top-[72%] -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-[#ea580c]/25 hover:border-[#ea580c]/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
+            className="absolute left-2.5 md:left-5 top-[75%] md:top-[72%] -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             <ChevronLeft className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
@@ -191,7 +191,7 @@ export function FeaturedHero({
             type="button"
             aria-label="Next featured title"
             onClick={() => goTo(1)}
-            className="absolute right-2.5 md:right-5 top-[75%] md:top-[72%] -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-[#ea580c]/25 hover:border-[#ea580c]/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]"
+            className="absolute right-2.5 md:right-5 top-[75%] md:top-[72%] -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             <ChevronRight className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
