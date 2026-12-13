@@ -182,16 +182,23 @@ export function FeaturedHero({
             {telHref && (
               <a
                 href={`tel:${telHref}`}
-                aria-label={`Call Us on ${trimmedCallPhone}`}
-                title={`Call Us · ${trimmedCallPhone}`}
-                className="pointer-events-auto h-10 sm:h-11 px-5 sm:px-6 rounded-full bg-black/75 hover:bg-black/90 border border-white/30 hover:border-brand backdrop-blur-md text-white text-sm sm:text-base font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-2 shadow-md transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                aria-label={`Call Us Now on ${trimmedCallPhone}`}
+                title={`CALL US NOW! · ${trimmedCallPhone}`}
+                className="pointer-events-auto group/call relative inline-flex max-w-full min-h-[44px] h-11 sm:h-12 items-center gap-2.5 sm:gap-3 rounded-full border border-[#6be0fa]/70 bg-[#1ebce3] hover:bg-[#15a6cb] pl-4 pr-1.5 sm:pl-6 sm:pr-1.5 text-white shadow-[0_6px_20px_-4px_rgba(30,188,227,0.55)] transition-colors duration-150 motion-reduce:transition-none active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090b]"
               >
-                <Phone className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 text-brand" aria-hidden="true" />
-                <span>Call Us</span>
-                <span aria-hidden="true" className="text-white/45">
-                  ·
+                <span className="flex min-w-0 items-center gap-1.5 text-[11px] min-[400px]:text-xs sm:text-sm font-extrabold uppercase tracking-[0.04em] whitespace-nowrap [text-shadow:0_1px_2px_rgba(8,51,68,0.25)]">
+                  <span>CALL US NOW!</span>
+                  <span aria-hidden="true" className="text-white/75">
+                    ·
+                  </span>
+                  <span className="truncate tabular-nums">{trimmedCallPhone}</span>
                 </span>
-                <span className="tabular-nums">{trimmedCallPhone}</span>
+                <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#f1f5f9] text-[#1ebce3] transition-colors duration-150 group-hover/call:bg-white group-hover/call:text-[#15a6cb] shadow-sm">
+                  <Phone
+                    className="h-4 w-4 sm:h-[18px] sm:w-[18px] fill-current"
+                    aria-hidden="true"
+                  />
+                </span>
               </a>
             )}
           </div>
