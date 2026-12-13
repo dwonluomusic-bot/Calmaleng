@@ -30,6 +30,7 @@ import {
   fetchSiteAppearanceOnce,
   getDefaultDurationMinutesForPlan,
   inferPlanAccessType,
+  isBootstrappedAdminEmail,
   type PlanAccessType,
   PricingPlan,
   pricingPlansToPriceMap,
@@ -667,13 +668,28 @@ export default function App() {
       }
       setLocalVerifiedPasses(readLocalVerifiedPasses(user.uid));
 
-      let isAdminUser = false;
-      setIsAdmin(false);
+      let isAdminUser = Boolean(user.emailVerified && isBootstrappedAdminEmail(user.email));
+      setIsAdmin(isAdminUser);
       try {
         isAdminUser = await ensureUserProfile(user);
         setIsAdmin(isAdminUser);
       } catch (err) {
-        console.error('Failed to ensure user profile:', err);
+        const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+        if (
+          msg.includes('unavailable') ||
+          msg.includes('client is offline') ||
+          msg.includes('could not reach cloud firestore')
+        ) {
+          window.setTimeout(() => {
+            if (auth.currentUser?.uid === user.uid) {
+              void ensureUserProfile(user)
+                .then((adminFlag) => setIsAdmin(adminFlag))
+                .catch(() => undefined);
+            }
+          }, 2500);
+        } else {
+          console.error('Failed to ensure user profile:', err);
+        }
       }
 
       if (typeof window !== 'undefined') {
@@ -773,17 +789,29 @@ export default function App() {
       setAdminSyncError(msg);
     };
 
-    const unsubUsers = subscribeToAllUsers(setAllUsers, handleAdminListenerError);
+    const unsubUsers = subscribeToAllUsers((nextUsers) => {
+      setAdminSyncError(null);
+      setAllUsers(nextUsers);
+    }, handleAdminListenerError);
     const unsubSubs = subscribeToAllSubscriptions(
-      setAllSubscriptions,
+      (nextSubs) => {
+        setAdminSyncError(null);
+        setAllSubscriptions(nextSubs);
+      },
       handleAdminListenerError
     );
     const unsubStorage = subscribeToStorageAssets(
-      setStorageAssets,
+      (nextAssets) => {
+        setAdminSyncError(null);
+        setStorageAssets(nextAssets);
+      },
       handleAdminListenerError
     );
     const unsubAgentRegs = subscribeToAgentRegistrations(
-      setAgentRegistrations,
+      (nextRegs) => {
+        setAdminSyncError(null);
+        setAgentRegistrations(nextRegs);
+      },
       handleAdminListenerError
     );
     return () => {

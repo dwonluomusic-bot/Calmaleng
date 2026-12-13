@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -17,7 +18,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       databaseId
@@ -33,6 +34,24 @@ export const storage = getStorage(app);
 storage.maxUploadRetryTime = 8000;
 storage.maxOperationRetryTime = 8000;
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void enableNetwork(db).catch(() => undefined);
+  });
+}
+
+function isTransientConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  const msg = error.message.toLowerCase();
+  return (
+    code === 'unavailable' ||
+    msg.includes('the client is offline') ||
+    msg.includes('code=unavailable') ||
+    msg.includes('could not reach cloud firestore')
+  );
+}
+
 async function testConnection() {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -44,8 +63,9 @@ async function testConnection() {
   try {
     await probe();
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    if (isTransientConnectionError(error)) {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      await enableNetwork(db).catch(() => undefined);
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
       try {
         await probe();

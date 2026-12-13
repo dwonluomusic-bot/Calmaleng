@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -668,15 +669,22 @@ function decodeFirestoreRestFields(fields?: Record<string, unknown>): Record<str
   return out;
 }
 
-function firestoreRestDocUrl(docPath: string): string {
+function firestoreRestBaseUrl(): string {
   const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents`;
+}
+
+function firestoreRestDocUrl(docPath: string): string {
   const encodedPath = docPath
     .split('/')
     .map((part) => encodeURIComponent(part))
     .join('/');
-  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    firebaseConfig.projectId
-  )}/databases/${encodeURIComponent(dbId)}/documents/${encodedPath}`;
+  const keyParam = firebaseConfig.apiKey
+    ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}`
+    : '';
+  return `${firestoreRestBaseUrl()}/${encodedPath}${keyParam}`;
 }
 
 async function fetchPublicFirestoreDocRest(docPath: string): Promise<Record<string, unknown> | null> {
@@ -699,19 +707,35 @@ export async function fetchCatalogOnce(): Promise<CatalogItem[] | null> {
     return snapshot.docs.map(mapCatalogDoc);
   } catch {
     try {
-      const res = await fetch(
-        `${firestoreRestDocUrl('catalog')}?pageSize=200&orderBy=createdAt`
-      );
-      if (!res.ok) return null;
-      const json = (await res.json()) as {
-        documents?: Array<{ name?: string; fields?: Record<string, unknown> }>;
-      };
-      const docs = Array.isArray(json.documents) ? json.documents : [];
-      return docs.map((entry) => {
-        const nameParts = String(entry.name || '').split('/');
-        const docId = nameParts[nameParts.length - 1] || '';
-        return mapCatalogData(docId, decodeFirestoreRestFields(entry.fields));
+      const keyParam = firebaseConfig.apiKey
+        ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}`
+        : '';
+      const res = await fetch(`${firestoreRestBaseUrl()}:runQuery${keyParam}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'catalog' }],
+            orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+            limit: 200,
+          },
+        }),
       });
+      if (!res.ok) return null;
+      const rows = (await res.json()) as Array<{
+        document?: { name?: string; fields?: Record<string, unknown> };
+      }>;
+      if (!Array.isArray(rows)) return null;
+      return rows
+        .map((row) => row.document)
+        .filter((docEntry): docEntry is { name?: string; fields?: Record<string, unknown> } =>
+          Boolean(docEntry && docEntry.name)
+        )
+        .map((entry) => {
+          const nameParts = String(entry.name || '').split('/');
+          const docId = nameParts[nameParts.length - 1] || '';
+          return mapCatalogData(docId, decodeFirestoreRestFields(entry.fields));
+        });
     } catch {
       return null;
     }
@@ -738,12 +762,13 @@ export function subscribeToCatalog(
 
 export async function ensureUserProfile(user: User): Promise<boolean> {
   const userPath = `users/${user.uid}`;
+  const isAnonymousUser = Boolean(user.isAnonymous);
   const isBootstrapped = Boolean(
-    user.emailVerified && isBootstrappedAdminEmail(user.email)
+    !isAnonymousUser && user.emailVerified && isBootstrappedAdminEmail(user.email)
   );
 
   let isInAdminCollection = false;
-  if (user.emailVerified) {
+  if (!isAnonymousUser) {
     try {
       const adminSnap = await getDoc(doc(db, 'admins', user.uid));
       isInAdminCollection = Boolean(adminSnap.exists());
@@ -798,12 +823,12 @@ export function subscribeToAdminStatus(
   user: User,
   onStatus: (isAdmin: boolean) => void
 ): () => void {
-  if (!user.emailVerified) {
+  if (user.isAnonymous) {
     onStatus(false);
     return () => {};
   }
 
-  const isBootstrapped = Boolean(isBootstrappedAdminEmail(user.email));
+  const isBootstrapped = Boolean(user.emailVerified && isBootstrappedAdminEmail(user.email));
   if (isBootstrapped) {
     onStatus(true);
     return () => {};
@@ -1349,7 +1374,19 @@ export async function upsertCatalogItem(
     }
     const path = `catalog/${id}`;
     if (isEdit && existingSnap.exists()) {
-      await updateDoc(docRef, payload);
+      const existingData = existingSnap.data() ?? {};
+      const repairPayload: Record<string, unknown> = { ...payload };
+      if (!isMusic) {
+        if ('artist' in existingData) repairPayload.artist = deleteField();
+        if ('uploadedBy' in existingData) repairPayload.uploadedBy = deleteField();
+      }
+      if (!existingData.id) {
+        repairPayload.id = id;
+      }
+      if (!existingData.createdAt) {
+        repairPayload.createdAt = serverTimestamp();
+      }
+      await updateDoc(docRef, repairPayload);
     } else {
       await setDoc(docRef, {
         ...payload,
@@ -1506,25 +1543,51 @@ export async function adminSetUserRole(
   try {
     const adminRef = doc(db, 'admins', targetUser.uid);
     const adminSnap = await getDoc(adminRef);
+    const rawEmail = (targetUser.email || '').trim();
+    const safeEmail = rawEmail.length >= 3 ? rawEmail.slice(0, 200) : 'admin@wanluomovies.local';
 
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'users', targetUser.uid), {
+    const userPatch: Record<string, unknown> = {
       role: newRole,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (!Array.isArray(targetUser.watchlist)) userPatch.watchlist = [];
+    if (!Array.isArray(targetUser.downloads)) userPatch.downloads = [];
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', targetUser.uid), userPatch);
     if (newRole === 'admin') {
       if (!adminSnap.exists()) {
         batch.set(adminRef, {
           uid: targetUser.uid,
-          email: targetUser.email,
+          email: safeEmail,
           grantedBy: adminUid,
           createdAt: serverTimestamp(),
+        });
+      } else {
+        batch.update(adminRef, {
+          email: safeEmail,
+          grantedBy: adminUid,
         });
       }
     } else if (adminSnap.exists()) {
       batch.delete(adminRef);
     }
     await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminClearUserUnlockedMovies(targetUser: UserProfile) {
+  const path = `users/${targetUser.uid}`;
+  try {
+    const userPatch: Record<string, unknown> = {
+      unlockedMovies: [],
+      updatedAt: serverTimestamp(),
+    };
+    if (!Array.isArray(targetUser.watchlist)) userPatch.watchlist = [];
+    if (!Array.isArray(targetUser.downloads)) userPatch.downloads = [];
+    await updateDoc(doc(db, 'users', targetUser.uid), userPatch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1538,12 +1601,17 @@ export async function adminGrantUserPass(
 ) {
   const path = `users/${targetUser.uid}`;
   try {
+    const backfillPatch: Record<string, unknown> = {};
+    if (!Array.isArray(targetUser.watchlist)) backfillPatch.watchlist = [];
+    if (!Array.isArray(targetUser.downloads)) backfillPatch.downloads = [];
+
     if (planId === 'none') {
       const userSubsSnap = await getDocs(
         query(collection(db, 'subscriptions'), where('userId', '==', targetUser.uid))
       );
       const batch = writeBatch(db);
       batch.update(doc(db, 'users', targetUser.uid), {
+        ...backfillPatch,
         isSubscribed: false,
         activePlanId: 'none',
         activePlanLabel: '',
@@ -1646,6 +1714,7 @@ export async function adminGrantUserPass(
     batch.set(doc(db, 'subscriptions', subId), subPayload);
     if (accessType === 'music-upload') {
       batch.update(doc(db, 'users', targetUser.uid), {
+        ...backfillPatch,
         musicUploadExpiresAtMs: expiresAtMs,
         updatedAt: serverTimestamp(),
       });
@@ -1659,6 +1728,7 @@ export async function adminGrantUserPass(
           ? targetUser.passExpiresAtMs
           : 0;
       batch.update(doc(db, 'users', targetUser.uid), {
+        ...backfillPatch,
         isSubscribed: true,
         activePlanId: safePlanId,
         activePlanLabel: planLabel,

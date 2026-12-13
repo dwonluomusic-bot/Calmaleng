@@ -53,7 +53,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isBootstrappedAdmin() ||
-        (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+        (isNonAnonymousMember() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
     function hasActiveMusicUploadPass() {
@@ -448,17 +448,30 @@ service cloud.firestore {
 
       allow update: if isValidId(itemId)
         && isValidCatalogItem(incoming())
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
-            'rating', 'poster', 'cast', 'synopsis', 'episodes',
-            'streamUrl', 'downloadUrl', 'updatedAt'
-          ])) ||
+          (
+            isAdmin()
+            && (!('id' in existing()) ? incoming().id == itemId : incoming().id == existing().id)
+            && (!('createdAt' in existing()) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly(
+              !('id' in existing()) || !('createdAt' in existing())
+                ? [
+                    'id', 'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
+                    'rating', 'poster', 'cast', 'synopsis', 'episodes',
+                    'streamUrl', 'downloadUrl', 'createdAt', 'updatedAt'
+                  ]
+                : [
+                    'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
+                    'rating', 'poster', 'cast', 'synopsis', 'episodes',
+                    'streamUrl', 'downloadUrl', 'updatedAt'
+                  ]
+            )
+          ) ||
           (
             hasActiveMusicUploadPass()
+            && incoming().id == existing().id
+            && incoming().createdAt == existing().createdAt
             && existing().type == 'music'
             && 'uploadedBy' in existing()
             && existing().uploadedBy == request.auth.uid
@@ -577,6 +590,14 @@ service cloud.firestore {
         && incoming().uid == adminUid
         && incoming().grantedBy == request.auth.uid
         && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRegistry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().grantedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'grantedBy']);
 
       allow delete: if isAdmin() && isValidId(adminUid);
     }

@@ -31,7 +31,6 @@ import {
   UserCheck,
   Phone,
 } from 'lucide-react';
-import { auth } from '../firebase';
 import { CatalogItem, Episode, MediaType } from '../data/catalog';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
@@ -44,6 +43,7 @@ import {
 } from '../utils/mediaDuration';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
+  adminClearUserUnlockedMovies,
   adminDeleteAgentRegistration,
   adminDeleteSubscription,
   adminGrantUserPass,
@@ -312,7 +312,6 @@ export function AdminDashboard({
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
-  const [isGatewaySetupUnlocked, setIsGatewaySetupUnlocked] = useState(false);
   const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesapal');
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
     mode: 'live',
@@ -1104,9 +1103,6 @@ export function AdminDashboard({
     justSavedActiveGateway?: PaymentGatewayId | null;
   }) => {
     const setupState = await fetchPaymentGatewaySetupState().catch(() => null);
-    if (setupState) {
-      setIsGatewaySetupUnlocked(setupState.unlocked);
-    }
     try {
       const status = await fetchPaymentGatewayAdminStatus();
       setGatewayStatus(status);
@@ -2245,9 +2241,22 @@ export function AdminDashboard({
                                     <span className="block text-[#6d778a]">No watch pass</span>
                                   )}
                                   {Array.isArray(u.unlockedMovies) && u.unlockedMovies.length > 0 && (
-                                    <span className="block text-[11px] text-[#9aa5ba] tabular-nums">
-                                      {u.unlockedMovies.length} unlocked movie{u.unlockedMovies.length > 1 ? 's' : ''}
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-[11px] text-[#9aa5ba] tabular-nums">
+                                        {u.unlockedMovies.length} unlocked movie{u.unlockedMovies.length > 1 ? 's' : ''}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          runAction(`Clearing ${u.displayName}'s unlocked movies...`, () =>
+                                            adminClearUserUnlockedMovies(u)
+                                          )
+                                        }
+                                        className="text-[10px] font-medium text-[#fca5a5] hover:underline"
+                                      >
+                                        Clear Unlocked
+                                      </button>
+                                    </div>
                                   )}
                                   {typeof u.musicUploadExpiresAtMs === 'number' &&
                                     u.musicUploadExpiresAtMs > Date.now() && (
@@ -3332,34 +3341,17 @@ export function AdminDashboard({
                   </div>
                   <button
                     type="button"
-                    disabled={Boolean(auth.currentUser && !auth.currentUser.emailVerified)}
-                    title={
-                      auth.currentUser && !auth.currentUser.emailVerified
-                        ? 'Verify your email address to add custom gateways.'
-                        : 'Add a preset or custom payment gateway'
-                    }
+                    title="Add a preset or custom payment gateway"
                     onClick={() => {
                       setEditingGateway(null);
                       setIsGatewayModalOpen(true);
                     }}
-                    className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start"
+                    className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add gateway</span>
                   </button>
                 </div>
-
-                {auth.currentUser && !auth.currentUser.emailVerified && isGatewaySetupUnlocked && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#a7f3d0]">
-                    First-time setup is unlocked — validate and save your first built-in gateway’s API keys below; setup locks automatically after saving.
-                  </div>
-                )}
-
-                {auth.currentUser && !auth.currentUser.emailVerified && !isGatewaySetupUnlocked && (
-                  <div role="alert" className="rounded-xl border border-[#fb954d]/40 bg-[#231b15] p-3.5 text-xs text-[#ffd0a6]">
-                    Initial gateway setup is locked. Verify your email address (check your inbox or log in with Google) to update or add payment gateways.
-                  </div>
-                )}
 
                 {gatewayStatus?.staleConfigured && gatewayStatus.staleConfigured.length > 0 && (
                   <div role="alert" className="rounded-xl border border-[#fb954d]/40 bg-[#231b15] p-3.5 text-xs text-[#fde68a]">
@@ -3639,8 +3631,6 @@ export function AdminDashboard({
                           ? 'This is the active checkout gateway. Saving valid credentials keeps it active.'
                           : gatewayStatus?.configured[selectedGateway.id]
                           ? 'Credentials are saved. Choose “Make active gateway” above to use this gateway for checkout.'
-                          : isGatewaySetupUnlocked && auth.currentUser && !auth.currentUser.emailVerified
-                          ? 'Valid credentials are encrypted on the server and synced to Firestore once your email is verified.'
                           : 'Valid credentials are encrypted and saved to Firestore.'}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -4299,6 +4289,7 @@ export function AdminDashboard({
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
+                            maxLength={1000}
                             value={ep.streamUrl ?? ''}
                             onChange={(e) => {
                               const next = [...formEpisodes];
@@ -4346,6 +4337,7 @@ export function AdminDashboard({
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
+                            maxLength={1000}
                             value={ep.downloadUrl ?? ''}
                             onChange={(e) => {
                               const next = [...formEpisodes];

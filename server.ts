@@ -305,6 +305,7 @@ interface VerifiedFirebaseUser {
   email: string;
   displayName: string;
   emailVerified: boolean;
+  signInProvider?: string;
 }
 
 const pendingOrders = new Map<string, PendingOrder>();
@@ -1641,6 +1642,9 @@ async function verifyFirebaseJwtWithCerts(
       email?: string;
       email_verified?: boolean;
       name?: string;
+      firebase?: {
+        sign_in_provider?: string;
+      };
     };
 
     if (header.alg !== 'RS256' || !header.kid) {
@@ -1690,15 +1694,35 @@ async function verifyFirebaseJwtWithCerts(
     }
 
     const email = typeof payload.email === 'string' ? payload.email : '';
+    const signInProvider =
+      typeof payload.firebase?.sign_in_provider === 'string'
+        ? payload.firebase.sign_in_provider
+        : '';
     return {
       uid: payload.sub,
       email,
       displayName: payload.name || (email ? email.split('@')[0] : 'Member'),
       emailVerified: Boolean(payload.email_verified),
+      signInProvider,
     };
   } catch (err) {
     console.warn('[auth] JWT verification error:', err instanceof Error ? err.message : 'unknown');
     return null;
+  }
+}
+
+function extractSignInProviderFromJwt(idToken: string): string {
+  try {
+    const parts = idToken.split('.');
+    if (parts.length !== 3) return '';
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+      firebase?: { sign_in_provider?: string };
+    };
+    return typeof payload.firebase?.sign_in_provider === 'string'
+      ? payload.firebase.sign_in_provider
+      : '';
+  } catch {
+    return '';
   }
 }
 
@@ -1749,11 +1773,18 @@ async function verifyFirebaseToken(
             email?: string;
             displayName?: string;
             emailVerified?: boolean;
+            providerUserInfo?: Array<{ providerId?: string }>;
           }>;
         };
         const user = data.users?.[0];
         if (user?.localId) {
           const email = typeof user.email === 'string' ? user.email : '';
+          const jwtProvider = extractSignInProviderFromJwt(idToken);
+          const signInProvider =
+            jwtProvider ||
+            (Array.isArray(user.providerUserInfo) && user.providerUserInfo.length === 0 && !email
+              ? 'anonymous'
+              : '');
           return {
             idToken,
             user: {
@@ -1761,6 +1792,7 @@ async function verifyFirebaseToken(
               email,
               displayName: user.displayName || (email ? email.split('@')[0] : 'Member'),
               emailVerified: Boolean(user.emailVerified),
+              signInProvider,
             },
           };
         }
@@ -1776,8 +1808,10 @@ async function verifyFirebaseToken(
 }
 
 async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promise<boolean> {
-  if (!user.emailVerified) return false;
-  if (BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.trim().toLowerCase())) return true;
+  if (user.signInProvider === 'anonymous') return false;
+  if (user.emailVerified && BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.trim().toLowerCase())) {
+    return true;
+  }
 
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -5091,13 +5125,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.status(401).json({ error: 'Authentication required.' });
       return null;
     }
-    if (!authResult.user.emailVerified && BOOTSTRAPPED_ADMIN_EMAILS.has(authResult.user.email.trim().toLowerCase())) {
-      res.status(403).json({
-        error: 'Verify your email address (check your inbox or log in with Google) to manage payment gateways.',
-      });
-      return null;
-    }
     if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+      if (
+        !authResult.user.emailVerified &&
+        BOOTSTRAPPED_ADMIN_EMAILS.has(authResult.user.email.trim().toLowerCase())
+      ) {
+        res.status(403).json({
+          error: 'Verify your email address (check your inbox or log in with Google) to manage payment gateways.',
+        });
+        return null;
+      }
       res.status(403).json({ error: 'Admin access is required.' });
       return null;
     }
