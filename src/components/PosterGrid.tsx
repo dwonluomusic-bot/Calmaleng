@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, Film, Radio, RotateCcw, Search, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import {
-  DEFAULT_FOOTER_SETTINGS,
   DEFAULT_HOME_SECTIONS,
   type FooterContactItem,
   type HomeSectionsSettings,

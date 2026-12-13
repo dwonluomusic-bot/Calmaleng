@@ -187,7 +187,6 @@ export function DetailModal({
   );
   const isAudioOnlyMusic = Boolean(isMusic && !isMusicVideo);
   const isVideoTitle = isVideoCatalogType(item?.type);
-  const itemPartCode = getItemPartCode(item);
   const isMovieUnlocked = item ? unlockedMovies.includes(item.id) : false;
   const canWatch = Boolean(
     isLiveTv || isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))

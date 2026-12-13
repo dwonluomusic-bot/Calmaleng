@@ -93,6 +93,19 @@ export default defineConfig(() => {
           navigateFallback: 'index.html',
         },
       }),
+      {
+        name: 'pwa-dev-manifest-link',
+        apply: 'serve',
+        transformIndexHtml(html: string): string {
+          if (process.env.DISABLE_HMR !== 'true' || /<link[^>]+rel=["']manifest["']/i.test(html)) {
+            return html;
+          }
+          return html.replace(
+            '</head>',
+            '  <link rel="manifest" href="/manifest.webmanifest" />\n  </head>'
+          );
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

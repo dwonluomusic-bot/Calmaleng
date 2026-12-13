@@ -116,7 +116,6 @@ export function AuthModal({
   activePlanLabel = null,
   hasFullCatalogPass = false,
   hasActiveTimedPass = false,
-  isWatchOnlyTimedPass = false,
   passExpiresAtMs = 0,
   hasMusicUploadPass = false,
   musicUploadExpiresAtMs = 0,

@@ -184,7 +184,6 @@ export function SubscribeModal({
   isAdmin = false,
   hasFullCatalogPass,
   hasActiveTimedPass,
-  isWatchOnlyTimedPass = false,
   passExpiresAtMs,
   hasMusicUploadPass = false,
   musicUploadExpiresAtMs = 0,

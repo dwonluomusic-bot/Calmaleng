@@ -7668,6 +7668,52 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.sendFile(path.join(__dirname, 'dist', 'index.html'));
       });
     } else {
+      app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
+        res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.json({
+          name: 'Wanluomovies — Movies & Series',
+          short_name: 'Wanluomovies',
+          description: 'Mobile-first movie, series, live TV, and music streaming catalog.',
+          start_url: '/',
+          display: 'standalone',
+          background_color: '#070b09',
+          theme_color: '#070b09',
+          lang: 'en',
+          scope: '/',
+          id: '/',
+          orientation: 'any',
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        });
+      });
+
+      app.get('/sw.js', (_req: Request, res: Response) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(
+          "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', () => self.registration.unregister().catch(() => undefined));\n"
+        );
+      });
+
       process.env.DISABLE_HMR = 'true';
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({

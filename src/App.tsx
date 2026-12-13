@@ -97,7 +97,6 @@ const EMPTY_LOCAL_VERIFIED_PASSES: LocalVerifiedPassCache = {
   subscriptions: [],
 };
 
-const WELCOME_AD_AUDIO_SRC = '/assets/aistudio/advert_b7e202c4.mp3';
 const DEFAULT_WELCOME_AD_DURATION_MS = 13600;
 
 function getLocalVerifiedPassStorageKey(uid: string): string {

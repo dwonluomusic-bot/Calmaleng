@@ -247,9 +247,9 @@ export function PWAInstallButton({
             backgroundColor: 'color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
             borderColor: 'color-mix(in srgb, var(--brand, #ea580c) 45%, transparent)',
           }}
-          className={`h-9 px-2.5 sm:px-3.5 rounded-full border items-center justify-center gap-1.5 shrink-0 text-[11px] sm:text-xs font-bold tracking-[0.04em] whitespace-nowrap transition-all hover:brightness-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
+          className={`h-9 px-2 min-[380px]:px-2.5 sm:px-3.5 rounded-full border items-center justify-center gap-1 sm:gap-1.5 shrink-0 text-[10.5px] min-[380px]:text-[11px] sm:text-xs font-bold tracking-[0.02em] sm:tracking-[0.04em] whitespace-nowrap transition-all hover:brightness-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
-          <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <Download className="w-3 h-3 min-[380px]:w-3.5 min-[380px]:h-3.5 shrink-0" aria-hidden="true" />
           <span>Install App</span>
         </button>
       )}
@@ -367,8 +367,13 @@ export function PWAInstallPrompt({
   const hasTriggeredOnceRef = useRef(false);
   const closeTimeoutRef = useRef<number | null>(null);
   const countdownIntervalRef = useRef<number | null>(null);
+  const rafIdRef = useRef<number | null>(null);
 
   const clearTimers = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
     if (closeTimeoutRef.current !== null) {
       window.clearTimeout(closeTimeoutRef.current);
       closeTimeoutRef.current = null;
@@ -420,15 +425,24 @@ export function PWAInstallPrompt({
       setRingOffset(0);
       setIsVisible(true);
 
-      let remaining = INSTALL_PROMPT_COUNTDOWN_SECONDS;
+      let elapsedSeconds = 0;
+      rafIdRef.current = window.requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        setRingOffset(COUNTDOWN_RING_CIRCUMFERENCE * (1 / INSTALL_PROMPT_COUNTDOWN_SECONDS));
+      });
+
       countdownIntervalRef.current = window.setInterval(() => {
-        remaining -= 1;
-        setRingOffset(
-          COUNTDOWN_RING_CIRCUMFERENCE * (1 - Math.max(0, remaining) / INSTALL_PROMPT_COUNTDOWN_SECONDS)
-        );
-        if (remaining <= 0) {
+        elapsedSeconds += 1;
+        if (elapsedSeconds >= INSTALL_PROMPT_COUNTDOWN_SECONDS) {
+          setRingOffset(COUNTDOWN_RING_CIRCUMFERENCE);
           closePrompt(false);
+          return;
         }
+        setRingOffset(
+          COUNTDOWN_RING_CIRCUMFERENCE *
+            (Math.min(INSTALL_PROMPT_COUNTDOWN_SECONDS, elapsedSeconds + 1) /
+              INSTALL_PROMPT_COUNTDOWN_SECONDS)
+        );
       }, 1000);
     }, 800);
 
