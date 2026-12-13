@@ -1,12 +1,190 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Share, Smartphone, Tablet, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 const GET_APP_VISIBLE_MS = 6000;
 const GET_APP_HIDDEN_MS = 10000;
+const INSTALL_PROMPT_DISMISSED_KEY = 'wanluomovies_install_prompt_closed_v1';
+const INSTALL_PROMPT_COUNTDOWN_SECONDS = 10;
+const COUNTDOWN_RING_CIRCUMFERENCE = 94.25;
+
+interface InstallGuideModalProps {
+  isOpen: boolean;
+  siteName: string;
+  isInstallable: boolean;
+  initialTab: 'android' | 'ios';
+  onInstallNow: () => void;
+  onClose: () => void;
+}
+
+function InstallGuideModal({
+  isOpen,
+  siteName,
+  isInstallable,
+  initialTab,
+  onInstallNow,
+  onClose,
+}: InstallGuideModalProps) {
+  const [guideTab, setGuideTab] = useState<'android' | 'ios'>(initialTab);
+
+  useEffect(() => {
+    if (isOpen) {
+      setGuideTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-0 sm:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pwa-install-guide-title"
+    >
+      <div
+        className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] bg-[#f4f5f8] text-slate-900 border border-white/80 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <img
+              src="/pwa-192x192.png"
+              alt={`${siteName} icon`}
+              className="w-11 h-11 rounded-xl border border-slate-200 shrink-0 object-cover"
+            />
+            <div>
+              <h3
+                id="pwa-install-guide-title"
+                className="font-display text-lg font-bold text-slate-900"
+              >
+                Download {siteName} App
+              </h3>
+              <p className="text-xs text-slate-500">
+                Runs full-screen on Android, Tablet &amp; iPhone
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close download instructions"
+            className="w-9 h-9 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center shrink-0 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {isInstallable && (
+          <button
+            type="button"
+            onClick={onInstallNow}
+            className="w-full h-11 rounded-full bg-brand hover:opacity-90 text-white text-sm font-bold shadow-lg shadow-brand/20 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+          >
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>Install Now</span>
+          </button>
+        )}
+
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setGuideTab('android')}
+            className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              guideTab === 'android'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Tablet className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Android &amp; Tablet</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setGuideTab('ios')}
+            className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              guideTab === 'ios'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>iPhone &amp; iPad</span>
+          </button>
+        </div>
+
+        {guideTab === 'ios' ? (
+          <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+                1
+              </span>
+              <span>
+                Open <strong className="text-slate-900">{siteName}</strong> in <strong className="text-slate-900">Safari</strong> on your iPhone or iPad.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+                2
+              </span>
+              <span className="inline-flex flex-wrap items-center gap-1">
+                Tap the <strong className="text-slate-900 inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-brand" /> Share</strong> button in the Safari toolbar.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+                3
+              </span>
+              <span>
+                Scroll down, tap <strong className="text-slate-900">Add to Home Screen</strong>, then tap <strong className="text-slate-900">Add</strong>.
+              </span>
+            </li>
+          </ol>
+        ) : (
+          <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+                1
+              </span>
+              <span>
+                Open <strong className="text-slate-900">{siteName}</strong> in <strong className="text-slate-900">Chrome</strong>, <strong className="text-slate-900">Edge</strong>, or <strong className="text-slate-900">Samsung Internet</strong>.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+                2
+              </span>
+              <span>
+                Tap the browser menu (<strong className="text-slate-900">&#8942;</strong> or <strong className="text-slate-900">&#8801;</strong>) in the corner.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+                3
+              </span>
+              <span>
+                Tap <strong className="text-slate-900">Install app</strong> or <strong className="text-slate-900">Add to Home screen</strong>, then tap <strong className="text-slate-900">Install</strong>.
+              </span>
+            </li>
+          </ol>
+        )}
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 shadow-sm transition-colors"
+        >
+          Got it
+        </button>
+      </div>
+    </div>
+  );
+}
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'card' | 'pill';
+  siteName?: string;
   onDismiss?: () => void;
   autoCycle?: boolean;
   className?: string;
@@ -14,15 +192,13 @@ interface PWAInstallButtonProps {
 
 export function PWAInstallButton({
   variant = 'header',
+  siteName = 'Wanluomovies',
   onDismiss,
   autoCycle = false,
   className = 'inline-flex',
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
-  const [guideTab, setGuideTab] = useState<'android' | 'ios'>(() =>
-    isIOS ? 'ios' : 'android'
-  );
   const [isCycleVisible, setIsCycleVisible] = useState(true);
 
   useEffect(() => {
@@ -55,7 +231,6 @@ export function PWAInstallButton({
         return;
       }
     }
-    setGuideTab(isIOS ? 'ios' : 'android');
     setShowGuideModal(true);
   };
 
@@ -65,14 +240,17 @@ export function PWAInstallButton({
         <button
           type="button"
           onClick={() => void handleInstallAction()}
-          aria-label="Get App"
-          title="Get App for Android, Tablet & iPhone"
-          className={`w-11 h-11 rounded-full flex-col items-center justify-center gap-0.5 shrink-0 bg-[#16161b] hover:bg-[#222229] border border-[#ea580c]/60 text-white transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${className}`}
+          aria-label="Install App"
+          title="Install App for Android, Tablet & iPhone"
+          style={{
+            color: 'color-mix(in srgb, var(--brand, #ea580c) 76%, #ffffff)',
+            backgroundColor: 'color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--brand, #ea580c) 45%, transparent)',
+          }}
+          className={`h-9 px-2.5 sm:px-3.5 rounded-full border items-center justify-center gap-1.5 shrink-0 text-[11px] sm:text-xs font-bold tracking-[0.04em] whitespace-nowrap transition-all hover:brightness-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
-          <Download className="w-3.5 h-3.5 text-[#f97316]" aria-hidden="true" />
-          <span className="text-[8px] font-bold uppercase leading-none tracking-tight text-zinc-200">
-            App
-          </span>
+          <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Install App</span>
         </button>
       )}
 
@@ -80,12 +258,12 @@ export function PWAInstallButton({
         <button
           type="button"
           onClick={() => void handleInstallAction()}
-          aria-label="Get App"
-          title="Get App for Android, Tablet & iPhone"
+          aria-label="Install App"
+          title="Install App for Android, Tablet & iPhone"
           className={`h-9 min-w-[130px] shrink-0 rounded-full border border-slate-200 bg-white hover:border-brand/50 text-slate-700 hover:text-slate-900 px-3.5 text-xs font-semibold transition-colors items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
           <Download className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-          <span>Get App</span>
+          <span>Install App</span>
         </button>
       )}
 
@@ -95,12 +273,12 @@ export function PWAInstallButton({
             <div className="flex min-w-0 items-center gap-2.5">
               <img
                 src="/pwa-192x192.png"
-                alt="Wanluomovies app icon"
+                alt={`${siteName} app icon`}
                 className="h-9 w-9 shrink-0 rounded-lg border border-white/15 object-cover"
               />
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-white">
-                  Install Wanluomovies App
+                  Install {siteName} App
                 </p>
                 <p className="truncate text-[11px] text-zinc-400">
                   Android phone, tablet &amp; iPhone
@@ -111,7 +289,7 @@ export function PWAInstallButton({
               <button
                 type="button"
                 onClick={() => void handleInstallAction()}
-                className="inline-flex h-9 items-center gap-1 rounded-full bg-[#ea580c] hover:bg-[#c2410c] px-3.5 text-xs font-bold text-white shadow-sm transition-all active:scale-95"
+                className="inline-flex h-9 items-center gap-1 rounded-full bg-brand hover:opacity-90 px-3.5 text-xs font-bold text-white shadow-sm transition-all active:scale-95"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download</span>
@@ -136,12 +314,12 @@ export function PWAInstallButton({
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/pwa-192x192.png"
-              alt="Wanluomovies app icon"
+              alt={`${siteName} app icon`}
               className="w-10 h-10 rounded-xl border border-slate-200 shrink-0 object-cover"
             />
             <div className="min-w-0">
               <p className="text-xs font-semibold text-slate-900 truncate">
-                Download Wanluomovies App
+                Download {siteName} App
               </p>
               <p className="text-[11px] text-slate-500 truncate">
                 Install on Android phone, tablet, or iPhone
@@ -151,7 +329,7 @@ export function PWAInstallButton({
           <button
             type="button"
             onClick={() => void handleInstallAction()}
-            className="h-9 px-3.5 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-sm transition-colors active:scale-95"
+            className="h-9 px-3.5 rounded-full bg-brand hover:opacity-90 text-white text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-sm transition-colors active:scale-95"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Install</span>
@@ -159,151 +337,243 @@ export function PWAInstallButton({
         </div>
       )}
 
-      {showGuideModal && (
+      <InstallGuideModal
+        isOpen={showGuideModal}
+        siteName={siteName}
+        isInstallable={isInstallable}
+        initialTab={isIOS ? 'ios' : 'android'}
+        onInstallNow={() => void handleInstallAction()}
+        onClose={() => setShowGuideModal(false)}
+      />
+    </>
+  );
+}
+
+interface PWAInstallPromptProps {
+  siteName?: string;
+  suppressed?: boolean;
+}
+
+export function PWAInstallPrompt({
+  siteName = 'Wanluomovies',
+  suppressed = false,
+}: PWAInstallPromptProps) {
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [isVisible, setIsVisible] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const [ringOffset, setRingOffset] = useState(0);
+  const [iconFailed, setIconFailed] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
+  const hasTriggeredOnceRef = useRef(false);
+  const closeTimeoutRef = useRef<number | null>(null);
+  const countdownIntervalRef = useRef<number | null>(null);
+
+  const clearTimers = useCallback(() => {
+    if (closeTimeoutRef.current !== null) {
+      window.clearTimeout(closeTimeoutRef.current);
+      closeTimeoutRef.current = null;
+    }
+    if (countdownIntervalRef.current !== null) {
+      window.clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+  }, []);
+
+  const closePrompt = useCallback(
+    (persistDismissal: boolean) => {
+      if (persistDismissal && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(INSTALL_PROMPT_DISMISSED_KEY, '1');
+        } catch {
+          // Ignore storage write errors
+        }
+      }
+      clearTimers();
+      setIsClosing(true);
+      closeTimeoutRef.current = window.setTimeout(() => {
+        setIsVisible(false);
+        setIsClosing(false);
+      }, 250);
+    },
+    [clearTimers]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || isInstalled || suppressed || hasTriggeredOnceRef.current) {
+      return;
+    }
+
+    let wasDismissed = false;
+    try {
+      wasDismissed = Boolean(window.localStorage.getItem(INSTALL_PROMPT_DISMISSED_KEY));
+    } catch {
+      wasDismissed = false;
+    }
+    if (wasDismissed) {
+      hasTriggeredOnceRef.current = true;
+      return;
+    }
+
+    const showTimer = window.setTimeout(() => {
+      hasTriggeredOnceRef.current = true;
+      setIsClosing(false);
+      setRingOffset(0);
+      setIsVisible(true);
+
+      let remaining = INSTALL_PROMPT_COUNTDOWN_SECONDS;
+      countdownIntervalRef.current = window.setInterval(() => {
+        remaining -= 1;
+        setRingOffset(
+          COUNTDOWN_RING_CIRCUMFERENCE * (1 - Math.max(0, remaining) / INSTALL_PROMPT_COUNTDOWN_SECONDS)
+        );
+        if (remaining <= 0) {
+          closePrompt(false);
+        }
+      }, 1000);
+    }, 800);
+
+    return () => {
+      window.clearTimeout(showTimer);
+    };
+  }, [isInstalled, suppressed, closePrompt]);
+
+  useEffect(() => {
+    if (suppressed && isVisible && !isClosing) {
+      closePrompt(false);
+    }
+  }, [suppressed, isVisible, isClosing, closePrompt]);
+
+  useEffect(() => {
+    return () => {
+      clearTimers();
+    };
+  }, [clearTimers]);
+
+  if (isInstalled) {
+    return null;
+  }
+
+  const handleInstallClick = async () => {
+    if (isInstallable) {
+      const outcome = await install();
+      if (outcome === 'accepted') {
+        closePrompt(true);
+        return;
+      }
+      if (outcome === 'dismissed') {
+        closePrompt(false);
+        return;
+      }
+    }
+    closePrompt(true);
+    setShowGuideModal(true);
+  };
+
+  return (
+    <>
+      {isVisible && (
         <div
-          className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-0 sm:p-4"
-          onClick={() => setShowGuideModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pwa-install-guide-title"
+          className="fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-[45] flex justify-center px-3 pointer-events-none"
         >
           <div
-            className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] bg-[#f4f5f8] text-slate-900 border border-white/80 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            role="region"
+            aria-label={`Install ${siteName}`}
+            style={{
+              backgroundColor: 'rgba(10, 13, 20, 0.96)',
+              borderColor: 'color-mix(in srgb, var(--brand, #ea580c) 36%, transparent)',
+              boxShadow:
+                '0 8px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
+            }}
+            className={`pointer-events-auto flex w-full max-w-[380px] items-center gap-2.5 rounded-2xl border p-3 pr-3.5 backdrop-blur-xl ${
+              isClosing ? 'animate-pwa-install-exit' : 'animate-pwa-install-enter'
+            }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
+            <div
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
+              }}
+              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl"
+            >
+              {!iconFailed ? (
                 <img
                   src="/pwa-192x192.png"
-                  alt="Wanluomovies icon"
-                  className="w-11 h-11 rounded-xl border border-slate-200 shrink-0 object-cover"
+                  alt={siteName}
+                  onError={() => setIconFailed(true)}
+                  className="h-full w-full object-cover"
                 />
-                <div>
-                  <h3
-                    id="pwa-install-guide-title"
-                    className="font-display text-lg font-bold text-slate-900"
-                  >
-                    Download Wanluomovies App
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Runs full-screen on Android, Tablet &amp; iPhone
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowGuideModal(false)}
-                aria-label="Close download instructions"
-                className="w-9 h-9 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center shrink-0 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              ) : (
+                <Download className="h-5 w-5 text-brand" aria-hidden="true" />
+              )}
             </div>
 
-            {isInstallable && (
-              <button
-                type="button"
-                onClick={() => void handleInstallAction()}
-                className="w-full h-11 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-sm font-bold shadow-lg shadow-[#ea580c]/20 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-              >
-                <Download className="w-4 h-4" aria-hidden="true" />
-                <span>Install Now</span>
-              </button>
-            )}
-
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setGuideTab('android')}
-                className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  guideTab === 'android'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Tablet className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Android &amp; Tablet</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setGuideTab('ios')}
-                className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  guideTab === 'ios'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>iPhone &amp; iPad</span>
-              </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-bold leading-tight text-white">
+                Install {siteName}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] leading-tight text-white/60">
+                Add to home screen for quick access
+              </p>
             </div>
-
-            {guideTab === 'ios' ? (
-              <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
-                <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[11px] font-bold text-[#ea580c]">
-                    1
-                  </span>
-                  <span>
-                    Open <strong className="text-slate-900">Wanluomovies</strong> in <strong className="text-slate-900">Safari</strong> on your iPhone or iPad.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[11px] font-bold text-[#ea580c]">
-                    2
-                  </span>
-                  <span className="inline-flex flex-wrap items-center gap-1">
-                    Tap the <strong className="text-slate-900 inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-[#ea580c]" /> Share</strong> button in the Safari toolbar.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[11px] font-bold text-[#ea580c]">
-                    3
-                  </span>
-                  <span>
-                    Scroll down, tap <strong className="text-slate-900">Add to Home Screen</strong>, then tap <strong className="text-slate-900">Add</strong>.
-                  </span>
-                </li>
-              </ol>
-            ) : (
-              <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
-                <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[11px] font-bold text-[#ea580c]">
-                    1
-                  </span>
-                  <span>
-                    Open <strong className="text-slate-900">Wanluomovies</strong> in <strong className="text-slate-900">Chrome</strong>, <strong className="text-slate-900">Edge</strong>, or <strong className="text-slate-900">Samsung Internet</strong>.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[11px] font-bold text-[#ea580c]">
-                    2
-                  </span>
-                  <span>
-                    Tap the browser menu (<strong className="text-slate-900">&#8942;</strong> or <strong className="text-slate-900">&#8801;</strong>) in the corner.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[11px] font-bold text-[#ea580c]">
-                    3
-                  </span>
-                  <span>
-                    Tap <strong className="text-slate-900">Install app</strong> or <strong className="text-slate-900">Add to Home screen</strong>, then tap <strong className="text-slate-900">Install</strong>.
-                  </span>
-                </li>
-              </ol>
-            )}
 
             <button
               type="button"
-              onClick={() => setShowGuideModal(false)}
-              className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 shadow-sm transition-colors"
+              onClick={() => void handleInstallClick()}
+              style={{
+                background:
+                  'linear-gradient(135deg, var(--brand, #ea580c), color-mix(in srgb, var(--brand, #ea580c) 76%, #000000))',
+              }}
+              className="h-8 shrink-0 rounded-lg px-3.5 text-xs font-extrabold tracking-wide text-white shadow-sm transition-all hover:brightness-110 active:scale-95 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
-              Got it
+              Install
             </button>
+
+            <button
+              type="button"
+              onClick={() => closePrompt(true)}
+              aria-label="Close install prompt"
+              className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/50 transition-colors hover:text-white after:absolute after:-inset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+
+            <svg
+              className="h-[30px] w-[30px] shrink-0 -rotate-90"
+              viewBox="0 0 36 36"
+              aria-hidden="true"
+            >
+              <circle
+                cx="18"
+                cy="18"
+                r="15"
+                fill="none"
+                stroke="rgba(255, 255, 255, 0.12)"
+                strokeWidth="3"
+              />
+              <circle
+                cx="18"
+                cy="18"
+                r="15"
+                fill="none"
+                stroke="var(--brand, #ea580c)"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray={COUNTDOWN_RING_CIRCUMFERENCE}
+                strokeDashoffset={ringOffset}
+                className="transition-[stroke-dashoffset] duration-1000 linear"
+              />
+            </svg>
           </div>
         </div>
       )}
+
+      <InstallGuideModal
+        isOpen={showGuideModal}
+        siteName={siteName}
+        isInstallable={isInstallable}
+        initialTab={isIOS ? 'ios' : 'android'}
+        onInstallNow={() => void handleInstallClick()}
+        onClose={() => setShowGuideModal(false)}
+      />
     </>
   );
 }

@@ -67,6 +67,7 @@ import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay, type WelcomeAudioStatus } from './components/OpeningAdOverlay';
 import {
   fetchActivePaymentGateway,
@@ -2328,6 +2329,18 @@ export default function App() {
           }}
         />
       )}
+      <PWAInstallPrompt
+        siteName={siteAppearance.branding.siteName}
+        suppressed={
+          isCheckoutRelayFrame ||
+          (showOpeningAd && siteAppearance.welcomeAd.enabled) ||
+          Boolean(activeSelectedItem && watchMode === 'full') ||
+          isSubscribeOpen ||
+          isAuthOpen ||
+          isAdminOpen ||
+          isGatewaySetupOpen
+        }
+      />
       <OfflineIndicator />
     </div>
   );

@@ -127,6 +127,38 @@
   animation-play-state: paused;
 }
 
+@keyframes pwa-install-slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pwa-install-slide-down {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0) scale(0.96);
+  }
+}
+
+.animate-pwa-install-enter {
+  will-change: transform, opacity;
+  animation: pwa-install-slide-up 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.animate-pwa-install-exit {
+  will-change: transform, opacity;
+  animation: pwa-install-slide-down 0.25s ease-in forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-header-logo-wobble {
     animation: none;
@@ -145,6 +177,13 @@
     transform: none;
     will-change: auto;
     width: auto;
+  }
+
+  .animate-pwa-install-enter,
+  .animate-pwa-install-exit {
+    animation: none;
+    transform: none;
+    will-change: auto;
   }
 
   .latest-marquee-viewport {

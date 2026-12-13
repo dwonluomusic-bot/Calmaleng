@@ -1,5 +1,6 @@
 import { Check, Shield, User } from 'lucide-react';
 import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   branding?: SiteBrandingSettings;
@@ -50,8 +51,9 @@ export function Header({
           />
         </button>
 
-        {/* Right Action Cluster: Subscribe/Admin + Profile */}
-        <div className="flex items-center justify-end gap-2 sm:gap-2.5">
+        {/* Right Action Cluster: Install App + Subscribe/Admin + Profile */}
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2.5">
+          <PWAInstallButton variant="header" siteName={siteName} />
 
           {isAdmin ? (
             <button

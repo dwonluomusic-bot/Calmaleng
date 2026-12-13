@@ -10,7 +10,6 @@ import {
 import { FeaturedHero } from './FeaturedHero';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
-import { PWAInstallButton } from './PWAInstallButton';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface PosterGridProps {
@@ -152,53 +151,50 @@ export function PosterGrid({
   const renderDownloadFilterPills = () => {
     if (!showDownloadFilter || !onToggleDownloadedOnly) return null;
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <div
-          className="flex items-center gap-2"
-          role="tablist"
-          aria-label="Filter Movies library by downloads"
+      <div
+        className="flex items-center gap-2"
+        role="tablist"
+        aria-label="Filter Movies library by downloads"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!showDownloadedOnly}
+          onClick={() => onToggleDownloadedOnly(false)}
+          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+            !showDownloadedOnly
+              ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+          }`}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!showDownloadedOnly}
-            onClick={() => onToggleDownloadedOnly(false)}
-            className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-              !showDownloadedOnly
-                ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
-            }`}
-          >
-            <span>{homeSections.allMoviesTabLabel || DEFAULT_HOME_SECTIONS.allMoviesTabLabel}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={showDownloadedOnly}
-            onClick={() => onToggleDownloadedOnly(true)}
-            className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+          <span>{homeSections.allMoviesTabLabel || DEFAULT_HOME_SECTIONS.allMoviesTabLabel}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={showDownloadedOnly}
+          onClick={() => onToggleDownloadedOnly(true)}
+          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+            showDownloadedOnly
+              ? 'border-brand bg-brand text-white shadow-sm'
+              : 'border-slate-200 bg-white text-slate-700 hover:border-brand/50 hover:text-slate-900'
+          }`}
+        >
+          <Download
+            className={`w-3.5 h-3.5 ${showDownloadedOnly ? 'text-white' : 'text-brand'}`}
+            aria-hidden="true"
+          />
+          <span>{homeSections.downloadedTabLabel || DEFAULT_HOME_SECTIONS.downloadedTabLabel}</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
               showDownloadedOnly
-                ? 'border-brand bg-brand text-white shadow-sm'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-brand/50 hover:text-slate-900'
+                ? 'bg-white/20 text-white'
+                : 'bg-brand/10 text-brand border border-brand/25'
             }`}
           >
-            <Download
-              className={`w-3.5 h-3.5 ${showDownloadedOnly ? 'text-white' : 'text-brand'}`}
-              aria-hidden="true"
-            />
-            <span>{homeSections.downloadedTabLabel || DEFAULT_HOME_SECTIONS.downloadedTabLabel}</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
-                showDownloadedOnly
-                  ? 'bg-white/20 text-white'
-                  : 'bg-brand/10 text-brand border border-brand/25'
-              }`}
-            >
-              {resolvedDownloadedBadgeCount}
-            </span>
-          </button>
-        </div>
-        <PWAInstallButton variant="pill" className="inline-flex" />
+            {resolvedDownloadedBadgeCount}
+          </span>
+        </button>
       </div>
     );
   };
