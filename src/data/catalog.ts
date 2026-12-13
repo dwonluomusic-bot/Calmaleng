@@ -1,4 +1,29 @@
 export type MediaType = 'movie' | 'series' | 'live-tv' | 'music';
+export type AgentReleaseTarget = 'home' | 'nigerian' | 'action';
+
+export const AGENT_EXCLUSIVE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+export const DEFAULT_AGENT_AUTO_TARGETS: AgentReleaseTarget[] = ['home', 'nigerian', 'action'];
+
+export function isNigerianCatalogItem(item: { genre?: string | null }): boolean {
+  const g = (item.genre || '').trim().toLowerCase();
+  return g.includes('nigerian') || g.includes('nigeria') || g.includes('nollywood');
+}
+
+export function isActionCatalogItem(item: { genre?: string | null }): boolean {
+  const g = (item.genre || '').trim().toLowerCase();
+  return g.includes('action');
+}
+
+export function inferAgentAutoTargetsFromGenre(genre?: string | null): AgentReleaseTarget[] {
+  const targets: AgentReleaseTarget[] = ['home'];
+  if (isNigerianCatalogItem({ genre })) {
+    targets.push('nigerian');
+  }
+  if (isActionCatalogItem({ genre })) {
+    targets.push('action');
+  }
+  return targets;
+}
 
 export interface Episode {
   number: number;
@@ -26,6 +51,8 @@ export interface CatalogItem {
   downloadUrl?: string;
   episodes?: Episode[];
   createdAtMs?: number;
+  agentExclusiveUntilMs?: number;
+  agentAutoTargets?: AgentReleaseTarget[];
 }
 
 export const RETIRED_DEFAULT_CATALOG_IDS: readonly string[] = [

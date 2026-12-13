@@ -73,7 +73,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'title', 'year', 'type', 'genre', 'duration',
           'rating', 'poster', 'cast', 'synopsis', 'episodes',
-          'artist', 'uploadedBy', 'streamUrl', 'downloadUrl', 'createdAt', 'updatedAt'
+          'artist', 'uploadedBy', 'streamUrl', 'downloadUrl',
+          'agentExclusiveUntilMs', 'agentAutoTargets',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
@@ -91,6 +93,12 @@ service cloud.firestore {
         && (!('uploadedBy' in data) || isValidId(data.uploadedBy))
         && (!('streamUrl' in data) || (data.streamUrl is string && data.streamUrl.size() <= 1000))
         && (!('downloadUrl' in data) || (data.downloadUrl is string && data.downloadUrl.size() <= 1000))
+        && (!('agentExclusiveUntilMs' in data) || (data.agentExclusiveUntilMs is int && data.agentExclusiveUntilMs >= 0))
+        && (!('agentAutoTargets' in data) || (
+          data.agentAutoTargets is list &&
+          data.agentAutoTargets.size() <= 5 &&
+          (data.agentAutoTargets.size() == 0 || data.agentAutoTargets[0] in ['home', 'nigerian', 'action'])
+        ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -618,6 +626,8 @@ service cloud.firestore {
             && incoming().uploadedBy == request.auth.uid
             && 'streamUrl' in incoming()
             && incoming().streamUrl.size() >= 1
+            && !('agentExclusiveUntilMs' in incoming())
+            && !('agentAutoTargets' in incoming())
           )
         );
 
@@ -634,12 +644,14 @@ service cloud.firestore {
                 ? [
                     'id', 'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
                     'rating', 'poster', 'cast', 'synopsis', 'episodes',
-                    'streamUrl', 'downloadUrl', 'createdAt', 'updatedAt'
+                    'streamUrl', 'downloadUrl', 'agentExclusiveUntilMs', 'agentAutoTargets',
+                    'createdAt', 'updatedAt'
                   ]
                 : [
                     'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
                     'rating', 'poster', 'cast', 'synopsis', 'episodes',
-                    'streamUrl', 'downloadUrl', 'updatedAt'
+                    'streamUrl', 'downloadUrl', 'agentExclusiveUntilMs', 'agentAutoTargets',
+                    'updatedAt'
                   ]
             )
           ) ||

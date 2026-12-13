@@ -28,6 +28,7 @@ import {
   uploadBytesResumable,
 } from 'firebase/storage';
 import {
+  type AgentReleaseTarget,
   CATALOG_ITEMS,
   CatalogItem,
   DEFAULT_KAMPALA_SONGS,
@@ -592,7 +593,23 @@ function parseCatalogTimestampMs(raw: unknown): number | undefined {
   return undefined;
 }
 
+function sanitizeAgentReleaseTargets(raw: unknown): AgentReleaseTarget[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const filtered = raw.filter(
+    (entry): entry is AgentReleaseTarget =>
+      entry === 'home' || entry === 'nigerian' || entry === 'action'
+  );
+  return filtered.length > 0 ? Array.from(new Set(filtered)) : undefined;
+}
+
 function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogItem {
+  const agentExclusiveUntilMs =
+    typeof data.agentExclusiveUntilMs === 'number' &&
+    Number.isFinite(data.agentExclusiveUntilMs) &&
+    data.agentExclusiveUntilMs >= 0
+      ? data.agentExclusiveUntilMs
+      : undefined;
+  const agentAutoTargets = sanitizeAgentReleaseTargets(data.agentAutoTargets);
   return {
     id: String(data.id ?? docId),
     title: String(data.title ?? ''),
@@ -616,7 +633,9 @@ function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogIt
     streamUrl: typeof data.streamUrl === 'string' ? sanitizeMediaUrl(data.streamUrl) : undefined,
     downloadUrl:
       typeof data.downloadUrl === 'string' ? sanitizeMediaUrl(data.downloadUrl) : undefined,
-    createdAtMs: parseCatalogTimestampMs(data.createdAt),
+    createdAtMs: parseCatalogTimestampMs(data.createdAt ?? data.createdAtMs),
+    ...(typeof agentExclusiveUntilMs === 'number' ? { agentExclusiveUntilMs } : {}),
+    ...(agentAutoTargets ? { agentAutoTargets } : {}),
     episodes: Array.isArray(data.episodes)
       ? data.episodes.map((ep: Record<string, unknown>, idx: number): Episode => ({
           number: Number(ep.number ?? idx + 1),
@@ -1326,7 +1345,18 @@ export async function upsertCatalogItem(
       : `${cleanTitle} (${resolvedYear}) · ${cleanGenre}`)
   ).slice(0, 1000);
 
-  const payload: Record<string, unknown> = {
+  const resolvedExclusiveUntilMs =
+    !isMusic &&
+    typeof item.agentExclusiveUntilMs === 'number' &&
+    Number.isFinite(item.agentExclusiveUntilMs) &&
+    item.agentExclusiveUntilMs >= 0
+      ? Math.round(item.agentExclusiveUntilMs)
+      : undefined;
+  const resolvedAutoTargets = !isMusic
+    ? sanitizeAgentReleaseTargets(item.agentAutoTargets)
+    : undefined;
+
+  const basePayload: Record<string, unknown> = {
     title: cleanTitle,
     year: resolvedYear,
     type: resolvedType,
@@ -1345,16 +1375,16 @@ export async function upsertCatalogItem(
   };
 
   if (isMusic) {
-    payload.artist = cleanArtist;
+    basePayload.artist = cleanArtist;
     if (item.uploadedBy) {
-      payload.uploadedBy = item.uploadedBy;
+      basePayload.uploadedBy = item.uploadedBy;
     } else if (auth.currentUser?.uid) {
-      payload.uploadedBy = auth.currentUser.uid;
+      basePayload.uploadedBy = auth.currentUser.uid;
     }
   }
 
   if (resolvedType === 'series' && item.episodes) {
-    payload.episodes = item.episodes.slice(0, 50).map((ep, idx) => ({
+    basePayload.episodes = item.episodes.slice(0, 50).map((ep, idx) => ({
       number: Number(ep.number || idx + 1),
       title: String(ep.title || `Episode ${idx + 1}`).trim().slice(0, 120),
       duration: String(ep.duration || '45m').trim().slice(0, 40),
@@ -1363,20 +1393,77 @@ export async function upsertCatalogItem(
       downloadUrl: sanitizeMediaUrl(ep.downloadUrl),
     }));
   } else if (isEdit) {
-    payload.episodes = [];
+    basePayload.episodes = [];
   }
 
+  const payload: Record<string, unknown> = { ...basePayload };
+  if (typeof resolvedExclusiveUntilMs === 'number') {
+    payload.agentExclusiveUntilMs = resolvedExclusiveUntilMs;
+  }
+  if (resolvedAutoTargets && resolvedAutoTargets.length > 0) {
+    payload.agentAutoTargets = resolvedAutoTargets;
+  }
+
+  const shouldSyncServerAgentMovie =
+    !isMusic &&
+    (typeof resolvedExclusiveUntilMs === 'number' ||
+      Boolean(resolvedAutoTargets && resolvedAutoTargets.length > 0));
+
+  const syncToServerAgentMovies = async (resolvedId: string): Promise<boolean> => {
+    if (!shouldSyncServerAgentMovie) return false;
+    const user = auth.currentUser;
+    if (!user) return false;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/agent-movies', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          id: resolvedId,
+          title: cleanTitle,
+          year: resolvedYear,
+          type: resolvedType,
+          genre: cleanGenre,
+          duration: cleanDuration,
+          rating: cleanRating,
+          poster: safePoster,
+          cast: basePayload.cast,
+          synopsis: cleanSynopsis,
+          streamUrl: safeStreamUrl,
+          downloadUrl: safeDownloadUrl,
+          episodes: Array.isArray(basePayload.episodes) ? basePayload.episodes : undefined,
+          agentExclusiveUntilMs: resolvedExclusiveUntilMs,
+          agentAutoTargets: resolvedAutoTargets,
+        }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
   try {
-    let existingSnap = await getDoc(docRef);
+    existingSnap = await getDoc(docRef);
     if (!isEdit && existingSnap.exists()) {
       id = sanitizeId(`${baseId.slice(0, 80)}-${Date.now().toString(36).slice(-4)}`);
       docRef = doc(db, 'catalog', id);
       existingSnap = await getDoc(docRef);
     }
-    const path = `catalog/${id}`;
-    if (isEdit && existingSnap.exists()) {
-      const existingData = existingSnap.data() ?? {};
-      const repairPayload: Record<string, unknown> = { ...payload };
+  } catch {
+    // Proceed with best-effort write below if initial read fails
+  }
+
+  const path = `catalog/${id}`;
+  const serverSaved = await syncToServerAgentMovies(id);
+
+  const writeToFirestore = async (fields: Record<string, unknown>) => {
+    if (isEdit && existingSnap?.exists()) {
+      const existingData = (existingSnap.data() ?? {}) as Record<string, unknown>;
+      const repairPayload: Record<string, unknown> = { ...fields };
       if (!isMusic) {
         if ('artist' in existingData) repairPayload.artist = deleteField();
         if ('uploadedBy' in existingData) repairPayload.uploadedBy = deleteField();
@@ -1390,14 +1477,37 @@ export async function upsertCatalogItem(
       await updateDoc(docRef, repairPayload);
     } else {
       await setDoc(docRef, {
-        ...payload,
+        ...fields,
         id,
         createdAt: serverTimestamp(),
       });
     }
+  };
+
+  try {
+    await writeToFirestore(payload);
     return path;
   } catch (error) {
-    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, `catalog/${id}`);
+    const errText = error instanceof Error ? error.message : String(error || '');
+    const hasAgentFields =
+      typeof resolvedExclusiveUntilMs === 'number' ||
+      Boolean(resolvedAutoTargets && resolvedAutoTargets.length > 0);
+    if (
+      hasAgentFields &&
+      (errText.includes('Missing or insufficient permissions') || errText.includes('permission-denied'))
+    ) {
+      try {
+        await writeToFirestore(basePayload);
+        return path;
+      } catch (retryError) {
+        if (serverSaved) return path;
+        handleFirestoreError(retryError, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+      }
+    }
+    if (serverSaved) {
+      return path;
+    }
+    handleFirestoreError(error, isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -1454,8 +1564,42 @@ const BUILTIN_DEFAULT_CATALOG_ID_SET = new Set<string>([
   ...DEFAULT_KAMPALA_SONGS.map((s) => s.id),
 ]);
 
+export async function fetchServerAgentMovies(): Promise<CatalogItem[]> {
+  try {
+    const res = await fetch('/api/agent-movies');
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as {
+      movies?: Array<Record<string, unknown>>;
+    };
+    if (!Array.isArray(data.movies)) return [];
+    return data.movies
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+      .map((entry) => mapCatalogData(String(entry.id ?? ''), entry))
+      .filter((item) => Boolean(item.id && item.title && item.poster));
+  } catch {
+    return [];
+  }
+}
+
 export async function deleteCatalogItem(id: string, adminUid?: string) {
   const path = `catalog/${id}`;
+  let serverDeleted = false;
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/agent-movies/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      serverDeleted = res.ok;
+    } catch {
+      serverDeleted = false;
+    }
+  }
+
   try {
     await deleteDoc(doc(db, 'catalog', id));
     if (adminUid && BUILTIN_DEFAULT_CATALOG_ID_SET.has(id)) {
@@ -1476,6 +1620,7 @@ export async function deleteCatalogItem(id: string, adminUid?: string) {
       );
     }
   } catch (error) {
+    if (serverDeleted) return;
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

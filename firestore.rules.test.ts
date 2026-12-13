@@ -157,4 +157,11 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     expected: 'PERMISSION_DENIED',
     payload: { status: 'approved' },
   },
+  {
+    name: 'Non-Admin Agent Release Schedule Tampering',
+    collection: 'catalog',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { agentExclusiveUntilMs: 9999999999999, agentAutoTargets: ['home', 'nigerian', 'action'] },
+  },
 ];

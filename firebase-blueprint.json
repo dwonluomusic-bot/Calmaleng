@@ -86,6 +86,14 @@
           "description": "Optional direct media file URL for downloading.",
           "maxLength": 1000
         },
+        "agentExclusiveUntilMs": {
+          "type": "integer",
+          "description": "Optional Unix epoch ms until which an Agent-page upload remains exclusive to the Agent page before moving to Home, Nigerian, and Action."
+        },
+        "agentAutoTargets": {
+          "type": "array",
+          "description": "Optional destination sections (home, nigerian, action) unlocked automatically once the Agent window ends."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

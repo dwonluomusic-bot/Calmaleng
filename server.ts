@@ -7387,6 +7387,275 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  type ServerAgentReleaseTarget = 'home' | 'nigerian' | 'action';
+
+  interface ServerAgentMovieEpisode {
+    number: number;
+    title: string;
+    duration: string;
+    synopsis: string;
+    streamUrl?: string;
+    downloadUrl?: string;
+  }
+
+  interface ServerAgentMovieRecord {
+    id: string;
+    title: string;
+    year: number;
+    type: 'movie' | 'series' | 'live-tv' | 'music';
+    genre: string;
+    duration: string;
+    rating: string;
+    poster: string;
+    cast: string[];
+    synopsis: string;
+    streamUrl?: string;
+    downloadUrl?: string;
+    episodes?: ServerAgentMovieEpisode[];
+    createdAtMs: number;
+    updatedAtMs: number;
+    agentExclusiveUntilMs?: number;
+    agentAutoTargets?: ServerAgentReleaseTarget[];
+  }
+
+  const AGENT_MOVIES_FILE = path.join(AGENT_REG_DATA_DIR, 'agent-movies.json');
+  let agentMovieWriteChain: Promise<unknown> = Promise.resolve();
+
+  function enqueueAgentMovieOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = agentMovieWriteChain.then(fn, fn);
+    agentMovieWriteChain = next.catch(() => undefined);
+    return next;
+  }
+
+  function sanitizeServerAgentMediaUrl(raw: unknown, maxLen = 1000): string {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim().slice(0, maxLen);
+    if (!trimmed) return '';
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+      return trimmed;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return trimmed;
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  function sanitizeAgentTargets(raw: unknown): ServerAgentReleaseTarget[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const valid = raw.filter(
+      (val): val is ServerAgentReleaseTarget =>
+        val === 'home' || val === 'nigerian' || val === 'action'
+    );
+    return valid.length > 0 ? Array.from(new Set(valid)) : undefined;
+  }
+
+  async function readServerAgentMovies(): Promise<ServerAgentMovieRecord[]> {
+    try {
+      const raw = await fs.promises.readFile(AGENT_MOVIES_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((item): item is ServerAgentMovieRecord => {
+        if (!item || typeof item !== 'object') return false;
+        const rec = item as Partial<ServerAgentMovieRecord>;
+        return (
+          typeof rec.id === 'string' &&
+          /^[a-zA-Z0-9_-]{1,128}$/.test(rec.id) &&
+          typeof rec.title === 'string' &&
+          rec.title.trim().length > 0 &&
+          typeof rec.poster === 'string' &&
+          rec.poster.trim().length > 0
+        );
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function writeServerAgentMovies(records: ServerAgentMovieRecord[]): Promise<void> {
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${AGENT_MOVIES_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(records, null, 2), 'utf8');
+    await fs.promises.rename(tempPath, AGENT_MOVIES_FILE);
+  }
+
+  app.get('/api/agent-movies', async (_req: Request, res: Response) => {
+    try {
+      const records = await readServerAgentMovies();
+      const sorted = [...records].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      res.json({ movies: sorted.slice(0, 200) });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load agent movies.',
+      });
+    }
+  });
+
+  app.post('/api/agent-movies', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to upload on the Agent page.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawId = typeof body.id === 'string' ? body.id.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+        res.status(400).json({ error: 'A valid movie ID is required.' });
+        return;
+      }
+
+      const rawTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+      if (!rawTitle) {
+        res.status(400).json({ error: 'Title is required.' });
+        return;
+      }
+
+      const poster = sanitizeServerAgentMediaUrl(body.poster, 500);
+      if (!poster) {
+        res.status(400).json({ error: 'A valid poster URL (<= 500 chars) is required.' });
+        return;
+      }
+
+      const rawType = body.type;
+      const type: ServerAgentMovieRecord['type'] =
+        rawType === 'series' || rawType === 'live-tv' || rawType === 'music' ? rawType : 'movie';
+      const parsedYear = Number(body.year);
+      const year = Number.isFinite(parsedYear)
+        ? Math.min(2100, Math.max(1900, Math.round(parsedYear)))
+        : new Date().getFullYear();
+      const genre = ((typeof body.genre === 'string' ? body.genre.trim() : '') || 'Nigerian').slice(0, 40);
+      const duration = (
+        (typeof body.duration === 'string' ? body.duration.trim() : '') ||
+        (type === 'series' ? 'Series' : 'Full Movie')
+      ).slice(0, 40);
+      const rating = ((typeof body.rating === 'string' ? body.rating.trim() : '') || 'PG-13').slice(0, 20);
+      const cast = Array.isArray(body.cast)
+        ? body.cast
+            .filter((entry): entry is string => typeof entry === 'string')
+            .map((entry) => entry.trim().slice(0, 80))
+            .filter(Boolean)
+            .slice(0, 20)
+        : [];
+      const synopsis = (
+        (typeof body.synopsis === 'string' ? body.synopsis.trim() : '') || `${rawTitle} (${year}) · ${genre}`
+      ).slice(0, 1000);
+      const streamUrl = sanitizeServerAgentMediaUrl(body.streamUrl, 1000);
+      const downloadUrl = sanitizeServerAgentMediaUrl(body.downloadUrl, 1000);
+      const episodes =
+        type === 'series' && Array.isArray(body.episodes)
+          ? body.episodes.slice(0, 50).map((ep, idx): ServerAgentMovieEpisode => {
+              const epObj = (ep && typeof ep === 'object' ? ep : {}) as Record<string, unknown>;
+              const epStream = sanitizeServerAgentMediaUrl(epObj.streamUrl, 1000);
+              const epDownload = sanitizeServerAgentMediaUrl(epObj.downloadUrl, 1000);
+              return {
+                number: Number.isFinite(Number(epObj.number)) ? Number(epObj.number) : idx + 1,
+                title: (
+                  (typeof epObj.title === 'string' ? epObj.title.trim() : '') || `Episode ${idx + 1}`
+                ).slice(0, 120),
+                duration: (
+                  (typeof epObj.duration === 'string' ? epObj.duration.trim() : '') || '45m'
+                ).slice(0, 40),
+                synopsis: (typeof epObj.synopsis === 'string' ? epObj.synopsis.trim() : '').slice(0, 500),
+                ...(epStream ? { streamUrl: epStream } : {}),
+                ...(epDownload ? { downloadUrl: epDownload } : {}),
+              };
+            })
+          : undefined;
+
+      const rawExclusive = body.agentExclusiveUntilMs;
+      const agentExclusiveUntilMs =
+        typeof rawExclusive === 'number' && Number.isFinite(rawExclusive) && rawExclusive >= 0
+          ? Math.round(rawExclusive)
+          : undefined;
+      const agentAutoTargets = sanitizeAgentTargets(body.agentAutoTargets);
+
+      const saved = await enqueueAgentMovieOp(async () => {
+        const records = await readServerAgentMovies();
+        const now = Date.now();
+        const idx = records.findIndex((item) => item.id === rawId);
+        const existingCreatedAt = idx >= 0 ? records[idx].createdAtMs : now;
+        const record: ServerAgentMovieRecord = {
+          id: rawId,
+          title: rawTitle,
+          year,
+          type,
+          genre,
+          duration,
+          rating,
+          poster,
+          cast,
+          synopsis,
+          ...(streamUrl ? { streamUrl } : {}),
+          ...(downloadUrl ? { downloadUrl } : {}),
+          ...(episodes && episodes.length > 0 ? { episodes } : {}),
+          createdAtMs: existingCreatedAt,
+          updatedAtMs: now,
+          ...(typeof agentExclusiveUntilMs === 'number' ? { agentExclusiveUntilMs } : {}),
+          ...(agentAutoTargets ? { agentAutoTargets } : {}),
+        };
+        if (idx >= 0) {
+          records[idx] = record;
+        } else {
+          records.unshift(record);
+        }
+        await writeServerAgentMovies(records);
+        return record;
+      });
+
+      res.status(201).json({ movie: saved });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save agent movie.',
+      });
+    }
+  });
+
+  app.delete('/api/agent-movies/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const rawId = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+        res.status(400).json({ error: 'Invalid movie ID.' });
+        return;
+      }
+
+      await enqueueAgentMovieOp(async () => {
+        const records = await readServerAgentMovies();
+        const next = records.filter((item) => item.id !== rawId);
+        if (next.length !== records.length) {
+          await writeServerAgentMovies(next);
+        }
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to delete agent movie.',
+      });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

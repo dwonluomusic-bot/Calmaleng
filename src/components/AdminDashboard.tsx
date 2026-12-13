@@ -35,7 +35,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from 'lucide-react';
-import { CatalogItem, Episode, MediaType } from '../data/catalog';
+import { CatalogItem, Episode, inferAgentAutoTargetsFromGenre, MediaType } from '../data/catalog';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
@@ -136,6 +136,7 @@ interface AdminDashboardProps {
   storageAssets: StorageAssetRecord[];
   agentRegistrations?: AgentRegistrationRecord[];
   onRefreshAgentRegistrations?: () => Promise<void> | void;
+  onRefreshCatalog?: () => Promise<void> | void;
   prices: Record<UgandaPlanId, number>;
   pricingPlans: PricingPlan[];
   siteAppearance: SiteAppearanceSettings;
@@ -258,6 +259,7 @@ export function AdminDashboard({
   storageAssets,
   agentRegistrations = [],
   onRefreshAgentRegistrations,
+  onRefreshCatalog,
   prices,
   pricingPlans,
   siteAppearance,
@@ -993,9 +995,15 @@ export function AdminDashboard({
           streamUrl: resolvedStreamUrl,
           downloadUrl: resolvedDownloadUrl,
           episodes: formType === 'series' ? formEpisodes : undefined,
+          agentExclusiveUntilMs: editingItem?.agentExclusiveUntilMs,
+          agentAutoTargets:
+            editingItem?.agentAutoTargets || editingItem?.agentExclusiveUntilMs !== undefined
+              ? inferAgentAutoTargetsFromGenre(cleanGenre)
+              : undefined,
         },
         Boolean(editingItem)
       );
+      await onRefreshCatalog?.();
       setIsFormOpen(false);
     });
   };
@@ -1753,6 +1761,10 @@ export function AdminDashboard({
                                 </p>
                                 <p className="text-[11px] text-[#6d778a] tabular-nums">
                                   {getDisplayDuration(item, resolvedDurations) || item.year}
+                                  {typeof item.agentExclusiveUntilMs === 'number' &&
+                                  item.agentExclusiveUntilMs > Date.now()
+                                    ? ' · Agent 3d Exclusive'
+                                    : ''}
                                 </p>
                               </div>
                             </div>
@@ -1815,6 +1827,7 @@ export function AdminDashboard({
                                     onClick={() =>
                                       runAction('Deleting title...', async () => {
                                         await deleteCatalogItem(item.id, adminUid);
+                                        await onRefreshCatalog?.();
                                         setConfirmDeleteId(null);
                                       })
                                     }
@@ -3970,12 +3983,28 @@ export function AdminDashboard({
 
               <div>
                 <label className="block text-xs text-[#9aa5ba] mb-1">Genre</label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {(['Nigerian', 'Action', 'Drama', 'Comedy'] as const).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setFormGenre(preset)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                        formGenre.trim().toLowerCase() === preset.toLowerCase()
+                          ? 'bg-[#ea580c] border-[#ea580c] text-white'
+                          : 'bg-[#0e151f] border-[#242d3e] text-[#9aa5ba] hover:text-white'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
                   maxLength={40}
                   value={formGenre}
                   onChange={(e) => setFormGenre(e.target.value)}
-                  placeholder={formType === 'music' ? 'Music' : 'Action'}
+                  placeholder={formType === 'music' ? 'Music' : 'Nigerian / Action'}
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 />
               </div>

@@ -5,6 +5,8 @@ import {
   CatalogItem,
   DEFAULT_KAMPALA_SONGS,
   DEFAULT_LIVE_TV_CHANNELS,
+  isActionCatalogItem,
+  isNigerianCatalogItem,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from './data/catalog';
 import { auth } from './firebase';
@@ -27,6 +29,7 @@ import {
   ensureUserProfile,
   fetchCatalogOnce,
   fetchPricingPlansOnce,
+  fetchServerAgentMovies,
   fetchServerAgentRegistrations,
   fetchSiteAppearanceOnce,
   getDefaultDurationMinutesForPlan,
@@ -219,8 +222,9 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Firestore Collections State
+  // Firestore & Server Collections State
   const [firestoreCatalog, setFirestoreCatalog] = useState<CatalogItem[] | null>(null);
+  const [serverAgentMovies, setServerAgentMovies] = useState<CatalogItem[]>([]);
   const [userSubscriptions, setUserSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [localVerifiedPasses, setLocalVerifiedPasses] = useState<LocalVerifiedPassCache>(
     EMPTY_LOCAL_VERIFIED_PASSES
@@ -300,11 +304,19 @@ export default function App() {
     }
   };
 
+  const refreshServerAgentMovies = useCallback(async () => {
+    const movies = await fetchServerAgentMovies();
+    setServerAgentMovies(movies);
+  }, []);
+
   // Load public catalog, pricing, and appearance once on mount; attach live listeners only when authenticated
   useEffect(() => {
     let active = true;
     void fetchCatalogOnce().then((items) => {
       if (active) setFirestoreCatalog(items);
+    });
+    void fetchServerAgentMovies().then((movies) => {
+      if (active) setServerAgentMovies(movies);
     });
     void fetchPricingPlansOnce().then(({ plans, requiresMigration }) => {
       if (!active || plans === null) return;
@@ -949,8 +961,36 @@ export default function App() {
         !dismissedGlobal.has(item.id) &&
         (item.type !== 'live-tv' || Boolean(item.streamUrl?.trim()))
     );
-    const existingIds = new Set(base.map((item) => item.id));
-    const existingTitles = new Set(base.map((item) => item.title.trim().toUpperCase()));
+    const serverById = new Map(serverAgentMovies.map((item) => [item.id, item]));
+    const mergedBase = base.map((item) => {
+      const srv = serverById.get(item.id);
+      if (!srv) return item;
+      return {
+        ...item,
+        agentExclusiveUntilMs: item.agentExclusiveUntilMs ?? srv.agentExclusiveUntilMs,
+        agentAutoTargets: item.agentAutoTargets ?? srv.agentAutoTargets,
+        createdAtMs: item.createdAtMs ?? srv.createdAtMs,
+      };
+    });
+    const mergedIds = new Set(mergedBase.map((item) => item.id));
+    const serverOnly = serverAgentMovies.filter(
+      (item) =>
+        !retiredSet.has(item.id) &&
+        !dismissedGlobal.has(item.id) &&
+        !mergedIds.has(item.id) &&
+        (item.type !== 'live-tv' || Boolean(item.streamUrl?.trim()))
+    );
+    const combinedCore = [...serverOnly, ...mergedBase];
+    const agentScheduled = combinedCore
+      .filter((item) => typeof item.agentExclusiveUntilMs === 'number')
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    const standardCatalog = combinedCore.filter(
+      (item) => typeof item.agentExclusiveUntilMs !== 'number'
+    );
+    const orderedCore = [...agentScheduled, ...standardCatalog];
+
+    const existingIds = new Set(orderedCore.map((item) => item.id));
+    const existingTitles = new Set(orderedCore.map((item) => item.title.trim().toUpperCase()));
     const dismissedSongs = new Set(dismissedDefaultSongIds);
     const fallbackChannels = DEFAULT_LIVE_TV_CHANNELS.filter(
       (ch) =>
@@ -966,8 +1006,31 @@ export default function App() {
         !existingIds.has(song.id) &&
         !existingTitles.has(song.title.trim().toUpperCase())
     );
-    return [...base, ...fallbackChannels, ...fallbackKampalaSongs];
-  }, [firestoreCatalog, dismissedDefaultSongIds, siteAppearance.dismissedDefaultCatalogIds]);
+    return [...orderedCore, ...fallbackChannels, ...fallbackKampalaSongs];
+  }, [
+    firestoreCatalog,
+    serverAgentMovies,
+    dismissedDefaultSongIds,
+    siteAppearance.dismissedDefaultCatalogIds,
+  ]);
+
+  useEffect(() => {
+    const current = Date.now();
+    let soonestReleaseMs = 0;
+    for (const item of catalogItems) {
+      if (typeof item.agentExclusiveUntilMs === 'number' && item.agentExclusiveUntilMs > current) {
+        if (soonestReleaseMs === 0 || item.agentExclusiveUntilMs < soonestReleaseMs) {
+          soonestReleaseMs = item.agentExclusiveUntilMs;
+        }
+      }
+    }
+    if (soonestReleaseMs === 0) return;
+    const delayMs = Math.max(1000, Math.min(soonestReleaseMs - current + 250, 60 * 1000));
+    const timer = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [catalogItems, nowMs]);
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
   const { resolvedDurations, recordDuration } = useResolvedDurations(catalogItems);
@@ -1598,13 +1661,50 @@ export default function App() {
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const moviesTabLabel = (
+      siteAppearance.navigationItems.find((nav) => nav.actionType === 'movies')?.label ||
+      siteAppearance.navigationLabels.movies ||
+      'Nigerian'
+    )
+      .trim()
+      .toLowerCase();
+    const seriesTabLabel = (
+      siteAppearance.navigationItems.find((nav) => nav.actionType === 'series')?.label ||
+      siteAppearance.navigationLabels.series ||
+      'Action'
+    )
+      .trim()
+      .toLowerCase();
+    const isNigerianTab = moviesTabLabel.includes('nigerian');
+    const isActionTab = seriesTabLabel.includes('action');
+
     return catalogItems.filter((item) => {
       if (item.type === 'music') return false;
+      const isInAgentExclusiveWindow =
+        typeof item.agentExclusiveUntilMs === 'number' && item.agentExclusiveUntilMs > nowMs;
+      if (isInAgentExclusiveWindow && !showWatchlistOnly && !showDownloadedOnly) {
+        return false;
+      }
+      const isNigerian = isNigerianCatalogItem(item);
+      const isAction = isActionCatalogItem(item);
+
       if (showWatchlistOnly && !watchlist.includes(item.id)) return false;
       if (showDownloadedOnly && !downloads.includes(item.id)) return false;
       if (activeTab !== 'live-tv' && !showWatchlistOnly && item.type === 'live-tv') return false;
-      if (activeTab === 'movies' && item.type !== 'movie') return false;
-      if (activeTab === 'series' && item.type !== 'series') return false;
+      if (activeTab === 'movies') {
+        if (isNigerianTab) {
+          if (!isNigerian) return false;
+        } else if (item.type !== 'movie') {
+          return false;
+        }
+      }
+      if (activeTab === 'series') {
+        if (isActionTab) {
+          if (!isAction) return false;
+        } else if (item.type !== 'series') {
+          return false;
+        }
+      }
       if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
       if (selectedGenre !== 'All') {
         const targetGenre = selectedGenre.trim().toLowerCase();
@@ -1616,8 +1716,18 @@ export default function App() {
             itemGenre.includes('anime') ||
             itemGenre.includes('kids');
           if (!matchesCartoon) return false;
-        } else if (itemGenre !== targetGenre) {
-          return false;
+        } else if (targetGenre === 'nigerian') {
+          if (!isNigerian) return false;
+        } else if (targetGenre === 'action') {
+          if (!isAction) return false;
+        } else {
+          const genreTokens = itemGenre
+            .split(/[,/&|+]+/)
+            .map((part) => part.trim())
+            .filter(Boolean);
+          if (itemGenre !== targetGenre && !genreTokens.includes(targetGenre)) {
+            return false;
+          }
         }
       }
       if (q) {
@@ -1639,6 +1749,10 @@ export default function App() {
     showDownloadedOnly,
     watchlist,
     downloads,
+    nowMs,
+    siteAppearance.navigationItems,
+    siteAppearance.navigationLabels.movies,
+    siteAppearance.navigationLabels.series,
   ]);
 
   const activeNavItem = useMemo(
@@ -1886,19 +2000,6 @@ export default function App() {
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
-        searchQuery={searchQuery}
-        onSearchChange={(value) => {
-          setSearchQuery(value);
-          if (value.trim() && activeTab === 'agent') {
-            const defaultHome =
-              siteAppearance.navigationItems.find((item) => item.actionType === 'home' && !item.genreFilter) ||
-              siteAppearance.navigationItems[0];
-            setActiveTab('home');
-            setActiveNavItemId(defaultHome?.id || 'home');
-            setSelectedGenre('All');
-            setShowWatchlistOnly(false);
-          }
-        }}
       />
 
       {activeTab === 'agent' && !showWatchlistOnly ? (
@@ -1921,6 +2022,7 @@ export default function App() {
           onBrowseMovies={handleResetFilters}
           onOpenSubscribe={(preferredPlan) => handleOpenSubscribe(null, preferredPlan)}
           onOpenAuth={() => setIsAuthOpen(true)}
+          onCatalogChanged={refreshServerAgentMovies}
         />
       ) : (
         (() => {
@@ -1949,6 +2051,9 @@ export default function App() {
                 onRemoveDownload={handleRemoveDownload}
                 hasFooter={showHomeFooter}
                 activeLabel={activeLabel}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                searchPlaceholder={siteAppearance.branding.searchPlaceholder}
               />
               {showHomeFooter && (
                 <HomeFooter
@@ -2218,6 +2323,7 @@ export default function App() {
           storageAssets={storageAssets}
           agentRegistrations={agentRegistrations}
           onRefreshAgentRegistrations={refreshServerAgentRegistrations}
+          onRefreshCatalog={refreshServerAgentMovies}
           prices={pricing}
           pricingPlans={pricingPlans}
           siteAppearance={siteAppearance}

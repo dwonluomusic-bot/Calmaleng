@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Download, Film, Radio, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
+import { Check, Download, Film, Radio, RotateCcw, Search, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import {
   DEFAULT_FOOTER_SETTINGS,
@@ -8,7 +8,6 @@ import {
   type HomeSectionsSettings,
 } from '../data/siteAppearance';
 import { FeaturedHero } from './FeaturedHero';
-import { ProducerCreditStrip } from './ProducerCreditStrip';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -30,6 +29,9 @@ interface PosterGridProps {
   onRemoveDownload?: (id: string) => void;
   hasFooter?: boolean;
   activeLabel?: string;
+  searchQuery?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
 }
 
 export function PosterGrid({
@@ -38,7 +40,6 @@ export function PosterGrid({
   onSelectItem,
   onResetFilters,
   homeSections = DEFAULT_HOME_SECTIONS,
-  footerContacts = DEFAULT_FOOTER_SETTINGS.contacts,
   isHomeTab = false,
   isLiveTvTab = false,
   showDownloadFilter = false,
@@ -49,6 +50,9 @@ export function PosterGrid({
   onRemoveDownload,
   hasFooter = false,
   activeLabel,
+  searchQuery = '',
+  onSearchChange,
+  searchPlaceholder = 'Search movies, series...',
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
   const [selectedLiveNetwork, setSelectedLiveNetwork] = useState<'All' | 'StarTimes' | 'DStv'>('All');
@@ -285,37 +289,49 @@ export function PosterGrid({
       )}
 
       {isHomeTab &&
-        !activeLabel &&
-        !isEmptyCatalog &&
-        homeSections.showCallStrip &&
-        (homeSections.callStripPhone || homeSections.callStripImageUrl) && (
-          <div className="border-y border-white/10 bg-[#121216]">
-            <div className="mx-auto flex max-w-7xl items-center justify-center px-4 py-2 sm:px-6 sm:py-2.5">
-              <a
-                href={`tel:${(homeSections.callStripPhone || DEFAULT_HOME_SECTIONS.callStripPhone).replace(/\s+/g, '')}`}
-                aria-label={`Call us on ${homeSections.callStripPhone || DEFAULT_HOME_SECTIONS.callStripPhone}`}
-                className="inline-flex items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-[#121216]"
-              >
-                {homeSections.callStripImageUrl ? (
-                  <img
-                    src={homeSections.callStripImageUrl}
-                    alt={homeSections.callStripAlt || `Call ${homeSections.callStripPhone}`}
-                    className="h-12 sm:h-14 md:h-16 w-auto max-w-full object-contain select-none"
-                    draggable={false}
-                  />
-                ) : (
-                  <span className="px-5 py-2.5 rounded-full bg-brand text-white text-sm font-bold tabular-nums">
-                    Call {homeSections.callStripPhone}
-                  </span>
+        onSearchChange &&
+        (!activeLabel || Boolean(searchQuery.trim())) && (
+          <div className="px-4 pt-4 pb-1 sm:px-6 sm:pt-5 sm:pb-2">
+            <form
+              role="search"
+              onSubmit={(e) => e.preventDefault()}
+              className="mx-auto max-w-xl"
+            >
+              <label className="relative flex items-center rounded-full bg-white border border-slate-200/90 shadow-[0_6px_20px_-4px_rgba(15,23,42,0.12)] focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && searchQuery) {
+                      onSearchChange('');
+                    }
+                  }}
+                  placeholder={searchPlaceholder}
+                  aria-label="Search movies and series"
+                  className="h-11 sm:h-12 w-full rounded-full bg-transparent pl-5 sm:pl-6 pr-20 text-sm font-medium text-slate-900 placeholder-slate-400 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+                />
+                {searchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => onSearchChange('')}
+                    aria-label="Clear search"
+                    className="absolute right-11 flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 transition-colors"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
                 )}
-              </a>
-            </div>
+                <button
+                  type="submit"
+                  aria-label="Search"
+                  className="absolute right-2.5 flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:text-brand transition-colors"
+                >
+                  <Search className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+                </button>
+              </label>
+            </form>
           </div>
         )}
-
-      {isHomeTab && !activeLabel && !isEmptyCatalog && homeSections.showProducerStrip && (
-        <ProducerCreditStrip contacts={footerContacts} />
-      )}
 
       {isEmptyCatalog ? (
         <>

@@ -1,10 +1,37 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, Check, Film, Loader2, Save } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  Check,
+  Clock,
+  Film,
+  Image as ImageIcon,
+  Loader2,
+  Plus,
+  Save,
+  Send,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { User } from 'firebase/auth';
-import { CatalogItem } from '../data/catalog';
-import { PricingPlan, submitAgentRegistration } from '../services/firestoreService';
+import {
+  AGENT_EXCLUSIVE_WINDOW_MS,
+  type AgentReleaseTarget,
+  CatalogItem,
+  inferAgentAutoTargetsFromGenre,
+  MediaType,
+} from '../data/catalog';
+import {
+  deleteCatalogItem,
+  normalizeGoogleDrivePosterUrl,
+  PricingPlan,
+  sanitizeMediaUrl,
+  sanitizePosterUrl,
+  submitAgentRegistration,
+  uploadAdminMediaFile,
+  upsertCatalogItem,
+} from '../services/firestoreService';
 import type { CheckoutPlanId } from '../services/paymentGatewayService';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
+import { formatMediaDuration, probeMediaDurationFromFile, probeMediaDurationFromUrl } from '../utils/mediaDuration';
 import { ResilientPosterImage } from './ResilientPosterImage';
 import { DEFAULT_AGENT_PAGE_SETTINGS, type AgentPageSettings } from '../data/siteAppearance';
 
@@ -27,6 +54,7 @@ interface AgentPageProps {
   onBrowseMovies: () => void;
   onOpenSubscribe: (preferredPlan?: CheckoutPlanId) => void;
   onOpenAuth: () => void;
+  onCatalogChanged?: () => Promise<void> | void;
 }
 
 interface AgentRegistrationDraft {
@@ -37,6 +65,8 @@ interface AgentRegistrationDraft {
   notes: string;
 }
 
+type AgentScheduleWindow = '3d' | '1d' | '7d' | 'now';
+
 const REGISTRATION_DRAFT_STORAGE_KEY = 'wanluomovies-agent-registration-v1';
 
 const EMPTY_DRAFT: AgentRegistrationDraft = {
@@ -46,6 +76,8 @@ const EMPTY_DRAFT: AgentRegistrationDraft = {
   businessName: '',
   notes: '',
 };
+
+const QUICK_GENRE_OPTIONS = ['Nigerian', 'Action', 'Drama', 'Comedy'] as const;
 
 function readRegistrationDraft(): AgentRegistrationDraft {
   if (typeof window === 'undefined') return { ...EMPTY_DRAFT };
@@ -82,14 +114,43 @@ function getFriendlySaveError(err: unknown): string {
   return raw || 'Unable to save registration. Please try again.';
 }
 
+function formatRemainingWindow(remainingMs: number): string {
+  if (remainingMs <= 0) return 'Releasing now';
+  const totalMinutes = Math.max(1, Math.floor(remainingMs / 60000));
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h left on Agent`;
+  if (hours > 0) return `${hours}h ${mins}m left on Agent`;
+  return `${mins}m left on Agent`;
+}
+
+function resolveScheduleUntilMs(schedule: AgentScheduleWindow, baseNowMs: number): number {
+  if (schedule === 'now') return baseNowMs;
+  if (schedule === '1d') return baseNowMs + 24 * 60 * 60 * 1000;
+  if (schedule === '7d') return baseNowMs + 7 * 24 * 60 * 60 * 1000;
+  return baseNowMs + AGENT_EXCLUSIVE_WINDOW_MS;
+}
+
+function formatTargetsSummary(targets: AgentReleaseTarget[]): string {
+  const labels = targets.map((t) =>
+    t === 'nigerian' ? 'Nigerian' : t === 'action' ? 'Action' : 'Home'
+  );
+  if (labels.length <= 1) return labels[0] || 'Home';
+  if (labels.length === 2) return `${labels[0]} & ${labels[1]}`;
+  return `${labels.slice(0, -1).join(', ')} & ${labels[labels.length - 1]}`;
+}
+
 export function AgentPage({
   agentPage = DEFAULT_AGENT_PAGE_SETTINGS,
   catalogItems,
   resolvedDurations,
   currentUser,
+  isAdmin,
+  nowMs,
   onSelectItem,
-  onBrowseMovies,
   onOpenAuth,
+  onCatalogChanged,
 }: AgentPageProps) {
   const [draft, setDraft] = useState<AgentRegistrationDraft>(() => readRegistrationDraft());
   const [isSaving, setIsSaving] = useState(false);
@@ -98,6 +159,25 @@ export function AgentPage({
   const pendingSaveAfterAuthRef = useRef(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+
+  // Admin Agent-Page Upload State
+  const [isUploadOpen, setIsUploadOpen] = useState(true);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadType, setUploadType] = useState<Extract<MediaType, 'movie' | 'series'>>('movie');
+  const [uploadYear, setUploadYear] = useState(() => String(new Date().getFullYear()));
+  const [uploadGenre, setUploadGenre] = useState('Nigerian');
+  const [uploadDuration, setUploadDuration] = useState('');
+  const [uploadPosterUrl, setUploadPosterUrl] = useState('');
+  const [uploadStreamUrl, setUploadStreamUrl] = useState('');
+  const [uploadDownloadUrl, setUploadDownloadUrl] = useState('');
+  const [uploadSynopsis, setUploadSynopsis] = useState('');
+  const [uploadSchedule, setUploadSchedule] = useState<AgentScheduleWindow>('3d');
+  const [videoUploadPct, setVideoUploadPct] = useState<number | null>(null);
+  const [posterUploadPct, setPosterUploadPct] = useState<number | null>(null);
+  const [isSubmittingMovie, setIsSubmittingMovie] = useState(false);
+  const [movieActionId, setMovieActionId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState('');
+  const [uploadSuccess, setUploadSuccess] = useState('');
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -181,30 +261,605 @@ export function AgentPage({
     await persistRegistration(currentUser, draft);
   };
 
-  const videoCatalog = useMemo(
-    () => catalogItems.filter((item) => item.type === 'movie' || item.type === 'series'),
-    [catalogItems]
-  );
+  const handleVideoFileSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    setUploadSuccess('');
+    setVideoUploadPct(1);
+    try {
+      const [probedSec, uploadedUrl] = await Promise.all([
+        probeMediaDurationFromFile(file),
+        uploadAdminMediaFile(file, 'video', (pct) => setVideoUploadPct(pct), {
+          preferredProvider: 'auto',
+        }),
+      ]);
+      if (probedSec && !uploadDuration.trim()) {
+        const formatted = formatMediaDuration(probedSec);
+        if (formatted) setUploadDuration(formatted);
+      }
+      setUploadStreamUrl(uploadedUrl);
+      if (!uploadDownloadUrl.trim()) {
+        setUploadDownloadUrl(uploadedUrl);
+      }
+      if (!uploadTitle.trim()) {
+        const cleanFileTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        if (cleanFileTitle) setUploadTitle(cleanFileTitle);
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload video file.');
+    } finally {
+      setVideoUploadPct(null);
+    }
+  };
 
-  const latestDownloadTitles = useMemo(() => videoCatalog.slice(0, 6), [videoCatalog]);
+  const handlePosterFileSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    setUploadSuccess('');
+    setPosterUploadPct(1);
+    try {
+      const uploadedUrl = await uploadAdminMediaFile(file, 'image', (pct) => setPosterUploadPct(pct), {
+        preferredProvider: 'auto',
+      });
+      setUploadPosterUrl(uploadedUrl);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload poster image.');
+    } finally {
+      setPosterUploadPct(null);
+    }
+  };
+
+  const handleAdminUploadSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || isSubmittingMovie) return;
+    if (videoUploadPct !== null || posterUploadPct !== null) {
+      setUploadError('Please wait for the file upload to finish before publishing.');
+      return;
+    }
+
+    const cleanTitle = uploadTitle.trim();
+    if (!cleanTitle) {
+      setUploadError('Enter the movie title.');
+      return;
+    }
+
+    const rawPoster = uploadPosterUrl.trim();
+    const safePoster = sanitizePosterUrl(rawPoster) || normalizeGoogleDrivePosterUrl(rawPoster);
+    if (!safePoster || !sanitizeMediaUrl(safePoster)) {
+      setUploadError('Upload a poster image or paste a valid https:// poster URL.');
+      return;
+    }
+
+    const cleanStream = sanitizeMediaUrl(uploadStreamUrl.trim());
+    const cleanDownload = sanitizeMediaUrl(uploadDownloadUrl.trim()) || cleanStream;
+    if (!cleanStream && !cleanDownload) {
+      setUploadError('Upload a movie video file or paste a stream/download URL.');
+      return;
+    }
+
+    setIsSubmittingMovie(true);
+    setUploadError('');
+    setUploadSuccess('');
+    try {
+      let resolvedDuration = uploadDuration.trim();
+      if (!resolvedDuration && (cleanStream || cleanDownload)) {
+        const sec = await Promise.race([
+          probeMediaDurationFromUrl(cleanStream || cleanDownload),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
+        ]);
+        if (sec) {
+          resolvedDuration = formatMediaDuration(sec);
+        }
+      }
+
+      const publishNow = Date.now();
+      const agentExclusiveUntilMs = resolveScheduleUntilMs(uploadSchedule, publishNow);
+      const parsedYear = Number(uploadYear) || new Date().getFullYear();
+      const cleanGenre = uploadGenre.trim() || 'Nigerian';
+      const autoTargets = inferAgentAutoTargetsFromGenre(cleanGenre);
+      const targetSummary = formatTargetsSummary(autoTargets);
+
+      await upsertCatalogItem(
+        {
+          title: cleanTitle,
+          year: parsedYear,
+          type: uploadType,
+          genre: cleanGenre,
+          duration: resolvedDuration || (uploadType === 'series' ? 'Series' : 'Full Movie'),
+          rating: 'PG-13',
+          poster: safePoster,
+          cast: [],
+          synopsis:
+            uploadSynopsis.trim() ||
+            `${cleanTitle} (${parsedYear}) · ${cleanGenre} · Agent Premiere`,
+          streamUrl: cleanStream,
+          downloadUrl: cleanDownload,
+          uploadedBy: currentUser?.uid,
+          agentExclusiveUntilMs,
+          agentAutoTargets: autoTargets,
+        },
+        false
+      );
+
+      await onCatalogChanged?.();
+
+      setUploadTitle('');
+      setUploadDuration('');
+      setUploadPosterUrl('');
+      setUploadStreamUrl('');
+      setUploadDownloadUrl('');
+      setUploadSynopsis('');
+      setUploadSchedule('3d');
+      setUploadSuccess(
+        uploadSchedule === 'now'
+          ? `"${cleanTitle}" published immediately to ${targetSummary}.`
+          : `"${cleanTitle}" uploaded to Agent Page. It will automatically move to ${targetSummary} after ${
+              uploadSchedule === '1d' ? '1 day' : uploadSchedule === '7d' ? '7 days' : '3 days'
+            }.`
+      );
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to publish movie right now.');
+    } finally {
+      setIsSubmittingMovie(false);
+    }
+  };
+
+  const handleReleaseNow = async (item: CatalogItem) => {
+    if (!isAdmin || movieActionId) return;
+    setMovieActionId(item.id);
+    setUploadError('');
+    try {
+      const autoTargets = inferAgentAutoTargetsFromGenre(item.genre);
+      await upsertCatalogItem(
+        {
+          ...item,
+          agentExclusiveUntilMs: Date.now(),
+          agentAutoTargets: autoTargets,
+        },
+        true
+      );
+      await onCatalogChanged?.();
+      setUploadSuccess(`"${item.title}" is now live on ${formatTargetsSummary(autoTargets)}.`);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to release movie early.');
+    } finally {
+      setMovieActionId(null);
+    }
+  };
+
+  const handleDeleteExclusive = async (item: CatalogItem) => {
+    if (!isAdmin || movieActionId) return;
+    setMovieActionId(item.id);
+    setUploadError('');
+    try {
+      await deleteCatalogItem(item.id, currentUser?.uid);
+      await onCatalogChanged?.();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to delete movie.');
+    } finally {
+      setMovieActionId(null);
+    }
+  };
+
+  const agentExclusiveItems = useMemo(
+    () =>
+      catalogItems
+        .filter(
+          (item) =>
+            (item.type === 'movie' || item.type === 'series') &&
+            typeof item.agentExclusiveUntilMs === 'number' &&
+            item.agentExclusiveUntilMs > nowMs
+        )
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)),
+    [catalogItems, nowMs]
+  );
 
   return (
     <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-[calc(92px+env(safe-area-inset-bottom))] space-y-10">
-      <section className="border-b border-slate-200 pb-7">
-        {agentPage.eyebrow && (
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
-            {agentPage.eyebrow}
-          </p>
-        )}
-        <div className="mt-2 max-w-2xl">
-          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
-            {agentPage.title}
-          </h1>
-          {agentPage.subtitle && (
-            <p className="mt-2 text-sm text-muted leading-relaxed">{agentPage.subtitle}</p>
+      <section className="border-b border-slate-200 pb-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          {agentPage.eyebrow && (
+            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
+              {agentPage.eyebrow}
+            </p>
           )}
+          <div className="mt-2 max-w-2xl">
+            <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
+              {agentPage.title}
+            </h1>
+            {agentPage.subtitle && (
+              <p className="mt-2 text-sm text-muted leading-relaxed">{agentPage.subtitle}</p>
+            )}
+          </div>
         </div>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setIsUploadOpen((prev) => !prev)}
+            className="min-h-[44px] px-5 rounded-full bg-brand hover:opacity-90 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 transition-opacity"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>{isUploadOpen ? 'Hide Admin Upload' : 'Upload Movie on Agent Page'}</span>
+          </button>
+        )}
       </section>
+
+      {isAdmin && isUploadOpen && (
+        <section aria-labelledby="admin-agent-upload-heading">
+          <form
+            onSubmit={(e) => void handleAdminUploadSubmit(e)}
+            className="max-w-4xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-brand">
+                  Admin Early Release
+                </p>
+                <h2
+                  id="admin-agent-upload-heading"
+                  className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-0.5"
+                >
+                  Upload Movie on Agent Page
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Stays on the Agent page for 3 days, then automatically routes Nigerian to Nigerian, Action to Action, and both to Home.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <label className="block space-y-1.5 sm:col-span-2 lg:col-span-2">
+                <span className="text-xs font-semibold text-slate-700">Movie / Series Title</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={uploadTitle}
+                  onChange={(e) => {
+                    setUploadTitle(e.target.value);
+                    if (uploadError) setUploadError('');
+                  }}
+                  placeholder="Enter movie title"
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700">Type</span>
+                <select
+                  value={uploadType}
+                  onChange={(e) =>
+                    setUploadType(e.target.value === 'series' ? 'series' : 'movie')
+                  }
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                >
+                  <option value="movie">Movie</option>
+                  <option value="series">Series</option>
+                </select>
+              </label>
+
+              <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
+                <span className="block text-xs font-semibold text-slate-700">Genre</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {QUICK_GENRE_OPTIONS.map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setUploadGenre(g)}
+                      className={`h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
+                        uploadGenre.toLowerCase() === g.toLowerCase()
+                          ? 'bg-brand border-brand text-white'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={uploadGenre}
+                    onChange={(e) => setUploadGenre(e.target.value)}
+                    placeholder="Nigerian / Action"
+                    className="flex-1 min-w-[130px] h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-brand"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-slate-700">Year</span>
+                  <input
+                    type="number"
+                    min={1900}
+                    max={2100}
+                    value={uploadYear}
+                    onChange={(e) => setUploadYear(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:border-brand"
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-slate-700">Duration</span>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={uploadDuration}
+                    onChange={(e) => setUploadDuration(e.target.value)}
+                    placeholder="Auto or 1h 45m"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">Movie Video File or URL</span>
+                  <label className="min-h-[34px] px-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {videoUploadPct !== null ? `Uploading ${videoUploadPct}%` : 'Upload Video'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg,.mp4,.webm,.mov,.m4v"
+                      disabled={videoUploadPct !== null}
+                      onChange={(e) => void handleVideoFileSelect(e)}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                {videoUploadPct !== null && (
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full bg-brand transition-all duration-200"
+                      style={{ width: `${Math.min(100, Math.max(4, videoUploadPct))}%` }}
+                    />
+                  </div>
+                )}
+                <input
+                  type="url"
+                  maxLength={1000}
+                  value={uploadStreamUrl}
+                  onChange={(e) => setUploadStreamUrl(e.target.value)}
+                  placeholder="Stream URL (https:// or uploaded path)"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                />
+                <input
+                  type="url"
+                  maxLength={1000}
+                  value={uploadDownloadUrl}
+                  onChange={(e) => setUploadDownloadUrl(e.target.value)}
+                  placeholder="Download URL (optional, defaults to Stream URL)"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                />
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">Poster Image File or URL</span>
+                  <label className="min-h-[34px] px-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {posterUploadPct !== null ? `Uploading ${posterUploadPct}%` : 'Upload Poster'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={posterUploadPct !== null}
+                      onChange={(e) => void handlePosterFileSelect(e)}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                {posterUploadPct !== null && (
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full bg-brand transition-all duration-200"
+                      style={{ width: `${Math.min(100, Math.max(4, posterUploadPct))}%` }}
+                    />
+                  </div>
+                )}
+                <div className="flex items-center gap-3">
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={uploadPosterUrl}
+                    onChange={(e) => setUploadPosterUrl(e.target.value)}
+                    placeholder="Poster image URL (https:// or uploaded)"
+                    className="flex-1 h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                  />
+                  {uploadPosterUrl.trim() && (
+                    <img
+                      src={sanitizePosterUrl(uploadPosterUrl) || uploadPosterUrl}
+                      alt="Poster preview"
+                      className="w-10 h-14 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                    />
+                  )}
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    Auto-Release Schedule
+                  </span>
+                  <select
+                    value={uploadSchedule}
+                    onChange={(e) => setUploadSchedule(e.target.value as AgentScheduleWindow)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-brand"
+                  >
+                    {(() => {
+                      const dest = formatTargetsSummary(inferAgentAutoTargetsFromGenre(uploadGenre));
+                      return (
+                        <>
+                          <option value="3d">Agent Page for 3 days → {dest}</option>
+                          <option value="1d">Agent Page for 1 day → {dest}</option>
+                          <option value="7d">Agent Page for 7 days → {dest}</option>
+                          <option value="now">Release immediately to {dest}</option>
+                        </>
+                      );
+                    })()}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-slate-700">Synopsis (optional)</span>
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={uploadSynopsis}
+                onChange={(e) => setUploadSynopsis(e.target.value)}
+                placeholder="Short story description for agents and viewers..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+              />
+            </label>
+
+            {uploadError && (
+              <p role="alert" className="text-xs font-medium text-red-600">
+                {uploadError}
+              </p>
+            )}
+            {uploadSuccess && (
+              <p role="status" className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1.5">
+                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{uploadSuccess}</span>
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <p className="text-[11px] text-slate-500">
+                Automatically routes {formatTargetsSummary(inferAgentAutoTargetsFromGenre(uploadGenre))} once the Agent window ends.
+              </p>
+              <button
+                type="submit"
+                disabled={isSubmittingMovie || videoUploadPct !== null || posterUploadPct !== null}
+                className="min-h-[44px] px-6 rounded-full bg-brand hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-opacity"
+              >
+                {isSubmittingMovie ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>Publishing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" aria-hidden="true" />
+                    <span>Publish on Agent Page</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {agentExclusiveItems.length > 0 ? (
+        <section aria-labelledby="agent-exclusive-heading" className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
+                3-Day Agent Window
+              </p>
+              <h2
+                id="agent-exclusive-heading"
+                className="mt-1 font-display text-xl sm:text-2xl font-bold text-foreground"
+              >
+                Agent Exclusive Releases
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                Early releases for agents before automatically moving to Home, Nigerian, or Action.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
+            {agentExclusiveItems.map((item) => {
+              const durationText = getDisplayDuration(item, resolvedDurations);
+              const remainingMs = (item.agentExclusiveUntilMs ?? 0) - nowMs;
+              const isBusy = movieActionId === item.id;
+              return (
+                <div key={item.id} className="min-w-0 flex flex-col">
+                  <button
+                    type="button"
+                    onClick={() => onSelectItem(item)}
+                    className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
+                  >
+                    <div className="relative w-full aspect-[2/3] overflow-hidden rounded-xl bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-[1.03] group-hover:border-brand group-focus-visible:border-brand">
+                      <ResilientPosterImage
+                        src={item.poster}
+                        alt={item.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                        fallback={
+                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
+                            <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
+                            <span className="text-[10px] font-semibold text-slate-700 line-clamp-2">
+                              {item.title}
+                            </span>
+                          </div>
+                        }
+                      />
+                    </div>
+                    <h3 className="mt-2 w-full px-0.5 text-center text-xs font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand transition-colors">
+                      {item.title}
+                    </h3>
+                    <p className="mt-0.5 text-[10px] text-muted truncate tabular-nums">
+                      {durationText || `${item.year} · ${item.genre}`}
+                    </p>
+                    <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-brand tabular-nums">
+                      <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>{formatRemainingWindow(remainingMs)}</span>
+                    </p>
+                  </button>
+
+                  {isAdmin && (
+                    <div className="mt-2 flex items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleReleaseNow(item)}
+                        className="h-7 px-2.5 rounded-full border border-slate-200 bg-white hover:border-brand hover:text-brand text-[10px] font-semibold text-slate-700 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                        title="Move to Home and genre tab immediately"
+                      >
+                        <Send className="w-3 h-3" aria-hidden="true" />
+                        <span>Release Now</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleDeleteExclusive(item)}
+                        className="h-7 w-7 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                        aria-label={`Delete ${item.title}`}
+                        title="Delete movie"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <section
+          aria-labelledby="agent-empty-heading"
+          className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center space-y-2"
+        >
+          <Film className="w-7 h-7 text-slate-400 mx-auto" aria-hidden="true" />
+          <h2 id="agent-empty-heading" className="font-display text-base font-bold text-slate-900">
+            No Agent movies added yet
+          </h2>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            {isAdmin
+              ? 'Use the upload form above to add movies for agents. They will appear here for 3 days before moving automatically.'
+              : 'Movies uploaded by admin for early agent access will appear here.'}
+          </p>
+        </section>
+      )}
 
       <section aria-labelledby="agent-registration-heading">
         <form
@@ -326,67 +981,6 @@ export function AgentPage({
         </form>
       </section>
 
-      {latestDownloadTitles.length > 0 && (
-        <section aria-labelledby="agent-catalog-heading" className="space-y-4 border-t border-slate-200 pt-8">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              {agentPage.catalogEyebrow && (
-                <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand">
-                  {agentPage.catalogEyebrow}
-                </p>
-              )}
-              <h2 id="agent-catalog-heading" className="mt-1 font-display text-xl sm:text-2xl font-bold text-foreground">
-                {agentPage.catalogHeading}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onBrowseMovies}
-              className="min-h-[44px] px-4 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-xs sm:text-sm font-semibold text-slate-900 inline-flex items-center gap-1.5 transition-colors"
-            >
-              <span>{agentPage.browseButtonLabel}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3.5">
-            {latestDownloadTitles.map((item) => {
-              const durationText = getDisplayDuration(item, resolvedDurations);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectItem(item)}
-                  className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
-                >
-                  <div className="relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-[1.03] group-hover:border-brand group-focus-visible:border-brand">
-                    <ResilientPosterImage
-                      src={item.poster}
-                      alt={item.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                      fallback={
-                        <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
-                          <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
-                          <span className="text-[10px] font-semibold text-slate-700 tabular-nums line-clamp-2">
-                            {item.title}
-                          </span>
-                        </div>
-                      }
-                    />
-                  </div>
-                  <h3 className="mt-1.5 w-full px-0.5 text-center text-[11px] font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand transition-colors">
-                    {item.title}
-                  </h3>
-                  <p className="mt-0.5 text-[10px] text-muted truncate tabular-nums">
-                    {durationText || `${item.year} · ${item.genre}`}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
     </main>
   );
 }
