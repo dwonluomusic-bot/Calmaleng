@@ -42,6 +42,7 @@ interface SiteContentEditorProps {
   catalog: CatalogItem[];
   storageAssets: StorageAssetRecord[];
   uploadProviderChoice?: 'r2' | 'auto' | 'firebase';
+  initialTab?: EditorTab;
   onSave: (settings: SiteAppearanceSettings) => Promise<void>;
 }
 
@@ -58,9 +59,10 @@ export function SiteContentEditor({
   catalog,
   storageAssets,
   uploadProviderChoice = 'auto',
+  initialTab,
   onSave,
 }: SiteContentEditorProps) {
-  const [activeTab, setActiveTab] = useState<EditorTab>('brand');
+  const [activeTab, setActiveTab] = useState<EditorTab>(initialTab ?? 'brand');
   const [draft, setDraft] = useState<SiteAppearanceSettings>(settings);
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -68,6 +70,12 @@ export function SiteContentEditor({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [heroPickerSearch, setHeroPickerSearch] = useState('');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
 
   useEffect(() => {
     if (!isDirty) {

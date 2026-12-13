@@ -34,6 +34,8 @@ import {
   Star,
   ArrowUp,
   ArrowDown,
+  Megaphone,
+  Sparkles,
 } from 'lucide-react';
 import { CatalogItem, Episode, inferAgentAutoTargetsFromGenre, MediaType } from '../data/catalog';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
@@ -113,10 +115,12 @@ import {
 import { PaymentGatewayModal } from './PaymentGatewayModal';
 import { SiteAppearanceSettings as NavigationSettingsPanel } from './SiteAppearanceSettings';
 import { SiteContentEditor } from './SiteContentEditor';
+import { AdsAndFeaturedManager } from './AdsAndFeaturedManager';
 
 type AdminSection =
   | 'overview'
   | 'catalog'
+  | 'ads-featured'
   | 'storage'
   | 'users'
   | 'agents'
@@ -269,6 +273,7 @@ export function AdminDashboard({
   onClose,
 }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>('overview');
+  const [siteEditorInitialTab, setSiteEditorInitialTab] = useState<'brand' | 'home' | 'welcome' | 'footer' | 'agent' | undefined>(undefined);
   const availableGenres = useMemo(
     () =>
       Array.from(new Set(catalog.map((item) => item.genre.trim()).filter(Boolean))).sort((a, b) =>
@@ -428,6 +433,7 @@ export function AdminDashboard({
   const [formStreamUrl, setFormStreamUrl] = useState('');
   const [formDownloadUrl, setFormDownloadUrl] = useState('');
   const [formEpisodes, setFormEpisodes] = useState<Episode[]>([]);
+  const [formFeatured, setFormFeatured] = useState(false);
   const [posterInputMode, setPosterInputMode] = useState<'url' | 'upload'>('url');
   const [posterLocalPreview, setPosterLocalPreview] = useState<string | null>(null);
   const [posterPreviewError, setPosterPreviewError] = useState(false);
@@ -599,7 +605,7 @@ export function AdminDashboard({
   }, []);
 
   useEffect(() => {
-    if (section === 'storage' || isFormOpen) {
+    if (section === 'storage' || section === 'ads-featured' || isFormOpen) {
       void refreshStorageDiscovery();
     }
   }, [section, isFormOpen]);
@@ -670,6 +676,7 @@ export function AdminDashboard({
     setFormStreamUrl('');
     setFormDownloadUrl('');
     setFormEpisodes([]);
+    setFormFeatured(false);
     setPosterInputMode('url');
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
@@ -696,6 +703,9 @@ export function AdminDashboard({
     setFormStreamUrl(item.streamUrl ?? '');
     setFormDownloadUrl(item.downloadUrl ?? '');
     setFormEpisodes(item.episodes ? item.episodes.map((ep) => ({ ...ep })) : []);
+    setFormFeatured(
+      Boolean(siteAppearance.homeSections?.featuredCatalogIds?.includes(item.id))
+    );
     setPosterInputMode(
       item.poster.startsWith('/uploads/') || item.poster.startsWith('/api/media/r2/')
         ? 'upload'
@@ -970,7 +980,7 @@ export function AdminDashboard({
         }
       }
 
-      await upsertCatalogItem(
+      const savedPath = await upsertCatalogItem(
         {
           id: editingItem?.id,
           title: formTitle.trim(),
@@ -1003,6 +1013,23 @@ export function AdminDashboard({
         },
         Boolean(editingItem)
       );
+      if (!isMusic && savedPath) {
+        const savedCatalogId = savedPath.replace(/^catalog\//, '').trim();
+        const currentFeatured = siteAppearance.homeSections?.featuredCatalogIds ?? [];
+        const isCurrentlyFeatured = currentFeatured.includes(savedCatalogId);
+        if (savedCatalogId && formFeatured !== isCurrentlyFeatured) {
+          const nextFeatured = formFeatured
+            ? [savedCatalogId, ...currentFeatured.filter((id) => id !== savedCatalogId)].slice(0, 20)
+            : currentFeatured.filter((id) => id !== savedCatalogId);
+          await onSaveSiteAppearance({
+            ...siteAppearance,
+            homeSections: {
+              ...siteAppearance.homeSections,
+              featuredCatalogIds: nextFeatured,
+            },
+          });
+        }
+      }
       await onRefreshCatalog?.();
       setIsFormOpen(false);
     });
@@ -1355,6 +1382,7 @@ export function AdminDashboard({
   const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog', icon: Film },
+    { id: 'ads-featured', label: 'Ads & Featured', icon: Megaphone },
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'agents', label: 'Agents', icon: UserCheck },
@@ -1368,6 +1396,7 @@ export function AdminDashboard({
   const sectionDescriptions: Record<AdminSection, string> = {
     overview: 'A live snapshot of your catalog, members, and Uganda pass sales.',
     catalog: 'Publish and maintain the films and series available to your audience.',
+    'ads-featured': 'Add promotional banner ads, customize the Welcome splash, and curate Featured Hero slides.',
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
@@ -1450,13 +1479,16 @@ export function AdminDashboard({
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Bar */}
         <header className="h-[56px] shrink-0 bg-[#111824] border-b border-[#1e2738] px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 min-w-0 text-sm">
-            <span className="text-[#6d778a] hidden sm:inline">{brandSiteName}</span>
-            <span className="text-[#3a465e] hidden sm:inline">/</span>
-            <span className="font-semibold text-white truncate capitalize">
-              {brandAdminSubtitle} · {section.replace('-', ' ')}
-            </span>
-          </div>
+            <div className="flex items-center gap-2 min-w-0 text-sm">
+              <span className="text-[#6d778a] hidden sm:inline">{brandSiteName}</span>
+              <span className="text-[#3a465e] hidden sm:inline">/</span>
+              <span className="font-semibold text-white truncate capitalize">
+                {brandAdminSubtitle} ·{' '}
+                {section === 'ads-featured'
+                  ? 'Ads & Featured'
+                  : section.replace('-', ' ')}
+              </span>
+            </div>
 
           <div className="flex items-center gap-2 shrink-0">
             {busyMessage && (
@@ -1514,7 +1546,11 @@ export function AdminDashboard({
                 {brandSiteName} · Admin
               </p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight text-white capitalize sm:text-3xl">
-                {section === 'site-editor' ? 'Site Editor' : section}
+                {section === 'site-editor'
+                  ? 'Site Editor'
+                  : section === 'ads-featured'
+                  ? 'Ads & Featured'
+                  : section}
               </h1>
             </div>
             <p className="max-w-xl text-sm leading-relaxed text-[#9aa5ba]">
@@ -1602,24 +1638,48 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs text-[#8e98ad]">Saved Agent Registrations</p>
-                  <p className="text-xl font-bold text-white tabular-nums mt-0.5">
-                    {agentRegistrations.length}{' '}
-                    <span className="text-xs font-medium text-[#fb954d]">
-                      ({pendingAgentsCount} pending)
-                    </span>
-                  </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-[#8e98ad]">Saved Agent Registrations</p>
+                    <p className="text-xl font-bold text-white tabular-nums mt-0.5">
+                      {agentRegistrations.length}{' '}
+                      <span className="text-xs font-medium text-[#fb954d]">
+                        ({pendingAgentsCount} pending)
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selectSection('agents')}
+                    className="h-9 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
+                  >
+                    <UserCheck className="w-3.5 h-3.5 text-[#fb954d]" />
+                    <span>View Agents</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => selectSection('agents')}
-                  className="h-9 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
-                >
-                  <UserCheck className="w-3.5 h-3.5 text-[#fb954d]" />
-                  <span>View Agent Registrations</span>
-                </button>
+
+                <div className="p-4 rounded-xl bg-[#131a26] border border-[#1f293b] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-[#8e98ad]">Ads &amp; Featured Hero</p>
+                    <p className="text-xl font-bold text-white tabular-nums mt-0.5">
+                      {(siteAppearance.promoAds ?? []).filter((a) => a.active).length} active ads ·{' '}
+                      <span className="text-xs font-medium text-[#fb954d]">
+                        {(siteAppearance.featuredSlides ?? []).filter((s) => s.active).length +
+                          (siteAppearance.homeSections?.featuredCatalogIds?.length ?? 0)}{' '}
+                        featured
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selectSection('ads-featured')}
+                    className="h-9 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
+                  >
+                    <Megaphone className="w-3.5 h-3.5 text-[#fb954d]" />
+                    <span>Manage Ads &amp; Featured</span>
+                  </button>
+                </div>
               </div>
 
               {/* Tier Breakdown Grid */}
@@ -3365,12 +3425,27 @@ export function AdminDashboard({
             </div>
           )}
 
+          {section === 'ads-featured' && (
+            <AdsAndFeaturedManager
+              settings={siteAppearance}
+              catalog={catalog}
+              storageAssets={mergedStorageAssets}
+              uploadProviderChoice={uploadBackendChoice}
+              onSave={onSaveSiteAppearance}
+              onOpenWelcomeEditor={() => {
+                setSiteEditorInitialTab('welcome');
+                selectSection('site-editor');
+              }}
+            />
+          )}
+
           {section === 'site-editor' && (
             <SiteContentEditor
               settings={siteAppearance}
               catalog={catalog}
               storageAssets={mergedStorageAssets}
               uploadProviderChoice={uploadBackendChoice}
+              initialTab={siteEditorInitialTab}
               onSave={onSaveSiteAppearance}
             />
           )}
@@ -4585,6 +4660,19 @@ export function AdminDashboard({
                 </div>
               )}
             </div>
+
+            {formType !== 'music' && (
+              <label className="flex items-center gap-2.5 rounded-xl border border-[#242e42] bg-[#0e151f] px-3.5 py-2.5 text-xs font-medium text-white cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formFeatured}
+                  onChange={(e) => setFormFeatured(e.target.checked)}
+                  className="h-4 w-4 accent-[#fb954d]"
+                />
+                <Sparkles className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
+                <span>Feature this title on the Home Hero carousel</span>
+              </label>
+            )}
 
             <button
               type="submit"

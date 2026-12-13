@@ -399,6 +399,14 @@
           "type": "array",
           "description": "Optional list of built-in Live TV or Music catalog IDs hidden by an admin."
         },
+        "promoAds": {
+          "type": "array",
+          "description": "Optional list of up to 20 admin-configured promotional ad banners and welcome splash ads."
+        },
+        "featuredSlides": {
+          "type": "array",
+          "description": "Optional list of up to 20 admin-configured custom featured hero slides."
+        },
         "branding": {
           "type": "object",
           "description": "Optional admin-configured site name, tagline, logo URLs, search placeholder, and CTA labels."

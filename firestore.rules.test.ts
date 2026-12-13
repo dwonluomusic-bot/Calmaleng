@@ -164,4 +164,18 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     expected: 'PERMISSION_DENIED',
     payload: { agentExclusiveUntilMs: 9999999999999, agentAutoTargets: ['home', 'nigerian', 'action'] },
   },
+  {
+    name: 'Non-Admin Promo Ad Tampering',
+    collection: 'settings',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { promoAds: [{ id: 'ad-1', title: 'Hack Ad', subtitle: '', imageUrl: 'https://example.com/ad.png', ctaLabel: 'Click', linkUrl: 'https://example.com', catalogItemId: '', placement: 'home-banner', active: true }] },
+  },
+  {
+    name: 'Insecure Featured Slide External URL',
+    collection: 'settings',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { featuredSlides: [{ id: 'feat-1', title: 'XSS Slide', subtitle: '', posterUrl: 'https://example.com/p.png', catalogItemId: '', linkUrl: 'javascript:alert(1)', active: true }] },
+  },
 ];

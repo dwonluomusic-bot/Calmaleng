@@ -499,13 +499,67 @@ service cloud.firestore {
         && a.browseButtonLabel is string && a.browseButtonLabel.size() >= 1 && a.browseButtonLabel.size() <= 40;
     }
 
+    function isValidPromoAdItem(ad) {
+      return ad is map
+        && ad.keys().hasAll([
+          'id', 'title', 'subtitle', 'imageUrl', 'ctaLabel',
+          'linkUrl', 'catalogItemId', 'placement', 'active'
+        ])
+        && ad.keys().hasOnly([
+          'id', 'title', 'subtitle', 'imageUrl', 'ctaLabel',
+          'linkUrl', 'catalogItemId', 'placement', 'active'
+        ])
+        && isValidId(ad.id)
+        && ad.title is string && ad.title.size() >= 1 && ad.title.size() <= 80
+        && ad.subtitle is string && ad.subtitle.size() <= 160
+        && isValidSafeAssetUrl(ad.imageUrl) && ad.imageUrl.size() >= 1
+        && ad.ctaLabel is string && ad.ctaLabel.size() <= 24
+        && (
+          ad.linkUrl == '' ||
+          (
+            ad.linkUrl is string &&
+            ad.linkUrl.size() >= 8 &&
+            ad.linkUrl.size() <= 500 &&
+            ad.linkUrl.matches('^https://[^\\s]+$')
+          )
+        )
+        && (ad.catalogItemId == '' || isValidId(ad.catalogItemId))
+        && ad.placement in ['home-banner', 'between-sections', 'welcome']
+        && ad.active is bool;
+    }
+
+    function isValidFeaturedSlideItem(slide) {
+      return slide is map
+        && slide.keys().hasAll([
+          'id', 'title', 'subtitle', 'posterUrl', 'catalogItemId', 'linkUrl', 'active'
+        ])
+        && slide.keys().hasOnly([
+          'id', 'title', 'subtitle', 'posterUrl', 'catalogItemId', 'linkUrl', 'active'
+        ])
+        && isValidId(slide.id)
+        && slide.title is string && slide.title.size() >= 1 && slide.title.size() <= 80
+        && slide.subtitle is string && slide.subtitle.size() <= 120
+        && isValidSafeAssetUrl(slide.posterUrl) && slide.posterUrl.size() >= 1
+        && (slide.catalogItemId == '' || isValidId(slide.catalogItemId))
+        && (
+          slide.linkUrl == '' ||
+          (
+            slide.linkUrl is string &&
+            slide.linkUrl.size() >= 8 &&
+            slide.linkUrl.size() <= 500 &&
+            slide.linkUrl.matches('^https://[^\\s]+$')
+          )
+        )
+        && slide.active is bool;
+    }
+
     function isValidAppearanceSettings(data) {
       return data.keys().hasAll([
           'navigationLabels', 'navigationStyle', 'fontStyle', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
-          'dismissedDefaultCatalogIds',
+          'dismissedDefaultCatalogIds', 'promoAds', 'featuredSlides',
           'branding', 'theme', 'welcomeAd', 'homeSections', 'footer', 'agentPage',
           'updatedBy', 'updatedAt'
         ])
@@ -542,6 +596,22 @@ service cloud.firestore {
           (
             data.dismissedDefaultCatalogIds.size() == 0 ||
             isValidId(data.dismissedDefaultCatalogIds[0])
+          )
+        ))
+        && (!('promoAds' in data) || (
+          data.promoAds is list &&
+          data.promoAds.size() <= 20 &&
+          (
+            data.promoAds.size() == 0 ||
+            isValidPromoAdItem(data.promoAds[0])
+          )
+        ))
+        && (!('featuredSlides' in data) || (
+          data.featuredSlides is list &&
+          data.featuredSlides.size() <= 20 &&
+          (
+            data.featuredSlides.size() == 0 ||
+            isValidFeaturedSlideItem(data.featuredSlides[0])
           )
         ))
         && (!('branding' in data) || isValidBrandingSettings(data.branding))
@@ -831,7 +901,7 @@ service cloud.firestore {
             && isValidAppearanceSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
-              'dismissedDefaultCatalogIds',
+              'dismissedDefaultCatalogIds', 'promoAds', 'featuredSlides',
               'branding', 'theme', 'welcomeAd', 'homeSections', 'footer', 'agentPage',
               'updatedBy', 'updatedAt'
             ]))

@@ -135,12 +135,38 @@ export interface AgentPageSettings {
   browseButtonLabel: string;
 }
 
+export type PromoAdPlacement = 'home-banner' | 'between-sections' | 'welcome';
+
+export interface PromoAdItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  ctaLabel: string;
+  linkUrl: string;
+  catalogItemId: string;
+  placement: PromoAdPlacement;
+  active: boolean;
+}
+
+export interface FeaturedSlideItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  posterUrl: string;
+  catalogItemId: string;
+  linkUrl: string;
+  active: boolean;
+}
+
 export interface SiteAppearanceSettings {
   navigationLabels: Record<PublicNavigationId, string>;
   navigationItems: NavigationItem[];
   navigationStyle: PublicNavigationStyle;
   fontStyle: SiteFontStyle;
   dismissedDefaultCatalogIds?: string[];
+  promoAds?: PromoAdItem[];
+  featuredSlides?: FeaturedSlideItem[];
   branding: SiteBrandingSettings;
   theme: SiteThemeSettings;
   welcomeAd: WelcomeAdSettings;
@@ -800,6 +826,88 @@ function sanitizeAgentPage(raw: unknown): AgentPageSettings {
   };
 }
 
+const PROMO_AD_PLACEMENT_SET = new Set<string>(['home-banner', 'between-sections', 'welcome']);
+
+function sanitizePromoAds(raw: unknown): PromoAdItem[] {
+  if (!Array.isArray(raw)) return [];
+  const sanitized: PromoAdItem[] = [];
+  const usedIds = new Set<string>();
+  for (let i = 0; i < raw.length && sanitized.length < 20; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const input = entry as Partial<PromoAdItem>;
+    const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
+    const imageUrl = sanitizeSiteAssetUrl(input.imageUrl, '');
+    if (!title || !imageUrl) continue;
+
+    let id = sanitizeNavigationId(typeof input.id === 'string' ? input.id : `ad-${i + 1}`, i);
+    if (usedIds.has(id)) {
+      let suffix = 2;
+      while (usedIds.has(`${id.slice(0, 56)}-${suffix}`)) suffix += 1;
+      id = `${id.slice(0, 56)}-${suffix}`;
+    }
+    usedIds.add(id);
+
+    const rawCatalogId = typeof input.catalogItemId === 'string' ? input.catalogItemId.trim() : '';
+    const catalogItemId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawCatalogId) ? rawCatalogId : '';
+    const linkUrl = catalogItemId ? '' : sanitizeNavigationHttpsUrl(input.linkUrl);
+    const placement: PromoAdPlacement =
+      typeof input.placement === 'string' && PROMO_AD_PLACEMENT_SET.has(input.placement)
+        ? (input.placement as PromoAdPlacement)
+        : 'home-banner';
+
+    sanitized.push({
+      id,
+      title,
+      subtitle: typeof input.subtitle === 'string' ? input.subtitle.trim().slice(0, 160) : '',
+      imageUrl,
+      ctaLabel: typeof input.ctaLabel === 'string' ? input.ctaLabel.trim().slice(0, 24) : '',
+      linkUrl,
+      catalogItemId,
+      placement,
+      active: typeof input.active === 'boolean' ? input.active : true,
+    });
+  }
+  return sanitized;
+}
+
+function sanitizeFeaturedSlides(raw: unknown): FeaturedSlideItem[] {
+  if (!Array.isArray(raw)) return [];
+  const sanitized: FeaturedSlideItem[] = [];
+  const usedIds = new Set<string>();
+  for (let i = 0; i < raw.length && sanitized.length < 20; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const input = entry as Partial<FeaturedSlideItem>;
+    const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
+    const posterUrl = sanitizeSiteAssetUrl(input.posterUrl, '');
+    if (!title || !posterUrl) continue;
+
+    let id = sanitizeNavigationId(typeof input.id === 'string' ? input.id : `feat-${i + 1}`, i);
+    if (usedIds.has(id)) {
+      let suffix = 2;
+      while (usedIds.has(`${id.slice(0, 56)}-${suffix}`)) suffix += 1;
+      id = `${id.slice(0, 56)}-${suffix}`;
+    }
+    usedIds.add(id);
+
+    const rawCatalogId = typeof input.catalogItemId === 'string' ? input.catalogItemId.trim() : '';
+    const catalogItemId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawCatalogId) ? rawCatalogId : '';
+    const linkUrl = catalogItemId ? '' : sanitizeNavigationHttpsUrl(input.linkUrl);
+
+    sanitized.push({
+      id,
+      title,
+      subtitle: typeof input.subtitle === 'string' ? input.subtitle.trim().slice(0, 120) : '',
+      posterUrl,
+      catalogItemId,
+      linkUrl,
+      active: typeof input.active === 'boolean' ? input.active : true,
+    });
+  }
+  return sanitized;
+}
+
 export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
   if (!value || typeof value !== 'object') return DEFAULT_SITE_APPEARANCE;
   const input = value as Partial<SiteAppearanceSettings>;
@@ -861,6 +969,9 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       ).slice(0, 200)
     : [];
 
+  const promoAds = sanitizePromoAds(input.promoAds);
+  const featuredSlides = sanitizeFeaturedSlides(input.featuredSlides);
+
   return {
     navigationLabels: syncedLabels,
     navigationItems,
@@ -870,6 +981,8 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
         ? input.fontStyle
         : 'cinematic',
     ...(dismissedDefaultCatalogIds.length > 0 ? { dismissedDefaultCatalogIds } : {}),
+    promoAds,
+    featuredSlides,
     branding: sanitizeBranding(input.branding),
     theme: sanitizeTheme(input.theme),
     welcomeAd: sanitizeWelcomeAd(input.welcomeAd),

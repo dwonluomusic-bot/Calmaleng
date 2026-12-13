@@ -7656,6 +7656,205 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  interface ServerPromoAdRecord {
+    id: string;
+    title: string;
+    subtitle: string;
+    imageUrl: string;
+    ctaLabel: string;
+    linkUrl: string;
+    catalogItemId: string;
+    placement: 'home-banner' | 'between-sections' | 'welcome';
+    active: boolean;
+  }
+
+  interface ServerFeaturedSlideRecord {
+    id: string;
+    title: string;
+    subtitle: string;
+    posterUrl: string;
+    catalogItemId: string;
+    linkUrl: string;
+    active: boolean;
+  }
+
+  interface ServerSitePromotionsState {
+    hasSaved: boolean;
+    promoAds: ServerPromoAdRecord[];
+    featuredSlides: ServerFeaturedSlideRecord[];
+    updatedAtMs: number;
+  }
+
+  const SITE_PROMOTIONS_FILE = path.join(AGENT_REG_DATA_DIR, 'site-promotions.json');
+  let sitePromotionsWriteChain: Promise<unknown> = Promise.resolve();
+
+  function enqueueSitePromotionsOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = sitePromotionsWriteChain.then(fn, fn);
+    sitePromotionsWriteChain = next.catch(() => undefined);
+    return next;
+  }
+
+  function sanitizeServerPromoHttpsUrl(raw: unknown): string {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim().slice(0, 500);
+    if (!trimmed) return '';
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) {
+        return parsed.toString().slice(0, 500);
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  function sanitizeServerPromoAds(raw: unknown): ServerPromoAdRecord[] {
+    if (!Array.isArray(raw)) return [];
+    const results: ServerPromoAdRecord[] = [];
+    const usedIds = new Set<string>();
+    for (let i = 0; i < raw.length && results.length < 20; i += 1) {
+      const entry = raw[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const rec = entry as Partial<ServerPromoAdRecord>;
+      const title = typeof rec.title === 'string' ? rec.title.trim().slice(0, 80) : '';
+      const imageUrl = sanitizeServerAgentMediaUrl(rec.imageUrl, 500);
+      if (!title || !imageUrl) continue;
+      const rawId = typeof rec.id === 'string' ? rec.id.trim().replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 64) : '';
+      let id = rawId || `ad-${i + 1}`;
+      if (usedIds.has(id)) {
+        let suffix = 2;
+        while (usedIds.has(`${id.slice(0, 56)}-${suffix}`)) suffix += 1;
+        id = `${id.slice(0, 56)}-${suffix}`;
+      }
+      usedIds.add(id);
+      const rawCatId = typeof rec.catalogItemId === 'string' ? rec.catalogItemId.trim() : '';
+      const catalogItemId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawCatId) ? rawCatId : '';
+      const linkUrl = catalogItemId ? '' : sanitizeServerPromoHttpsUrl(rec.linkUrl);
+      const placement: ServerPromoAdRecord['placement'] =
+        rec.placement === 'between-sections' || rec.placement === 'welcome' ? rec.placement : 'home-banner';
+      results.push({
+        id,
+        title,
+        subtitle: typeof rec.subtitle === 'string' ? rec.subtitle.trim().slice(0, 160) : '',
+        imageUrl,
+        ctaLabel: typeof rec.ctaLabel === 'string' ? rec.ctaLabel.trim().slice(0, 24) : '',
+        linkUrl,
+        catalogItemId,
+        placement,
+        active: typeof rec.active === 'boolean' ? rec.active : true,
+      });
+    }
+    return results;
+  }
+
+  function sanitizeServerFeaturedSlides(raw: unknown): ServerFeaturedSlideRecord[] {
+    if (!Array.isArray(raw)) return [];
+    const results: ServerFeaturedSlideRecord[] = [];
+    const usedIds = new Set<string>();
+    for (let i = 0; i < raw.length && results.length < 20; i += 1) {
+      const entry = raw[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const rec = entry as Partial<ServerFeaturedSlideRecord>;
+      const title = typeof rec.title === 'string' ? rec.title.trim().slice(0, 80) : '';
+      const posterUrl = sanitizeServerAgentMediaUrl(rec.posterUrl, 500);
+      if (!title || !posterUrl) continue;
+      const rawId = typeof rec.id === 'string' ? rec.id.trim().replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 64) : '';
+      let id = rawId || `feat-${i + 1}`;
+      if (usedIds.has(id)) {
+        let suffix = 2;
+        while (usedIds.has(`${id.slice(0, 56)}-${suffix}`)) suffix += 1;
+        id = `${id.slice(0, 56)}-${suffix}`;
+      }
+      usedIds.add(id);
+      const rawCatId = typeof rec.catalogItemId === 'string' ? rec.catalogItemId.trim() : '';
+      const catalogItemId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawCatId) ? rawCatId : '';
+      const linkUrl = catalogItemId ? '' : sanitizeServerPromoHttpsUrl(rec.linkUrl);
+      results.push({
+        id,
+        title,
+        subtitle: typeof rec.subtitle === 'string' ? rec.subtitle.trim().slice(0, 120) : '',
+        posterUrl,
+        catalogItemId,
+        linkUrl,
+        active: typeof rec.active === 'boolean' ? rec.active : true,
+      });
+    }
+    return results;
+  }
+
+  async function readServerSitePromotions(): Promise<ServerSitePromotionsState> {
+    try {
+      const raw = await fs.promises.readFile(SITE_PROMOTIONS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<ServerSitePromotionsState> | null;
+      if (!parsed || typeof parsed !== 'object') {
+        return { hasSaved: false, promoAds: [], featuredSlides: [], updatedAtMs: 0 };
+      }
+      return {
+        hasSaved: Boolean(parsed.hasSaved),
+        promoAds: sanitizeServerPromoAds(parsed.promoAds),
+        featuredSlides: sanitizeServerFeaturedSlides(parsed.featuredSlides),
+        updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : 0,
+      };
+    } catch {
+      return { hasSaved: false, promoAds: [], featuredSlides: [], updatedAtMs: 0 };
+    }
+  }
+
+  async function writeServerSitePromotions(state: ServerSitePromotionsState): Promise<void> {
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${SITE_PROMOTIONS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(state, null, 2), 'utf8');
+    await fs.promises.rename(tempPath, SITE_PROMOTIONS_FILE);
+  }
+
+  app.get('/api/site-promotions', async (_req: Request, res: Response) => {
+    try {
+      const state = await readServerSitePromotions();
+      res.json(state);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load site promotions.',
+      });
+    }
+  });
+
+  app.put('/api/site-promotions', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to manage ads and featured slides.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const promoAds = sanitizeServerPromoAds(body.promoAds);
+      const featuredSlides = sanitizeServerFeaturedSlides(body.featuredSlides);
+
+      const saved = await enqueueSitePromotionsOp(async () => {
+        const nextState: ServerSitePromotionsState = {
+          hasSaved: true,
+          promoAds,
+          featuredSlides,
+          updatedAtMs: Date.now(),
+        };
+        await writeServerSitePromotions(nextState);
+        return nextState;
+      });
+
+      res.json(saved);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save site promotions.',
+      });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

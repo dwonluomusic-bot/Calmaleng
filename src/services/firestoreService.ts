@@ -40,6 +40,8 @@ import { auth, db, handleFirestoreError, OperationType, storage } from '../fireb
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   DEFAULT_SITE_APPEARANCE,
+  type FeaturedSlideItem,
+  type PromoAdItem,
   sanitizeSiteAppearance,
   SiteAppearanceSettings,
 } from '../data/siteAppearance';
@@ -2658,18 +2660,62 @@ export function subscribeToPaymentSettings(
   );
 }
 
+interface ServerSitePromotionsPayload {
+  hasSaved?: boolean;
+  promoAds?: PromoAdItem[];
+  featuredSlides?: FeaturedSlideItem[];
+  updatedAtMs?: number;
+}
+
+async function fetchServerSitePromotions(): Promise<ServerSitePromotionsPayload | null> {
+  try {
+    const res = await fetch('/api/site-promotions');
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as ServerSitePromotionsPayload | null;
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function mergeAppearanceWithServerPromotions(
+  rawFirestoreDoc: Record<string, unknown> | null,
+  serverPromos: ServerSitePromotionsPayload | null
+): SiteAppearanceSettings {
+  const base = rawFirestoreDoc && Object.keys(rawFirestoreDoc).length > 0
+    ? sanitizeSiteAppearance(rawFirestoreDoc)
+    : DEFAULT_SITE_APPEARANCE;
+  if (!serverPromos?.hasSaved) {
+    return base;
+  }
+  const hasFirestorePromoAds = Boolean(rawFirestoreDoc && 'promoAds' in rawFirestoreDoc);
+  const hasFirestoreFeaturedSlides = Boolean(rawFirestoreDoc && 'featuredSlides' in rawFirestoreDoc);
+  if (hasFirestorePromoAds && hasFirestoreFeaturedSlides) {
+    return base;
+  }
+  return sanitizeSiteAppearance({
+    ...base,
+    ...(!hasFirestorePromoAds ? { promoAds: serverPromos.promoAds ?? [] } : {}),
+    ...(!hasFirestoreFeaturedSlides ? { featuredSlides: serverPromos.featuredSlides ?? [] } : {}),
+  });
+}
+
 export async function fetchSiteAppearanceOnce(): Promise<SiteAppearanceSettings> {
-  const restDoc = await fetchPublicFirestoreDocRest('settings/appearance');
+  const [restDoc, serverPromos] = await Promise.all([
+    fetchPublicFirestoreDocRest('settings/appearance'),
+    fetchServerSitePromotions(),
+  ]);
   if (restDoc) {
-    return Object.keys(restDoc).length > 0
-      ? sanitizeSiteAppearance(restDoc)
-      : DEFAULT_SITE_APPEARANCE;
+    return mergeAppearanceWithServerPromotions(restDoc, serverPromos);
   }
   try {
     const snap = await getDoc(doc(db, 'settings', 'appearance'));
-    return snap.exists() ? sanitizeSiteAppearance(snap.data()) : DEFAULT_SITE_APPEARANCE;
+    return mergeAppearanceWithServerPromotions(
+      snap.exists() ? (snap.data() as Record<string, unknown>) : null,
+      serverPromos
+    );
   } catch {
-    return DEFAULT_SITE_APPEARANCE;
+    return mergeAppearanceWithServerPromotions(null, serverPromos);
   }
 }
 
@@ -2677,16 +2723,37 @@ export function subscribeToSiteAppearance(
   onData: (settings: SiteAppearanceSettings) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  return onSnapshot(
-    doc(db, 'settings', 'appearance'),
-    (snap) => {
-      onData(snap.exists() ? sanitizeSiteAppearance(snap.data()) : DEFAULT_SITE_APPEARANCE);
-    },
-    (error) => {
-      if (onError) onError(error);
-      else onData(DEFAULT_SITE_APPEARANCE);
+  let latestServerPromos: ServerSitePromotionsPayload | null = null;
+  let latestRawDoc: Record<string, unknown> | null = null;
+  let hasFirestoreData = false;
+  let disposed = false;
+
+  void fetchServerSitePromotions().then((promos) => {
+    if (disposed || !promos) return;
+    latestServerPromos = promos;
+    if (hasFirestoreData) {
+      onData(mergeAppearanceWithServerPromotions(latestRawDoc, latestServerPromos));
     }
-  );
+  });
+
+  return (() => {
+    const unsub = onSnapshot(
+      doc(db, 'settings', 'appearance'),
+      (snap) => {
+        hasFirestoreData = true;
+        latestRawDoc = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        onData(mergeAppearanceWithServerPromotions(latestRawDoc, latestServerPromos));
+      },
+      (error) => {
+        if (onError) onError(error);
+        else onData(mergeAppearanceWithServerPromotions(null, latestServerPromos));
+      }
+    );
+    return () => {
+      disposed = true;
+      unsub();
+    };
+  })();
 }
 
 export async function adminUpdateSiteAppearance(
@@ -2737,7 +2804,7 @@ export async function adminUpdateSiteAppearance(
     return entry;
   });
 
-  const payload: Record<string, unknown> = {
+  const basePayload: Record<string, unknown> = {
     navigationLabels: safeSettings.navigationLabels,
     navigationItems: serializedItems,
     navigationStyle: safeSettings.navigationStyle,
@@ -2752,20 +2819,66 @@ export async function adminUpdateSiteAppearance(
     updatedAt: serverTimestamp(),
   };
   if (safeSettings.dismissedDefaultCatalogIds && safeSettings.dismissedDefaultCatalogIds.length > 0) {
-    payload.dismissedDefaultCatalogIds = safeSettings.dismissedDefaultCatalogIds;
+    basePayload.dismissedDefaultCatalogIds = safeSettings.dismissedDefaultCatalogIds;
   } else {
-    payload.dismissedDefaultCatalogIds = [];
+    basePayload.dismissedDefaultCatalogIds = [];
   }
 
-  try {
+  const fullPayload: Record<string, unknown> = {
+    ...basePayload,
+    promoAds: safeSettings.promoAds ?? [],
+    featuredSlides: safeSettings.featuredSlides ?? [],
+  };
+
+  let serverPromotionsSaved = false;
+  if (auth.currentUser) {
+    try {
+      const serverRes = await fetchAdminApiWithRetry(
+        '/api/site-promotions',
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            promoAds: safeSettings.promoAds ?? [],
+            featuredSlides: safeSettings.featuredSlides ?? [],
+          }),
+        },
+        'Log in as an admin to save ads and featured slides.'
+      );
+      serverPromotionsSaved = serverRes.ok;
+    } catch {
+      serverPromotionsSaved = false;
+    }
+  }
+
+  const writeAppearanceDoc = async (docPayload: Record<string, unknown>) => {
     const appearanceRef = doc(db, 'settings', 'appearance');
     const snap = await getDoc(appearanceRef);
     if (snap.exists()) {
-      await updateDoc(appearanceRef, payload);
+      await updateDoc(appearanceRef, docPayload);
     } else {
-      await setDoc(appearanceRef, payload);
+      await setDoc(appearanceRef, docPayload);
     }
+  };
+
+  try {
+    await writeAppearanceDoc(fullPayload);
   } catch (error) {
+    const errText = error instanceof Error ? error.message.toLowerCase() : String(error || '').toLowerCase();
+    if (
+      serverPromotionsSaved &&
+      (errText.includes('missing or insufficient permissions') || errText.includes('permission-denied'))
+    ) {
+      try {
+        await writeAppearanceDoc(basePayload);
+        return;
+      } catch {
+        return;
+      }
+    }
+    if (serverPromotionsSaved) {
+      return;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

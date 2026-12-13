@@ -13,6 +13,7 @@ import { auth } from './firebase';
 import {
   DEFAULT_SITE_APPEARANCE,
   type NavigationItem,
+  sanitizeSiteAppearance,
   SITE_FONT_PRESETS,
   SiteAppearanceSettings,
 } from './data/siteAppearance';
@@ -2018,10 +2019,13 @@ export default function App() {
       ) : (
         <PosterGrid
           items={filteredItems}
+          allCatalogItems={catalogItems}
           resolvedDurations={resolvedDurations}
           onSelectItem={handleOpenWatchItem}
           onResetFilters={handleResetFilters}
           homeSections={siteAppearance.homeSections}
+          promoAds={siteAppearance.promoAds}
+          featuredSlides={siteAppearance.featuredSlides}
           footerContacts={siteAppearance.footer.contacts}
           isHomeTab={activeTab === 'home' && !showWatchlistOnly}
           isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
@@ -2296,9 +2300,10 @@ export default function App() {
           prices={pricing}
           pricingPlans={pricingPlans}
           siteAppearance={siteAppearance}
-          onSaveSiteAppearance={(settings) =>
-            adminUpdateSiteAppearance(settings, currentUser.uid)
-          }
+          onSaveSiteAppearance={async (settings) => {
+            await adminUpdateSiteAppearance(settings, currentUser.uid);
+            setSiteAppearance(sanitizeSiteAppearance(settings));
+          }}
           resolvedDurations={resolvedDurations}
           syncError={adminSyncError}
           onClose={() => setIsAdminOpen(false)}
@@ -2315,25 +2320,39 @@ export default function App() {
           className="pointer-events-none fixed h-0 w-0 opacity-0"
         />
       )}
-      {showOpeningAd && siteAppearance.welcomeAd.enabled && (
-        <OpeningAdOverlay
-          durationMs={
-            welcomeAudioStatus === 'playing'
-              ? welcomeAudioDurationMs
-              : siteAppearance.welcomeAd.durationSeconds * 1000
-          }
-          audioStatus={welcomeAdAudioSrc ? welcomeAudioStatus : 'loading'}
-          audioStartedAtMs={welcomeAudioStartedAtMs}
-          welcomeAd={siteAppearance.welcomeAd}
-          siteName={siteAppearance.branding.siteName}
-          onUnlockSound={() => unlockWelcomeAudioRef.current()}
-          onSkip={() => stopWelcomeAudioRef.current()}
-          onComplete={() => {
-            stopWelcomeAudioRef.current();
-            setShowOpeningAd(false);
-          }}
-        />
-      )}
+      {showOpeningAd && siteAppearance.welcomeAd.enabled && (() => {
+        const activeWelcomePromo = (siteAppearance.promoAds ?? []).find(
+          (ad) => ad.active && ad.placement === 'welcome'
+        );
+        const resolvedWelcomeAd = activeWelcomePromo
+          ? {
+              ...siteAppearance.welcomeAd,
+              topLabel: activeWelcomePromo.title,
+              imageUrl: activeWelcomePromo.imageUrl,
+              imageAlt: activeWelcomePromo.subtitle || activeWelcomePromo.title,
+            }
+          : siteAppearance.welcomeAd;
+        return (
+          <OpeningAdOverlay
+            durationMs={
+              welcomeAudioStatus === 'playing'
+                ? welcomeAudioDurationMs
+                : siteAppearance.welcomeAd.durationSeconds * 1000
+            }
+            audioStatus={welcomeAdAudioSrc ? welcomeAudioStatus : 'loading'}
+            audioStartedAtMs={welcomeAudioStartedAtMs}
+            imageSrc={activeWelcomePromo?.imageUrl}
+            welcomeAd={resolvedWelcomeAd}
+            siteName={siteAppearance.branding.siteName}
+            onUnlockSound={() => unlockWelcomeAudioRef.current()}
+            onSkip={() => stopWelcomeAudioRef.current()}
+            onComplete={() => {
+              stopWelcomeAudioRef.current();
+              setShowOpeningAd(false);
+            }}
+          />
+        );
+      })()}
       <PWAInstallPrompt
         siteName={siteAppearance.branding.siteName}
         suppressed={

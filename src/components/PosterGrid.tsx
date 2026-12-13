@@ -3,20 +3,26 @@ import { Check, Download, Film, Phone, Radio, RotateCcw, Sparkles, Star, Trash2 
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import {
   DEFAULT_HOME_SECTIONS,
+  type FeaturedSlideItem,
   type FooterContactItem,
   type HomeSectionsSettings,
+  type PromoAdItem,
 } from '../data/siteAppearance';
-import { FeaturedHero } from './FeaturedHero';
+import { FeaturedHero, type FeaturedHeroSlide } from './FeaturedHero';
+import { PromoAdSlot } from './PromoAdSlot';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface PosterGridProps {
   items: CatalogItem[];
+  allCatalogItems?: CatalogItem[];
   resolvedDurations?: Record<string, string>;
   onSelectItem: (item: CatalogItem) => void;
   onResetFilters: () => void;
   homeSections?: HomeSectionsSettings;
+  promoAds?: PromoAdItem[];
+  featuredSlides?: FeaturedSlideItem[];
   footerContacts?: FooterContactItem[];
   isHomeTab?: boolean;
   isLiveTvTab?: boolean;
@@ -32,10 +38,13 @@ interface PosterGridProps {
 
 export function PosterGrid({
   items,
+  allCatalogItems,
   resolvedDurations,
   onSelectItem,
   onResetFilters,
   homeSections = DEFAULT_HOME_SECTIONS,
+  promoAds = [],
+  featuredSlides = [],
   isHomeTab = false,
   isLiveTvTab = false,
   showDownloadFilter = false,
@@ -123,17 +132,61 @@ export function PosterGrid({
   const downloadSet = useMemo(() => new Set(downloads), [downloads]);
   const resolvedDownloadedBadgeCount = downloadedCount ?? downloads.length;
 
+  const fullCatalogById = useMemo(
+    () => new Map((allCatalogItems ?? items).map((item) => [item.id, item])),
+    [allCatalogItems, items]
+  );
+
   const videoItems = displayedItems.filter((item) => item.type === 'movie' || item.type === 'series');
   const homeSpotlightItems = videoItems.length > 0 ? videoItems : displayedItems;
-  const heroItems = useMemo(() => {
+
+  const heroSlides = useMemo<FeaturedHeroSlide[]>(() => {
+    const customSlides: FeaturedHeroSlide[] = featuredSlides
+      .filter((slide) => slide.active && Boolean(slide.posterUrl))
+      .map((slide) => ({
+        id: slide.id,
+        title: slide.title,
+        subtitle: slide.subtitle || undefined,
+        poster: slide.posterUrl,
+        kind: 'custom',
+        catalogItem: slide.catalogItemId ? fullCatalogById.get(slide.catalogItemId) : undefined,
+        linkUrl: slide.linkUrl || undefined,
+      }));
+
     const pinnedIds = homeSections.featuredCatalogIds ?? [];
-    if (pinnedIds.length === 0) return homeSpotlightItems;
     const byId = new Map(displayedItems.map((item) => [item.id, item]));
-    const pinned = pinnedIds
-      .map((id) => byId.get(id))
-      .filter((item): item is CatalogItem => Boolean(item));
-    return pinned.length > 0 ? pinned : homeSpotlightItems;
-  }, [homeSections.featuredCatalogIds, displayedItems, homeSpotlightItems]);
+    const pinnedSlides: FeaturedHeroSlide[] = pinnedIds
+      .map((id) => byId.get(id) ?? fullCatalogById.get(id))
+      .filter((item): item is CatalogItem => Boolean(item))
+      .map((item) => ({
+        id: item.id,
+        title: item.title,
+        poster: item.poster,
+        kind: 'catalog',
+        catalogItem: item,
+      }));
+
+    if (customSlides.length > 0 || pinnedSlides.length > 0) {
+      return [...customSlides, ...pinnedSlides];
+    }
+
+    return homeSpotlightItems.map((item) => ({
+      id: item.id,
+      title: item.title,
+      poster: item.poster,
+      kind: 'catalog',
+      catalogItem: item,
+    }));
+  }, [featuredSlides, homeSections.featuredCatalogIds, displayedItems, fullCatalogById, homeSpotlightItems]);
+
+  const homeBannerAds = useMemo(
+    () => promoAds.filter((ad) => ad.active && ad.placement === 'home-banner'),
+    [promoAds]
+  );
+  const betweenSectionAds = useMemo(
+    () => promoAds.filter((ad) => ad.active && ad.placement === 'between-sections'),
+    [promoAds]
+  );
   const latestMovies = homeSpotlightItems.slice(0, 8);
   const shouldAutoScrollLatest = latestMovies.length > 1;
   const latestRepeatCount = shouldAutoScrollLatest
@@ -279,9 +332,9 @@ export function PosterGrid({
         hasFooter ? 'pb-10 sm:pb-14' : 'pb-[calc(84px+env(safe-area-inset-bottom))]'
       }`}
     >
-      {homeSections.showHero && !activeLabel && !isEmptyCatalog && (
+      {homeSections.showHero && !activeLabel && heroSlides.length > 0 && (
         <FeaturedHero
-          items={heroItems}
+          slides={heroSlides}
           resolvedDurations={resolvedDurations}
           autoRotateMs={homeSections.heroAutoRotateMs}
           onSelectItem={onSelectItem}
@@ -311,6 +364,15 @@ export function PosterGrid({
             </span>
           </a>
         </div>
+      )}
+
+      {isHomeTab && !activeLabel && homeBannerAds.length > 0 && (
+        <PromoAdSlot
+          ads={homeBannerAds}
+          catalogById={fullCatalogById}
+          onSelectItem={onSelectItem}
+          ariaLabel="Home promotional banner"
+        />
       )}
 
       {isEmptyCatalog ? (
@@ -439,6 +501,14 @@ export function PosterGrid({
 
                   <div className="mx-4 border-t border-slate-200 sm:mx-6" />
                 </>
+              )}
+              {isHomeTab && betweenSectionAds.length > 0 && (
+                <PromoAdSlot
+                  ads={betweenSectionAds}
+                  catalogById={fullCatalogById}
+                  onSelectItem={onSelectItem}
+                  ariaLabel="Featured sponsorship banner"
+                />
               )}
               <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6 flex flex-wrap items-end justify-between gap-3">
                 <div>
