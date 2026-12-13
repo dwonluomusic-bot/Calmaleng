@@ -172,7 +172,7 @@ interface YouTubeVideoPlayerProps {
   onToggleWatchlist?: () => void;
   isDownloaded?: boolean;
   canDownload?: boolean;
-  downloadPct?: number | null;
+  isPreparingDownload?: boolean;
   onDownload?: () => void;
   onRequireSubscribe: () => void;
   pricingPlans: PricingPlan[];
@@ -277,7 +277,7 @@ export function YouTubeVideoPlayer({
   onToggleWatchlist,
   isDownloaded = false,
   canDownload = false,
-  downloadPct = null,
+  isPreparingDownload = false,
   onDownload,
   onRequireSubscribe,
   pricingPlans,
@@ -1993,21 +1993,21 @@ export function YouTubeVideoPlayer({
                               setIsMoreOpen(false);
                               wakeControls();
                             }}
-                            disabled={downloadPct !== null}
+                            disabled={isPreparingDownload}
                             className="w-full min-h-[40px] px-3 rounded-xl text-xs text-white hover:bg-white/10 flex items-center justify-between transition-colors disabled:opacity-70"
                           >
                             <span>
                               {!canDownload
                                 ? 'Unlock Download'
-                                : downloadPct !== null
-                                ? `Downloading ${downloadPct}%`
+                                : isPreparingDownload
+                                ? 'Preparing…'
                                 : isDownloaded
                                 ? 'Downloaded'
                                 : 'Download Video'}
                             </span>
                             {!canDownload ? (
                               <Lock className="w-3.5 h-3.5 text-[#ff4d73]" />
-                            ) : isDownloaded ? (
+                            ) : isDownloaded && !isPreparingDownload ? (
                               <Check className="w-3.5 h-3.5 text-emerald-400" />
                             ) : (
                               <Download className="w-3.5 h-3.5 text-zinc-300" />

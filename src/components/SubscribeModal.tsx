@@ -3,7 +3,6 @@ import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music, Play }
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
-  isWatchOnlyPlan,
   PlanAccessType,
   PricingPlan,
   UgandaPlanId,
@@ -113,7 +112,7 @@ function formatCountdown(msRemaining: number): string {
 const PLAN_BENEFITS = [
   'Unlimited movie streaming',
   'HD quality videos',
-  'Download for offline viewing',
+  'Direct device movie downloads',
   'No ads interruption',
   'Access to all TV series',
   'Early access to new releases',
@@ -954,9 +953,7 @@ export function SubscribeModal({
                     </span>
                   </div>
                   <p className="text-[11px] text-emerald-700">
-                    {isWatchOnlyTimedPass
-                      ? 'Watch-only streaming is active across all movies and series. Choose Per Movie to download any title.'
-                      : 'Full HD watching and offline downloads are unlocked across all movies and series.'}
+                    Full HD watching and direct device downloads are unlocked across all movies and series.
                   </p>
                 </>
               )}
@@ -1134,8 +1131,6 @@ export function SubscribeModal({
                         : 'Your selected movie is unlocked for watching & download.'
                       : confirmedReceipt.accessType === 'music-upload'
                       ? 'Your music upload pass is now active.'
-                      : isWatchOnlyPlan(confirmedReceipt.planId, confirmedReceipt.planLabel)
-                      ? 'All movies & series are unlocked for watching.'
                       : 'All movies & series are unlocked for watching & download.'}
                   </p>
                 )}

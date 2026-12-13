@@ -2208,6 +2208,647 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     res.download(resolvedFile, downloadName);
   });
 
+  const DOWNLOAD_TICKET_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+
+  function getDownloadTicketSigningKey(): Buffer {
+    const base =
+      (process.env.GATEWAY_SECRETS_KEY || '').trim() ||
+      (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim() ||
+      firebaseApiKey ||
+      DOWNLOAD_TICKET_FALLBACK_SECRET;
+    return Buffer.from(
+      crypto.hkdfSync('sha256', Buffer.from(base, 'utf8'), 'wanluomovies-download-ticket-v1', 'hmac-sha256', 32)
+    );
+  }
+
+  interface DownloadTicketPayload {
+    uid: string;
+    url: string;
+    originalUrl?: string;
+    mediaKind?: 'video' | 'audio';
+    filename: string;
+    contentType: string;
+    cookieHeader?: string;
+    exp: number;
+  }
+
+  function createSignedDownloadTicket(payload: Omit<DownloadTicketPayload, 'exp'>): string {
+    const full: DownloadTicketPayload = {
+      ...payload,
+      exp: Date.now() + 15 * 60 * 1000,
+    };
+    const encoded = Buffer.from(JSON.stringify(full), 'utf8').toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', getDownloadTicketSigningKey())
+      .update(encoded)
+      .digest('base64url');
+    return `${encoded}.${sig}`;
+  }
+
+  function verifySignedDownloadTicket(rawTicket: string): DownloadTicketPayload | null {
+    const parts = rawTicket.split('.');
+    if (parts.length !== 2) return null;
+    const [encoded, providedSig] = parts;
+    if (!encoded || !providedSig) return null;
+    const expectedSig = crypto
+      .createHmac('sha256', getDownloadTicketSigningKey())
+      .update(encoded)
+      .digest('base64url');
+    const a = Buffer.from(providedSig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(
+        Buffer.from(encoded, 'base64url').toString('utf8')
+      ) as Partial<DownloadTicketPayload>;
+      if (
+        !parsed ||
+        typeof parsed.uid !== 'string' ||
+        typeof parsed.url !== 'string' ||
+        typeof parsed.filename !== 'string' ||
+        typeof parsed.contentType !== 'string' ||
+        typeof parsed.exp !== 'number' ||
+        parsed.exp <= Date.now()
+      ) {
+        return null;
+      }
+      return parsed as DownloadTicketPayload;
+    } catch {
+      return null;
+    }
+  }
+
+  function isNonDownloadableStreamUrl(rawUrl: string): boolean {
+    try {
+      const parsed = new URL(rawUrl.trim());
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === 'youtube.com' ||
+        host === 'www.youtube.com' ||
+        host === 'm.youtube.com' ||
+        host === 'youtu.be' ||
+        host === 'www.youtube-nocookie.com' ||
+        host === 'youtube-nocookie.com'
+      ) {
+        return true;
+      }
+      if (/\.m3u8$/i.test(decodeURIComponent(parsed.pathname))) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function extractGoogleDriveConfirmUrl(html: string, baseUrl: string): string | null {
+    const formRegex = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+    let formMatch: RegExpExecArray | null;
+    while ((formMatch = formRegex.exec(html)) !== null) {
+      const formAttrs = parseHtmlTagAttributes(formMatch[1] || '');
+      const action = formAttrs.action || '';
+      const isDownloadForm =
+        formAttrs.id === 'download-form' ||
+        /usercontent\.google\.com\/download|\/uc\b/i.test(action);
+      if (!isDownloadForm || !action) continue;
+      try {
+        const actionUrl = new URL(action, baseUrl);
+        const inputRegex = /<input\b[^>]*>/gi;
+        let inputMatch: RegExpExecArray | null;
+        while ((inputMatch = inputRegex.exec(formMatch[2] || '')) !== null) {
+          const attrs = parseHtmlTagAttributes(inputMatch[0]);
+          if (attrs.name && attrs.value !== undefined) {
+            actionUrl.searchParams.set(attrs.name, attrs.value);
+          }
+        }
+        if (actionUrl.protocol === 'https:' || actionUrl.protocol === 'http:') {
+          return actionUrl.toString();
+        }
+      } catch {
+        // Check next form or link pattern
+      }
+    }
+
+    const anchorRegex = /<a\b([^>]*)>/gi;
+    let anchorMatch: RegExpExecArray | null;
+    while ((anchorMatch = anchorRegex.exec(html)) !== null) {
+      const attrs = parseHtmlTagAttributes(anchorMatch[1] || '');
+      if (
+        attrs.href &&
+        (attrs.id === 'uc-download-link' ||
+          /drive\.usercontent\.google\.com\/download\?/i.test(attrs.href))
+      ) {
+        try {
+          const linkUrl = new URL(attrs.href, baseUrl);
+          if (linkUrl.protocol === 'https:' || linkUrl.protocol === 'http:') {
+            return linkUrl.toString();
+          }
+        } catch {
+          // Ignore malformed href
+        }
+      }
+    }
+    return null;
+  }
+
+  function inferDownloadExtFromHeadersAndUrl(
+    contentDisposition: string | null,
+    resolvedUrl: string,
+    contentType: string,
+    mediaKind: 'video' | 'audio'
+  ): string {
+    if (contentDisposition) {
+      const fnMatch = /filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i.exec(contentDisposition);
+      if (fnMatch?.[1]) {
+        const ext = path.extname(fnMatch[1].trim()).toLowerCase();
+        if (ALLOWED_VIDEO_EXTS.has(ext) || ALLOWED_AUDIO_EXTS.has(ext) || ext === '.mkv') {
+          return ext;
+        }
+      }
+    }
+    try {
+      const parsed = new URL(resolvedUrl);
+      const ext = path.extname(decodeURIComponent(parsed.pathname)).toLowerCase();
+      if (ALLOWED_VIDEO_EXTS.has(ext) || ALLOWED_AUDIO_EXTS.has(ext) || ext === '.mkv') {
+        return ext;
+      }
+    } catch {
+      // Ignore malformed URL
+    }
+    const mime = contentType.toLowerCase().split(';')[0].trim();
+    const mimeToExt: Record<string, string> = {
+      'video/mp4': '.mp4',
+      'video/webm': '.webm',
+      'video/quicktime': '.mov',
+      'video/x-m4v': '.m4v',
+      'video/x-matroska': '.mkv',
+      'video/ogg': '.ogg',
+      'audio/mpeg': '.mp3',
+      'audio/mp3': '.mp3',
+      'audio/mp4': '.m4a',
+      'audio/aac': '.aac',
+      'audio/wav': '.wav',
+      'audio/flac': '.flac',
+      'audio/ogg': '.ogg',
+    };
+    return mimeToExt[mime] || (mediaKind === 'audio' ? '.mp3' : '.mp4');
+  }
+
+  async function openExternalMediaStream(
+    rawUrl: string,
+    options: {
+      rangeHeader?: string;
+      cookieHeader?: string;
+      connectTimeoutMs?: number;
+      signal?: AbortSignal;
+    } = {}
+  ): Promise<{
+    upstream: globalThis.Response;
+    finalUrl: string;
+    contentType: string;
+    cookieHeader: string;
+  }> {
+    let currentUrl = rawUrl.trim();
+    const cookieJar = new Map<string, string>();
+    if (options.cookieHeader) {
+      for (const part of options.cookieHeader.split(';')) {
+        const idx = part.indexOf('=');
+        if (idx > 0) {
+          cookieJar.set(part.slice(0, idx).trim(), part.slice(idx + 1).trim());
+        }
+      }
+    }
+
+    for (let hop = 0; hop < 7; hop += 1) {
+      const validatedUrl = await assertPublicExternalUrl(currentUrl);
+      const cookieHeader = Array.from(cookieJar.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join('; ');
+
+      const headers: Record<string, string> = {
+        Accept: '*/*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      };
+      if (options.rangeHeader) headers.Range = options.rangeHeader;
+      if (cookieHeader) headers.Cookie = cookieHeader;
+
+      // Timeout only waiting for headers; clear immediately once response starts so long downloads never abort mid-file.
+      const connectController = new AbortController();
+      const onExternalAbort = () => connectController.abort();
+      if (options.signal) {
+        if (options.signal.aborted) {
+          connectController.abort();
+        } else {
+          options.signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+      }
+      const connectTimer = setTimeout(
+        () => connectController.abort(),
+        options.connectTimeoutMs ?? 20000
+      );
+
+      let upstream: globalThis.Response;
+      try {
+        upstream = await fetch(validatedUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          headers,
+          signal: connectController.signal,
+        });
+      } finally {
+        clearTimeout(connectTimer);
+        if (options.signal) {
+          options.signal.removeEventListener('abort', onExternalAbort);
+        }
+      }
+
+      const setCookies =
+        typeof upstream.headers.getSetCookie === 'function'
+          ? upstream.headers.getSetCookie()
+          : [];
+      for (const rawCookie of setCookies) {
+        const pair = rawCookie.split(';')[0]?.trim();
+        const eqIdx = pair ? pair.indexOf('=') : -1;
+        if (pair && eqIdx > 0) {
+          cookieJar.set(pair.slice(0, eqIdx).trim(), pair.slice(eqIdx + 1).trim());
+        }
+      }
+
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const location = upstream.headers.get('location');
+        await upstream.body?.cancel().catch(() => undefined);
+        if (!location) {
+          throw new Error('Upstream redirect missing Location header.');
+        }
+        currentUrl = new URL(location, validatedUrl).toString();
+        continue;
+      }
+
+      const contentType = (upstream.headers.get('content-type') || '')
+        .toLowerCase()
+        .split(';')[0]
+        .trim();
+      const mergedCookieHeader = Array.from(cookieJar.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join('; ');
+
+      return {
+        upstream,
+        finalUrl: validatedUrl.toString(),
+        contentType,
+        cookieHeader: mergedCookieHeader,
+      };
+    }
+
+    throw new Error('Too many redirects while resolving video file.');
+  }
+
+  async function resolveExternalDownloadTarget(
+    rawUrl: string,
+    mediaKind: 'video' | 'audio'
+  ): Promise<{
+    resolvedUrl: string;
+    contentType: string;
+    ext: string;
+    cookieHeader?: string;
+  }> {
+    if (isGoogleDriveFolderUrl(rawUrl)) {
+      throw new Error(
+        'This title links to a Google Drive folder instead of a direct video file.'
+      );
+    }
+    if (isNonDownloadableStreamUrl(rawUrl)) {
+      throw new Error(
+        'This title streams via YouTube or HLS and does not have a downloadable video file.'
+      );
+    }
+
+    const driveFileId = extractGoogleDriveFileId(rawUrl);
+    const candidates = driveFileId
+      ? [
+          `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveFileId)}&export=download&confirm=t`,
+          `https://drive.google.com/uc?export=download&confirm=t&id=${encodeURIComponent(driveFileId)}`,
+        ]
+      : [rawUrl.trim()];
+
+    let lastError = 'Unable to reach video download URL.';
+    for (const candidate of candidates) {
+      try {
+        let probe = await openExternalMediaStream(candidate, {
+          rangeHeader: 'bytes=0-0',
+          connectTimeoutMs: 12000,
+        });
+
+        if (
+          probe.upstream.status === 416 ||
+          probe.upstream.status === 400 ||
+          probe.upstream.status === 405
+        ) {
+          await probe.upstream.body?.cancel().catch(() => undefined);
+          probe = await openExternalMediaStream(candidate, { connectTimeoutMs: 12000 });
+        }
+
+        if (probe.finalUrl.includes('accounts.google.com')) {
+          await probe.upstream.body?.cancel().catch(() => undefined);
+          throw new Error(
+            'This Google Drive video is private. Ask the admin to share it with "Anyone with the link".'
+          );
+        }
+
+        if (
+          probe.contentType.includes('text/html') ||
+          probe.contentType.includes('application/xhtml+xml')
+        ) {
+          const { buffer } = await readStreamWithLimit(probe.upstream.body, 256 * 1024);
+          const html = buffer.toString('utf8');
+          if (driveFileId) {
+            const confirmedUrl = extractGoogleDriveConfirmUrl(html, probe.finalUrl);
+            if (confirmedUrl) {
+              let confirmedProbe = await openExternalMediaStream(confirmedUrl, {
+                rangeHeader: 'bytes=0-0',
+                cookieHeader: probe.cookieHeader,
+                connectTimeoutMs: 12000,
+              });
+              if (
+                confirmedProbe.upstream.status === 416 ||
+                confirmedProbe.upstream.status === 400 ||
+                confirmedProbe.upstream.status === 405
+              ) {
+                await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
+                confirmedProbe = await openExternalMediaStream(confirmedUrl, {
+                  cookieHeader: probe.cookieHeader,
+                  connectTimeoutMs: 12000,
+                });
+              }
+              if (confirmedProbe.finalUrl.includes('accounts.google.com')) {
+                await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
+                throw new Error(
+                  'This Google Drive video is private. Ask the admin to share it with "Anyone with the link".'
+                );
+              }
+              const confirmedIsHtml =
+                confirmedProbe.contentType.includes('text/html') ||
+                confirmedProbe.contentType.includes('application/xhtml+xml');
+              if (
+                (confirmedProbe.upstream.ok || confirmedProbe.upstream.status === 206) &&
+                !confirmedIsHtml
+              ) {
+                const ext = inferDownloadExtFromHeadersAndUrl(
+                  confirmedProbe.upstream.headers.get('content-disposition'),
+                  confirmedProbe.finalUrl,
+                  confirmedProbe.contentType,
+                  mediaKind
+                );
+                const resolvedMime = normalizeMediaContentType(
+                  confirmedProbe.contentType,
+                  ext,
+                  mediaKind
+                );
+                await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
+                return {
+                  resolvedUrl: confirmedProbe.finalUrl,
+                  contentType: resolvedMime,
+                  ext,
+                  ...(confirmedProbe.cookieHeader
+                    ? { cookieHeader: confirmedProbe.cookieHeader }
+                    : {}),
+                };
+              }
+              await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
+            }
+            if (/too many users have viewed or downloaded|quota exceeded/i.test(html)) {
+              throw new Error(
+                'Google Drive download quota is temporarily full for this file. Please try again later.'
+              );
+            }
+          }
+          lastError = 'This video link returned a webpage instead of a downloadable video file.';
+          continue;
+        }
+
+        if (!probe.upstream.ok && probe.upstream.status !== 206) {
+          await probe.upstream.body?.cancel().catch(() => undefined);
+          lastError = `Video server returned status ${probe.upstream.status}.`;
+          continue;
+        }
+
+        if (
+          probe.contentType.includes('mpegurl') ||
+          probe.contentType.includes('dash+xml')
+        ) {
+          await probe.upstream.body?.cancel().catch(() => undefined);
+          throw new Error(
+            'This title uses a streaming playlist and cannot be downloaded as a single video file.'
+          );
+        }
+
+        const ext = inferDownloadExtFromHeadersAndUrl(
+          probe.upstream.headers.get('content-disposition'),
+          probe.finalUrl,
+          probe.contentType,
+          mediaKind
+        );
+        const resolvedMime = normalizeMediaContentType(probe.contentType, ext, mediaKind);
+        await probe.upstream.body?.cancel().catch(() => undefined);
+        return {
+          resolvedUrl: probe.finalUrl,
+          contentType: resolvedMime,
+          ext,
+          ...(probe.cookieHeader ? { cookieHeader: probe.cookieHeader } : {}),
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : lastError;
+        if (
+          lastError.includes('private') ||
+          lastError.includes('quota') ||
+          lastError.includes('playlist') ||
+          lastError.includes('YouTube') ||
+          lastError.includes('folder')
+        ) {
+          throw new Error(lastError);
+        }
+      }
+    }
+
+    throw new Error(lastError);
+  }
+
+  app.post('/api/media/download-ticket', express.json(), async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Please log in to download this video.' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        url?: unknown;
+        filename?: unknown;
+        mediaKind?: unknown;
+      };
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      const rawFilename = typeof body.filename === 'string' ? body.filename.trim() : '';
+      const mediaKind: 'video' | 'audio' = body.mediaKind === 'audio' ? 'audio' : 'video';
+
+      if (!rawUrl || rawUrl.length > 1500) {
+        res.status(400).json({ error: 'A valid media URL is required for download.' });
+        return;
+      }
+
+      const resolved = await resolveExternalDownloadTarget(rawUrl, mediaKind);
+      const safeName = sanitizeDownloadFilename(
+        rawFilename,
+        mediaKind === 'audio' ? `wanluomovies-audio${resolved.ext}` : `wanluomovies-movie${resolved.ext}`,
+        resolved.ext
+      );
+
+      const ticket = createSignedDownloadTicket({
+        uid: authResult.user.uid,
+        url: resolved.resolvedUrl,
+        originalUrl: rawUrl,
+        mediaKind,
+        filename: safeName,
+        contentType: resolved.contentType,
+        ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
+          ? { cookieHeader: resolved.cookieHeader }
+          : {}),
+      });
+
+      res.json({
+        downloadUrl: `/api/media/proxy-download?ticket=${encodeURIComponent(ticket)}`,
+        filename: safeName,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to prepare video download.';
+      const status =
+        message.includes('not allowed') || message.includes('Invalid') || message.includes('folder')
+          ? 400
+          : message.includes('YouTube') || message.includes('playlist') || message.includes('webpage')
+          ? 422
+          : 502;
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.get('/api/media/proxy-download', async (req: Request, res: Response) => {
+    const streamAbortController = new AbortController();
+    let activeNodeStream: Readable | null = null;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        streamAbortController.abort();
+        activeNodeStream?.destroy();
+      }
+    });
+
+    try {
+      const rawTicket = typeof req.query.ticket === 'string' ? req.query.ticket.trim() : '';
+      const payload = rawTicket ? verifySignedDownloadTicket(rawTicket) : null;
+      if (!payload) {
+        res.status(403).json({ error: 'Download link expired or invalid. Please tap Download again.' });
+        return;
+      }
+
+      const rangeHeader =
+        typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/i.test(req.headers.range)
+          ? req.headers.range
+          : undefined;
+
+      let streamResult = await openExternalMediaStream(payload.url, {
+        rangeHeader,
+        cookieHeader: payload.cookieHeader,
+        connectTimeoutMs: 25000,
+        signal: streamAbortController.signal,
+      });
+
+      const needsFallbackReResolve =
+        (streamResult.contentType.includes('text/html') ||
+          streamResult.contentType.includes('application/xhtml+xml') ||
+          streamResult.upstream.status === 403 ||
+          streamResult.upstream.status === 410) &&
+        Boolean(payload.originalUrl);
+
+      if (needsFallbackReResolve && payload.originalUrl) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        const refreshed = await resolveExternalDownloadTarget(
+          payload.originalUrl,
+          payload.mediaKind === 'audio' ? 'audio' : 'video'
+        );
+        streamResult = await openExternalMediaStream(refreshed.resolvedUrl, {
+          rangeHeader,
+          cookieHeader: refreshed.cookieHeader,
+          connectTimeoutMs: 25000,
+          signal: streamAbortController.signal,
+        });
+      }
+
+      if (
+        streamResult.contentType.includes('text/html') ||
+        streamResult.contentType.includes('application/xhtml+xml')
+      ) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        res.status(502).json({ error: 'External video source returned HTML instead of a video file.' });
+        return;
+      }
+
+      if (!streamResult.upstream.ok && streamResult.upstream.status !== 206) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        res.status(streamResult.upstream.status === 404 ? 404 : 502).json({
+          error: `External video returned status ${streamResult.upstream.status}.`,
+        });
+        return;
+      }
+
+      res.status(streamResult.upstream.status);
+      const effectiveContentType =
+        streamResult.contentType &&
+        streamResult.contentType !== 'application/octet-stream' &&
+        !streamResult.contentType.includes('html')
+          ? streamResult.contentType
+          : payload.contentType || 'video/mp4';
+
+      res.setHeader('Content-Type', effectiveContentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      const encodedStar = encodeRfc3986(payload.filename);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`
+      );
+
+      const contentLen = streamResult.upstream.headers.get('content-length');
+      if (contentLen) res.setHeader('Content-Length', contentLen);
+      const contentRange = streamResult.upstream.headers.get('content-range');
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+      res.setHeader('Accept-Ranges', streamResult.upstream.headers.get('accept-ranges') || 'bytes');
+
+      if (req.method === 'HEAD' || !streamResult.upstream.body) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        res.end();
+        return;
+      }
+
+      const nodeStream = Readable.fromWeb(
+        streamResult.upstream.body as unknown as NodeWebReadableStream
+      );
+      activeNodeStream = nodeStream;
+      nodeStream.on('error', () => {
+        if (!res.headersSent) res.status(502).end();
+        else res.end();
+      });
+      nodeStream.pipe(res);
+    } catch (err) {
+      if (!res.headersSent && !streamAbortController.signal.aborted) {
+        const message = err instanceof Error ? err.message : 'Download stream failed.';
+        res.status(502).json({ error: message });
+      }
+    }
+  });
+
   interface ChunkUploadHeaders {
     uploadId: string;
     chunkIndex: number;
@@ -2882,7 +3523,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         );
       }
 
-      if (!upstream.body) {
+      if (req.method === 'HEAD' || !upstream.body) {
+        await upstream.body?.cancel().catch(() => undefined);
         res.end();
         return;
       }

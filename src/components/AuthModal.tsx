@@ -51,6 +51,7 @@ interface AuthModalProps {
   onOpenGatewaySetup?: () => void;
   onOpenSubscribe?: () => void;
   onOpenWatchlist?: () => void;
+  onOpenDownloads?: () => void;
   onProfileNameUpdated?: (nextName: string) => void;
   onVerificationRefreshed?: (user: User) => Promise<void>;
   onOpenAdmin: () => void;
@@ -127,6 +128,7 @@ export function AuthModal({
   onOpenGatewaySetup,
   onOpenSubscribe,
   onOpenWatchlist,
+  onOpenDownloads,
   onProfileNameUpdated,
   onVerificationRefreshed,
   onOpenAdmin,
@@ -326,11 +328,9 @@ export function AuthModal({
     : hasFullCatalogPass
     ? 'Unlimited watching & downloads across the catalog'
     : hasActiveTimedPass
-    ? `${isWatchOnlyTimedPass ? 'Watch access' : 'Watch & download access'} · ${formatPassRemaining(
-        passExpiresAtMs - nowMs
-      )}`
+    ? `Watch & download access · ${formatPassRemaining(passExpiresAtMs - nowMs)}`
     : unlockedMoviesCount > 0
-    ? 'Active single-movie unlocks ready to stream'
+    ? 'Active single-movie unlocks ready to stream & download'
     : 'Choose a plan to unlock unlimited movies & downloads';
 
   return (
@@ -516,13 +516,21 @@ export function AuthModal({
                 <p className="text-[11px] font-medium text-slate-500">Unlocked</p>
               </div>
 
-              <div className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-                <Download className="w-3.5 h-3.5 text-[#ea580c]" />
+              <button
+                type="button"
+                onClick={() => onOpenDownloads?.()}
+                disabled={!onOpenDownloads}
+                className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-left hover:border-[#ea580c]/40 transition-colors disabled:hover:border-slate-200/80"
+              >
+                <div className="flex items-center justify-between text-slate-400">
+                  <Download className="w-3.5 h-3.5 text-[#ea580c]" />
+                  {onOpenDownloads && <ChevronRight className="w-3.5 h-3.5" />}
+                </div>
                 <p className="mt-1.5 text-base font-bold tabular-nums text-slate-900">
                   {downloadsCount}
                 </p>
                 <p className="text-[11px] font-medium text-slate-500">Downloads</p>
-              </div>
+              </button>
             </div>
 
             {!user.emailVerified && user.email && (

@@ -30,7 +30,6 @@ import {
   fetchSiteAppearanceOnce,
   getDefaultDurationMinutesForPlan,
   inferPlanAccessType,
-  isWatchOnlyPlan,
   type PlanAccessType,
   PricingPlan,
   pricingPlansToPriceMap,
@@ -163,6 +162,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('All');
   const [showWatchlistOnly, setShowWatchlistOnly] = useState(false);
+  const [showDownloadedOnly, setShowDownloadedOnly] = useState(false);
 
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [watchMode, setWatchMode] = useState<WatchDisplayMode>('full');
@@ -979,11 +979,7 @@ export default function App() {
       hasActiveTimedExpiry &&
       passExpiresAtMs > nowMs
   );
-  const isWatchOnlyTimedPass = Boolean(
-    hasActiveTimedPass &&
-      isWatchOnlyPlan(activePlanObj ?? effectiveActivePlanId, effectiveActivePlanLabel)
-  );
-  const hasTimedDownloadPass = Boolean(hasActiveTimedPass && !isWatchOnlyTimedPass);
+  const isWatchOnlyTimedPass = false;
   const unlockedMovies = useMemo(() => {
     const profileUnlocked = userProfile?.unlockedMovies ?? [];
     const trackedMovieIds = new Set<string>();
@@ -1122,19 +1118,28 @@ export default function App() {
   };
 
   const handleDownloadComplete = async (id: string) => {
-    if (!currentUser || (!hasFullCatalogPass && !hasTimedDownloadPass && !unlockedMovies.includes(id))) {
+    if (!currentUser || (!hasFullCatalogPass && !hasActiveTimedPass && !unlockedMovies.includes(id))) {
       return;
     }
     if (downloads.includes(id)) return;
-    await updateUserDownloads(currentUser.uid, [...downloads, id]);
+    const nextDownloads = [...downloads, id];
+    setUserProfile((prev) => (prev ? { ...prev, downloads: nextDownloads } : prev));
+    try {
+      await updateUserDownloads(currentUser.uid, nextDownloads);
+    } catch (err) {
+      console.error('Failed to sync downloads:', err);
+    }
   };
 
   const handleRemoveDownload = async (id: string) => {
     if (!currentUser) return;
-    await updateUserDownloads(
-      currentUser.uid,
-      downloads.filter((item) => item !== id)
-    );
+    const nextDownloads = downloads.filter((item) => item !== id);
+    setUserProfile((prev) => (prev ? { ...prev, downloads: nextDownloads } : prev));
+    try {
+      await updateUserDownloads(currentUser.uid, nextDownloads);
+    } catch (err) {
+      console.error('Failed to sync download removal:', err);
+    }
   };
 
   const handleOpenWatchItem = (item: CatalogItem) => {
@@ -1416,12 +1421,14 @@ export default function App() {
     setActiveNavItemId(item.id);
     if (item.actionType === 'watchlist') {
       setShowWatchlistOnly(true);
+      setShowDownloadedOnly(false);
       setActiveTab('home');
       setSelectedGenre('All');
       return;
     }
 
     setShowWatchlistOnly(false);
+    setShowDownloadedOnly(false);
     if (item.actionType === 'genre') {
       setActiveTab('home');
       setSelectedGenre(item.genreFilter?.trim() || 'All');
@@ -1451,6 +1458,7 @@ export default function App() {
     setSearchQuery('');
     setSelectedGenre('All');
     setShowWatchlistOnly(false);
+    setShowDownloadedOnly(false);
   };
 
   const handleFooterBrowse = (target: FooterBrowseTarget) => {
@@ -1462,6 +1470,7 @@ export default function App() {
         setWatchMode('mini');
       }
       setShowWatchlistOnly(false);
+      setShowDownloadedOnly(false);
       setSelectedGenre('All');
       setActiveTab(target);
       setActiveNavItemId(target);
@@ -1469,11 +1478,19 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const libraryDownloadedCount = useMemo(() => {
+    const downloadSet = new Set(downloads);
+    return catalogItems.filter(
+      (item) => (item.type === 'movie' || item.type === 'series') && downloadSet.has(item.id)
+    ).length;
+  }, [catalogItems, downloads]);
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return catalogItems.filter((item) => {
       if (item.type === 'music') return false;
       if (showWatchlistOnly && !watchlist.includes(item.id)) return false;
+      if (showDownloadedOnly && !downloads.includes(item.id)) return false;
       if (activeTab !== 'live-tv' && !showWatchlistOnly && item.type === 'live-tv') return false;
       if (activeTab === 'movies' && item.type !== 'movie') return false;
       if (activeTab === 'series' && item.type !== 'series') return false;
@@ -1502,7 +1519,16 @@ export default function App() {
       }
       return true;
     });
-  }, [catalogItems, activeTab, searchQuery, selectedGenre, showWatchlistOnly, watchlist]);
+  }, [
+    catalogItems,
+    activeTab,
+    searchQuery,
+    selectedGenre,
+    showWatchlistOnly,
+    showDownloadedOnly,
+    watchlist,
+    downloads,
+  ]);
 
   const activeNavItem = useMemo(
     () => siteAppearance.navigationItems.find((item) => item.id === activeNavItemId) ?? null,
@@ -1543,6 +1569,7 @@ export default function App() {
     if (selectedGenre !== 'All' && activeNavItem?.label.toLowerCase() !== selectedGenre.toLowerCase()) {
       parts.push(selectedGenre);
     }
+    if (showDownloadedOnly) parts.push('Downloaded');
     if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
     if (parts.length === 0) return undefined;
     return `${parts.join(' · ')} (${filteredItems.length})`;
@@ -1552,6 +1579,7 @@ export default function App() {
     selectedGenre,
     searchQuery,
     showWatchlistOnly,
+    showDownloadedOnly,
     filteredItems.length,
     siteAppearance.navigationLabels,
   ]);
@@ -1785,6 +1813,12 @@ export default function App() {
                 onResetFilters={handleResetFilters}
                 isHomeTab={activeTab === 'home' && !showWatchlistOnly}
                 isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
+                showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
+                downloads={downloads}
+                downloadedCount={libraryDownloadedCount}
+                showDownloadedOnly={showDownloadedOnly}
+                onToggleDownloadedOnly={setShowDownloadedOnly}
+                onRemoveDownload={handleRemoveDownload}
                 hasFooter={showHomeFooter}
                 activeLabel={activeLabel}
               />
@@ -1823,7 +1857,7 @@ export default function App() {
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={
           activeSelectedItem
-            ? (hasFullCatalogPass || hasTimedDownloadPass || unlockedMovies.includes(activeSelectedItem.id)) &&
+            ? (hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.includes(activeSelectedItem.id)) &&
               downloads.includes(activeSelectedItem.id)
             : false
         }
@@ -1977,6 +2011,21 @@ export default function App() {
           );
           setActiveNavItemId(watchlistNav?.id || 'home');
           setShowWatchlistOnly(true);
+          setShowDownloadedOnly(false);
+          setActiveTab('home');
+          setSelectedGenre('All');
+        }}
+        onOpenDownloads={() => {
+          setIsAuthOpen(false);
+          if (selectedItem && watchMode === 'full') {
+            setWatchMode('mini');
+          }
+          const homeNav =
+            siteAppearance.navigationItems.find((item) => item.actionType === 'home' && !item.genreFilter) ||
+            siteAppearance.navigationItems[0];
+          setActiveNavItemId(homeNav?.id || 'home');
+          setShowWatchlistOnly(false);
+          setShowDownloadedOnly(true);
           setActiveTab('home');
           setSelectedGenre('All');
         }}

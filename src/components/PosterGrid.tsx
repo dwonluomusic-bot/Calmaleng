@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Film, Radio, RotateCcw, Sparkles, Star } from 'lucide-react';
+import { Check, Download, Film, Radio, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import { FeaturedHero } from './FeaturedHero';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
@@ -13,6 +13,12 @@ interface PosterGridProps {
   onResetFilters: () => void;
   isHomeTab?: boolean;
   isLiveTvTab?: boolean;
+  showDownloadFilter?: boolean;
+  downloads?: string[];
+  downloadedCount?: number;
+  showDownloadedOnly?: boolean;
+  onToggleDownloadedOnly?: (next: boolean) => void;
+  onRemoveDownload?: (id: string) => void;
   hasFooter?: boolean;
   activeLabel?: string;
 }
@@ -24,6 +30,12 @@ export function PosterGrid({
   onResetFilters,
   isHomeTab = false,
   isLiveTvTab = false,
+  showDownloadFilter = false,
+  downloads = [],
+  downloadedCount,
+  showDownloadedOnly = false,
+  onToggleDownloadedOnly,
+  onRemoveDownload,
   hasFooter = false,
   activeLabel,
 }: PosterGridProps) {
@@ -100,6 +112,8 @@ export function PosterGrid({
   }, [isLiveTvTab, selectedLiveCategory, liveNetworkItems, items]);
 
   const isEmptyCatalog = items.length === 0;
+  const downloadSet = useMemo(() => new Set(downloads), [downloads]);
+  const resolvedDownloadedBadgeCount = downloadedCount ?? downloads.length;
 
   const videoItems = displayedItems.filter((item) => item.type === 'movie' || item.type === 'series');
   const homeSpotlightItems = videoItems.length > 0 ? videoItems : displayedItems;
@@ -109,6 +123,57 @@ export function PosterGrid({
     ? Math.max(1, Math.ceil(8 / latestMovies.length))
     : 1;
   const gridItems = !activeLabel && videoItems.length > 0 ? videoItems : displayedItems;
+
+  const renderDownloadFilterPills = () => {
+    if (!showDownloadFilter || !onToggleDownloadedOnly) return null;
+    return (
+      <div
+        className="flex items-center gap-2"
+        role="tablist"
+        aria-label="Filter Movies library by downloads"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!showDownloadedOnly}
+          onClick={() => onToggleDownloadedOnly(false)}
+          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+            !showDownloadedOnly
+              ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+          }`}
+        >
+          <span>All Movies</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={showDownloadedOnly}
+          onClick={() => onToggleDownloadedOnly(true)}
+          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+            showDownloadedOnly
+              ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
+              : 'border-slate-200 bg-white text-slate-700 hover:border-[#ea580c]/50 hover:text-slate-900'
+          }`}
+        >
+          <Download
+            className={`w-3.5 h-3.5 ${showDownloadedOnly ? 'text-white' : 'text-[#ea580c]'}`}
+            aria-hidden="true"
+          />
+          <span>Downloaded</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
+              showDownloadedOnly
+                ? 'bg-white/20 text-white'
+                : 'bg-orange-50 text-[#ea580c] border border-orange-200/80'
+            }`}
+          >
+            {resolvedDownloadedBadgeCount}
+          </span>
+        </button>
+      </div>
+    );
+  };
 
   const renderLatestCard = (item: CatalogItem, key: string, isClone = false) => {
     const durationText = getDisplayDuration(item, resolvedDurations);
@@ -218,27 +283,67 @@ export function PosterGrid({
       )}
 
       {isEmptyCatalog ? (
-        <div className="w-full px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-12 flex flex-col items-center justify-center text-center">
-          <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-[#ea580c] mb-4">
-            <Film className="w-6 h-6 text-slate-400" />
+        <>
+          {activeLabel && (
+            <div className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 pb-3 sm:px-6">
+              <p className="text-xs sm:text-sm font-medium text-slate-600">{activeLabel}</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="min-h-[44px] px-2 text-xs font-semibold text-[#ea580c] hover:text-[#c2410c] transition-colors"
+                >
+                  Clear filter
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showDownloadFilter && (
+            <div className="mx-auto max-w-7xl px-4 pb-2 sm:px-6">
+              {renderDownloadFilterPills()}
+            </div>
+          )}
+
+          <div className="w-full px-4 sm:px-6 lg:px-8 pt-12 sm:pt-20 pb-12 flex flex-col items-center justify-center text-center">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-[#ea580c] mb-4">
+              {showDownloadedOnly ? (
+                <Download className="w-6 h-6 text-[#ea580c]" />
+              ) : (
+                <Film className="w-6 h-6 text-slate-400" />
+              )}
+            </div>
+            <h2 className="text-base font-semibold text-slate-900">
+              {showDownloadedOnly ? 'No downloaded movies yet' : 'No titles found'}
+            </h2>
+            <p className="text-xs text-slate-600 mt-1 max-w-xs">
+              {showDownloadedOnly
+                ? 'Open any unlocked movie and tap Download to save the video file to your device.'
+                : 'Try a different title, actor, or genre filter to browse the catalog.'}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              {showDownloadedOnly && onToggleDownloadedOnly ? (
+                <button
+                  type="button"
+                  onClick={() => onToggleDownloadedOnly(false)}
+                  className="h-11 px-4 rounded-full bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Film className="w-3.5 h-3.5" />
+                  <span>Browse all movies</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="h-11 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Show all titles</span>
+                </button>
+              )}
+            </div>
           </div>
-          <h2 className="text-base font-semibold text-slate-900">
-            No titles found
-          </h2>
-          <p className="text-xs text-slate-600 mt-1 max-w-xs">
-            Try a different title, actor, or genre filter to browse the catalog.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={onResetFilters}
-              className="h-11 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Show all titles</span>
-            </button>
-          </div>
-        </div>
+        </>
       ) : (
         <>
           {!activeLabel && (
@@ -291,25 +396,31 @@ export function PosterGrid({
           </section>
 
           <div className="mx-4 border-t border-slate-200 sm:mx-6" />
-          <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6">
-            <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-brand">All content</p>
-            <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">Movies &amp; series</h2>
+          <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-brand">All content</p>
+              <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">Movies &amp; series</h2>
+            </div>
+            {renderDownloadFilterPills()}
           </div>
         </>
       )}
 
       {activeLabel && (
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 pb-3 sm:px-6">
-          <p className="text-xs sm:text-sm font-medium text-slate-600">{activeLabel}</p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onResetFilters}
-              className="min-h-[44px] px-2 text-xs font-semibold text-[#ea580c] hover:text-[#c2410c] transition-colors"
-            >
-              Clear filter
-            </button>
+        <div className="mx-auto max-w-7xl px-4 pt-4 pb-3 sm:px-6 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs sm:text-sm font-medium text-slate-600">{activeLabel}</p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="min-h-[44px] px-2 text-xs font-semibold text-[#ea580c] hover:text-[#c2410c] transition-colors"
+              >
+                Clear filter
+              </button>
+            </div>
           </div>
+          {showDownloadFilter && renderDownloadFilterPills()}
         </div>
       )}
 
@@ -410,106 +521,129 @@ export function PosterGrid({
             const episodeCount =
               isVideoTitle && item.type === 'series' && item.episodes ? item.episodes.length : 0;
 
+            const isItemDownloaded = isVideoTitle && downloadSet.has(item.id);
+
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectItem(item)}
-                aria-label={
-                  isVideoTitle
-                    ? `${item.title} · ${durationText || `${item.year} · ${item.genre}`}`
-                    : undefined
-                }
-                className={
-                  isVideoTitle
-                    ? 'group min-w-0 w-full flex flex-col items-center text-center focus:outline-none'
-                    : 'group min-w-0 w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] rounded-lg'
-                }
-              >
-                <div
+              <div key={item.id} className="relative min-w-0 w-full flex flex-col">
+                <button
+                  type="button"
+                  onClick={() => onSelectItem(item)}
+                  aria-label={
+                    isVideoTitle
+                      ? `${item.title} · ${durationText || `${item.year} · ${item.genre}`}`
+                      : undefined
+                  }
                   className={
                     isVideoTitle
-                      ? 'relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-105 group-hover:border-[#ea580c] group-hover:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-focus-visible:border-[#ea580c] group-focus-visible:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-active:scale-[0.98]'
-                      : 'relative w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
+                      ? 'group min-w-0 w-full flex flex-col items-center text-center focus:outline-none'
+                      : 'group min-w-0 w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] rounded-lg'
                   }
                 >
-                  <ResilientPosterImage
-                    src={item.poster}
-                    alt={posterLabel}
-                    loading="lazy"
+                  <div
                     className={
                       isVideoTitle
-                        ? 'w-full h-full object-cover'
-                        : 'w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]'
+                        ? 'relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-105 group-hover:border-[#ea580c] group-hover:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-focus-visible:border-[#ea580c] group-focus-visible:shadow-[0_0_12px_rgba(234,88,12,0.38)] group-active:scale-[0.98]'
+                        : 'relative w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200/90 shadow-sm'
                     }
-                    fallback={
-                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
-                        <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
-                        <span
-                          className={`text-[10px] font-semibold text-slate-700 break-words tabular-nums ${
-                            isVideoTitle ? '' : 'line-clamp-2 uppercase'
-                          }`}
-                        >
-                          {item.title}
-                        </span>
-                      </div>
-                    }
-                  />
-                  {isVideoTitle && (
-                    <>
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
-                      {item.rating && (
-                        <div className="absolute bottom-1.5 left-1.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                          <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400" aria-hidden="true" />
-                          <span className="text-[9px] font-bold text-amber-300 tabular-nums drop-shadow">
-                            {item.rating}
+                  >
+                    <ResilientPosterImage
+                      src={item.poster}
+                      alt={posterLabel}
+                      loading="lazy"
+                      className={
+                        isVideoTitle
+                          ? 'w-full h-full object-cover'
+                          : 'w-full h-auto object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04] group-active:scale-[0.98]'
+                      }
+                      fallback={
+                        <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
+                          <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
+                          <span
+                            className={`text-[10px] font-semibold text-slate-700 break-words tabular-nums ${
+                              isVideoTitle ? '' : 'line-clamp-2 uppercase'
+                            }`}
+                          >
+                            {item.title}
                           </span>
                         </div>
-                      )}
-                      {isRecentUpload && (
-                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#ea580c] text-white text-[8px] font-bold uppercase tracking-wide shadow-[0_0_8px_rgba(234,88,12,0.55)]">
-                          NEW
+                      }
+                    />
+                    {isVideoTitle && (
+                      <>
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
+                        {item.rating && (
+                          <div className="absolute bottom-1.5 left-1.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                            <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400" aria-hidden="true" />
+                            <span className="text-[9px] font-bold text-amber-300 tabular-nums drop-shadow">
+                              {item.rating}
+                            </span>
+                          </div>
+                        )}
+                        {isRecentUpload && (
+                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#ea580c] text-white text-[8px] font-bold uppercase tracking-wide shadow-[0_0_8px_rgba(234,88,12,0.55)]">
+                            NEW
+                          </span>
+                        )}
+                        {isItemDownloaded && (
+                          <span
+                            title="Downloaded"
+                            className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-emerald-600/95 text-white flex items-center justify-center shadow border border-white/25"
+                          >
+                            <Check className="w-3 h-3" strokeWidth={2.75} aria-hidden="true" />
+                          </span>
+                        )}
+                        {episodeCount > 0 && (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#ea580c]/95 text-white text-[9px] font-bold tabular-nums shadow border border-white/20 backdrop-blur-sm">
+                            {episodeCount} ep
+                          </span>
+                        )}
+                      </>
+                    )}
+                    {isLiveTv && (
+                      item.streamUrl ? (
+                        <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#ea580c] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                          <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                          Live
                         </span>
-                      )}
-                      {episodeCount > 0 && (
-                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#ea580c]/95 text-white text-[9px] font-bold tabular-nums shadow border border-white/20 backdrop-blur-sm">
-                          {episodeCount} ep
+                      ) : (
+                        <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded-full bg-slate-900/85 border border-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white shadow">
+                          DStv
                         </span>
-                      )}
-                    </>
-                  )}
-                  {isLiveTv && (
-                    item.streamUrl ? (
-                      <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#ea580c] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
-                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                        Live
-                      </span>
-                    ) : (
-                      <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded-full bg-slate-900/85 border border-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white shadow">
-                        DStv
-                      </span>
-                    )
-                  )}
-                  {isLiveTv && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
-                </div>
+                      )
+                    )}
+                    {isLiveTv && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />}
+                  </div>
 
-                {isVideoTitle ? (
-                  <h3 className="mt-1.5 w-full px-0.5 text-center text-[10px] md:text-[11px] font-bold leading-tight text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
-                    {item.title}
-                  </h3>
-                ) : (
-                  <div className="mt-1.5 w-full px-0.5">
-                    <h3 className="text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors uppercase">
+                  {isVideoTitle ? (
+                    <h3 className="mt-1.5 w-full px-0.5 text-center text-[10px] md:text-[11px] font-bold leading-tight text-slate-900 line-clamp-2 group-hover:text-[#ea580c] transition-colors">
                       {item.title}
                     </h3>
-                    <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">
-                      {item.duration.startsWith('DStv') || item.duration.startsWith('StarTimes')
-                        ? `${item.duration} · ${item.genre}`
-                        : `Free · ${item.duration}`}
-                    </p>
-                  </div>
+                  ) : (
+                    <div className="mt-1.5 w-full px-0.5">
+                      <h3 className="text-[12px] sm:text-[13.5px] font-semibold leading-[1.3] tracking-tight text-slate-900 truncate group-hover:text-[#ea580c] transition-colors uppercase">
+                        {item.title}
+                      </h3>
+                      <p className="text-[10.5px] sm:text-[11.5px] leading-tight text-slate-500 tabular-nums mt-0.5 truncate">
+                        {item.duration.startsWith('DStv') || item.duration.startsWith('StarTimes')
+                          ? `${item.duration} · ${item.genre}`
+                          : `Free · ${item.duration}`}
+                      </p>
+                    </div>
+                  )}
+                </button>
+
+                {showDownloadedOnly && isItemDownloaded && onRemoveDownload && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveDownload(item.id)}
+                    aria-label={`Remove ${item.title} from downloads`}
+                    className="mt-1.5 mx-auto h-7 px-2.5 rounded-full border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-[10px] font-medium text-slate-600 inline-flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    <span>Remove</span>
+                  </button>
                 )}
-              </button>
+              </div>
             );
           })}
         </div>
