@@ -125,6 +125,25 @@ function getGoogleDriveFileId(url: string): string | null {
   }
 }
 
+interface PreparedDownloadTarget {
+  prepKey: string;
+  sourceUrl: string;
+  href: string;
+  filename: string;
+  sameOriginAttachment: boolean;
+  expiresAtMs: number;
+}
+
+function isNonDownloadableSource(url: string): boolean {
+  return (
+    !url ||
+    isYouTubeVideoUrl(url) ||
+    isYouTubeChannelLiveUrl(url) ||
+    isGoogleDriveFolderUrl(url) ||
+    isHlsStream(url)
+  );
+}
+
 export function DetailModal({
   item,
   catalogItems = [],
@@ -204,6 +223,10 @@ export function DetailModal({
   const [activeEpisode, setActiveEpisode] = useState(1);
   const [isPreparingDownload, setIsPreparingDownload] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [preparedDownload, setPreparedDownload] = useState<PreparedDownloadTarget | null>(null);
+  const [pendingSaveDownload, setPendingSaveDownload] = useState<
+    (PreparedDownloadTarget & { needsManualTap: boolean }) | null
+  >(null);
   const [gateNotice, setGateNotice] = useState<'watch' | null>(null);
   const [resolvedLiveEmbedUrl, setResolvedLiveEmbedUrl] = useState<string | null>(null);
   const [isResolvingLive, setIsResolvingLive] = useState(false);
@@ -220,6 +243,11 @@ export function DetailModal({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const watchScrollRef = useRef<HTMLDivElement | null>(null);
   const handledAutoPlayNonceRef = useRef(0);
+  const prepInFlightRef = useRef<{
+    prepKey: string;
+    promise: Promise<PreparedDownloadTarget>;
+  } | null>(null);
+  const currentPrepKeyRef = useRef('');
 
   useEffect(() => {
     setIsPlaying(Boolean(item && (item.type === 'live-tv' || canWatch)));
@@ -318,6 +346,30 @@ export function DetailModal({
   const needsLiveChannelResolution = Boolean(
     hasExternalStream && isYouTubeChannelLiveUrl(resolvedStreamUrl)
   );
+  const musicStreamSanitized = sanitizeMediaUrl(item?.streamUrl);
+  const videoDownloadCandidate =
+    sanitizeMediaUrl(currentEpForStream?.downloadUrl) ||
+    sanitizeMediaUrl(item?.downloadUrl) ||
+    resolvedStreamUrl;
+  const resolvedDownloadUrl = isMusic
+    ? sanitizeMediaUrl(item?.downloadUrl) ||
+      (musicStreamSanitized && !isNonDownloadableSource(musicStreamSanitized)
+        ? musicStreamSanitized
+        : '')
+    : videoDownloadCandidate && !isNonDownloadableSource(videoDownloadCandidate)
+    ? videoDownloadCandidate
+    : '';
+  const currentPrepKey =
+    item && !isLiveTv && canDownload && resolvedDownloadUrl
+      ? `${item.id}|${activeEpisode}|${user?.uid ?? 'anon'}|${resolvedDownloadUrl}`
+      : '';
+  currentPrepKeyRef.current = currentPrepKey;
+
+  useEffect(() => {
+    setPreparedDownload(null);
+    setPendingSaveDownload(null);
+    prepInFlightRef.current = null;
+  }, [currentPrepKey]);
 
   // Probe real media duration even before playback starts or when locked
   useEffect(() => {
@@ -595,6 +647,264 @@ export function DetailModal({
     setStreamRetryNonce((n) => n + 1);
   }, []);
 
+  const triggerSameOriginAttachmentDownload = useCallback(
+    (href: string, downloadFilename: string) => {
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+      const isSafariLike =
+        /safari/i.test(ua) && !/chrome|crios|crmo|android|fxios|edgios/i.test(ua);
+
+      if (isSafariLike) {
+        const iframe = document.createElement('iframe');
+        iframe.style.display = 'none';
+        iframe.setAttribute('aria-hidden', 'true');
+        iframe.src = href;
+        document.body.appendChild(iframe);
+        window.setTimeout(() => {
+          iframe.remove();
+        }, 60_000);
+        return;
+      }
+
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = downloadFilename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      window.setTimeout(() => {
+        link.remove();
+      }, 1000);
+    },
+    []
+  );
+
+  const triggerExternalFallbackDownload = useCallback(
+    (href: string, downloadFilename: string) => {
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = downloadFilename;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      window.setTimeout(() => {
+        link.remove();
+      }, 1000);
+    },
+    []
+  );
+
+  const triggerPreparedDownload = useCallback(
+    (target: PreparedDownloadTarget) => {
+      if (target.sameOriginAttachment) {
+        triggerSameOriginAttachmentDownload(target.href, target.filename);
+      } else {
+        triggerExternalFallbackDownload(target.href, target.filename);
+      }
+    },
+    [triggerExternalFallbackDownload, triggerSameOriginAttachmentDownload]
+  );
+
+  const prepareDownloadTarget = useCallback(
+    (rawUrl: string, prepKey: string): Promise<PreparedDownloadTarget> => {
+      if (prepInFlightRef.current?.prepKey === prepKey) {
+        return prepInFlightRef.current.promise;
+      }
+
+      const task = (async (): Promise<PreparedDownloadTarget> => {
+        if (!item) {
+          throw new Error('No media item selected for download.');
+        }
+
+        const exactSongName = item.title
+          .replace(/[/\\:*?"<>|\r\n\x00-\x1f]+/g, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 120);
+        const safeTitle = isMusic
+          ? exactSongName || 'song'
+          : `${item.title}${currentEpForStream ? `-P${currentEpForStream.number}` : ''}`
+              .replace(/[^a-zA-Z0-9_-]+/g, '-')
+              .replace(/^-+|-+$/g, '') || 'wanluomovies-video';
+
+        const defaultExt = isAudioOnlyMusic ? '.mp3' : '.mp4';
+        const extractKnownExt = (inputUrl: string): string => {
+          try {
+            const parsed = new URL(inputUrl, window.location.origin);
+            const match =
+              /\.(mp3|wav|aac|m4a|flac|mp4|webm|mov|m4v|mkv|ogg|jpg|jpeg|png|webp)$/i.exec(
+                decodeURIComponent(parsed.pathname)
+              );
+            return match ? match[0].toLowerCase() : '';
+          } catch {
+            return '';
+          }
+        };
+
+        let parsedInput: URL | null = null;
+        try {
+          parsedInput = new URL(rawUrl, window.location.origin);
+        } catch {
+          parsedInput = null;
+        }
+
+        const isSameOriginLocalPath =
+          parsedInput &&
+          parsedInput.origin === window.location.origin &&
+          (parsedInput.pathname.startsWith('/uploads/') ||
+            parsedInput.pathname.startsWith('/audio/') ||
+            parsedInput.pathname.startsWith('/api/media/r2/'));
+
+        if (isSameOriginLocalPath && parsedInput) {
+          let href = rawUrl;
+          if (parsedInput.pathname.startsWith('/uploads/')) {
+            const filename = decodeURIComponent(parsedInput.pathname.slice('/uploads/'.length));
+            href = `/api/media/download/${encodeURIComponent(filename)}?name=${encodeURIComponent(
+              safeTitle
+            )}`;
+          } else if (parsedInput.pathname.startsWith('/audio/')) {
+            const filename = decodeURIComponent(parsedInput.pathname.slice('/audio/'.length));
+            href = `/api/audio/download/${encodeURIComponent(filename)}?name=${encodeURIComponent(
+              safeTitle
+            )}`;
+          } else {
+            const r2Url = new URL(
+              parsedInput.pathname + parsedInput.search,
+              window.location.origin
+            );
+            r2Url.searchParams.set('download', '1');
+            r2Url.searchParams.set('name', safeTitle);
+            href = r2Url.pathname + r2Url.search;
+          }
+
+          const probeRes = await fetch(href, {
+            headers: { Range: 'bytes=0-0' },
+          });
+          void probeRes.body?.cancel().catch(() => undefined);
+          if (!probeRes.ok && probeRes.status !== 206) {
+            throw new Error(
+              'Video file could not be reached on storage. Please try again shortly.'
+            );
+          }
+
+          const ext = extractKnownExt(rawUrl) || defaultExt;
+          const downloadFilename = safeTitle.toLowerCase().endsWith(ext)
+            ? safeTitle
+            : `${safeTitle}${ext}`;
+
+          return {
+            prepKey,
+            sourceUrl: rawUrl,
+            href,
+            filename: downloadFilename,
+            sameOriginAttachment: true,
+            expiresAtMs: Date.now() + 10 * 60 * 1000,
+          };
+        }
+
+        if (user) {
+          const idToken = await user.getIdToken();
+          const ticketRes = await fetch('/api/media/download-ticket', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              url: rawUrl,
+              filename: safeTitle,
+              mediaKind: isAudioOnlyMusic ? 'audio' : 'video',
+            }),
+          });
+
+          const ticketPayload = (await ticketRes.json().catch(() => null)) as {
+            downloadUrl?: string;
+            filename?: string;
+            error?: string;
+          } | null;
+
+          if (!ticketRes.ok || !ticketPayload?.downloadUrl) {
+            throw new Error(
+              ticketPayload?.error || 'Unable to prepare direct download for this video link.'
+            );
+          }
+
+          const fallbackFilename = `${safeTitle}${extractKnownExt(rawUrl) || defaultExt}`;
+          return {
+            prepKey,
+            sourceUrl: rawUrl,
+            href: ticketPayload.downloadUrl,
+            filename: ticketPayload.filename || fallbackFilename,
+            sameOriginAttachment: true,
+            expiresAtMs: Date.now() + 10 * 60 * 1000,
+          };
+        }
+
+        const fallbackExt = extractKnownExt(rawUrl) || defaultExt;
+        const fallbackFilename = safeTitle.toLowerCase().endsWith(fallbackExt)
+          ? safeTitle
+          : `${safeTitle}${fallbackExt}`;
+        let fallbackHref = rawUrl;
+        if (parsedInput && parsedInput.hostname.includes('firebasestorage.googleapis.com')) {
+          parsedInput.searchParams.set(
+            'response-content-disposition',
+            `attachment; filename="${fallbackFilename}"`
+          );
+          fallbackHref = parsedInput.toString();
+        }
+        return {
+          prepKey,
+          sourceUrl: rawUrl,
+          href: fallbackHref,
+          filename: fallbackFilename,
+          sameOriginAttachment: false,
+          expiresAtMs: Date.now() + 10 * 60 * 1000,
+        };
+      })();
+
+      const trackedPromise = task
+        .then((target) => {
+          if (currentPrepKeyRef.current === prepKey) {
+            setPreparedDownload(target);
+          }
+          return target;
+        })
+        .finally(() => {
+          if (prepInFlightRef.current?.prepKey === prepKey) {
+            prepInFlightRef.current = null;
+          }
+        });
+
+      prepInFlightRef.current = { prepKey, promise: trackedPromise };
+      return trackedPromise;
+    },
+    [item, currentEpForStream, isMusic, isAudioOnlyMusic, user]
+  );
+
+  // Pre-prepare direct download target so clicking Download triggers synchronously within the user gesture
+  useEffect(() => {
+    if (!item || isLiveTv || !canDownload || !resolvedDownloadUrl || !currentPrepKey) {
+      return;
+    }
+    if (
+      preparedDownload &&
+      preparedDownload.prepKey === currentPrepKey &&
+      preparedDownload.expiresAtMs > Date.now()
+    ) {
+      return;
+    }
+    void prepareDownloadTarget(resolvedDownloadUrl, currentPrepKey).catch(() => undefined);
+  }, [
+    item,
+    isLiveTv,
+    canDownload,
+    resolvedDownloadUrl,
+    currentPrepKey,
+    preparedDownload,
+    prepareDownloadTarget,
+  ]);
+
   if (!item) return null;
 
   const currentEp = item.episodes?.find((ep) => ep.number === activeEpisode);
@@ -602,27 +912,6 @@ export function DetailModal({
   const displayDuration =
     (liveMediaDurationSec ? formatMediaDuration(liveMediaDurationSec) : '') ||
     getDisplayDuration(item, resolvedDurations);
-
-  const isNonDownloadableSource = (url: string): boolean =>
-    !url ||
-    isYouTubeVideoUrl(url) ||
-    isYouTubeChannelLiveUrl(url) ||
-    isGoogleDriveFolderUrl(url) ||
-    isHlsStream(url);
-
-  const musicStreamSanitized = sanitizeMediaUrl(item.streamUrl);
-  const videoDownloadCandidate =
-    sanitizeMediaUrl(currentEp?.downloadUrl) ||
-    sanitizeMediaUrl(item.downloadUrl) ||
-    resolvedStreamUrl;
-  const resolvedDownloadUrl = isMusic
-    ? sanitizeMediaUrl(item.downloadUrl) ||
-      (musicStreamSanitized && !isNonDownloadableSource(musicStreamSanitized)
-        ? musicStreamSanitized
-        : '')
-    : videoDownloadCandidate && !isNonDownloadableSource(videoDownloadCandidate)
-    ? videoDownloadCandidate
-    : '';
 
   const handlePlayAttempt = () => {
     if (!canWatch) {
@@ -644,175 +933,7 @@ export function DetailModal({
     setPlayTrigger((n) => n + 1);
   };
 
-  const triggerSameOriginAttachmentDownload = (href: string, downloadFilename: string) => {
-    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-    const isSafariLike =
-      /safari/i.test(ua) && !/chrome|crios|crmo|android|fxios|edgios/i.test(ua);
-
-    if (isSafariLike) {
-      const iframe = document.createElement('iframe');
-      iframe.style.display = 'none';
-      iframe.setAttribute('aria-hidden', 'true');
-      iframe.src = href;
-      document.body.appendChild(iframe);
-      window.setTimeout(() => {
-        iframe.remove();
-      }, 60_000);
-      return;
-    }
-
-    const link = document.createElement('a');
-    link.href = href;
-    link.download = downloadFilename;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    window.setTimeout(() => {
-      link.remove();
-    }, 1000);
-  };
-
-  const triggerExternalFallbackDownload = (href: string, downloadFilename: string) => {
-    const link = document.createElement('a');
-    link.href = href;
-    link.download = downloadFilename;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    window.setTimeout(() => {
-      link.remove();
-    }, 1000);
-  };
-
-  const startRealDeviceDownload = async (rawUrl: string) => {
-    const exactSongName = item.title
-      .replace(/[/\\:*?"<>|\r\n\x00-\x1f]+/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 120);
-    const safeTitle = isMusic
-      ? exactSongName || 'song'
-      : `${item.title}${currentEp ? `-P${currentEp.number}` : ''}`
-          .replace(/[^a-zA-Z0-9_-]+/g, '-')
-          .replace(/^-+|-+$/g, '') || 'wanluomovies-video';
-
-    const defaultExt = isAudioOnlyMusic ? '.mp3' : '.mp4';
-    const extractKnownExt = (inputUrl: string): string => {
-      try {
-        const parsed = new URL(inputUrl, window.location.origin);
-        const match =
-          /\.(mp3|wav|aac|m4a|flac|mp4|webm|mov|m4v|mkv|ogg|jpg|jpeg|png|webp)$/i.exec(
-            decodeURIComponent(parsed.pathname)
-          );
-        return match ? match[0].toLowerCase() : '';
-      } catch {
-        return '';
-      }
-    };
-
-    let parsedInput: URL | null = null;
-    try {
-      parsedInput = new URL(rawUrl, window.location.origin);
-    } catch {
-      parsedInput = null;
-    }
-
-    const isSameOriginLocalPath =
-      parsedInput &&
-      parsedInput.origin === window.location.origin &&
-      (parsedInput.pathname.startsWith('/uploads/') ||
-        parsedInput.pathname.startsWith('/audio/') ||
-        parsedInput.pathname.startsWith('/api/media/r2/'));
-
-    if (isSameOriginLocalPath && parsedInput) {
-      let href = rawUrl;
-      if (parsedInput.pathname.startsWith('/uploads/')) {
-        const filename = decodeURIComponent(parsedInput.pathname.slice('/uploads/'.length));
-        href = `/api/media/download/${encodeURIComponent(filename)}?name=${encodeURIComponent(
-          safeTitle
-        )}`;
-      } else if (parsedInput.pathname.startsWith('/audio/')) {
-        const filename = decodeURIComponent(parsedInput.pathname.slice('/audio/'.length));
-        href = `/api/audio/download/${encodeURIComponent(filename)}?name=${encodeURIComponent(
-          safeTitle
-        )}`;
-      } else {
-        const r2Url = new URL(parsedInput.pathname + parsedInput.search, window.location.origin);
-        r2Url.searchParams.set('download', '1');
-        r2Url.searchParams.set('name', safeTitle);
-        href = r2Url.pathname + r2Url.search;
-      }
-
-      const probeRes = await fetch(href, {
-        headers: { Range: 'bytes=0-0' },
-      });
-      void probeRes.body?.cancel().catch(() => undefined);
-      if (!probeRes.ok && probeRes.status !== 206) {
-        throw new Error('Video file could not be reached on storage. Please try again shortly.');
-      }
-
-      const ext = extractKnownExt(rawUrl) || defaultExt;
-      const downloadFilename = safeTitle.toLowerCase().endsWith(ext)
-        ? safeTitle
-        : `${safeTitle}${ext}`;
-      triggerSameOriginAttachmentDownload(href, downloadFilename);
-      return;
-    }
-
-    if (user) {
-      const idToken = await user.getIdToken();
-      const ticketRes = await fetch('/api/media/download-ticket', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          url: rawUrl,
-          filename: safeTitle,
-          mediaKind: isAudioOnlyMusic ? 'audio' : 'video',
-        }),
-      });
-
-      const ticketPayload = (await ticketRes.json().catch(() => null)) as {
-        downloadUrl?: string;
-        filename?: string;
-        error?: string;
-      } | null;
-
-      if (!ticketRes.ok || !ticketPayload?.downloadUrl) {
-        throw new Error(
-          ticketPayload?.error ||
-            'Unable to prepare direct download for this video link.'
-        );
-      }
-
-      const fallbackFilename = `${safeTitle}${extractKnownExt(rawUrl) || defaultExt}`;
-      triggerSameOriginAttachmentDownload(
-        ticketPayload.downloadUrl,
-        ticketPayload.filename || fallbackFilename
-      );
-      return;
-    }
-
-    const fallbackExt = extractKnownExt(rawUrl) || defaultExt;
-    const fallbackFilename = safeTitle.toLowerCase().endsWith(fallbackExt)
-      ? safeTitle
-      : `${safeTitle}${fallbackExt}`;
-    if (parsedInput && parsedInput.hostname.includes('firebasestorage.googleapis.com')) {
-      parsedInput.searchParams.set(
-        'response-content-disposition',
-        `attachment; filename="${fallbackFilename}"`
-      );
-      triggerExternalFallbackDownload(parsedInput.toString(), fallbackFilename);
-      return;
-    }
-    triggerExternalFallbackDownload(rawUrl, fallbackFilename);
-  };
-
-  const handleDownloadAttempt = async () => {
+  const handleDownloadAttempt = () => {
     if (isPreparingDownload) return;
     setDownloadError(null);
 
@@ -822,28 +943,63 @@ export function DetailModal({
       return;
     }
 
-    if (!resolvedDownloadUrl) {
+    if (!resolvedDownloadUrl || !currentPrepKey) {
       setDownloadError(
         'This title streams via an external embed or live playlist and does not have a downloadable video file.'
       );
       return;
     }
 
-    setIsPreparingDownload(true);
-    try {
-      await startRealDeviceDownload(resolvedDownloadUrl);
+    const activeTarget =
+      preparedDownload &&
+      preparedDownload.prepKey === currentPrepKey &&
+      preparedDownload.expiresAtMs > Date.now()
+        ? preparedDownload
+        : null;
+
+    if (activeTarget) {
+      triggerPreparedDownload(activeTarget);
+      setPendingSaveDownload({ ...activeTarget, needsManualTap: false });
       if (!isMusic) {
         onDownloadComplete(item.id);
       }
-    } catch (err) {
-      setDownloadError(
-        err instanceof Error && err.message.trim()
-          ? err.message
-          : 'Unable to download this file to your device.'
-      );
-    } finally {
-      setIsPreparingDownload(false);
+      return;
     }
+
+    const prepKeyAtStart = currentPrepKey;
+    const rawUrlAtStart = resolvedDownloadUrl;
+    setIsPreparingDownload(true);
+    setPendingSaveDownload(null);
+
+    void prepareDownloadTarget(rawUrlAtStart, prepKeyAtStart)
+      .then((target) => {
+        if (currentPrepKeyRef.current !== prepKeyAtStart) return;
+        const userActivation = (
+          navigator as Navigator & { userActivation?: { isActive?: boolean } }
+        ).userActivation;
+        const hasUserActivation = userActivation ? Boolean(userActivation.isActive) : true;
+
+        if (hasUserActivation) {
+          triggerPreparedDownload(target);
+          setPendingSaveDownload({ ...target, needsManualTap: false });
+          if (!isMusic) {
+            onDownloadComplete(item.id);
+          }
+        } else {
+          setPendingSaveDownload({ ...target, needsManualTap: true });
+        }
+      })
+      .catch((err) => {
+        if (currentPrepKeyRef.current !== prepKeyAtStart) return;
+        setDownloadError(
+          err instanceof Error && err.message.trim()
+            ? err.message
+            : 'Unable to download this file to your device.'
+        );
+      })
+      .finally(() => {
+        setIsPreparingDownload(false);
+      });
   };
 
   const miniPercent =
@@ -1059,6 +1215,7 @@ export function DetailModal({
                   isDownloaded={isDownloaded}
                   canDownload={canDownload}
                   isPreparingDownload={isPreparingDownload}
+                  downloadError={downloadError}
                   onDownload={handleDownloadAttempt}
                   onRequireSubscribe={() => onRequireSubscribe(item)}
                   pricingPlans={pricingPlans ?? []}
@@ -1300,7 +1457,7 @@ export function DetailModal({
                   <div className="inline-flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => void handleDownloadAttempt()}
+                      onClick={handleDownloadAttempt}
                       disabled={isPreparingDownload}
                       title={
                         !canDownload
@@ -1348,6 +1505,7 @@ export function DetailModal({
                         type="button"
                         onClick={() => {
                           setDownloadError(null);
+                          setPendingSaveDownload(null);
                           onRemoveDownload(item.id);
                         }}
                         aria-label="Remove from downloaded list"
@@ -1428,6 +1586,42 @@ export function DetailModal({
                     ? 'Select a price first, then log in to watch or download titles.'
                     : 'Choose a streaming pass to unlock.'}
                 </p>
+              )}
+
+              {pendingSaveDownload && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {pendingSaveDownload.needsManualTap ? (
+                    <a
+                      href={pendingSaveDownload.href}
+                      download={pendingSaveDownload.filename}
+                      target={pendingSaveDownload.sameOriginAttachment ? undefined : '_blank'}
+                      rel={pendingSaveDownload.sameOriginAttachment ? undefined : 'noopener noreferrer'}
+                      onClick={() => {
+                        setPendingSaveDownload((prev) =>
+                          prev ? { ...prev, needsManualTap: false } : null
+                        );
+                        if (!isMusic) {
+                          onDownloadComplete(item.id);
+                        }
+                      }}
+                      className="min-h-[40px] px-4 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-[#ea580c]/25 transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>File ready — Tap to Save to Device</span>
+                    </a>
+                  ) : (
+                    <a
+                      href={pendingSaveDownload.href}
+                      download={pendingSaveDownload.filename}
+                      target={pendingSaveDownload.sameOriginAttachment ? undefined : '_blank'}
+                      rel={pendingSaveDownload.sameOriginAttachment ? undefined : 'noopener noreferrer'}
+                      className="text-xs font-medium text-emerald-700 hover:text-emerald-800 underline underline-offset-2 inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>Download started · Tap here if your browser didn&apos;t save it</span>
+                    </a>
+                  )}
+                </div>
               )}
 
               {downloadError && (

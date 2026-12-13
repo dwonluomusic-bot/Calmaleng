@@ -173,6 +173,7 @@ interface YouTubeVideoPlayerProps {
   isDownloaded?: boolean;
   canDownload?: boolean;
   isPreparingDownload?: boolean;
+  downloadError?: string | null;
   onDownload?: () => void;
   onRequireSubscribe: () => void;
   pricingPlans: PricingPlan[];
@@ -278,6 +279,7 @@ export function YouTubeVideoPlayer({
   isDownloaded = false,
   canDownload = false,
   isPreparingDownload = false,
+  downloadError = null,
   onDownload,
   onRequireSubscribe,
   pricingPlans,
@@ -1293,6 +1295,15 @@ export function YouTubeVideoPlayer({
       {!isMini && hudNotice && (
         <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-[11px] sm:text-xs font-medium text-white shadow-lg whitespace-nowrap">
           {hudNotice}
+        </div>
+      )}
+
+      {!isMini && downloadError && (
+        <div
+          role="alert"
+          className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 max-w-[90%] px-3.5 py-2 rounded-xl bg-rose-950/90 backdrop-blur-md border border-rose-400/35 text-[11px] sm:text-xs font-medium text-rose-100 shadow-lg text-center"
+        >
+          {downloadError}
         </div>
       )}
 

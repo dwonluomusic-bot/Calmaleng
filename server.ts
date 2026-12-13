@@ -2147,7 +2147,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
   app.get('/api/media/download/:filename', (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '').trim();
-    if (!rawName || !/^[a-zA-Z0-9._-]+$/.test(rawName)) {
+    if (
+      !rawName ||
+      rawName.startsWith('.') ||
+      rawName.includes('..') ||
+      rawName.includes('/') ||
+      rawName.includes('\\') ||
+      /[\x00-\x1f\x7f]/.test(rawName)
+    ) {
       res.status(400).json({ error: 'Invalid media filename.' });
       return;
     }
@@ -2338,7 +2345,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       if (
         attrs.href &&
         (attrs.id === 'uc-download-link' ||
-          /drive\.usercontent\.google\.com\/download\?/i.test(attrs.href))
+          /drive\.usercontent\.google\.com\/download\?/i.test(attrs.href) ||
+          (/\/uc\b/i.test(attrs.href) && /[?&]confirm=/i.test(attrs.href)))
       ) {
         try {
           const linkUrl = new URL(attrs.href, baseUrl);
@@ -2348,6 +2356,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         } catch {
           // Ignore malformed href
         }
+      }
+    }
+
+    const jsonDownloadMatch = /"downloadUrl"\s*:\s*"((?:https?:\\\/\\\/|https?:\/\/)[^"]+)"/i.exec(html);
+    if (jsonDownloadMatch?.[1]) {
+      try {
+        const unescaped = jsonDownloadMatch[1]
+          .replace(/\\u003d/gi, '=')
+          .replace(/\\u0026/gi, '&')
+          .replace(/\\\//g, '/');
+        const parsed = new URL(unescaped);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.toString();
+        }
+      } catch {
+        // Ignore malformed embedded downloadUrl
       }
     }
     return null;
@@ -2507,15 +2531,38 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     throw new Error('Too many redirects while resolving video file.');
   }
 
-  async function resolveExternalDownloadTarget(
-    rawUrl: string,
-    mediaKind: 'video' | 'audio'
-  ): Promise<{
+  interface ResolvedExternalDownload {
     resolvedUrl: string;
     contentType: string;
     ext: string;
     cookieHeader?: string;
-  }> {
+  }
+
+  const resolvedExternalTargetCache = new Map<
+    string,
+    { data: ResolvedExternalDownload; expiresAt: number }
+  >();
+
+  function normalizeExternalDownloadCandidateUrl(rawUrl: string): string {
+    try {
+      const parsed = new URL(rawUrl.trim());
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'dropbox.com' || host === 'www.dropbox.com') {
+        parsed.searchParams.delete('raw');
+        parsed.searchParams.set('dl', '1');
+        return parsed.toString();
+      }
+      return rawUrl.trim();
+    } catch {
+      return rawUrl.trim();
+    }
+  }
+
+  async function resolveExternalDownloadTarget(
+    rawUrl: string,
+    mediaKind: 'video' | 'audio',
+    options: { bypassCache?: boolean } = {}
+  ): Promise<ResolvedExternalDownload> {
     if (isGoogleDriveFolderUrl(rawUrl)) {
       throw new Error(
         'This title links to a Google Drive folder instead of a direct video file.'
@@ -2527,13 +2574,46 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       );
     }
 
+    const cacheKey = `${mediaKind}:${rawUrl.trim()}`;
+    if (!options.bypassCache) {
+      const cached = resolvedExternalTargetCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.data;
+      }
+    }
+
+    const cacheAndReturn = (result: ResolvedExternalDownload): ResolvedExternalDownload => {
+      if (resolvedExternalTargetCache.size > 200) {
+        const now = Date.now();
+        for (const [k, v] of resolvedExternalTargetCache.entries()) {
+          if (v.expiresAt <= now) resolvedExternalTargetCache.delete(k);
+        }
+      }
+      resolvedExternalTargetCache.set(cacheKey, {
+        data: result,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+      });
+      return result;
+    };
+
     const driveFileId = extractGoogleDriveFileId(rawUrl);
+    let driveResourceKey = '';
+    if (driveFileId) {
+      try {
+        driveResourceKey = new URL(rawUrl.trim()).searchParams.get('resourcekey') || '';
+      } catch {
+        driveResourceKey = '';
+      }
+    }
+    const rkParam = driveResourceKey
+      ? `&resourcekey=${encodeURIComponent(driveResourceKey)}`
+      : '';
     const candidates = driveFileId
       ? [
-          `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveFileId)}&export=download&confirm=t`,
-          `https://drive.google.com/uc?export=download&confirm=t&id=${encodeURIComponent(driveFileId)}`,
+          `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveFileId)}&export=download&confirm=t${rkParam}`,
+          `https://drive.google.com/uc?export=download&confirm=t&id=${encodeURIComponent(driveFileId)}${rkParam}`,
         ]
-      : [rawUrl.trim()];
+      : [normalizeExternalDownloadCandidateUrl(rawUrl)];
 
     let lastError = 'Unable to reach video download URL.';
     for (const candidate of candidates) {
@@ -2546,7 +2626,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         if (
           probe.upstream.status === 416 ||
           probe.upstream.status === 400 ||
-          probe.upstream.status === 405
+          probe.upstream.status === 403 ||
+          probe.upstream.status === 405 ||
+          probe.upstream.status === 501
         ) {
           await probe.upstream.body?.cancel().catch(() => undefined);
           probe = await openExternalMediaStream(candidate, { connectTimeoutMs: 12000 });
@@ -2563,7 +2645,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           probe.contentType.includes('text/html') ||
           probe.contentType.includes('application/xhtml+xml')
         ) {
-          const { buffer } = await readStreamWithLimit(probe.upstream.body, 256 * 1024);
+          const { buffer } = await readStreamWithLimit(probe.upstream.body, 512 * 1024);
           const html = buffer.toString('utf8');
           if (driveFileId) {
             const confirmedUrl = extractGoogleDriveConfirmUrl(html, probe.finalUrl);
@@ -2576,7 +2658,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               if (
                 confirmedProbe.upstream.status === 416 ||
                 confirmedProbe.upstream.status === 400 ||
-                confirmedProbe.upstream.status === 405
+                confirmedProbe.upstream.status === 403 ||
+                confirmedProbe.upstream.status === 405 ||
+                confirmedProbe.upstream.status === 501
               ) {
                 await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
                 confirmedProbe = await openExternalMediaStream(confirmedUrl, {
@@ -2609,14 +2693,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
                   mediaKind
                 );
                 await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
-                return {
+                return cacheAndReturn({
                   resolvedUrl: confirmedProbe.finalUrl,
                   contentType: resolvedMime,
                   ext,
                   ...(confirmedProbe.cookieHeader
                     ? { cookieHeader: confirmedProbe.cookieHeader }
                     : {}),
-                };
+                });
               }
               await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
             }
@@ -2654,12 +2738,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         );
         const resolvedMime = normalizeMediaContentType(probe.contentType, ext, mediaKind);
         await probe.upstream.body?.cancel().catch(() => undefined);
-        return {
+        return cacheAndReturn({
           resolvedUrl: probe.finalUrl,
           contentType: resolvedMime,
           ext,
           ...(probe.cookieHeader ? { cookieHeader: probe.cookieHeader } : {}),
-        };
+        });
       } catch (err) {
         lastError = err instanceof Error ? err.message : lastError;
         if (
@@ -2767,6 +2851,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const needsFallbackReResolve =
         (streamResult.contentType.includes('text/html') ||
           streamResult.contentType.includes('application/xhtml+xml') ||
+          streamResult.upstream.status === 400 ||
+          streamResult.upstream.status === 401 ||
           streamResult.upstream.status === 403 ||
           streamResult.upstream.status === 410) &&
         Boolean(payload.originalUrl);
@@ -2775,7 +2861,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         await streamResult.upstream.body?.cancel().catch(() => undefined);
         const refreshed = await resolveExternalDownloadTarget(
           payload.originalUrl,
-          payload.mediaKind === 'audio' ? 'audio' : 'video'
+          payload.mediaKind === 'audio' ? 'audio' : 'video',
+          { bypassCache: true }
         );
         streamResult = await openExternalMediaStream(refreshed.resolvedUrl, {
           rangeHeader,
@@ -3464,6 +3551,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
   // Stream or download Cloudflare R2 objects with byte-range support
   app.get('/api/media/r2/*', async (req: Request, res: Response) => {
+    const r2AbortController = new AbortController();
+    let activeNodeStream: Readable | null = null;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        r2AbortController.abort();
+        activeNodeStream?.destroy();
+      }
+    });
+
     try {
       const config = getR2Config();
       if (!config) {
@@ -3490,8 +3586,18 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         extraHeaders,
       });
 
-      const upstream = await fetch(signed.url, { headers: signed.headers });
+      const connectTimer = setTimeout(() => r2AbortController.abort(), 25000);
+      let upstream: globalThis.Response;
+      try {
+        upstream = await fetch(signed.url, {
+          headers: signed.headers,
+          signal: r2AbortController.signal,
+        });
+      } finally {
+        clearTimeout(connectTimer);
+      }
       if (!upstream.ok && upstream.status !== 206) {
+        await upstream.body?.cancel().catch(() => undefined);
         res.status(upstream.status === 404 ? 404 : 502).json({
           error: upstream.status === 404 ? 'Media object not found in R2.' : 'Failed to stream R2 object.',
         });
@@ -3530,13 +3636,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeWebReadableStream);
+      activeNodeStream = nodeStream;
       nodeStream.on('error', () => {
         if (!res.headersSent) res.status(502).end();
         else res.end();
       });
       nodeStream.pipe(res);
     } catch (err) {
-      if (!res.headersSent) {
+      if (!res.headersSent && !r2AbortController.signal.aborted) {
         const message = err instanceof Error ? err.message : 'R2 stream failed.';
         res.status(500).json({ error: message });
       }
