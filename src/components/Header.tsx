@@ -1,4 +1,4 @@
-import { Check, Shield, User } from 'lucide-react';
+import { Check, Search, Shield, User, X } from 'lucide-react';
 import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -11,6 +11,9 @@ interface HeaderProps {
   isSubscribed: boolean;
   isAdmin: boolean;
   userEmail: string | null;
+  searchQuery?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
 }
 
 export function Header({
@@ -22,10 +25,15 @@ export function Header({
   isSubscribed,
   isAdmin,
   userEmail,
+  searchQuery = '',
+  onSearchChange,
+  searchPlaceholder,
 }: HeaderProps) {
   const siteName = branding.siteName || DEFAULT_SITE_BRANDING.siteName;
   const logoSrc = branding.logoUrl || DEFAULT_SITE_BRANDING.logoUrl;
   const logoFallback = branding.logoFallbackUrl || DEFAULT_SITE_BRANDING.logoFallbackUrl;
+  const resolvedPlaceholder =
+    searchPlaceholder || branding.searchPlaceholder || DEFAULT_SITE_BRANDING.searchPlaceholder;
 
   return (
     <header
@@ -51,9 +59,54 @@ export function Header({
           />
         </button>
 
+        {onSearchChange && (
+          <form
+            role="search"
+            onSubmit={(e) => e.preventDefault()}
+            className="flex-1 min-w-0 max-w-md mx-0.5 sm:mx-2"
+          >
+            <label className="relative flex items-center rounded-full bg-white/10 hover:bg-white/[0.14] focus-within:bg-[#16161c] border border-white/15 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 transition-colors">
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchQuery) {
+                    onSearchChange('');
+                  }
+                }}
+                placeholder={resolvedPlaceholder}
+                aria-label="Search movies and series"
+                className="h-9 sm:h-10 w-full rounded-full bg-transparent pl-3.5 sm:pl-4 pr-14 sm:pr-16 text-xs sm:text-sm font-medium text-white placeholder-white/55 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Clear search"
+                  className="absolute right-8 sm:right-9 flex h-7 w-7 items-center justify-center rounded-full text-white/60 hover:text-white transition-colors"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="submit"
+                aria-label="Search"
+                className="absolute right-1.5 flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full text-white/75 hover:text-brand transition-colors"
+              >
+                <Search className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+              </button>
+            </label>
+          </form>
+        )}
+
         {/* Right Action Cluster: Install App + Subscribe/Admin + Profile */}
-        <div className="flex min-w-0 items-center justify-end gap-1 min-[380px]:gap-1.5 sm:gap-2.5">
-          <PWAInstallButton variant="header" siteName={siteName} />
+        <div className="flex shrink-0 items-center justify-end gap-1 min-[380px]:gap-1.5 sm:gap-2.5">
+          <PWAInstallButton
+            variant="header"
+            siteName={siteName}
+            className="max-[479px]:px-2.5 max-[479px]:[&>span]:hidden"
+          />
 
           {isAdmin ? (
             <button

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Download, Film, Radio, RotateCcw, Search, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { Check, Download, Film, Phone, Radio, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import {
   DEFAULT_HOME_SECTIONS,
@@ -28,9 +28,6 @@ interface PosterGridProps {
   onRemoveDownload?: (id: string) => void;
   hasFooter?: boolean;
   activeLabel?: string;
-  searchQuery?: string;
-  onSearchChange?: (value: string) => void;
-  searchPlaceholder?: string;
 }
 
 export function PosterGrid({
@@ -49,9 +46,6 @@ export function PosterGrid({
   onRemoveDownload,
   hasFooter = false,
   activeLabel,
-  searchQuery = '',
-  onSearchChange,
-  searchPlaceholder = 'Search movies, series...',
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
   const [selectedLiveNetwork, setSelectedLiveNetwork] = useState<'All' | 'StarTimes' | 'DStv'>('All');
@@ -272,6 +266,13 @@ export function PosterGrid({
     );
   };
 
+  const trimmedCallPhone = (
+    homeSections.showCallStrip
+      ? homeSections.callStripPhone || DEFAULT_HOME_SECTIONS.callStripPhone || '0783018655'
+      : ''
+  ).trim();
+  const telHref = trimmedCallPhone.replace(/[^+\d]/g, '');
+
   return (
     <main
       className={`flex-1 w-full max-w-[1600px] mx-auto ${
@@ -283,59 +284,34 @@ export function PosterGrid({
           items={heroItems}
           resolvedDurations={resolvedDurations}
           autoRotateMs={homeSections.heroAutoRotateMs}
-          callPhone={
-            homeSections.showCallStrip
-              ? homeSections.callStripPhone || DEFAULT_HOME_SECTIONS.callStripPhone || '0783018655'
-              : undefined
-          }
           onSelectItem={onSelectItem}
         />
       )}
 
-      {isHomeTab &&
-        onSearchChange &&
-        (!activeLabel || Boolean(searchQuery.trim())) && (
-          <div className="px-4 pt-4 pb-1 sm:px-6 sm:pt-5 sm:pb-2">
-            <form
-              role="search"
-              onSubmit={(e) => e.preventDefault()}
-              className="mx-auto max-w-xl"
-            >
-              <label className="relative flex items-center rounded-full bg-white border border-slate-200/90 shadow-[0_6px_20px_-4px_rgba(15,23,42,0.12)] focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20">
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => onSearchChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && searchQuery) {
-                      onSearchChange('');
-                    }
-                  }}
-                  placeholder={searchPlaceholder}
-                  aria-label="Search movies and series"
-                  className="h-11 sm:h-12 w-full rounded-full bg-transparent pl-5 sm:pl-6 pr-20 text-sm font-medium text-slate-900 placeholder-slate-400 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
-                />
-                {searchQuery.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => onSearchChange('')}
-                    aria-label="Clear search"
-                    className="absolute right-11 flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 transition-colors"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  aria-label="Search"
-                  className="absolute right-2.5 flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:text-brand transition-colors"
-                >
-                  <Search className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
-                </button>
-              </label>
-            </form>
-          </div>
-        )}
+      {isHomeTab && !activeLabel && !isEmptyCatalog && telHref && (
+        <div className="flex justify-center px-4 pt-4 pb-1 sm:px-6 sm:pt-5 sm:pb-2">
+          <a
+            href={`tel:${telHref}`}
+            aria-label={`Call Us Now on ${trimmedCallPhone}`}
+            title={`CALL US NOW! · ${trimmedCallPhone}`}
+            className="group/call relative inline-flex max-w-full min-h-[44px] h-11 sm:h-12 items-center gap-2.5 sm:gap-3 rounded-full border border-[#6be0fa]/70 bg-[#1ebce3] hover:bg-[#15a6cb] pl-4 pr-1.5 sm:pl-6 sm:pr-1.5 text-white shadow-[0_8px_20px_-4px_rgba(30,188,227,0.45)] transition-colors duration-150 motion-reduce:transition-none active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1ebce3] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+          >
+            <span className="flex min-w-0 items-center gap-1.5 text-[11px] min-[400px]:text-xs sm:text-sm font-extrabold uppercase tracking-[0.04em] whitespace-nowrap [text-shadow:0_1px_2px_rgba(8,51,68,0.25)]">
+              <span>CALL US NOW!</span>
+              <span aria-hidden="true" className="text-white/75">
+                ·
+              </span>
+              <span className="truncate tabular-nums">{trimmedCallPhone}</span>
+            </span>
+            <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#f1f5f9] text-[#1ebce3] transition-colors duration-150 group-hover/call:bg-white group-hover/call:text-[#15a6cb] shadow-sm">
+              <Phone
+                className="h-4 w-4 sm:h-[18px] sm:w-[18px] fill-current"
+                aria-hidden="true"
+              />
+            </span>
+          </a>
+        </div>
+      )}
 
       {isEmptyCatalog ? (
         <>

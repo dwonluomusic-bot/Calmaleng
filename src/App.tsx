@@ -1982,6 +1982,15 @@ export default function App() {
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
+        searchQuery={searchQuery}
+        onSearchChange={(val) => {
+          setSearchQuery(val);
+          if (activeTab === 'agent' && val.trim()) {
+            setActiveTab('home');
+            setActiveNavItemId('home');
+          }
+        }}
+        searchPlaceholder={siteAppearance.branding.searchPlaceholder}
       />
 
       {activeTab === 'agent' && !showWatchlistOnly ? (
@@ -2024,9 +2033,6 @@ export default function App() {
           onRemoveDownload={handleRemoveDownload}
           hasFooter={false}
           activeLabel={activeLabel}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          searchPlaceholder={siteAppearance.branding.searchPlaceholder}
         />
       )}
 
