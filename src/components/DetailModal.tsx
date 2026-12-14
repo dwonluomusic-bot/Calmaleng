@@ -83,9 +83,9 @@ function isDirectVideoFile(url: string): boolean {
   try {
     const parsed = new URL(url);
     const decodedPath = decodeURIComponent(parsed.pathname);
-    return /\.(mp4|webm|mov|m4v|ogg)$/i.test(decodedPath);
+    return /\.(mp4|webm|m4v|ogg|ogv)$/i.test(decodedPath);
   } catch {
-    return /\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(url);
+    return /\.(mp4|webm|m4v|ogg|ogv)(\?.*)?$/i.test(url);
   }
 }
 

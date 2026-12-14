@@ -117,7 +117,29 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'luonigermovies256@gmail.com',
   'webug636@gmail.com',
 ]);
-const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg']);
+const ALLOWED_VIDEO_EXTS = new Set([
+  '.mp4',
+  '.webm',
+  '.mov',
+  '.m4v',
+  '.ogg',
+  '.ogv',
+  '.mkv',
+  '.avi',
+  '.wmv',
+  '.flv',
+  '.f4v',
+  '.ts',
+  '.m2ts',
+  '.mts',
+  '.mpg',
+  '.mpeg',
+  '.3gp',
+  '.3g2',
+  '.vob',
+  '.asf',
+  '.divx',
+]);
 const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.flac']);
 const ALLOWED_IMAGE_EXTS = new Set([
   '.jpg',
@@ -3111,13 +3133,40 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         'video/mp2t',
         'video/x-ms-asf',
         'video/quicktime',
+        'video/mpeg',
+        'video/3gpp',
+        'video/3gpp2',
+        'video/divx',
+        'video/x-m4v',
+        'video/x-dv',
+      ]);
+      const filenameExt = path.extname(payload.filename || '').toLowerCase();
+      const nonNativeVideoExts = new Set([
+        '.mkv',
+        '.avi',
+        '.wmv',
+        '.flv',
+        '.f4v',
+        '.ts',
+        '.m2ts',
+        '.mts',
+        '.mpg',
+        '.mpeg',
+        '.3gp',
+        '.3g2',
+        '.vob',
+        '.asf',
+        '.divx',
+        '.mov',
       ]);
       const shouldTranscodeInline =
         expectedDisposition === 'inline' &&
         payload.mediaKind !== 'audio' &&
         req.method !== 'HEAD' &&
         Boolean(streamResult.upstream.body) &&
-        (wantTranscode || unsupportedBrowserVideoMimes.has(effectiveContentType));
+        (wantTranscode ||
+          unsupportedBrowserVideoMimes.has(effectiveContentType) ||
+          nonNativeVideoExts.has(filenameExt));
 
       const encodedStar = encodeRfc3986(payload.filename);
       if (shouldTranscodeInline && streamResult.upstream.body) {
@@ -3126,7 +3175,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           await sourceResult.upstream.body?.cancel().catch(() => undefined);
           sourceResult = await openExternalMediaStream(payload.url, {
             cookieHeader: payload.cookieHeader,
-            connectTimeoutMs: 25000,
+            connectTimeoutMs: 35000,
             signal: streamAbortController.signal,
           });
           if (!sourceResult.upstream.ok || !sourceResult.upstream.body) {
@@ -3147,12 +3196,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             '-hide_banner',
             '-loglevel',
             'error',
+            '-fflags',
+            '+genpts',
+            '-err_detect',
+            'ignore_err',
+            '-analyzeduration',
+            '20M',
+            '-probesize',
+            '20M',
             '-i',
             'pipe:0',
             '-map',
             '0:v:0',
             '-map',
             '0:a:0?',
+            '-vf',
+            'scale=trunc(iw/2)*2:trunc(ih/2)*2',
             '-c:v',
             'libx264',
             '-preset',
@@ -8546,6 +8605,9 @@ function resolveListenPort(): number {
 
 async function startServer() {
   const httpServer = http.createServer();
+  // Allow long-running movie streams and live transcodes of any file size
+  httpServer.requestTimeout = 0;
+  httpServer.timeout = 0;
   const app = await createServerApp(true, httpServer);
   httpServer.on('request', app);
   const port = resolveListenPort();
