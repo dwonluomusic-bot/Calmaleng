@@ -3168,8 +3168,60 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           unsupportedBrowserVideoMimes.has(effectiveContentType) ||
           nonNativeVideoExts.has(filenameExt));
 
+      const resolveFfmpegBin = (): string | null => {
+        const candidates = [
+          (process.env.FFMPEG_PATH || '').trim(),
+          '/usr/bin/ffmpeg',
+          '/usr/local/bin/ffmpeg',
+          '/bin/ffmpeg',
+        ].filter(Boolean);
+        for (const candidate of candidates) {
+          try {
+            if (fs.existsSync(candidate)) return candidate;
+          } catch {
+            // Continue checking remaining candidates
+          }
+        }
+        return 'ffmpeg';
+      };
+
       const encodedStar = encodeRfc3986(payload.filename);
+      const sendDirectPassthrough = async (targetResult: typeof streamResult) => {
+        if (res.headersSent || streamAbortController.signal.aborted) return;
+        res.status(targetResult.upstream.status);
+        res.setHeader('Content-Type', effectiveContentType || 'video/mp4');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader(
+          'Content-Disposition',
+          `${expectedDisposition}; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`
+        );
+        const passthroughLen = targetResult.upstream.headers.get('content-length');
+        if (passthroughLen) res.setHeader('Content-Length', passthroughLen);
+        const passthroughRange = targetResult.upstream.headers.get('content-range');
+        if (passthroughRange) res.setHeader('Content-Range', passthroughRange);
+        res.setHeader(
+          'Accept-Ranges',
+          targetResult.upstream.headers.get('accept-ranges') || 'bytes'
+        );
+        if (req.method === 'HEAD' || !targetResult.upstream.body) {
+          await targetResult.upstream.body?.cancel().catch(() => undefined);
+          res.end();
+          return;
+        }
+        const passthroughStream = Readable.fromWeb(
+          targetResult.upstream.body as unknown as NodeWebReadableStream
+        );
+        activeNodeStream = passthroughStream;
+        passthroughStream.on('error', () => {
+          if (!res.headersSent) res.status(502).end();
+          else res.end();
+        });
+        passthroughStream.pipe(res);
+      };
+
       if (shouldTranscodeInline && streamResult.upstream.body) {
+        const ffmpegBin = resolveFfmpegBin();
         let sourceResult = streamResult;
         if (sourceResult.upstream.status === 206) {
           await sourceResult.upstream.body?.cancel().catch(() => undefined);
@@ -3191,7 +3243,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         activeNodeStream = nodeStream;
 
         const ffmpeg = spawn(
-          'ffmpeg',
+          ffmpegBin || 'ffmpeg',
           [
             '-hide_banner',
             '-loglevel',
@@ -3237,6 +3289,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         activeFfmpeg = ffmpeg;
 
         let sentHeaders = false;
+        let fellBackToDirect = false;
         const sendTranscodeHeaders = () => {
           if (sentHeaders || res.headersSent) return;
           sentHeaders = true;
@@ -3259,20 +3312,36 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           else res.end();
         });
         ffmpeg.stdout.once('data', (firstChunk: Buffer) => {
+          if (fellBackToDirect) return;
           sendTranscodeHeaders();
           if (!res.writableEnded) res.write(firstChunk);
           ffmpeg.stdout.pipe(res);
         });
         ffmpeg.on('error', (err) => {
-          console.warn(`[media/proxy-stream] ffmpeg spawn failed: ${err.message.slice(0, 120)}`);
+          console.warn(`[media/proxy-stream] ffmpeg unavailable (${err.message.slice(0, 120)}); falling back to direct stream`);
           nodeStream.destroy();
-          if (!res.headersSent) {
-            res.status(502).json({ error: 'Video transcoding is unavailable on this server.' });
+          if (!sentHeaders && !res.headersSent && !streamAbortController.signal.aborted) {
+            fellBackToDirect = true;
+            void openExternalMediaStream(payload.url, {
+              rangeHeader,
+              cookieHeader: payload.cookieHeader,
+              connectTimeoutMs: 35000,
+              signal: streamAbortController.signal,
+            })
+              .then((directResult) => sendDirectPassthrough(directResult))
+              .catch(() => {
+                if (!res.headersSent) {
+                  res.status(502).json({
+                    error: 'This video format is not supported directly by your browser. Try Download instead.',
+                  });
+                }
+              });
           } else if (!res.writableEnded) {
             res.end();
           }
         });
         ffmpeg.on('close', (code) => {
+          if (fellBackToDirect) return;
           if (!sentHeaders && !res.headersSent && !streamAbortController.signal.aborted) {
             console.warn(`[media/proxy-stream] ffmpeg exited before output (code ${code ?? 'null'})`);
             res.status(502).json({ error: 'Unable to convert this video for browser playback.' });
