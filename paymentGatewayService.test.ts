@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
   clearGatewayMaxAmountCache,
+  clearNardopayWebhookStatusCache,
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
@@ -16,6 +17,7 @@ import {
   normalizePaymentCurrency,
   probeAndStartGatewayPayment,
   queryGatewayPayment,
+  recordNardopayWebhookStatus,
   resolveGatewayDefinition,
   sanitizeGatewayDefinitionInput,
   startGatewayPayment,
@@ -47,6 +49,7 @@ after(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   clearGatewayMaxAmountCache();
+  clearNardopayWebhookStatusCache();
 });
 
 function stubFetch(responses: Response[]) {
@@ -67,6 +70,7 @@ function json(data: unknown, status = 200): Response {
 
 function credentials(provider: PaymentGatewayId): Record<string, string> {
   const shared = { mode: 'sandbox' };
+  if (provider === 'nardopay') return { apiKey: 'np_test_key_123456' };
   if (provider === 'pesapal') return { ...shared, consumerKey: 'key', consumerSecret: 'secret' };
   if (provider === 'flutterwave') return { ...shared, secretKey: 'secret', secretHash: 'hash' };
   if (provider === 'mtn') return { ...shared, subscriptionKey: 'subscription', apiUserId: 'user', apiKey: 'key' };
@@ -101,6 +105,7 @@ describe('payment gateway credentials', () => {
 
   it('performs read-only credential checks for all supported providers', async () => {
     const cases: Array<{ provider: PaymentGatewayId; responses: Response[] }> = [
+      { provider: 'nardopay', responses: [json({ success: false }, 404)] },
       { provider: 'pesapal', responses: [json({ token: 'token' })] },
       { provider: 'flutterwave', responses: [json({ status: 'success', data: { currency: 'UGX' } })] },
       { provider: 'mtn', responses: [json({ access_token: 'token' })] },
@@ -112,6 +117,12 @@ describe('payment gateway credentials', () => {
       stubFetch(testCase.responses);
       await assert.doesNotReject(testGatewayCredentials(testCase.provider, credentials(testCase.provider)));
     }
+
+    stubFetch([json({ error: 'Unauthorized' }, 401)]);
+    await assert.rejects(
+      testGatewayCredentials('nardopay', credentials('nardopay')),
+      /request failed \(HTTP 401\)/i
+    );
   });
 
   it('trims pasted whitespace from credentials and defaults environment mode to live', async () => {
@@ -152,6 +163,7 @@ describe('payment gateway credentials', () => {
 describe('gateway payment initialization', () => {
   it('starts a hosted payment or mobile-money request for each provider', async () => {
     const cases: Array<{ provider: PaymentGatewayId; responses: Response[]; expectedMode: 'redirect' | 'push' }> = [
+      { provider: 'nardopay', responses: [json({ success: true, data: { link_code: 'np-link-1', checkout_url: 'https://nardopay.com/p/np-link-1?pay=1' } })], expectedMode: 'redirect' },
       { provider: 'pesapal', responses: [json({ token: 'token' }), json({ ipn_id: 'ipn' }), json({ order_tracking_id: 'tracking', redirect_url: 'https://pay.pesapal.com/checkout' })], expectedMode: 'redirect' },
       { provider: 'flutterwave', responses: [json({ status: 'success', data: { link: 'https://checkout.flutterwave.com/pay' } })], expectedMode: 'redirect' },
       { provider: 'mtn', responses: [json({ access_token: 'token' }), new Response(null, { status: 202 })], expectedMode: 'push' },
@@ -222,6 +234,60 @@ describe('gateway payment initialization', () => {
       }),
       /unsafe checkout URL/i
     );
+
+    stubFetch([json({ success: true, data: { link_code: 'np-bad', checkout_url: 'https://attacker.example/nardopay' } })]);
+    await assert.rejects(
+      startGatewayPayment({
+        provider: 'nardopay',
+        credentials: credentials('nardopay'),
+        amountUgx: 4000,
+        email: 'member@calmaleng.net',
+        displayName: 'Member User',
+        reference,
+        callbackUrl: 'https://app.example/?payment_order=token',
+        ipnUrl: 'https://app.example/api/pesapal/ipn',
+      }),
+      /unsafe checkout URL/i
+    );
+  });
+
+  it('sends fixed UGX amounts and callback metadata when creating a NardoPay payment link', async () => {
+    let requestUrl = '';
+    let requestBody: Record<string, any> | undefined;
+    let authHeader = '';
+    globalThis.fetch = (async (input, init) => {
+      requestUrl = String(input);
+      requestBody = JSON.parse(String(init?.body || '{}')) as Record<string, any>;
+      authHeader = (init?.headers as Record<string, string>)?.Authorization || '';
+      return json({
+        success: true,
+        link_code: 'np_code_123',
+      });
+    }) as typeof fetch;
+
+    const started = await startGatewayPayment({
+      provider: 'nardopay',
+      credentials: credentials('nardopay'),
+      amountUgx: 15000,
+      currency: 'UGX',
+      description: 'Monthly Watch Unlimited · 15,000 UGX',
+      email: 'member@calmaleng.net',
+      displayName: 'Member User',
+      reference,
+      callbackUrl: 'https://app.example/?payment_gateway=nardopay&payment_order=tok',
+      ipnUrl: 'https://app.example/api/pesapal/ipn',
+    });
+
+    assert.equal(requestUrl, 'https://mczqwqsvumfsneoknlep.supabase.co/functions/v1/create-payment-link-api');
+    assert.equal(authHeader, 'Bearer np_test_key_123456');
+    assert.equal(requestBody?.link_type, 'payment');
+    assert.equal(requestBody?.amount_mode, 'fixed');
+    assert.equal(requestBody?.amount, 15000);
+    assert.equal(requestBody?.currency, 'UGX');
+    assert.equal(requestBody?.redirect_url, 'https://app.example/?payment_gateway=nardopay&payment_order=tok');
+    assert.equal(started.mode, 'redirect');
+    assert.equal(started.providerReference, 'np_code_123');
+    assert.equal(started.redirectUrl, 'https://nardopay.com/p/np_code_123?pay=1');
   });
 
   it('supports Pesapal arbitrary positive amounts, decimals, large totals, and currencies', async () => {
@@ -449,6 +515,7 @@ describe('gateway payment initialization', () => {
 describe('gateway payment verification', () => {
   it('checks the provider final status for every gateway', async () => {
     const cases: Array<{ provider: PaymentGatewayId; responses: Response[] }> = [
+      { provider: 'nardopay', responses: [json({ status: 'COMPLETED', amount: 4000, currency: 'UGX', reference })] },
       { provider: 'pesapal', responses: [json({ token: 'token' }), json({ payment_status_description: 'COMPLETED', status_code: 1, merchant_reference: reference, amount: 4000, currency: 'UGX' })] },
       { provider: 'flutterwave', responses: [json({ status: 'success', data: { status: 'successful', amount: 4000, currency: 'UGX', tx_ref: reference } })] },
       { provider: 'mtn', responses: [json({ access_token: 'token' }), json({ status: 'SUCCESSFUL', amount: '4000', currency: 'UGX', externalId: reference })] },
@@ -459,10 +526,54 @@ describe('gateway payment verification', () => {
 
     for (const testCase of cases) {
       stubFetch(testCase.responses);
-      const result = await queryGatewayPayment(testCase.provider, credentials(testCase.provider), testCase.provider === 'relworx' ? 'provider-ref' : testCase.provider === 'pesapal' ? 'provider-ref' : testCase.provider === 'flutterwave' ? 'tx-id' : testCase.provider === 'pawapay' ? 'deposit-id' : reference);
+      const result = await queryGatewayPayment(testCase.provider, credentials(testCase.provider), testCase.provider === 'relworx' ? 'provider-ref' : testCase.provider === 'pesapal' ? 'provider-ref' : testCase.provider === 'flutterwave' ? 'tx-id' : testCase.provider === 'pawapay' ? 'deposit-id' : testCase.provider === 'nardopay' ? 'np_code_123' : reference);
       assert.equal(result.verified, true, testCase.provider);
       assert.equal(isGatewayPaymentVerified({ ...makeOrder(testCase.provider), amountUgx: 4000 }, result), true, testCase.provider);
     }
+  });
+
+  it('verifies NardoPay via payment-status fallback and webhook status cache', async () => {
+    const requestedUrls: string[] = [];
+    const responses = [
+      json({ code: 'NOT_FOUND', message: 'Function not found' }, 404),
+      json({
+        transaction: {
+          status: 'PAID',
+          amount: 4000,
+          currency: 'UGX',
+          payment_link_id: 'np_link_fallback',
+          metadata: { reference },
+        },
+      }),
+    ];
+    globalThis.fetch = (async (input) => {
+      requestedUrls.push(String(input));
+      return responses.shift()!;
+    }) as typeof fetch;
+
+    const fallbackStatus = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_link_fallback');
+    assert.equal(requestedUrls.length, 2);
+    assert.match(requestedUrls[0], /\/get-transaction\?/);
+    assert.match(requestedUrls[1], /\/payment-status\?/);
+    assert.equal(fallbackStatus.verified, true);
+    assert.equal(isGatewayPaymentVerified({ ...makeOrder('nardopay'), amountUgx: 4000 }, fallbackStatus), true);
+
+    recordNardopayWebhookStatus({
+      event: 'payment.completed',
+      payment_link_id: 'np_link_webhook',
+      amount: 15000,
+      currency: 'UGX',
+      metadata: { reference },
+    });
+    const webhookStatus = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_link_webhook');
+    assert.equal(webhookStatus.verified, true);
+    assert.equal(
+      isGatewayPaymentVerified(
+        { ...makeOrder('nardopay'), amountUgx: 15000, providerReference: 'np_link_webhook' },
+        webhookStatus
+      ),
+      true
+    );
   });
 
   it('rejects unverified, wrong-amount, wrong-currency, and mismatched-reference results', () => {
@@ -668,6 +779,15 @@ describe('custom and additional payment gateways', () => {
     };
     assert.equal(hasConfiguredGatewayCredentials(configuredStore), true);
     assert.equal(isInitialGatewaySetupUnlocked(configuredStore, ''), false);
+
+    const nardopayStore: GatewayCredentialStore = {
+      activeGateway: 'nardopay',
+      credentials: { nardopay: { apiKey: 'np_test_key_123456' } },
+      validatedAt: { nardopay: '2026-12-14T12:00:00.000Z' },
+      gateways: [],
+    };
+    assert.equal(hasConfiguredGatewayCredentials(nardopayStore), true);
+    assert.equal(isInitialGatewaySetupUnlocked(nardopayStore, ''), false);
   });
 });
 

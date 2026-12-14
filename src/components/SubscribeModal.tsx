@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music, Play } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music, Play, ExternalLink } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -729,7 +729,7 @@ export function SubscribeModal({
   const formattedActivePrice = currentPassPlan
     ? `${formatAmountText(activeAmount)} ${activeCurrency}`
     : 'Unavailable';
-  const gatewayDisplayName = activeGateway?.name || 'Pesapal';
+  const gatewayDisplayName = activeGateway?.name || 'NardoPay';
   const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
   if (checkoutUrl) {
@@ -786,6 +786,16 @@ export function SubscribeModal({
                 </span>
               </button>
             )}
+            <a
+              href={checkoutUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Open ${gatewayDisplayName} checkout in a new tab`}
+              className="h-9 px-3 rounded-full bg-[#1c1c22] hover:bg-[#27272f] border border-white/15 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[#f97316] shrink-0" />
+              <span className="hidden sm:inline">Open in new tab</span>
+            </a>
             <button
               type="button"
               onClick={() => {

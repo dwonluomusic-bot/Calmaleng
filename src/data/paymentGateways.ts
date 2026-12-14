@@ -1,5 +1,15 @@
 export const PAYMENT_GATEWAYS = [
   {
+    id: 'nardopay',
+    name: 'NardoPay',
+    description: 'Hosted payment links supporting Uganda mobile money and cards.',
+    checkoutMode: 'redirect',
+    phoneRequired: false,
+    fields: [
+      { id: 'apiKey', label: 'API key', type: 'password' },
+    ],
+  },
+  {
     id: 'pesapal',
     name: 'Pesapal',
     description: 'Hosted card and mobile-money checkout.',

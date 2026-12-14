@@ -328,7 +328,7 @@ export function AdminDashboard({
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
-  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesapal');
+  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('nardopay');
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
     mode: 'live',
   });

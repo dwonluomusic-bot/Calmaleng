@@ -1808,6 +1808,13 @@ export default function App() {
         ? params.get('OrderTrackingId') || params.get('orderTrackingId') || undefined
         : gateway === 'flutterwave'
         ? params.get('transaction_id') || undefined
+        : gateway === 'nardopay'
+        ? params.get('transaction_id') ||
+          params.get('payment_link_id') ||
+          params.get('link_code') ||
+          params.get('reference') ||
+          params.get('providerReference') ||
+          undefined
         : params.get('providerReference') ||
           params.get('reference') ||
           params.get('transaction_id') ||
@@ -1847,6 +1854,13 @@ export default function App() {
         ? params.get('OrderTrackingId') || params.get('orderTrackingId') || undefined
         : gateway === 'flutterwave'
         ? params.get('transaction_id') || undefined
+        : gateway === 'nardopay'
+        ? params.get('transaction_id') ||
+          params.get('payment_link_id') ||
+          params.get('link_code') ||
+          params.get('reference') ||
+          params.get('providerReference') ||
+          undefined
         : params.get('providerReference') ||
           params.get('reference') ||
           params.get('transaction_id') ||
@@ -1936,6 +1950,7 @@ export default function App() {
   const embeddedReturnGatewayName = useMemo(() => {
     if (typeof window === 'undefined') return 'Payment provider';
     const gw = new URLSearchParams(window.location.search).get('payment_gateway') || '';
+    if (gw === 'nardopay') return 'NardoPay';
     if (gw === 'pesapal') return 'Pesapal';
     if (gw === 'flutterwave') return 'Flutterwave';
     return 'Your payment provider';
