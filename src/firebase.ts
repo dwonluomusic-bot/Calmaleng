@@ -18,7 +18,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       databaseId
@@ -52,9 +52,32 @@ function isTransientConnectionError(error: unknown): boolean {
   );
 }
 
+let hasStartedConnectionTest = false;
+
 async function testConnection() {
-  if (typeof window === 'undefined') return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (typeof window === 'undefined' || hasStartedConnectionTest) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    window.addEventListener(
+      'online',
+      () => {
+        void testConnection();
+      },
+      { once: true }
+    );
+    return;
+  }
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        document.removeEventListener('visibilitychange', onVisible);
+        void testConnection();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return;
+  }
+
+  hasStartedConnectionTest = true;
 
   const probe = async () => {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -81,7 +104,22 @@ async function testConnection() {
     }
   }
 }
-void testConnection();
+
+if (typeof window !== 'undefined') {
+  if (typeof document !== 'undefined' && document.readyState === 'loading') {
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        void testConnection();
+      },
+      { once: true }
+    );
+  } else {
+    window.setTimeout(() => {
+      void testConnection();
+    }, 0);
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

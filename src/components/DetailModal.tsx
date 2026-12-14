@@ -18,6 +18,7 @@ import {
 import { CatalogItem } from '../data/catalog';
 import { type User } from 'firebase/auth';
 import {
+  extractGoogleDriveFileId,
   isGoogleDriveFolderUrl,
   PricingPlan,
   sanitizeMediaUrl,
@@ -113,16 +114,19 @@ function isYouTubeChannelLiveUrl(url: string): boolean {
   }
 }
 
-function getGoogleDriveFileId(url: string): string | null {
-  if (!url) return null;
+function isVimeoVideoUrl(url: string): boolean {
+  if (!url) return false;
   try {
     const parsed = new URL(url);
-    if (!parsed.hostname.toLowerCase().includes('drive.google.com')) return null;
-    const match = /\/file\/d\/([^/]+)/.exec(parsed.pathname);
-    return match?.[1] || parsed.searchParams.get('id') || null;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'vimeo.com' || host.endsWith('.vimeo.com');
   } catch {
-    return null;
+    return false;
   }
+}
+
+function getGoogleDriveFileId(url: string): string | null {
+  return extractGoogleDriveFileId(url);
 }
 
 interface PreparedDownloadTarget {
@@ -229,6 +233,11 @@ export function DetailModal({
   const [gateNotice, setGateNotice] = useState<'watch' | null>(null);
   const [resolvedLiveEmbedUrl, setResolvedLiveEmbedUrl] = useState<string | null>(null);
   const [isResolvingLive, setIsResolvingLive] = useState(false);
+  const [resolvedProxyStream, setResolvedProxyStream] = useState<{
+    sourceKey: string;
+    url: string;
+  } | null>(null);
+  const [isResolvingProxyStream, setIsResolvingProxyStream] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamRetryNonce, setStreamRetryNonce] = useState(0);
   const [useDriveAudioFallback, setUseDriveAudioFallback] = useState(false);
@@ -256,6 +265,8 @@ export function DetailModal({
     setGateNotice(null);
     setResolvedLiveEmbedUrl(null);
     setIsResolvingLive(false);
+    setResolvedProxyStream(null);
+    setIsResolvingProxyStream(false);
     setStreamError(null);
     setUseDriveAudioFallback(false);
     setConfirmDeleteMusic(false);
@@ -329,19 +340,70 @@ export function DetailModal({
       ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveAudioId)}`
       : rawMusicUrl
     : '';
+  const epStreamCandidate = sanitizeMediaUrl(currentEpForStream?.streamUrl);
+  const itemStreamCandidate = sanitizeMediaUrl(item?.streamUrl);
+  const epDownloadCandidate = sanitizeMediaUrl(currentEpForStream?.downloadUrl);
+  const itemDownloadCandidate = sanitizeMediaUrl(item?.downloadUrl);
+  const canUseDownloadAsStream = (candidate: string) =>
+    Boolean(
+      candidate &&
+        (isDirectVideoFile(candidate) ||
+          (isVideoTitle &&
+            (Boolean(extractGoogleDriveFileId(candidate)) || isGoogleDriveFileUrl(candidate))))
+    );
+
   const resolvedStreamUrl = isAudioOnlyMusic
     ? ''
-    : sanitizeMediaUrl(currentEpForStream?.streamUrl) ||
-      sanitizeMediaUrl(item?.streamUrl) ||
-      (isDirectVideoFile(sanitizeMediaUrl(currentEpForStream?.downloadUrl))
-        ? sanitizeMediaUrl(currentEpForStream?.downloadUrl)
-        : '') ||
-      (isDirectVideoFile(sanitizeMediaUrl(item?.downloadUrl))
-        ? sanitizeMediaUrl(item?.downloadUrl)
-        : '');
-  const hasHlsStream = Boolean(!isAudioOnlyMusic && resolvedStreamUrl && isHlsStream(resolvedStreamUrl));
-  const hasDirectVideo = Boolean(!isAudioOnlyMusic && resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl));
-  const hasExternalStream = Boolean(!isAudioOnlyMusic && resolvedStreamUrl && !hasDirectVideo && !hasHlsStream);
+    : epStreamCandidate ||
+      itemStreamCandidate ||
+      (canUseDownloadAsStream(epDownloadCandidate) ? epDownloadCandidate : '') ||
+      (canUseDownloadAsStream(itemDownloadCandidate) ? itemDownloadCandidate : '');
+
+  const isGoogleDriveMovieLink = Boolean(
+    isVideoTitle &&
+      !isAudioOnlyMusic &&
+      resolvedStreamUrl &&
+      (Boolean(extractGoogleDriveFileId(resolvedStreamUrl)) ||
+        isGoogleDriveFileUrl(resolvedStreamUrl) ||
+        isGoogleDriveFolderUrl(resolvedStreamUrl))
+  );
+  const needsProxyStreamResolution = Boolean(
+    isVideoTitle &&
+      !isAudioOnlyMusic &&
+      resolvedStreamUrl &&
+      !isDirectVideoFile(resolvedStreamUrl) &&
+      !isHlsStream(resolvedStreamUrl) &&
+      (isGoogleDriveMovieLink ||
+        (!isYouTubeVideoUrl(resolvedStreamUrl) &&
+          !isYouTubeChannelLiveUrl(resolvedStreamUrl) &&
+          !isVimeoVideoUrl(resolvedStreamUrl)))
+  );
+  const proxyStreamSourceKey = `${item?.id ?? ''}|${activeEpisode}|${user?.uid ?? 'anon'}|${resolvedStreamUrl}|${streamRetryNonce}`;
+  const effectivePlayerStreamUrl = needsProxyStreamResolution
+    ? resolvedProxyStream?.sourceKey === proxyStreamSourceKey
+      ? resolvedProxyStream.url
+      : ''
+    : resolvedStreamUrl;
+
+  const hasHlsStream = Boolean(
+    !isAudioOnlyMusic &&
+      !needsProxyStreamResolution &&
+      resolvedStreamUrl &&
+      isHlsStream(resolvedStreamUrl)
+  );
+  const hasDirectVideo = Boolean(
+    !isAudioOnlyMusic &&
+      (needsProxyStreamResolution ||
+        (resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl)))
+  );
+  const hasExternalStream = Boolean(
+    !isAudioOnlyMusic &&
+      !needsProxyStreamResolution &&
+      !isGoogleDriveMovieLink &&
+      resolvedStreamUrl &&
+      !hasDirectVideo &&
+      !hasHlsStream
+  );
   const needsLiveChannelResolution = Boolean(
     hasExternalStream && isYouTubeChannelLiveUrl(resolvedStreamUrl)
   );
@@ -431,6 +493,84 @@ export function DetailModal({
       active = false;
     };
   }, [canWatch, needsLiveChannelResolution, resolvedStreamUrl, streamRetryNonce]);
+
+  // Resolve Google Drive and direct-host movie/episode links through the app's inline stream proxy (never Drive iframe)
+  useEffect(() => {
+    if (!needsProxyStreamResolution || !resolvedStreamUrl) {
+      setIsResolvingProxyStream(false);
+      return;
+    }
+    if (!canWatch || !user) {
+      setIsResolvingProxyStream(false);
+      return;
+    }
+
+    let active = true;
+    setIsResolvingProxyStream(true);
+    setStreamError(null);
+    setResolvedProxyStream((prev) =>
+      prev?.sourceKey === proxyStreamSourceKey ? prev : null
+    );
+
+    const streamFilenameHint = item
+      ? `${item.title}${currentEpForStream ? `-P${currentEpForStream.number}` : ''}`
+      : 'wanluomovies-stream';
+
+    user
+      .getIdToken()
+      .then((idToken) =>
+        fetch('/api/media/stream-ticket', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            url: resolvedStreamUrl,
+            filename: streamFilenameHint,
+          }),
+        })
+      )
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          streamUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.streamUrl) {
+          throw new Error(data.error || 'Unable to load this video stream.');
+        }
+        if (active) {
+          setResolvedProxyStream({
+            sourceKey: proxyStreamSourceKey,
+            url: data.streamUrl,
+          });
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setResolvedProxyStream(null);
+        setStreamError(
+          err instanceof Error ? err.message : 'Unable to stream this video right now.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setIsResolvingProxyStream(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    canWatch,
+    user,
+    needsProxyStreamResolution,
+    resolvedStreamUrl,
+    proxyStreamSourceKey,
+    item?.title,
+    currentEpForStream?.number,
+  ]);
 
 
 
@@ -1087,7 +1227,7 @@ export function DetailModal({
                 ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#121216] overflow-hidden border border-slate-200 shadow-sm'
                 : isTheater
                 ? 'lg:col-span-2 w-full bg-black border-b border-slate-200'
-                : 'lg:col-start-1 lg:row-start-1 w-full aspect-video bg-black rounded-2xl sm:rounded-[22px] overflow-hidden border border-slate-200/80 shadow-md'
+                : 'lg:col-start-1 lg:row-start-1 w-full aspect-video bg-black rounded-2xl sm:rounded-[24px] overflow-hidden border border-slate-200/80 shadow-md'
             }
           >
             {isAudioOnlyMusic ? (
@@ -1184,10 +1324,11 @@ export function DetailModal({
                   resolvedDurations={resolvedDurations}
                   layoutVariant="cinematic"
                   viewerName={user?.displayName || user?.email?.split('@')[0] || 'Viewer'}
-                  resolvedStreamUrl={resolvedStreamUrl}
+                  resolvedStreamUrl={effectivePlayerStreamUrl}
                   hasDirectVideo={hasDirectVideo}
                   hasHlsStream={hasHlsStream}
                   hasExternalStream={hasExternalStream}
+                  isResolvingStream={isResolvingProxyStream}
                   needsLiveChannelResolution={needsLiveChannelResolution}
                   resolvedLiveEmbedUrl={resolvedLiveEmbedUrl}
                   isResolvingLive={isResolvingLive}

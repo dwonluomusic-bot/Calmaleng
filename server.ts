@@ -1355,7 +1355,12 @@ function normalizeMediaContentType(
   kind?: 'video' | 'image' | 'audio'
 ): string {
   const raw = String(rawHeader || '').toLowerCase().split(';')[0].trim();
-  if (!raw || raw === 'application/octet-stream' || raw === 'image/jfif') {
+  if (
+    !raw ||
+    raw === 'application/octet-stream' ||
+    raw === 'binary/octet-stream' ||
+    raw === 'image/jfif'
+  ) {
     return inferContentTypeFromExt(ext, kind);
   }
   return raw;
@@ -2295,16 +2300,21 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     url: string;
     originalUrl?: string;
     mediaKind?: 'video' | 'audio';
+    disposition?: 'attachment' | 'inline';
     filename: string;
     contentType: string;
     cookieHeader?: string;
     exp: number;
   }
 
-  function createSignedDownloadTicket(payload: Omit<DownloadTicketPayload, 'exp'>): string {
+  function createSignedDownloadTicket(
+    payload: Omit<DownloadTicketPayload, 'exp'>,
+    ttlMs = 15 * 60 * 1000
+  ): string {
     const full: DownloadTicketPayload = {
       ...payload,
-      exp: Date.now() + 15 * 60 * 1000,
+      disposition: payload.disposition === 'inline' ? 'inline' : 'attachment',
+      exp: Date.now() + ttlMs,
     };
     const encoded = Buffer.from(JSON.stringify(full), 'utf8').toString('base64url');
     const sig = crypto
@@ -2314,7 +2324,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     return `${encoded}.${sig}`;
   }
 
-  function verifySignedDownloadTicket(rawTicket: string): DownloadTicketPayload | null {
+  function verifySignedDownloadTicket(
+    rawTicket: string,
+    expectedDisposition?: 'attachment' | 'inline'
+  ): DownloadTicketPayload | null {
     const parts = rawTicket.split('.');
     if (parts.length !== 2) return null;
     const [encoded, providedSig] = parts;
@@ -2343,7 +2356,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       ) {
         return null;
       }
-      return parsed as DownloadTicketPayload;
+      const disposition: 'attachment' | 'inline' =
+        parsed.disposition === 'inline' ? 'inline' : 'attachment';
+      if (expectedDisposition && disposition !== expectedDisposition) {
+        return null;
+      }
+      return {
+        ...parsed,
+        disposition,
+      } as DownloadTicketPayload;
     } catch {
       return null;
     }
@@ -2857,6 +2878,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         url: resolved.resolvedUrl,
         originalUrl: rawUrl,
         mediaKind,
+        disposition: 'attachment',
         filename: safeName,
         contentType: resolved.contentType,
         ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
@@ -2880,7 +2902,70 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
-  app.get('/api/media/proxy-download', async (req: Request, res: Response) => {
+  app.post('/api/media/stream-ticket', express.json(), async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Please log in to stream this video.' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        url?: unknown;
+        filename?: unknown;
+      };
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      const rawFilename = typeof body.filename === 'string' ? body.filename.trim() : '';
+
+      if (!rawUrl || rawUrl.length > 1500) {
+        res.status(400).json({ error: 'A valid media URL is required for streaming.' });
+        return;
+      }
+
+      const resolved = await resolveExternalDownloadTarget(rawUrl, 'video');
+      const safeName = sanitizeDownloadFilename(
+        rawFilename,
+        `wanluomovies-stream${resolved.ext}`,
+        resolved.ext
+      );
+
+      const ticket = createSignedDownloadTicket(
+        {
+          uid: authResult.user.uid,
+          url: resolved.resolvedUrl,
+          originalUrl: rawUrl,
+          mediaKind: 'video',
+          disposition: 'inline',
+          filename: safeName,
+          contentType: resolved.contentType,
+          ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
+            ? { cookieHeader: resolved.cookieHeader }
+            : {}),
+        },
+        6 * 60 * 60 * 1000
+      );
+
+      res.json({
+        streamUrl: `/api/media/proxy-stream?ticket=${encodeURIComponent(ticket)}`,
+        contentType: resolved.contentType,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to prepare video stream.';
+      const status =
+        message.includes('not allowed') || message.includes('Invalid') || message.includes('folder')
+          ? 400
+          : message.includes('YouTube') || message.includes('playlist') || message.includes('webpage')
+          ? 422
+          : 502;
+      res.status(status).json({ error: message });
+    }
+  });
+
+  async function handleProxiedMediaRequest(
+    req: Request,
+    res: Response,
+    expectedDisposition: 'attachment' | 'inline'
+  ): Promise<void> {
     const streamAbortController = new AbortController();
     let activeNodeStream: Readable | null = null;
     res.on('close', () => {
@@ -2892,9 +2977,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
     try {
       const rawTicket = typeof req.query.ticket === 'string' ? req.query.ticket.trim() : '';
-      const payload = rawTicket ? verifySignedDownloadTicket(rawTicket) : null;
+      const payload = rawTicket
+        ? verifySignedDownloadTicket(rawTicket, expectedDisposition)
+        : null;
       if (!payload) {
-        res.status(403).json({ error: 'Download link expired or invalid. Please tap Download again.' });
+        res.status(403).json({
+          error:
+            expectedDisposition === 'inline'
+              ? 'Video stream session expired. Please tap Retry Stream.'
+              : 'Download link expired or invalid. Please tap Download again.',
+        });
         return;
       }
 
@@ -2955,6 +3047,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const effectiveContentType =
         streamResult.contentType &&
         streamResult.contentType !== 'application/octet-stream' &&
+        streamResult.contentType !== 'binary/octet-stream' &&
         !streamResult.contentType.includes('html')
           ? streamResult.contentType
           : payload.contentType || 'video/mp4';
@@ -2966,7 +3059,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const encodedStar = encodeRfc3986(payload.filename);
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`
+        `${expectedDisposition}; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`
       );
 
       const contentLen = streamResult.upstream.headers.get('content-length');
@@ -2992,10 +3085,23 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       nodeStream.pipe(res);
     } catch (err) {
       if (!res.headersSent && !streamAbortController.signal.aborted) {
-        const message = err instanceof Error ? err.message : 'Download stream failed.';
+        const message =
+          err instanceof Error
+            ? err.message
+            : expectedDisposition === 'inline'
+            ? 'Video stream failed.'
+            : 'Download stream failed.';
         res.status(502).json({ error: message });
       }
     }
+  }
+
+  app.get('/api/media/proxy-download', (req: Request, res: Response) => {
+    void handleProxiedMediaRequest(req, res, 'attachment');
+  });
+
+  app.get('/api/media/proxy-stream', (req: Request, res: Response) => {
+    void handleProxiedMediaRequest(req, res, 'inline');
   });
 
   interface ChunkUploadHeaders {

@@ -147,6 +147,7 @@ interface YouTubeVideoPlayerProps {
   hasDirectVideo: boolean;
   hasHlsStream: boolean;
   hasExternalStream: boolean;
+  isResolvingStream?: boolean;
   needsLiveChannelResolution: boolean;
   resolvedLiveEmbedUrl: string | null;
   isResolvingLive: boolean;
@@ -211,13 +212,6 @@ function toEmbedUrl(url: string): string {
         return `https://player.vimeo.com/video/${vid}?autoplay=1`;
       }
     }
-    if (host.includes('drive.google.com')) {
-      const match = /\/file\/d\/([^/]+)/.exec(parsed.pathname);
-      const fileId = match?.[1] || parsed.searchParams.get('id');
-      if (fileId) {
-        return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
-      }
-    }
   } catch {
     return url;
   }
@@ -253,6 +247,7 @@ export function YouTubeVideoPlayer({
   hasDirectVideo,
   hasHlsStream,
   hasExternalStream,
+  isResolvingStream = false,
   needsLiveChannelResolution,
   resolvedLiveEmbedUrl,
   isResolvingLive,
@@ -438,14 +433,27 @@ export function YouTubeVideoPlayer({
     if (playTrigger === 0) return;
     if (!canWatch) return;
     const video = videoRef.current;
-    if ((hasDirectVideo || hasHlsStream) && video) {
+    if ((hasDirectVideo || hasHlsStream) && video && resolvedStreamUrl) {
       if (isPlaying) {
         void video.play().catch(() => undefined);
       } else {
         video.pause();
       }
     }
-  }, [playTrigger, isPlaying, canWatch, hasDirectVideo, hasHlsStream]);
+  }, [playTrigger, isPlaying, canWatch, hasDirectVideo, hasHlsStream, resolvedStreamUrl]);
+
+  // Sync volume/rate and start playback as soon as a proxied stream URL finishes resolving
+  useEffect(() => {
+    if (!canWatch || !hasDirectVideo || hasHlsStream || !resolvedStreamUrl) return;
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+    video.volume = isMuted ? 0 : volume;
+    video.playbackRate = playbackRate;
+    if (isPlaying && video.paused) {
+      void video.play().catch(() => undefined);
+    }
+  }, [canWatch, hasDirectVideo, hasHlsStream, resolvedStreamUrl]);
 
   // Pause immediately if pass expires or is locked
   useEffect(() => {
@@ -1089,64 +1097,71 @@ export function YouTubeVideoPlayer({
     >
       {/* Media Layer */}
       {canWatch && (hasDirectVideo || hasHlsStream) ? (
-        <video
-          ref={videoRef}
-          src={hasHlsStream ? undefined : resolvedStreamUrl}
-          playsInline
-          autoPlay
-          preload="metadata"
-          onLoadedMetadata={(e) => {
-            const vid = e.currentTarget;
-            const dur = vid.duration;
-            if (vid.videoHeight > 0) {
-              setDetectedVideoHeight(vid.videoHeight);
-            }
-            if (!isLiveTv && Number.isFinite(dur) && dur > 0) {
-              setDuration(dur);
-              onLiveDurationChange?.(dur);
-              onResolvedDuration?.(dur);
-            }
-          }}
-          onTimeUpdate={(e) => {
-            if (!isScrubbing) {
-              setCurrentTime(e.currentTarget.currentTime);
-            }
-            if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
-              setDuration(e.currentTarget.duration);
-            }
-          }}
-          onProgress={(e) => {
-            const vid = e.currentTarget;
-            if (vid.buffered.length > 0) {
-              setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
-            }
-          }}
-          onWaiting={() => setIsBuffering(true)}
-          onPlaying={() => {
-            setIsBuffering(false);
-            onStreamError(null);
-            onPlayingChange(true);
-          }}
-          onPlay={() => {
-            onStreamError(null);
-            onPlayingChange(true);
-          }}
-          onPause={() => {
-            setIsBuffering(false);
-            onPlayingChange(false);
-          }}
-          onEnded={() => {
-            onPlayingChange(false);
-            if (!isLiveTv && onNextUp && !isMini && (!isCinematic || autoplayEnabled)) {
-              setUpNextCountdown(5);
-            }
-          }}
-          onError={() => {
-            setIsBuffering(false);
-            if (!hasHlsStream) onStreamError('Unable to load video stream.');
-          }}
-          className="w-full h-full object-contain bg-black"
-        />
+        !hasHlsStream && !resolvedStreamUrl ? (
+          <div className="w-full h-full bg-black" />
+        ) : (
+          <video
+            key={hasHlsStream ? `hls:${resolvedStreamUrl}` : resolvedStreamUrl}
+            ref={videoRef}
+            src={hasHlsStream ? undefined : resolvedStreamUrl}
+            playsInline
+            autoPlay={isPlaying}
+            preload="metadata"
+            onLoadedMetadata={(e) => {
+              const vid = e.currentTarget;
+              const dur = vid.duration;
+              if (vid.videoHeight > 0) {
+                setDetectedVideoHeight(vid.videoHeight);
+              }
+              if (!isLiveTv && Number.isFinite(dur) && dur > 0) {
+                setDuration(dur);
+                onLiveDurationChange?.(dur);
+                onResolvedDuration?.(dur);
+              }
+            }}
+            onTimeUpdate={(e) => {
+              if (!isScrubbing) {
+                setCurrentTime(e.currentTarget.currentTime);
+              }
+              if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+                setDuration(e.currentTarget.duration);
+              }
+            }}
+            onProgress={(e) => {
+              const vid = e.currentTarget;
+              if (vid.buffered.length > 0) {
+                setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
+              }
+            }}
+            onWaiting={() => setIsBuffering(true)}
+            onPlaying={() => {
+              setIsBuffering(false);
+              onStreamError(null);
+              onPlayingChange(true);
+            }}
+            onPlay={() => {
+              onStreamError(null);
+              onPlayingChange(true);
+            }}
+            onPause={() => {
+              setIsBuffering(false);
+              onPlayingChange(false);
+            }}
+            onEnded={() => {
+              onPlayingChange(false);
+              if (!isLiveTv && onNextUp && !isMini && (!isCinematic || autoplayEnabled)) {
+                setUpNextCountdown(5);
+              }
+            }}
+            onError={() => {
+              setIsBuffering(false);
+              if (!hasHlsStream && resolvedStreamUrl) {
+                onStreamError('Unable to load video stream.');
+              }
+            }}
+            className="w-full h-full object-contain bg-black"
+          />
+        )
       ) : canWatch && hasExternalStream && (isPlaying || isLiveTv) ? (
         needsLiveChannelResolution && isResolvingLive ? (
           <div className="w-full h-full flex flex-col items-center justify-center bg-[#09090b] text-center p-4">
@@ -1263,7 +1278,7 @@ export function YouTubeVideoPlayer({
               className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider text-white shadow transition-opacity duration-200 ${
                 isGuideOnlyLiveTv
                   ? 'bg-[#18181b]/95 border border-white/15 opacity-100'
-                  : `bg-[#ff0033] ${hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'}`
+                  : `bg-[#ea580c] ${hasExternalStream || controlsVisible || !canWatch ? 'opacity-100' : 'opacity-0 pointer-events-none'}`
               }`}
             >
               {!isGuideOnlyLiveTv && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
@@ -1329,11 +1344,11 @@ export function YouTubeVideoPlayer({
         </div>
       )}
 
-      {/* Buffering Indicator */}
-      {!isMini && canWatch && isBuffering && !streamError && (
+      {/* Buffering / Stream Resolution Indicator */}
+      {!isMini && canWatch && (isBuffering || (isResolvingStream && !resolvedStreamUrl)) && !streamError && (
         <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-          <div className="h-11 w-11 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#ea580c] border-t-transparent" />
+          <div className="h-12 w-12 rounded-full bg-black/55 backdrop-blur-md border border-white/10 flex items-center justify-center shadow-lg">
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#f97316] border-t-transparent" />
           </div>
         </div>
       )}
@@ -1555,7 +1570,7 @@ export function YouTubeVideoPlayer({
                   {captionsEnabled && (
                     <span
                       aria-hidden="true"
-                      className="absolute bottom-2 left-1/2 -translate-x-1/2 w-4 h-[2.5px] rounded-full bg-[#ff0033]"
+                      className="absolute bottom-2 left-1/2 -translate-x-1/2 w-4 h-[2.5px] rounded-full bg-[#f97316]"
                     />
                   )}
                 </button>
@@ -1612,7 +1627,7 @@ export function YouTubeVideoPlayer({
                             wakeControls();
                           }}
                           aria-label="Volume"
-                          className="flex-1 h-1 accent-[#ff0033] cursor-pointer"
+                          className="flex-1 h-1 accent-[#f97316] cursor-pointer"
                         />
                         <span className="text-[11px] text-zinc-300 tabular-nums w-8 text-right">
                           {Math.round((isMuted ? 0 : volume) * 100)}%
@@ -1636,7 +1651,7 @@ export function YouTubeVideoPlayer({
                                 }}
                                 className={`h-9 rounded-lg text-xs font-medium tabular-nums transition-colors ${
                                   playbackRate === rate
-                                    ? 'bg-[#ff0033] text-white'
+                                    ? 'bg-[#ea580c] text-white'
                                     : 'bg-white/10 text-zinc-200 hover:bg-white/15'
                                 }`}
                               >
@@ -1650,7 +1665,7 @@ export function YouTubeVideoPlayer({
                       <div className="pt-2 border-t border-white/10">
                         <div className="flex items-center justify-between text-[11px] mb-1.5">
                           <span className="font-semibold text-zinc-400">Quality</span>
-                          <span className="text-[#ff4d73] font-medium tabular-nums">
+                          <span className="text-[#fb923c] font-medium tabular-nums">
                             {activeQualityLabel}
                           </span>
                         </div>
@@ -1667,7 +1682,7 @@ export function YouTubeVideoPlayer({
                             >
                               <span>Auto</span>
                               {selectedHlsLevel === -1 && (
-                                <Check className="w-3.5 h-3.5 text-[#ff4d73]" />
+                                <Check className="w-3.5 h-3.5 text-[#fb923c]" />
                               )}
                             </button>
                             {hlsLevels.map((lvl) => (
@@ -1683,7 +1698,7 @@ export function YouTubeVideoPlayer({
                               >
                                 <span>{lvl.label}</span>
                                 {selectedHlsLevel === lvl.index && (
-                                  <Check className="w-3.5 h-3.5 text-[#ff4d73]" />
+                                  <Check className="w-3.5 h-3.5 text-[#fb923c]" />
                                 )}
                               </button>
                             ))}
@@ -1702,9 +1717,9 @@ export function YouTubeVideoPlayer({
             </div>
 
             {/* Center Frosted Glass Transport Cluster: Previous, Play/Pause, Next */}
-            {upNextCountdown === null && !streamError && !isBuffering && queueDrawerTab === 'none' && (
+            {upNextCountdown === null && !streamError && !isBuffering && !(isResolvingStream && !resolvedStreamUrl) && queueDrawerTab === 'none' && (
               <div
-                className={`absolute inset-0 z-20 flex items-center justify-center gap-6 sm:gap-11 pointer-events-none transition-opacity duration-200 ${
+                className={`absolute inset-0 z-20 flex items-center justify-center gap-7 sm:gap-12 pointer-events-none transition-opacity duration-200 ${
                   controlsVisible ? 'opacity-100' : 'opacity-0'
                 }`}
               >
@@ -1717,11 +1732,11 @@ export function YouTubeVideoPlayer({
                   onPointerDown={(e) => e.stopPropagation()}
                   aria-label={previousTitle && activeTime <= 5 ? `Previous: ${previousTitle}` : 'Restart or rewind'}
                   title={previousTitle && activeTime <= 5 ? `Previous: ${previousTitle}` : 'Restart / Rewind 10s'}
-                  className={`min-w-[44px] min-h-[44px] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center shadow-lg transition-all active:scale-95 ${
+                  className={`min-w-[44px] min-h-[44px] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/20 hover:bg-black/45 backdrop-blur-[2px] text-white flex items-center justify-center drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)] transition-all active:scale-95 ${
                     controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
                   }`}
                 >
-                  <SkipBack className="w-5 h-5 sm:w-[22px] sm:h-[22px] fill-current" />
+                  <SkipBack className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
                 </button>
 
                 <button
@@ -1732,14 +1747,14 @@ export function YouTubeVideoPlayer({
                   }}
                   onPointerDown={(e) => e.stopPropagation()}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className={`min-w-[54px] min-h-[54px] w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center shadow-xl transition-all active:scale-95 ${
+                  className={`min-w-[52px] min-h-[52px] w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-black/20 hover:bg-black/45 backdrop-blur-[2px] text-white flex items-center justify-center drop-shadow-[0_2px_10px_rgba(0,0,0,0.7)] transition-all active:scale-95 ${
                     controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
                   }`}
                 >
                   {isPlaying ? (
-                    <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
+                    <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" />
                   ) : (
-                    <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" />
+                    <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-0.5" />
                   )}
                 </button>
 
@@ -1752,16 +1767,16 @@ export function YouTubeVideoPlayer({
                   onPointerDown={(e) => e.stopPropagation()}
                   aria-label={nextUpTitle ? `Next: ${nextUpTitle}` : 'Next or skip forward'}
                   title={nextUpTitle ? `Next: ${nextUpTitle}` : 'Next / Forward 10s'}
-                  className={`min-w-[44px] min-h-[44px] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center shadow-lg transition-all active:scale-95 ${
+                  className={`min-w-[44px] min-h-[44px] w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/20 hover:bg-black/45 backdrop-blur-[2px] text-white flex items-center justify-center drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)] transition-all active:scale-95 ${
                     controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
                   }`}
                 >
-                  <SkipForward className="w-5 h-5 sm:w-[22px] sm:h-[22px] fill-current" />
+                  <SkipForward className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
                 </button>
               </div>
             )}
 
-            {/* Bottom Controls Zone: Time Pill + Fullscreen | Red-Pink Seek Bar | Frosted Action Capsules */}
+            {/* Bottom Controls Zone: Time Pill + Fullscreen | Orange Seek Bar | Frosted Action Capsules */}
             <div
               className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/85 via-black/45 to-transparent pt-8 pb-2.5 sm:pb-3.5 px-2.5 sm:px-5 transition-opacity duration-200 ${
                 controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
@@ -1771,10 +1786,10 @@ export function YouTubeVideoPlayer({
             >
               {/* Row 1: Translucent Time Pill & Circular Frosted Fullscreen Button */}
               <div className="flex items-center justify-between gap-2 mb-1">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-[11px] sm:text-xs font-medium text-white tabular-nums whitespace-nowrap">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md text-[11px] sm:text-xs font-medium text-white tabular-nums whitespace-nowrap">
                   {isLiveTv && activeDuration <= 0 ? (
                     <>
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#ff0033] animate-pulse" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#f97316] animate-pulse" />
                       <span>LIVE</span>
                     </>
                   ) : (
@@ -1789,7 +1804,7 @@ export function YouTubeVideoPlayer({
                   onClick={handleFullscreen}
                   aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
                   title={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
-                  className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center transition-all active:scale-95"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] rounded-full bg-black/40 hover:bg-black/55 backdrop-blur-md text-white flex items-center justify-center transition-all active:scale-95"
                 >
                   {isFullscreen ? (
                     <Minimize className="w-[18px] h-[18px] sm:w-5 sm:h-5 stroke-[2.2]" />
@@ -1799,7 +1814,7 @@ export function YouTubeVideoPlayer({
                 </button>
               </div>
 
-              {/* Row 2: Crimson-Red to Rose-Pink Seek Bar */}
+              {/* Row 2: Wanluomovies Orange Seek Bar */}
               {!isLiveTv || activeDuration > 0 ? (
                 <div
                   ref={seekBarRef}
@@ -1832,11 +1847,11 @@ export function YouTubeVideoPlayer({
                       style={{ width: `${bufferedPercent}%` }}
                     />
                     <div
-                      className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#e11d48] via-[#ff0033] to-[#ff2a70] pointer-events-none"
+                      className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#ea580c] via-[#f97316] to-[#fb923c] pointer-events-none"
                       style={{ width: `${playedPercent}%` }}
                     />
                     <div
-                      className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#ff0033] shadow-[0_0_10px_rgba(255,0,51,0.85)] transition-transform pointer-events-none ${
+                      className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#f97316] shadow-[0_0_10px_rgba(249,115,22,0.85)] transition-transform pointer-events-none ${
                         isScrubbing ? 'scale-125' : 'scale-100'
                       }`}
                       style={{ left: `${playedPercent}%` }}
@@ -1845,7 +1860,7 @@ export function YouTubeVideoPlayer({
                 </div>
               ) : (
                 <div className="w-full py-2">
-                  <div className="w-full h-1 rounded-full bg-gradient-to-r from-[#e11d48] via-[#ff0033] to-[#ff2a70]" />
+                  <div className="w-full h-1 rounded-full bg-gradient-to-r from-[#ea580c] via-[#f97316] to-[#fb923c]" />
                 </div>
               )}
 
@@ -1902,7 +1917,7 @@ export function YouTubeVideoPlayer({
                     {comments.length > 0 && (
                       <span
                         aria-hidden="true"
-                        className="absolute top-2 right-1.5 w-1.5 h-1.5 rounded-full bg-[#ff2a70]"
+                        className="absolute top-2 right-1.5 w-1.5 h-1.5 rounded-full bg-[#f97316]"
                       />
                     )}
                   </button>
@@ -1992,7 +2007,7 @@ export function YouTubeVideoPlayer({
                               wakeControls();
                             }}
                             aria-label="Volume"
-                            className="flex-1 h-1 accent-[#ff0033] cursor-pointer"
+                            className="flex-1 h-1 accent-[#f97316] cursor-pointer"
                           />
                         </div>
 
@@ -2017,7 +2032,7 @@ export function YouTubeVideoPlayer({
                                 : 'Download Video'}
                             </span>
                             {!canDownload ? (
-                              <Lock className="w-3.5 h-3.5 text-[#ff4d73]" />
+                              <Lock className="w-3.5 h-3.5 text-[#fb923c]" />
                             ) : isDownloaded && !isPreparingDownload ? (
                               <Check className="w-3.5 h-3.5 text-emerald-400" />
                             ) : (
@@ -2207,7 +2222,7 @@ export function YouTubeVideoPlayer({
                                       seekTo(entry.timestampSec);
                                       setQueueDrawerTab('none');
                                     }}
-                                    className="text-[#ff4d73] hover:underline tabular-nums shrink-0"
+                                    className="text-[#fb923c] hover:underline tabular-nums shrink-0"
                                   >
                                     {formatPlaybackClock(entry.timestampSec)}
                                   </button>
@@ -2246,7 +2261,7 @@ export function YouTubeVideoPlayer({
                         type="submit"
                         disabled={!commentDraft.trim()}
                         aria-label="Post comment"
-                        className="h-10 px-4 rounded-full bg-[#ff0033] hover:bg-[#e11d48] disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                        className="h-10 px-4 rounded-full bg-[#ea580c] hover:bg-[#c2410c] disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>Post</span>
@@ -2268,14 +2283,14 @@ export function YouTubeVideoPlayer({
                             }}
                             className={`min-h-[48px] text-left p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
                               isCurrent
-                                ? 'bg-[#ff0033]/20 border-[#ff0033] text-white'
+                                ? 'bg-[#ea580c]/20 border-[#ea580c] text-white'
                                 : 'bg-white/8 border-white/10 text-zinc-200 hover:bg-white/15'
                             }`}
                           >
                             <div className="min-w-0 flex items-center gap-2">
                               <Play
                                 className={`w-3.5 h-3.5 shrink-0 ${
-                                  isCurrent ? 'text-[#ff4d73] fill-current' : 'text-zinc-400'
+                                  isCurrent ? 'text-[#fb923c] fill-current' : 'text-zinc-400'
                                 }`}
                               />
                               <span className="text-xs font-semibold truncate tabular-nums">
@@ -2328,7 +2343,7 @@ export function YouTubeVideoPlayer({
                                 }}
                                 className={`group text-left rounded-xl border overflow-hidden transition-colors ${
                                   isCurrentPart
-                                    ? 'bg-[#ff0033]/20 border-[#ff0033]'
+                                    ? 'bg-[#ea580c]/20 border-[#ea580c]'
                                     : 'bg-white/8 hover:bg-white/15 border-white/10'
                                 }`}
                               >
@@ -2344,12 +2359,12 @@ export function YouTubeVideoPlayer({
                                     }
                                   />
                                   {!isUnlocked && (
-                                    <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/75 text-[#ff4d73] flex items-center justify-center">
+                                    <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/75 text-[#fb923c] flex items-center justify-center">
                                       <Lock className="w-2.5 h-2.5" />
                                     </span>
                                   )}
                                   {isCurrentPart && (
-                                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#ff0033] text-[10px] font-bold text-white">
+                                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#ea580c] text-[10px] font-bold text-white">
                                       Playing
                                     </span>
                                   )}
@@ -2360,7 +2375,7 @@ export function YouTubeVideoPlayer({
                                   )}
                                 </div>
                                 <div className="p-2">
-                                  <p className="text-xs font-semibold text-white truncate tabular-nums group-hover:text-[#ff4d73]">
+                                  <p className="text-xs font-semibold text-white truncate tabular-nums group-hover:text-[#fb923c]">
                                     {partItem.title}
                                   </p>
                                   <p className="text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">

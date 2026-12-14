@@ -155,9 +155,12 @@ export function isGoogleDriveFileUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
-    if (host === 'drive.google.com') {
+    if (/\/folders?\//i.test(parsed.pathname) || parsed.pathname.toLowerCase() === '/folderview') {
+      return false;
+    }
+    if (host === 'drive.google.com' || host.endsWith('.drive.google.com') || host === 'docs.google.com') {
       return (
-        /^\/file\/d\/[a-zA-Z0-9_-]{10,120}/.test(parsed.pathname) ||
+        /\/file\/(?:[^/]+\/)*d\/[a-zA-Z0-9_-]{10,120}/.test(parsed.pathname) ||
         /^[a-zA-Z0-9_-]{10,120}$/.test(parsed.searchParams.get('id') || '')
       );
     }
