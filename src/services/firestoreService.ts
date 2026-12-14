@@ -1300,7 +1300,7 @@ export async function leaveOnlyTheMechanicCatalog() {
 }
 
 export async function upsertCatalogItem(
-  item: Omit<CatalogItem, 'id'> & { id?: string },
+  item: Omit<CatalogItem, 'id'> & { id?: string; clearAgentExclusive?: boolean },
   isEdit: boolean
 ) {
   const isMusic = item.type === 'music';
@@ -1360,14 +1360,16 @@ export async function upsertCatalogItem(
 
   const resolvedExclusiveUntilMs =
     !isMusic &&
+    !item.clearAgentExclusive &&
     typeof item.agentExclusiveUntilMs === 'number' &&
     Number.isFinite(item.agentExclusiveUntilMs) &&
     item.agentExclusiveUntilMs >= 0
       ? Math.round(item.agentExclusiveUntilMs)
       : undefined;
-  const resolvedAutoTargets = !isMusic
-    ? sanitizeAgentReleaseTargets(item.agentAutoTargets)
-    : undefined;
+  const resolvedAutoTargets =
+    !isMusic && !item.clearAgentExclusive
+      ? sanitizeAgentReleaseTargets(item.agentAutoTargets)
+      : undefined;
 
   const basePayload: Record<string, unknown> = {
     title: cleanTitle,
@@ -1419,13 +1421,29 @@ export async function upsertCatalogItem(
 
   const shouldSyncServerAgentMovie =
     !isMusic &&
+    !item.clearAgentExclusive &&
     (typeof resolvedExclusiveUntilMs === 'number' ||
       Boolean(resolvedAutoTargets && resolvedAutoTargets.length > 0));
 
   const syncToServerAgentMovies = async (resolvedId: string): Promise<boolean> => {
-    if (!shouldSyncServerAgentMovie) return false;
     const user = auth.currentUser;
     if (!user) return false;
+    if (!shouldSyncServerAgentMovie) {
+      if (isEdit && item.clearAgentExclusive) {
+        try {
+          const idToken = await user.getIdToken();
+          await fetch(`/api/agent-movies/${encodeURIComponent(resolvedId)}`, {
+            method: 'DELETE',
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+          });
+        } catch {
+          // best effort
+        }
+      }
+      return false;
+    }
     try {
       const idToken = await user.getIdToken();
       const res = await fetch('/api/agent-movies', {
@@ -1480,6 +1498,14 @@ export async function upsertCatalogItem(
       if (!isMusic) {
         if ('artist' in existingData) repairPayload.artist = deleteField();
         if ('uploadedBy' in existingData) repairPayload.uploadedBy = deleteField();
+      }
+      if (item.clearAgentExclusive) {
+        if ('agentExclusiveUntilMs' in existingData) {
+          repairPayload.agentExclusiveUntilMs = deleteField();
+        }
+        if ('agentAutoTargets' in existingData) {
+          repairPayload.agentAutoTargets = deleteField();
+        }
       }
       if (!existingData.id) {
         repairPayload.id = id;
@@ -2228,6 +2254,472 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface AdminUserProfileUpdateInput {
+  displayName: string;
+  role: 'user' | 'admin';
+  isSubscribed: boolean;
+  activePlanId: string;
+  activePlanLabel: string;
+  passExpiresAtMs: number;
+  musicUploadExpiresAtMs: number;
+  unlockedMovies: string[];
+  clearWatchlist?: boolean;
+  clearDownloads?: boolean;
+}
+
+export async function adminUpdateUserProfile(
+  targetUser: UserProfile,
+  updates: AdminUserProfileUpdateInput,
+  adminUid: string
+): Promise<void> {
+  const path = `users/${targetUser.uid}`;
+  const cleanName = updates.displayName.trim().slice(0, 100);
+  if (!cleanName) {
+    throw new Error('Display name cannot be empty.');
+  }
+  const safePlanId = updates.isSubscribed
+    ? sanitizeId(updates.activePlanId || 'all-movies') || 'all-movies'
+    : 'none';
+  const safePlanLabel = updates.isSubscribed
+    ? updates.activePlanLabel.trim().slice(0, 80) || safePlanId
+    : '';
+  const safePassExpiry =
+    Number.isFinite(updates.passExpiresAtMs) && updates.passExpiresAtMs > 0
+      ? Math.round(updates.passExpiresAtMs)
+      : 0;
+  const safeMusicExpiry =
+    Number.isFinite(updates.musicUploadExpiresAtMs) && updates.musicUploadExpiresAtMs > 0
+      ? Math.round(updates.musicUploadExpiresAtMs)
+      : 0;
+  const safeUnlocked = Array.from(
+    new Set(
+      updates.unlockedMovies
+        .map((id) => id.trim())
+        .filter((id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+    )
+  ).slice(0, 200);
+
+  try {
+    const adminRef = doc(db, 'admins', targetUser.uid);
+    const adminSnap = await getDoc(adminRef);
+    const rawEmail = (targetUser.email || '').trim();
+    const safeEmail = rawEmail.length >= 3 ? rawEmail.slice(0, 200) : 'admin@wanluomovies.local';
+
+    const userPatch: Record<string, unknown> = {
+      displayName: cleanName,
+      role: updates.role,
+      isSubscribed: Boolean(updates.isSubscribed),
+      activePlanId: safePlanId,
+      activePlanLabel: safePlanLabel,
+      passExpiresAtMs: safePassExpiry,
+      musicUploadExpiresAtMs: safeMusicExpiry,
+      unlockedMovies: safeUnlocked,
+      watchlist: updates.clearWatchlist
+        ? []
+        : Array.isArray(targetUser.watchlist)
+        ? targetUser.watchlist.slice(0, 200)
+        : [],
+      downloads: updates.clearDownloads
+        ? []
+        : Array.isArray(targetUser.downloads)
+        ? targetUser.downloads.slice(0, 200)
+        : [],
+      updatedAt: serverTimestamp(),
+    };
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', targetUser.uid), userPatch);
+
+    if (updates.role === 'admin') {
+      if (!adminSnap.exists()) {
+        batch.set(adminRef, {
+          uid: targetUser.uid,
+          email: safeEmail,
+          grantedBy: adminUid,
+          createdAt: serverTimestamp(),
+        });
+      } else {
+        batch.update(adminRef, {
+          email: safeEmail,
+          grantedBy: adminUid,
+        });
+      }
+    } else if (adminSnap.exists() && !isBootstrappedAdminEmail(targetUser.email)) {
+      batch.delete(adminRef);
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteUserProfile(targetUser: UserProfile): Promise<void> {
+  const path = `users/${targetUser.uid}`;
+  try {
+    const adminRef = doc(db, 'admins', targetUser.uid);
+    const adminSnap = await getDoc(adminRef);
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', targetUser.uid));
+    if (adminSnap.exists()) {
+      batch.delete(adminRef);
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function adminRepairUserPassFromSubscriptions(targetUser: UserProfile): Promise<void> {
+  const path = `users/${targetUser.uid}`;
+  try {
+    const userSubsSnap = await getDocs(
+      query(collection(db, 'subscriptions'), where('userId', '==', targetUser.uid))
+    );
+    const now = Date.now();
+    const subs = userSubsSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        planId: String(data.planId ?? ''),
+        planLabel: String(data.planLabel ?? ''),
+        movieId: typeof data.movieId === 'string' ? data.movieId : undefined,
+        expiresAtMs: typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined,
+        status:
+          data.status === 'active' || data.status === 'paused'
+            ? data.status
+            : ('revoked' as const),
+      };
+    });
+
+    const activeMusicExpiries = subs
+      .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+      .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
+      .filter((ms) => ms > now);
+    const nextMusicExpiry = activeMusicExpiries.length > 0 ? Math.max(...activeMusicExpiries) : 0;
+
+    const unlockedSet = new Set<string>();
+    const activeWatchSubs = subs.filter((item) => {
+      if (item.status !== 'active') return false;
+      const itemType = inferPlanAccessType(item.planId);
+      if (itemType === 'music-upload') return false;
+      if (
+        (itemType === 'timed' || itemType === 'per-movie') &&
+        typeof item.expiresAtMs === 'number' &&
+        item.expiresAtMs > 0 &&
+        item.expiresAtMs <= now
+      ) {
+        return false;
+      }
+      if (itemType === 'per-movie' && item.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(item.movieId)) {
+        unlockedSet.add(item.movieId);
+      }
+      return true;
+    });
+
+    const nextUnlocked = Array.from(unlockedSet).slice(0, 200);
+    const bestWatchSub =
+      activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
+      activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+      activeWatchSubs[0];
+
+    const userPatch: Record<string, unknown> = {
+      musicUploadExpiresAtMs: nextMusicExpiry,
+      unlockedMovies: nextUnlocked,
+      watchlist: Array.isArray(targetUser.watchlist) ? targetUser.watchlist.slice(0, 200) : [],
+      downloads: Array.isArray(targetUser.downloads) ? targetUser.downloads.slice(0, 200) : [],
+      updatedAt: serverTimestamp(),
+    };
+
+    if (bestWatchSub) {
+      userPatch.isSubscribed = true;
+      userPatch.activePlanId = sanitizeId(bestWatchSub.planId) || 'all-movies';
+      userPatch.activePlanLabel = bestWatchSub.planLabel.slice(0, 80);
+      userPatch.passExpiresAtMs =
+        inferPlanAccessType(bestWatchSub.planId) === 'timed' &&
+        typeof bestWatchSub.expiresAtMs === 'number' &&
+        bestWatchSub.expiresAtMs > 0
+          ? Math.round(bestWatchSub.expiresAtMs)
+          : 0;
+    } else if (nextUnlocked.length > 0) {
+      userPatch.isSubscribed = true;
+      userPatch.activePlanId = 'single-movie';
+      userPatch.activePlanLabel = `${nextUnlocked.length} Unlocked Movie${nextUnlocked.length > 1 ? 's' : ''}`;
+      userPatch.passExpiresAtMs = 0;
+    } else {
+      userPatch.isSubscribed = false;
+      userPatch.activePlanId = 'none';
+      userPatch.activePlanLabel = '';
+      userPatch.passExpiresAtMs = 0;
+    }
+
+    await updateDoc(doc(db, 'users', targetUser.uid), userPatch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export interface AdminSubscriptionUpdateInput {
+  planId: string;
+  planLabel: string;
+  amountUgx: number;
+  status: 'active' | 'paused' | 'revoked';
+  expiresAtMs?: number;
+  movieId?: string;
+  movieTitle?: string;
+}
+
+export async function adminUpdateSubscription(
+  sub: SubscriptionRecord,
+  updates: AdminSubscriptionUpdateInput
+): Promise<void> {
+  const path = `subscriptions/${sub.id}`;
+  const cleanPlanId = sanitizePricingPlanId(updates.planId);
+  if (!cleanPlanId || cleanPlanId === 'none') {
+    throw new Error('Select a valid pass plan.');
+  }
+  const cleanPlanLabel = updates.planLabel.trim().slice(0, 80);
+  if (!cleanPlanLabel) {
+    throw new Error('Plan label is required.');
+  }
+  const cleanAmount = Math.round(Number(updates.amountUgx));
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 1) {
+    throw new Error('Amount must be at least 1 UGX.');
+  }
+  const cleanMovieId =
+    updates.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(updates.movieId.trim())
+      ? updates.movieId.trim()
+      : '';
+  const cleanMovieTitle = (updates.movieTitle || '').trim().slice(0, 120);
+  const cleanExpiresAtMs =
+    typeof updates.expiresAtMs === 'number' &&
+    Number.isFinite(updates.expiresAtMs) &&
+    updates.expiresAtMs > 0
+      ? Math.round(updates.expiresAtMs)
+      : undefined;
+
+  try {
+    const subRef = doc(db, 'subscriptions', sub.id);
+    const userRef = doc(db, 'users', sub.userId);
+    const [subSnap, userSnap, userSubsSnap] = await Promise.all([
+      getDoc(subRef),
+      getDoc(userRef),
+      getDocs(query(collection(db, 'subscriptions'), where('userId', '==', sub.userId))),
+    ]);
+    const existingSubData = subSnap.exists() ? (subSnap.data() as Record<string, unknown>) : {};
+
+    const subPatch: Record<string, unknown> = {
+      planId: cleanPlanId,
+      planLabel: cleanPlanLabel,
+      amountUgx: cleanAmount,
+      status: updates.status,
+      updatedAt: serverTimestamp(),
+    };
+
+    if (cleanMovieId) {
+      subPatch.movieId = cleanMovieId;
+      if (cleanMovieTitle) {
+        subPatch.movieTitle = cleanMovieTitle;
+      } else if ('movieTitle' in existingSubData) {
+        subPatch.movieTitle = deleteField();
+      }
+    } else {
+      if ('movieId' in existingSubData) subPatch.movieId = deleteField();
+      if ('movieTitle' in existingSubData) subPatch.movieTitle = deleteField();
+    }
+
+    if (typeof cleanExpiresAtMs === 'number') {
+      subPatch.expiresAtMs = cleanExpiresAtMs;
+    } else if ('expiresAtMs' in existingSubData) {
+      subPatch.expiresAtMs = deleteField();
+    }
+
+    const batch = writeBatch(db);
+    batch.update(subRef, subPatch);
+
+    if (userSnap.exists()) {
+      const userData = userSnap.data() as UserProfile;
+      const now = Date.now();
+      const mergedSubs = [
+        ...userSubsSnap.docs
+          .filter((d) => d.id !== sub.id)
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              planId: String(data.planId ?? ''),
+              planLabel: String(data.planLabel ?? ''),
+              movieId: typeof data.movieId === 'string' ? data.movieId : undefined,
+              expiresAtMs: typeof data.expiresAtMs === 'number' ? data.expiresAtMs : undefined,
+              status:
+                data.status === 'active' || data.status === 'paused'
+                  ? data.status
+                  : ('revoked' as const),
+            };
+          }),
+        {
+          id: sub.id,
+          planId: cleanPlanId,
+          planLabel: cleanPlanLabel,
+          movieId: cleanMovieId || undefined,
+          expiresAtMs: cleanExpiresAtMs,
+          status: updates.status,
+        },
+      ];
+
+      const activeMusicExpiries = mergedSubs
+        .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+        .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
+        .filter((ms) => ms > now);
+      const nextMusicExpiry = activeMusicExpiries.length > 0 ? Math.max(...activeMusicExpiries) : 0;
+
+      const unlockedSet = new Set<string>(
+        Array.isArray(userData.unlockedMovies)
+          ? userData.unlockedMovies.filter((id): id is string => typeof id === 'string' && id.length <= 128)
+          : []
+      );
+      if (sub.movieId && (updates.status !== 'active' || cleanMovieId !== sub.movieId)) {
+        unlockedSet.delete(sub.movieId);
+      }
+      if (cleanMovieId && updates.status === 'active' && inferPlanAccessType(cleanPlanId) === 'per-movie') {
+        unlockedSet.add(cleanMovieId);
+      }
+      for (const item of mergedSubs) {
+        if (
+          item.status === 'active' &&
+          inferPlanAccessType(item.planId) === 'per-movie' &&
+          item.movieId &&
+          (!item.expiresAtMs || item.expiresAtMs > now)
+        ) {
+          unlockedSet.add(item.movieId);
+        }
+      }
+      const nextUnlocked = Array.from(unlockedSet).slice(0, 200);
+
+      const activeWatchSubs = mergedSubs.filter((item) => {
+        if (item.status !== 'active') return false;
+        const itemType = inferPlanAccessType(item.planId);
+        if (itemType === 'music-upload') return false;
+        if (
+          (itemType === 'timed' || itemType === 'per-movie') &&
+          typeof item.expiresAtMs === 'number' &&
+          item.expiresAtMs > 0 &&
+          item.expiresAtMs <= now
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+      const bestWatchSub =
+        activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
+        activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+        activeWatchSubs[0];
+
+      const userPatch: Record<string, unknown> = {
+        musicUploadExpiresAtMs: nextMusicExpiry,
+        unlockedMovies: nextUnlocked,
+        watchlist: Array.isArray(userData.watchlist) ? userData.watchlist.slice(0, 200) : [],
+        downloads: Array.isArray(userData.downloads) ? userData.downloads.slice(0, 200) : [],
+        updatedAt: serverTimestamp(),
+      };
+
+      if (bestWatchSub) {
+        userPatch.isSubscribed = true;
+        userPatch.activePlanId = sanitizeId(bestWatchSub.planId) || 'all-movies';
+        userPatch.activePlanLabel = bestWatchSub.planLabel.slice(0, 80);
+        userPatch.passExpiresAtMs =
+          inferPlanAccessType(bestWatchSub.planId) === 'timed' &&
+          typeof bestWatchSub.expiresAtMs === 'number' &&
+          bestWatchSub.expiresAtMs > 0
+            ? Math.round(bestWatchSub.expiresAtMs)
+            : 0;
+      } else if (nextUnlocked.length > 0) {
+        userPatch.isSubscribed = true;
+        userPatch.activePlanId = 'single-movie';
+        userPatch.activePlanLabel = `${nextUnlocked.length} Unlocked Movie${nextUnlocked.length > 1 ? 's' : ''}`;
+        userPatch.passExpiresAtMs = 0;
+      } else {
+        userPatch.isSubscribed = false;
+        userPatch.activePlanId = 'none';
+        userPatch.activePlanLabel = '';
+        userPatch.passExpiresAtMs = 0;
+      }
+
+      batch.update(userRef, userPatch);
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminCreateManualSubscription(input: {
+  targetUser: UserProfile;
+  planId: string;
+  planLabel: string;
+  amountUgx: number;
+  status: 'active' | 'paused' | 'revoked';
+  expiresAtMs?: number;
+  movieId?: string;
+  movieTitle?: string;
+}): Promise<void> {
+  const cleanPlanId = sanitizePricingPlanId(input.planId);
+  if (!cleanPlanId || cleanPlanId === 'none') {
+    throw new Error('Select a valid pass plan.');
+  }
+  const cleanPlanLabel = input.planLabel.trim().slice(0, 80);
+  if (!cleanPlanLabel) {
+    throw new Error('Plan label is required.');
+  }
+  const cleanAmount = Math.round(Number(input.amountUgx));
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 1) {
+    throw new Error('Amount must be at least 1 UGX.');
+  }
+  const cleanMovieId =
+    input.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(input.movieId.trim())
+      ? input.movieId.trim()
+      : '';
+  const cleanMovieTitle = (input.movieTitle || '').trim().slice(0, 120);
+  const cleanExpiresAtMs =
+    typeof input.expiresAtMs === 'number' &&
+    Number.isFinite(input.expiresAtMs) &&
+    input.expiresAtMs > 0
+      ? Math.round(input.expiresAtMs)
+      : undefined;
+
+  const subId = sanitizeId(`admin-manual-${input.targetUser.uid.slice(0, 8)}-${Date.now()}`);
+  const path = `subscriptions/${subId}`;
+  const subPayload: Record<string, unknown> = {
+    id: subId,
+    userId: input.targetUser.uid,
+    userEmail: (input.targetUser.email || '').trim().slice(0, 200) || 'member@wanluomovies.local',
+    planId: cleanPlanId,
+    planLabel: cleanPlanLabel,
+    amountUgx: cleanAmount,
+    status: input.status,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanMovieId) {
+    subPayload.movieId = cleanMovieId;
+    if (cleanMovieTitle) subPayload.movieTitle = cleanMovieTitle;
+  }
+  if (typeof cleanExpiresAtMs === 'number') {
+    subPayload.expiresAtMs = cleanExpiresAtMs;
+  }
+
+  try {
+    await setDoc(doc(db, 'subscriptions', subId), subPayload);
+    if (input.status === 'active') {
+      await adminRepairUserPassFromSubscriptions(input.targetUser);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
@@ -4785,5 +5277,291 @@ export async function adminDeleteAgentRegistration(registrationId: string): Prom
     throw serverError;
   }
   handleFirestoreError(firestoreError, OperationType.DELETE, path);
+}
+
+export interface AdminAgentRegistrationInput {
+  fullName: string;
+  phone: string;
+  location: string;
+  businessName?: string;
+  userEmail?: string;
+  status: AgentRegistrationStatus;
+}
+
+export async function adminUpdateAgentRegistration(
+  registrationId: string,
+  updates: AdminAgentRegistrationInput
+): Promise<void> {
+  const fullName = updates.fullName.trim().slice(0, 120);
+  const phone = updates.phone.trim().slice(0, 32);
+  const location = updates.location.trim().slice(0, 120);
+  const businessName = (updates.businessName || '').trim().slice(0, 120);
+  const userEmail = (updates.userEmail || '').trim().slice(0, 200);
+
+  if (!fullName) throw new Error('Agent full name cannot be empty.');
+  if (phone.length < 7) throw new Error('Enter a valid Uganda mobile number (e.g. 0783018655).');
+  if (!location) throw new Error('Town or district cannot be empty.');
+
+  const path = `agent_registrations/${registrationId}`;
+  let firestoreOk = false;
+  let firestoreError: unknown = null;
+  let serverOk = false;
+  let serverError: unknown = null;
+
+  const fsTask = updateDoc(doc(db, 'agent_registrations', registrationId), {
+    fullName,
+    phone,
+    location,
+    businessName,
+    userEmail,
+    status: updates.status,
+    updatedAt: serverTimestamp(),
+  })
+    .then(() => {
+      firestoreOk = true;
+    })
+    .catch((err) => {
+      firestoreError = err;
+    });
+
+  const serverTask = (async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/agent-registrations/${encodeURIComponent(registrationId)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          fullName,
+          phone,
+          location,
+          businessName,
+          userEmail,
+          status: updates.status,
+        }),
+      });
+      if (res.ok) {
+        serverOk = true;
+      } else if (res.status !== 404) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        serverError = new Error(data.error || `Unable to update agent (${res.status}).`);
+      }
+    } catch (err) {
+      serverError = err;
+    }
+  })();
+
+  await Promise.all([fsTask, serverTask]);
+
+  if (firestoreOk || serverOk) {
+    return;
+  }
+  if (serverError instanceof Error) {
+    throw serverError;
+  }
+  handleFirestoreError(firestoreError, OperationType.UPDATE, path);
+}
+
+export async function adminCreateAgentRegistration(
+  adminUid: string,
+  adminEmail: string,
+  input: AdminAgentRegistrationInput
+): Promise<void> {
+  const fullName = input.fullName.trim().slice(0, 120);
+  const phone = input.phone.trim().slice(0, 32);
+  const location = input.location.trim().slice(0, 120);
+  const businessName = (input.businessName || '').trim().slice(0, 120);
+  const userEmail = (input.userEmail || adminEmail || '').trim().slice(0, 200);
+
+  if (!fullName) throw new Error('Agent full name is required.');
+  if (phone.length < 7) throw new Error('Enter a valid Uganda mobile number (e.g. 0783018655).');
+  if (!location) throw new Error('Town or district is required.');
+
+  const randomSuffix = Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, '') || 'reg';
+  const id = `agent-${Date.now().toString(36)}-${randomSuffix}`;
+  const path = `agent_registrations/${id}`;
+
+  let firestoreOk = false;
+  let firestoreError: unknown = null;
+  let serverOk = false;
+  let serverError: unknown = null;
+
+  const fsTask = setDoc(doc(db, 'agent_registrations', id), {
+    id,
+    userId: adminUid,
+    userEmail,
+    fullName,
+    phone,
+    location,
+    businessName,
+    status: input.status,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  })
+    .then(() => {
+      firestoreOk = true;
+    })
+    .catch((err) => {
+      firestoreError = err;
+    });
+
+  const serverTask = (async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/agent-registrations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          id,
+          fullName,
+          phone,
+          location,
+          businessName,
+          userEmail,
+          status: input.status,
+        }),
+      });
+      if (res.ok) {
+        serverOk = true;
+      } else {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        serverError = new Error(data.error || `Unable to create agent (${res.status}).`);
+      }
+    } catch (err) {
+      serverError = err;
+    }
+  })();
+
+  await Promise.all([fsTask, serverTask]);
+
+  if (firestoreOk || serverOk) {
+    return;
+  }
+  if (serverError instanceof Error) {
+    throw serverError;
+  }
+  handleFirestoreError(firestoreError, OperationType.CREATE, path);
+}
+
+export async function adminIndexStorageAssets(
+  assets: StorageAssetRecord[],
+  adminUid: string
+): Promise<number> {
+  const unindexed = assets.filter((a) => !a.isIndexed && a.url && a.path);
+  if (unindexed.length === 0) return 0;
+
+  let indexed = 0;
+  const chunkSize = 40;
+  for (let i = 0; i < unindexed.length; i += chunkSize) {
+    const slice = unindexed.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    for (const asset of slice) {
+      const id = sanitizeId(asset.id || `${asset.provider}-${asset.path}`) || `asset-${Date.now()}`;
+      const sizeBytes = Math.max(1, Math.min(5368709120, Math.round(asset.sizeBytes || 1)));
+      batch.set(doc(db, 'storage_files', id), {
+        id,
+        name: (asset.name || id).trim().slice(0, 240),
+        path: asset.path.trim().slice(0, 500),
+        url: asset.url.trim().slice(0, 1000),
+        kind: asset.kind,
+        contentType: (asset.contentType || 'application/octet-stream').trim().slice(0, 120),
+        sizeBytes,
+        provider: asset.provider,
+        uploadedBy: adminUid,
+        createdAt: serverTimestamp(),
+      });
+      indexed += 1;
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'storage_files');
+    }
+  }
+  return indexed;
+}
+
+export async function adminClearExpiredAgentExclusives(
+  items: CatalogItem[]
+): Promise<number> {
+  const now = Date.now();
+  const expired = items.filter(
+    (item) =>
+      typeof item.agentExclusiveUntilMs === 'number' &&
+      item.agentExclusiveUntilMs > 0 &&
+      item.agentExclusiveUntilMs <= now
+  );
+  if (expired.length === 0) return 0;
+
+  let fixed = 0;
+  for (const item of expired) {
+    await upsertCatalogItem(
+      {
+        ...item,
+        clearAgentExclusive: true,
+        agentExclusiveUntilMs: undefined,
+        agentAutoTargets: undefined,
+      },
+      true
+    );
+    fixed += 1;
+  }
+  return fixed;
+}
+
+export async function adminSyncServerAgentMoviesToFirestore(
+  firestoreCatalog: CatalogItem[]
+): Promise<number> {
+  const serverMovies = await fetchServerAgentMovies();
+  if (serverMovies.length === 0) return 0;
+
+  const existingIds = new Set(firestoreCatalog.map((item) => item.id));
+  const missing = serverMovies.filter((item) => !existingIds.has(item.id));
+  if (missing.length === 0) return 0;
+
+  let synced = 0;
+  for (const item of missing) {
+    const id = sanitizeId(item.id);
+    if (!id) continue;
+    const payload: Record<string, unknown> = {
+      id,
+      title: item.title.trim().slice(0, 120),
+      year: Math.min(2100, Math.max(1900, Math.round(item.year || 2026))),
+      type: item.type,
+      genre: (item.genre || 'Nigerian').trim().slice(0, 40),
+      duration: (item.duration || 'Full Movie').trim().slice(0, 40),
+      rating: (item.rating || 'PG-13').trim().slice(0, 20),
+      poster: sanitizePosterUrl(item.poster).slice(0, 500),
+      cast: (item.cast || []).slice(0, 20),
+      synopsis: (item.synopsis || `${item.title} (${item.year})`).trim().slice(0, 1000),
+      streamUrl: sanitizeMediaUrl(item.streamUrl),
+      downloadUrl: sanitizeMediaUrl(item.downloadUrl),
+      ...(item.type === 'series' && item.episodes ? { episodes: item.episodes } : {}),
+      ...(typeof item.agentExclusiveUntilMs === 'number'
+        ? { agentExclusiveUntilMs: Math.round(item.agentExclusiveUntilMs) }
+        : {}),
+      ...(item.agentAutoTargets && item.agentAutoTargets.length > 0
+        ? { agentAutoTargets: item.agentAutoTargets }
+        : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'catalog', id), payload);
+      synced += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `catalog/${id}`);
+    }
+  }
+  return synced;
 }
 

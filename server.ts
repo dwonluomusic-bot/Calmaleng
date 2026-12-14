@@ -7468,6 +7468,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      const requestedStatus =
+        isAdminCaller &&
+        (body.status === 'pending' || body.status === 'approved' || body.status === 'rejected')
+          ? body.status
+          : 'pending';
+      const requestedEmail =
+        isAdminCaller && typeof body.userEmail === 'string'
+          ? body.userEmail.trim().slice(0, 200)
+          : authResult.user.email.slice(0, 200);
+
       const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(requestedId)
         ? requestedId
         : `agent-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
@@ -7478,16 +7489,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const now = Date.now();
         if (existingIndex >= 0) {
           const existing = records[existingIndex];
-          if (existing.userId !== authResult.user.uid) {
+          if (existing.userId !== authResult.user.uid && !isAdminCaller) {
             return { conflict: true as const };
           }
           const updated: ServerAgentRegistrationRecord = {
             ...existing,
-            userEmail: authResult.user.email.slice(0, 200),
+            userEmail: requestedEmail || existing.userEmail,
             fullName,
             phone,
             location,
             businessName,
+            ...(isAdminCaller ? { status: requestedStatus } : {}),
             updatedAtMs: now,
           };
           records[existingIndex] = updated;
@@ -7498,12 +7510,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const created: ServerAgentRegistrationRecord = {
           id: safeId,
           userId: authResult.user.uid,
-          userEmail: authResult.user.email.slice(0, 200),
+          userEmail: requestedEmail,
           fullName,
           phone,
           location,
           businessName,
-          status: 'pending',
+          status: requestedStatus,
           createdAtMs: now,
           updatedAtMs: now,
         };
@@ -7545,20 +7557,81 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       const body = (req.body || {}) as Record<string, unknown>;
-      const status = body.status;
-      if (status !== 'pending' && status !== 'approved' && status !== 'rejected') {
+      const hasStatus = body.status !== undefined;
+      if (
+        hasStatus &&
+        body.status !== 'pending' &&
+        body.status !== 'approved' &&
+        body.status !== 'rejected'
+      ) {
         res.status(400).json({ error: 'Status must be pending, approved, or rejected.' });
+        return;
+      }
+      if (body.fullName !== undefined && (typeof body.fullName !== 'string' || !body.fullName.trim())) {
+        res.status(400).json({ error: 'Full name cannot be empty.' });
+        return;
+      }
+      if (body.phone !== undefined && (typeof body.phone !== 'string' || body.phone.trim().length < 7)) {
+        res.status(400).json({ error: 'Enter a valid Uganda mobile number (minimum 7 characters).' });
+        return;
+      }
+      if (body.location !== undefined && (typeof body.location !== 'string' || !body.location.trim())) {
+        res.status(400).json({ error: 'Location cannot be empty.' });
         return;
       }
 
       const updated = await enqueueAgentRegOp(async () => {
         const records = await readServerAgentRegistrations();
         const idx = records.findIndex((item) => item.id === rawId);
-        if (idx < 0) return null;
+        const now = Date.now();
+        if (idx < 0) {
+          const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 120) : '';
+          const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : '';
+          const location = typeof body.location === 'string' ? body.location.trim().slice(0, 120) : '';
+          if (!fullName || phone.length < 7 || !location) {
+            return null;
+          }
+          const created: ServerAgentRegistrationRecord = {
+            id: rawId,
+            userId: authResult.user.uid,
+            userEmail:
+              typeof body.userEmail === 'string'
+                ? body.userEmail.trim().slice(0, 200)
+                : authResult.user.email.slice(0, 200),
+            fullName,
+            phone,
+            location,
+            businessName:
+              typeof body.businessName === 'string' ? body.businessName.trim().slice(0, 120) : '',
+            status:
+              body.status === 'approved' || body.status === 'rejected' ? body.status : 'pending',
+            createdAtMs: now,
+            updatedAtMs: now,
+          };
+          records.unshift(created);
+          await writeServerAgentRegistrations(records);
+          return created;
+        }
+        const existing = records[idx];
         records[idx] = {
-          ...records[idx],
-          status,
-          updatedAtMs: Date.now(),
+          ...existing,
+          ...(typeof body.fullName === 'string'
+            ? { fullName: body.fullName.trim().slice(0, 120) }
+            : {}),
+          ...(typeof body.phone === 'string' ? { phone: body.phone.trim().slice(0, 32) } : {}),
+          ...(typeof body.location === 'string'
+            ? { location: body.location.trim().slice(0, 120) }
+            : {}),
+          ...(typeof body.businessName === 'string'
+            ? { businessName: body.businessName.trim().slice(0, 120) }
+            : {}),
+          ...(typeof body.userEmail === 'string'
+            ? { userEmail: body.userEmail.trim().slice(0, 200) }
+            : {}),
+          ...(hasStatus
+            ? { status: body.status as ServerAgentRegistrationRecord['status'] }
+            : {}),
+          updatedAtMs: now,
         };
         await writeServerAgentRegistrations(records);
         return records[idx];
@@ -7571,7 +7644,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({ registration: updated });
     } catch (err) {
       res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to update registration status.',
+        error: err instanceof Error ? err.message : 'Unable to update registration.',
       });
     }
   });

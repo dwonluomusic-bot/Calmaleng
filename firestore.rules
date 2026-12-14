@@ -975,6 +975,16 @@ service cloud.firestore {
         && incoming().uploadedBy == request.auth.uid
         && incoming().createdAt == request.time;
 
+      allow update: if isAdmin()
+        && isValidId(fileId)
+        && isValidStorageAsset(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().uploadedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'path', 'url', 'kind', 'contentType', 'sizeBytes', 'provider', 'uploadedBy'
+        ]);
+
       allow delete: if isAdmin() && isValidId(fileId);
     }
 
@@ -1004,7 +1014,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && isAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'phone', 'location', 'businessName', 'userEmail', 'status', 'updatedAt'
+        ]);
 
       allow delete: if isAdmin() && isValidId(registrationId);
     }

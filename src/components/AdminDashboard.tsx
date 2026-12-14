@@ -36,8 +36,16 @@ import {
   ArrowDown,
   Megaphone,
   Sparkles,
+  AlertTriangle,
+  Database,
 } from 'lucide-react';
-import { CatalogItem, Episode, inferAgentAutoTargetsFromGenre, MediaType } from '../data/catalog';
+import {
+  type AgentReleaseTarget,
+  CatalogItem,
+  Episode,
+  inferAgentAutoTargetsFromGenre,
+  MediaType,
+} from '../data/catalog';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
@@ -53,6 +61,7 @@ import {
   adminDeleteAgentRegistration,
   adminDeleteSubscription,
   adminGrantUserPass,
+  adminIndexStorageAssets,
   adminRevokeUserMusicUploadPass,
   adminSavePricingPlans,
   adminSetUserRole,
@@ -92,6 +101,12 @@ import {
   UserProfile,
   validateAudioUrlInput,
 } from '../services/firestoreService';
+import { AdminDiagnosticsPanel, isCatalogItemBroken } from './AdminDiagnosticsPanel';
+import {
+  AdminAgentModal,
+  AdminSubscriptionModal,
+  AdminUserEditModal,
+} from './AdminRecordModals';
 import { ResilientPosterImage } from './ResilientPosterImage';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
@@ -283,12 +298,14 @@ export function AdminDashboard({
   );
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogTypeFilter, setCatalogTypeFilter] = useState<'all' | MediaType>('all');
+  const [catalogHealthFilter, setCatalogHealthFilter] = useState<'all' | 'broken' | 'agent-exclusive'>('all');
   const [userSearch, setUserSearch] = useState('');
   const [agentSearch, setAgentSearch] = useState('');
   const [agentStatusFilter, setAgentStatusFilter] = useState<'all' | AgentRegistrationStatus>('all');
   const [confirmDeleteAgentId, setConfirmDeleteAgentId] = useState<string | null>(null);
   const [copiedAgentPhoneId, setCopiedAgentPhoneId] = useState<string | null>(null);
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'active' | 'paused' | 'revoked'>('all');
+  const [paymentSearch, setPaymentSearch] = useState('');
 
   // Storage File Manager State
   const [storageSearch, setStorageSearch] = useState('');
@@ -359,6 +376,15 @@ export function AdminDashboard({
   const [perMovieSelectedId, setPerMovieSelectedId] = useState('');
   const [editingUserUid, setEditingUserUid] = useState<string | null>(null);
   const [editingUserNameDraft, setEditingUserNameDraft] = useState('');
+  const [editingUserModalTarget, setEditingUserModalTarget] = useState<UserProfile | null>(null);
+  const [agentModalState, setAgentModalState] = useState<{
+    open: boolean;
+    agent: AgentRegistrationRecord | null;
+  }>({ open: false, agent: null });
+  const [subscriptionModalState, setSubscriptionModalState] = useState<{
+    open: boolean;
+    subscription: SubscriptionRecord | null;
+  }>({ open: false, subscription: null });
 
   const refreshR2Credentials = async () => {
     try {
@@ -434,6 +460,9 @@ export function AdminDashboard({
   const [formDownloadUrl, setFormDownloadUrl] = useState('');
   const [formEpisodes, setFormEpisodes] = useState<Episode[]>([]);
   const [formFeatured, setFormFeatured] = useState(false);
+  const [formAgentMode, setFormAgentMode] = useState<'public' | 'exclusive-3d' | 'exclusive-custom'>('public');
+  const [formAgentExclusiveUntilInput, setFormAgentExclusiveUntilInput] = useState('');
+  const [formAgentTargets, setFormAgentTargets] = useState<AgentReleaseTarget[]>(['home']);
   const [posterInputMode, setPosterInputMode] = useState<'url' | 'upload'>('url');
   const [posterLocalPreview, setPosterLocalPreview] = useState<string | null>(null);
   const [posterPreviewError, setPosterPreviewError] = useState(false);
@@ -539,14 +568,22 @@ export function AdminDashboard({
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
+    const now = Date.now();
     return catalog.filter((item) => {
       if (catalogTypeFilter !== 'all' && item.type !== catalogTypeFilter) return false;
+      if (catalogHealthFilter === 'broken' && !isCatalogItemBroken(item)) return false;
+      if (
+        catalogHealthFilter === 'agent-exclusive' &&
+        !(typeof item.agentExclusiveUntilMs === 'number' && item.agentExclusiveUntilMs > now)
+      ) {
+        return false;
+      }
       if (q && !item.title.toLowerCase().includes(q) && !item.genre.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [catalog, catalogSearch, catalogTypeFilter]);
+  }, [catalog, catalogSearch, catalogTypeFilter, catalogHealthFilter]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -657,9 +694,28 @@ export function AdminDashboard({
   }, [mergedStorageAssets, storageSearch, storageKindFilter]);
 
   const filteredSubscriptions = useMemo(() => {
-    if (paymentFilter === 'all') return subscriptions;
-    return subscriptions.filter((s) => s.status === paymentFilter);
-  }, [subscriptions, paymentFilter]);
+    const q = paymentSearch.trim().toLowerCase();
+    return subscriptions.filter((s) => {
+      if (paymentFilter !== 'all' && s.status !== paymentFilter) return false;
+      if (!q) return true;
+      return (
+        s.userEmail.toLowerCase().includes(q) ||
+        s.planLabel.toLowerCase().includes(q) ||
+        s.planId.toLowerCase().includes(q) ||
+        s.id.toLowerCase().includes(q) ||
+        (s.movieTitle || '').toLowerCase().includes(q)
+      );
+    });
+  }, [subscriptions, paymentFilter, paymentSearch]);
+
+  const toDateTimeLocalInput = (ms?: number): string => {
+    if (!ms || !Number.isFinite(ms) || ms <= 0) return '';
+    const d = new Date(ms);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+      d.getHours()
+    )}:${pad(d.getMinutes())}`;
+  };
 
   const openCreateForm = () => {
     setEditingItem(null);
@@ -677,6 +733,9 @@ export function AdminDashboard({
     setFormDownloadUrl('');
     setFormEpisodes([]);
     setFormFeatured(false);
+    setFormAgentMode('public');
+    setFormAgentExclusiveUntilInput('');
+    setFormAgentTargets(['home', 'action']);
     setPosterInputMode('url');
     setPosterLocalPreview(null);
     setPosterPreviewError(false);
@@ -705,6 +764,17 @@ export function AdminDashboard({
     setFormEpisodes(item.episodes ? item.episodes.map((ep) => ({ ...ep })) : []);
     setFormFeatured(
       Boolean(siteAppearance.homeSections?.featuredCatalogIds?.includes(item.id))
+    );
+    const hasExclusiveWindow =
+      typeof item.agentExclusiveUntilMs === 'number' && item.agentExclusiveUntilMs > 0;
+    setFormAgentMode(hasExclusiveWindow ? 'exclusive-custom' : 'public');
+    setFormAgentExclusiveUntilInput(
+      hasExclusiveWindow ? toDateTimeLocalInput(item.agentExclusiveUntilMs) : ''
+    );
+    setFormAgentTargets(
+      item.agentAutoTargets && item.agentAutoTargets.length > 0
+        ? [...item.agentAutoTargets]
+        : inferAgentAutoTargetsFromGenre(item.genre)
     );
     setPosterInputMode(
       item.poster.startsWith('/uploads/') || item.poster.startsWith('/api/media/r2/')
@@ -980,6 +1050,38 @@ export function AdminDashboard({
         }
       }
 
+      let nextAgentExclusiveUntilMs: number | undefined;
+      let nextAgentAutoTargets: AgentReleaseTarget[] | undefined;
+      let shouldClearAgentExclusive = false;
+
+      if (!isMusic) {
+        if (formAgentMode === 'exclusive-3d') {
+          nextAgentExclusiveUntilMs = Date.now() + 3 * 24 * 60 * 60 * 1000;
+          nextAgentAutoTargets =
+            formAgentTargets.length > 0
+              ? formAgentTargets
+              : inferAgentAutoTargetsFromGenre(cleanGenre);
+        } else if (formAgentMode === 'exclusive-custom') {
+          const parsedCustomMs = formAgentExclusiveUntilInput
+            ? Date.parse(formAgentExclusiveUntilInput)
+            : NaN;
+          nextAgentExclusiveUntilMs =
+            Number.isFinite(parsedCustomMs) && parsedCustomMs > 0
+              ? Math.round(parsedCustomMs)
+              : Date.now() + 3 * 24 * 60 * 60 * 1000;
+          nextAgentAutoTargets =
+            formAgentTargets.length > 0
+              ? formAgentTargets
+              : inferAgentAutoTargetsFromGenre(cleanGenre);
+        } else {
+          shouldClearAgentExclusive = Boolean(
+            editingItem &&
+              (typeof editingItem.agentExclusiveUntilMs === 'number' ||
+                (editingItem.agentAutoTargets && editingItem.agentAutoTargets.length > 0))
+          );
+        }
+      }
+
       const savedPath = await upsertCatalogItem(
         {
           id: editingItem?.id,
@@ -1005,11 +1107,9 @@ export function AdminDashboard({
           streamUrl: resolvedStreamUrl,
           downloadUrl: resolvedDownloadUrl,
           episodes: formType === 'series' ? formEpisodes : undefined,
-          agentExclusiveUntilMs: editingItem?.agentExclusiveUntilMs,
-          agentAutoTargets:
-            editingItem?.agentAutoTargets || editingItem?.agentExclusiveUntilMs !== undefined
-              ? inferAgentAutoTargetsFromGenre(cleanGenre)
-              : undefined,
+          clearAgentExclusive: shouldClearAgentExclusive,
+          agentExclusiveUntilMs: nextAgentExclusiveUntilMs,
+          agentAutoTargets: nextAgentAutoTargets,
         },
         Boolean(editingItem)
       );
@@ -1723,6 +1823,26 @@ export function AdminDashboard({
                   ))}
                 </div>
               </div>
+
+              <AdminDiagnosticsPanel
+                adminUid={adminUid}
+                catalog={catalog}
+                users={users}
+                subscriptions={subscriptions}
+                storageAssets={mergedStorageAssets}
+                siteAppearance={siteAppearance}
+                pricingPlans={pricingPlans}
+                onSaveSiteAppearance={onSaveSiteAppearance}
+                onRefreshCatalog={onRefreshCatalog}
+                onJumpToCatalogBroken={() => {
+                  setCatalogHealthFilter('broken');
+                  setCatalogTypeFilter('all');
+                  setCatalogSearch('');
+                  selectSection('catalog');
+                }}
+                onJumpToStorage={() => selectSection('storage')}
+                onRunAction={runAction}
+              />
             </div>
           )}
 
@@ -1785,6 +1905,30 @@ export function AdminDashboard({
                       </button>
                     ))}
                   </div>
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
+                    {(
+                      [
+                        { id: 'all', label: 'All Status' },
+                        { id: 'broken', label: 'Needs Fix' },
+                        { id: 'agent-exclusive', label: 'Agent 3d' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setCatalogHealthFilter(opt.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                          catalogHealthFilter === opt.id
+                            ? opt.id === 'broken'
+                              ? 'bg-[#3a1f26] text-[#fca5a5]'
+                              : 'bg-[#222d42] text-white'
+                            : 'text-[#8e98ad] hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -1819,12 +1963,20 @@ export function AdminDashboard({
                                 <p className="font-semibold text-white truncate max-w-[180px] sm:max-w-xs">
                                   {item.title}
                                 </p>
-                                <p className="text-[11px] text-[#6d778a] tabular-nums">
-                                  {getDisplayDuration(item, resolvedDurations) || item.year}
+                                <p className="text-[11px] text-[#6d778a] tabular-nums flex flex-wrap items-center gap-1.5">
+                                  <span>{getDisplayDuration(item, resolvedDurations) || item.year}</span>
                                   {typeof item.agentExclusiveUntilMs === 'number' &&
-                                  item.agentExclusiveUntilMs > Date.now()
-                                    ? ' · Agent 3d Exclusive'
-                                    : ''}
+                                  item.agentExclusiveUntilMs > Date.now() && (
+                                    <span className="text-[#fb954d] font-medium">
+                                      · Agent 3d Exclusive
+                                    </span>
+                                  )}
+                                  {isCatalogItemBroken(item) && (
+                                    <span className="inline-flex items-center gap-1 text-[#fca5a5] font-medium">
+                                      <AlertTriangle className="w-3 h-3" />
+                                      <span>Needs media/poster</span>
+                                    </span>
+                                  )}
                                 </p>
                               </div>
                             </div>
@@ -1836,6 +1988,30 @@ export function AdminDashboard({
                           </td>
                           <td className="py-2.5 px-4 text-right">
                             <div className="inline-flex items-center gap-1.5">
+                              {typeof item.agentExclusiveUntilMs === 'number' &&
+                                item.agentExclusiveUntilMs > Date.now() && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void runAction(`Releasing ${item.title} to Home...`, async () => {
+                                        await upsertCatalogItem(
+                                          {
+                                            ...item,
+                                            clearAgentExclusive: true,
+                                            agentExclusiveUntilMs: undefined,
+                                            agentAutoTargets: undefined,
+                                          },
+                                          true
+                                        );
+                                        await onRefreshCatalog?.();
+                                      })
+                                    }
+                                    title="Release from Agent Exclusive to Home immediately"
+                                    className="h-9 px-2.5 rounded-lg bg-[#2a1d14] hover:bg-[#3b281b] border border-[#fb954d]/40 text-[#fb954d] text-[11px] font-semibold whitespace-nowrap"
+                                  >
+                                    Release
+                                  </button>
+                                )}
                               {item.type !== 'music' && (() => {
                                 const featuredIds = siteAppearance.homeSections?.featuredCatalogIds ?? [];
                                 const isPinned = featuredIds.includes(item.id);
@@ -2126,6 +2302,23 @@ export function AdminDashboard({
                     />
                     <span>Refresh</span>
                   </button>
+
+                  {mergedStorageAssets.some((a) => !a.isIndexed) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runAction('Indexing missing storage files...', async () => {
+                          await adminIndexStorageAssets(mergedStorageAssets, adminUid);
+                        })
+                      }
+                      className="h-10 px-3.5 rounded-full bg-[#162721] hover:bg-[#1d342b] border border-[#2a5440] text-xs font-semibold text-[#a7f3d0] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>
+                        Index Missing ({mergedStorageAssets.filter((a) => !a.isIndexed).length})
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
@@ -2248,6 +2441,20 @@ export function AdminDashboard({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {!asset.isIndexed && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void runAction(`Indexing ${asset.name}...`, async () => {
+                                await adminIndexStorageAssets([asset], adminUid);
+                              })
+                            }
+                            className="h-9 px-3 rounded-lg bg-[#162721] hover:bg-[#1d342b] border border-[#2a5440] text-xs font-medium text-[#a7f3d0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          >
+                            <Database className="w-3.5 h-3.5" />
+                            <span>Index File</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => void handleCopyAssetUrl(asset)}
@@ -2560,39 +2767,50 @@ export function AdminDashboard({
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
-                              {isRootAdmin ? (
-                                <span className="text-[11px] text-[#7c869a]">Owner</span>
-                              ) : (
+                              <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    runAction('Updating role...', () =>
-                                      adminSetUserRole(
-                                        u,
-                                        u.role === 'admin' ? 'user' : 'admin',
-                                        adminUid
-                                      )
-                                    )
-                                  }
-                                  className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                                    u.role === 'admin'
-                                      ? 'bg-[#25171c] border-[#59262f] text-[#fca5a5] hover:bg-[#351f26]'
-                                      : 'bg-[#1a2436] border-[#2c3a54] text-white hover:bg-[#223048]'
-                                  }`}
+                                  onClick={() => setEditingUserModalTarget(u)}
+                                  className="h-9 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
+                                  title="Edit full user profile, pass expiry, unlocked movies, or role"
                                 >
-                                  {u.role === 'admin' ? (
-                                    <>
-                                      <ShieldOff className="w-3.5 h-3.5" />
-                                      <span>Demote</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Shield className="w-3.5 h-3.5 text-[#fb954d]" />
-                                      <span>Make Admin</span>
-                                    </>
-                                  )}
+                                  <Pencil className="w-3.5 h-3.5 text-[#fb954d]" />
+                                  <span>Edit / Fix</span>
                                 </button>
-                              )}
+                                {isRootAdmin ? (
+                                  <span className="text-[11px] text-[#7c869a] px-1">Owner</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Updating role...', () =>
+                                        adminSetUserRole(
+                                          u,
+                                          u.role === 'admin' ? 'user' : 'admin',
+                                          adminUid
+                                        )
+                                      )
+                                    }
+                                    className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                                      u.role === 'admin'
+                                        ? 'bg-[#25171c] border-[#59262f] text-[#fca5a5] hover:bg-[#351f26]'
+                                        : 'bg-[#1a2436] border-[#2c3a54] text-white hover:bg-[#223048]'
+                                    }`}
+                                  >
+                                    {u.role === 'admin' ? (
+                                      <>
+                                        <ShieldOff className="w-3.5 h-3.5" />
+                                        <span>Demote</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Shield className="w-3.5 h-3.5 text-[#fb954d]" />
+                                        <span>Make Admin</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2626,21 +2844,31 @@ export function AdminDashboard({
                   />
                 </div>
 
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
-                  {(['all', 'pending', 'approved', 'rejected'] as const).map((statusOpt) => (
-                    <button
-                      key={statusOpt}
-                      type="button"
-                      onClick={() => setAgentStatusFilter(statusOpt)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
-                        agentStatusFilter === statusOpt
-                          ? 'bg-[#1f2a3f] text-white'
-                          : 'text-[#7c869a] hover:text-white'
-                      }`}
-                    >
-                      {statusOpt}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAgentModalState({ open: true, agent: null })}
+                    className="h-9 px-3.5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Agent</span>
+                  </button>
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
+                    {(['all', 'pending', 'approved', 'rejected'] as const).map((statusOpt) => (
+                      <button
+                        key={statusOpt}
+                        type="button"
+                        onClick={() => setAgentStatusFilter(statusOpt)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
+                          agentStatusFilter === statusOpt
+                            ? 'bg-[#1f2a3f] text-white'
+                            : 'text-[#7c869a] hover:text-white'
+                        }`}
+                      >
+                        {statusOpt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -2738,40 +2966,51 @@ export function AdminDashboard({
                               </select>
                             </td>
                             <td className="py-3 px-4 text-right">
-                              {confirmDeleteAgentId === reg.id ? (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setConfirmDeleteAgentId(null);
-                                      void runAction('Deleting agent registration...', async () => {
-                                        await adminDeleteAgentRegistration(reg.id);
-                                        await onRefreshAgentRegistrations?.();
-                                      });
-                                    }}
-                                    className="h-8 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#b91c1c] text-white text-[11px] font-semibold transition-colors"
-                                  >
-                                    Confirm
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteAgentId(null)}
-                                    className="h-8 px-2 rounded-lg bg-[#1a2436] text-[#9aa5ba] hover:text-white text-[11px]"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
+                              <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmDeleteAgentId(reg.id)}
-                                  className="h-8 w-8 rounded-lg bg-[#1a2436] hover:bg-[#2a151b] border border-[#2c3a54] hover:border-[#59262f] text-[#9aa5ba] hover:text-[#fca5a5] inline-flex items-center justify-center transition-colors"
-                                  title="Delete registration"
-                                  aria-label={`Delete ${reg.fullName}'s registration`}
+                                  onClick={() => setAgentModalState({ open: true, agent: reg })}
+                                  className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-[11px] font-medium inline-flex items-center gap-1"
+                                  aria-label={`Edit ${reg.fullName}`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Edit</span>
                                 </button>
-                              )}
+                                {confirmDeleteAgentId === reg.id ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setConfirmDeleteAgentId(null);
+                                        void runAction('Deleting agent registration...', async () => {
+                                          await adminDeleteAgentRegistration(reg.id);
+                                          await onRefreshAgentRegistrations?.();
+                                        });
+                                      }}
+                                      className="h-8 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#b91c1c] text-white text-[11px] font-semibold transition-colors"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteAgentId(null)}
+                                      className="h-8 px-2 rounded-lg bg-[#1a2436] text-[#9aa5ba] hover:text-white text-[11px]"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteAgentId(reg.id)}
+                                    className="h-8 w-8 rounded-lg bg-[#1a2436] hover:bg-[#2a151b] border border-[#2c3a54] hover:border-[#59262f] text-[#9aa5ba] hover:text-[#fca5a5] inline-flex items-center justify-center transition-colors"
+                                    title="Delete registration"
+                                    aria-label={`Delete ${reg.fullName}'s registration`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2795,21 +3034,44 @@ export function AdminDashboard({
           {/* PAYMENTS / SUBSCRIPTIONS SECTION */}
           {section === 'payments' && (
             <div className="space-y-4">
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start w-fit">
-                {(['all', 'active', 'paused', 'revoked'] as const).map((statusOpt) => (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative max-w-sm w-full">
+                  <Search className="w-4 h-4 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={paymentSearch}
+                    onChange={(e) => setPaymentSearch(e.target.value)}
+                    placeholder="Search payments by user email, plan, movie, or ID..."
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#131a26] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={statusOpt}
                     type="button"
-                    onClick={() => setPaymentFilter(statusOpt)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
-                      paymentFilter === statusOpt
-                        ? 'bg-[#222d42] text-white'
-                        : 'text-[#8e98ad] hover:text-white'
-                    }`}
+                    onClick={() => setSubscriptionModalState({ open: true, subscription: null })}
+                    className="h-9 px-3.5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    {statusOpt}
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Log Payment</span>
                   </button>
-                ))}
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start w-fit">
+                    {(['all', 'active', 'paused', 'revoked'] as const).map((statusOpt) => (
+                      <button
+                        key={statusOpt}
+                        type="button"
+                        onClick={() => setPaymentFilter(statusOpt)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
+                          paymentFilter === statusOpt
+                            ? 'bg-[#222d42] text-white'
+                            : 'text-[#8e98ad] hover:text-white'
+                        }`}
+                      >
+                        {statusOpt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div className="rounded-xl bg-[#131a26] border border-[#1f293b] overflow-hidden">
@@ -2854,6 +3116,14 @@ export function AdminDashboard({
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSubscriptionModalState({ open: true, subscription: sub })}
+                                className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white inline-flex items-center gap-1"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
                               {sub.status !== 'active' && (
                                 <button
                                   type="button"
@@ -4662,16 +4932,97 @@ export function AdminDashboard({
             </div>
 
             {formType !== 'music' && (
-              <label className="flex items-center gap-2.5 rounded-xl border border-[#242e42] bg-[#0e151f] px-3.5 py-2.5 text-xs font-medium text-white cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formFeatured}
-                  onChange={(e) => setFormFeatured(e.target.checked)}
-                  className="h-4 w-4 accent-[#fb954d]"
-                />
-                <Sparkles className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
-                <span>Feature this title on the Home Hero carousel</span>
-              </label>
+              <div className="space-y-3">
+                <label className="flex items-center gap-2.5 rounded-xl border border-[#242e42] bg-[#0e151f] px-3.5 py-2.5 text-xs font-medium text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formFeatured}
+                    onChange={(e) => setFormFeatured(e.target.checked)}
+                    className="h-4 w-4 accent-[#fb954d]"
+                  />
+                  <Sparkles className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
+                  <span>Feature this title on the Home Hero carousel</span>
+                </label>
+
+                <div className="rounded-xl border border-[#242e42] bg-[#0e151f] p-3.5 space-y-2.5">
+                  <p className="text-xs font-semibold text-white">
+                    Release Placement &amp; Agent 3-Day Window
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'public', label: 'Public Now (Home)' },
+                        { id: 'exclusive-3d', label: 'Agent 3-Day Exclusive' },
+                        { id: 'exclusive-custom', label: 'Custom Release Time' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setFormAgentMode(opt.id);
+                          if (opt.id === 'exclusive-custom' && !formAgentExclusiveUntilInput) {
+                            setFormAgentExclusiveUntilInput(
+                              toDateTimeLocalInput(Date.now() + 3 * 24 * 60 * 60 * 1000)
+                            );
+                          }
+                        }}
+                        className={`h-9 px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                          formAgentMode === opt.id
+                            ? 'bg-[#2a1d14] border-[#fb954d] text-[#fb954d]'
+                            : 'bg-[#131a26] border-[#242d3e] text-[#9aa5ba] hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {formAgentMode !== 'public' && (
+                    <div className="space-y-2 pt-1">
+                      {formAgentMode === 'exclusive-custom' && (
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-[#9aa5ba]">
+                            Release to Public After
+                          </label>
+                          <input
+                            type="datetime-local"
+                            value={formAgentExclusiveUntilInput}
+                            onChange={(e) => setFormAgentExclusiveUntilInput(e.target.value)}
+                            className="w-full h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-xs text-white"
+                          />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-[11px] text-[#9aa5ba]">Auto-release targets:</span>
+                        {(['home', 'nigerian', 'action'] as const).map((target) => {
+                          const checked = formAgentTargets.includes(target);
+                          return (
+                            <label
+                              key={target}
+                              className="inline-flex items-center gap-1.5 text-[11px] text-white cursor-pointer capitalize"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setFormAgentTargets((prev) =>
+                                    prev.includes(target)
+                                      ? prev.filter((t) => t !== target)
+                                      : [...prev, target]
+                                  )
+                                }
+                                className="h-3.5 w-3.5 accent-[#fb954d]"
+                              />
+                              <span>{target}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
 
             <button
@@ -4684,6 +5035,36 @@ export function AdminDashboard({
             </button>
           </form>
         </div>
+      )}
+      {editingUserModalTarget && (
+        <AdminUserEditModal
+          user={editingUserModalTarget}
+          adminUid={adminUid}
+          catalog={catalog}
+          pricingPlans={pricingPlans}
+          onClose={() => setEditingUserModalTarget(null)}
+          onRunAction={runAction}
+        />
+      )}
+      {agentModalState.open && (
+        <AdminAgentModal
+          agent={agentModalState.agent}
+          adminUid={adminUid}
+          adminEmail={adminEmail}
+          onClose={() => setAgentModalState({ open: false, agent: null })}
+          onRefresh={onRefreshAgentRegistrations}
+          onRunAction={runAction}
+        />
+      )}
+      {subscriptionModalState.open && (
+        <AdminSubscriptionModal
+          subscription={subscriptionModalState.subscription}
+          users={users}
+          catalog={catalog}
+          pricingPlans={pricingPlans}
+          onClose={() => setSubscriptionModalState({ open: false, subscription: null })}
+          onRunAction={runAction}
+        />
       )}
       <PaymentGatewayModal
         isOpen={isGatewayModalOpen}

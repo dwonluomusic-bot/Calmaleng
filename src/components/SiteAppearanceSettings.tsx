@@ -328,9 +328,9 @@ export function SiteAppearanceSettings({
     <form onSubmit={handleSave} className="max-w-4xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-white">Bottom navigation bar</h2>
+          <h2 className="text-base font-semibold text-white">Navigation menu (Desktop sidebar &amp; Mobile bar)</h2>
           <p className="mt-1 text-sm leading-relaxed text-[#8e98ad]">
-            Add, rename, choose icons, reorder, or remove buttons shown in the public bottom bar.
+            Add, rename, choose icons, reorder, or remove buttons shown in both the desktop left sidebar and mobile bottom bar.
           </p>
         </div>
         <button
