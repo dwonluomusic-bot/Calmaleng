@@ -848,5 +848,73 @@ describe('custom and additional payment gateways', () => {
     clearNardopayWebhookStatusCache();
     assert.equal(getLastNardopayWebhookSummary(), null);
   });
+
+  it('rejects missing NardoPay endpoints, surfaces string/raw error envelopes, and polls cs_ checkout sessions', async () => {
+    const nardopayDef = resolveGatewayDefinition('nardopay');
+    assert.ok(nardopayDef);
+
+    // 404 with NOT_FOUND code indicates missing Edge Function endpoint
+    stubFetch([json({ code: 'NOT_FOUND', message: 'Requested function was not found' }, 404)]);
+    await assert.rejects(
+      testGatewayCredentials('nardopay', { apiKey: 'np_live_example_12345' }),
+      /HTTP 404.*Requested function was not found/i
+    );
+
+    // String error envelope
+    stubFetch([json({ error: 'Invalid API key provided' }, 400)]);
+    await assert.rejects(
+      startGatewayPayment({
+        provider: 'nardopay',
+        gateway: nardopayDef,
+        credentials: { apiKey: 'np_live_example_12345' },
+        amountUgx: 5000,
+        email: 'viewer@calmaleng.net',
+        displayName: 'Uganda Viewer',
+        reference,
+        callbackUrl: 'https://app.example/?payment_gateway=nardopay&payment_order=tok',
+        ipnUrl: 'https://app.example/api/pesapal/ipn',
+      }),
+      /HTTP 400.*Invalid API key provided/i
+    );
+
+    // Non-JSON raw error text
+    stubFetch([new Response('Gateway upstream timeout', { status: 502 })]);
+    await assert.rejects(
+      startGatewayPayment({
+        provider: 'nardopay',
+        gateway: nardopayDef,
+        credentials: { apiKey: 'np_live_example_12345' },
+        amountUgx: 5000,
+        email: 'viewer@calmaleng.net',
+        displayName: 'Uganda Viewer',
+        reference,
+        callbackUrl: 'https://app.example/?payment_gateway=nardopay&payment_order=tok',
+        ipnUrl: 'https://app.example/api/pesapal/ipn',
+      }),
+      /HTTP 502.*Gateway upstream timeout/i
+    );
+
+    // Checkout session polling for cs_ IDs
+    let queriedUrl = '';
+    globalThis.fetch = (async (input) => {
+      queriedUrl = String(input);
+      return json({
+        id: 'cs_live_test_123',
+        status: 'completed',
+        amount: 5000,
+        currency: 'UGX',
+        client_reference_id: reference,
+      });
+    }) as typeof fetch;
+    const status = await queryGatewayPayment(
+      'nardopay',
+      { apiKey: 'np_live_example_12345' },
+      'cs_live_test_123',
+      nardopayDef
+    );
+    assert.match(queriedUrl, /\/create-checkout-session\?id=cs_live_test_123$/);
+    assert.equal(status.verified, true);
+    assert.equal(status.status, 'COMPLETED');
+  });
 });
 

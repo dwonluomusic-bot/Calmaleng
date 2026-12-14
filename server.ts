@@ -2980,6 +2980,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           : message.includes('YouTube') || message.includes('playlist') || message.includes('webpage')
           ? 422
           : 502;
+      console.warn(`[media/stream-ticket] failed (HTTP ${status}): ${message.slice(0, 180)}`);
       res.status(status).json({ error: message });
     }
   });
@@ -3049,19 +3050,31 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         });
       }
 
+      if (streamResult.upstream.status === 416 && rangeHeader) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        streamResult = await openExternalMediaStream(payload.url, {
+          cookieHeader: payload.cookieHeader,
+          connectTimeoutMs: 25000,
+          signal: streamAbortController.signal,
+        });
+      }
+
       if (
         streamResult.contentType.includes('text/html') ||
         streamResult.contentType.includes('application/xhtml+xml')
       ) {
         await streamResult.upstream.body?.cancel().catch(() => undefined);
+        console.warn('[media/proxy-stream] upstream returned HTML instead of video');
         res.status(502).json({ error: 'External video source returned HTML instead of a video file.' });
         return;
       }
 
       if (!streamResult.upstream.ok && streamResult.upstream.status !== 206) {
+        const upstreamStatus = streamResult.upstream.status;
         await streamResult.upstream.body?.cancel().catch(() => undefined);
-        res.status(streamResult.upstream.status === 404 ? 404 : 502).json({
-          error: `External video returned status ${streamResult.upstream.status}.`,
+        console.warn(`[media/proxy-stream] upstream rejected stream (HTTP ${upstreamStatus})`);
+        res.status(upstreamStatus === 404 ? 404 : 502).json({
+          error: `External video returned status ${upstreamStatus}.`,
         });
         return;
       }
@@ -3114,6 +3127,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             : expectedDisposition === 'inline'
             ? 'Video stream failed.'
             : 'Download stream failed.';
+        console.warn(`[media/proxy-${expectedDisposition === 'inline' ? 'stream' : 'download'}] error: ${message.slice(0, 180)}`);
         res.status(502).json({ error: message });
       }
     }
@@ -4227,6 +4241,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const sigBuf = Buffer.from(rawSignature, 'hex');
         const expectedBuf = Buffer.from(expectedHex, 'hex');
         if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+          console.warn('[nardopay/webhook] rejected: invalid HMAC signature');
           res.status(401).json({ error: 'Invalid webhook signature.' });
           return;
         }
@@ -4235,9 +4250,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           res.status(400).json({ error: 'Invalid JSON webhook payload.' });
           return;
         }
-        recordNardopayWebhookStatus(parsed as Record<string, any>);
+        const recorded = recordNardopayWebhookStatus(parsed as Record<string, any>);
+        console.info(
+          `[nardopay/webhook] received status=${recorded?.status ?? 'UNKNOWN'} verified=${Boolean(recorded?.verified)}`
+        );
         res.status(200).json({ received: true });
-      } catch {
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'unknown error';
+        console.warn(`[nardopay/webhook] failed to process payload: ${message.slice(0, 120)}`);
         res.status(400).json({ error: 'Unable to process NardoPay webhook.' });
       }
     }
@@ -6233,7 +6253,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to start payment.';
-      res.status(message.includes('not configured') ? 503 : 502).json({ error: message });
+      const statusCode = message.includes('not configured') ? 503 : 502;
+      console.error(`[payments/initialize] failed (HTTP ${statusCode}): ${message.slice(0, 240)}`);
+      res.status(statusCode).json({ error: message });
     }
   });
 

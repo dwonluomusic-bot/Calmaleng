@@ -155,6 +155,7 @@ interface YouTubeVideoPlayerProps {
   onStreamError: (msg: string | null) => void;
   streamRetryNonce: number;
   onRetryStream: () => void;
+  onDirectVideoErrorFallback?: () => boolean;
   canWatch: boolean;
   isLiveTv: boolean;
   isMini: boolean;
@@ -255,6 +256,7 @@ export function YouTubeVideoPlayer({
   onStreamError,
   streamRetryNonce,
   onRetryStream,
+  onDirectVideoErrorFallback,
   canWatch,
   isLiveTv,
   isMini,
@@ -1101,7 +1103,7 @@ export function YouTubeVideoPlayer({
           <div className="w-full h-full bg-black" />
         ) : (
           <video
-            key={hasHlsStream ? `hls:${resolvedStreamUrl}` : resolvedStreamUrl}
+            key={hasHlsStream ? `hls:${resolvedStreamUrl}:${streamRetryNonce}` : `${resolvedStreamUrl}:${streamRetryNonce}`}
             ref={videoRef}
             src={hasHlsStream ? undefined : resolvedStreamUrl}
             playsInline
@@ -1153,9 +1155,48 @@ export function YouTubeVideoPlayer({
                 setUpNextCountdown(5);
               }
             }}
-            onError={() => {
+            onError={(e) => {
               setIsBuffering(false);
-              if (!hasHlsStream && resolvedStreamUrl) {
+              if (hasHlsStream || !resolvedStreamUrl) return;
+              const isProxied = resolvedStreamUrl.startsWith('/api/media/proxy-stream');
+              if (!isProxied && onDirectVideoErrorFallback?.()) {
+                return;
+              }
+              const mediaErr = e.currentTarget.error;
+              if (isProxied) {
+                void fetch(resolvedStreamUrl, {
+                  method: 'GET',
+                  headers: { Range: 'bytes=0-0' },
+                })
+                  .then(async (res) => {
+                    if (!res.ok) {
+                      const body = (await res.json().catch(() => ({}))) as { error?: string };
+                      if (body.error) {
+                        onStreamError(body.error);
+                        return;
+                      }
+                      onStreamError(`Unable to load video stream (HTTP ${res.status}).`);
+                      return;
+                    }
+                    onStreamError(
+                      mediaErr?.code === MediaError.MEDIA_ERR_DECODE ||
+                        mediaErr?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
+                        ? 'This video format or codec is not supported by your browser.'
+                        : 'Unable to load video stream.'
+                    );
+                  })
+                  .catch(() => {
+                    onStreamError('Unable to reach the video stream server. Please retry.');
+                  });
+                return;
+              }
+              if (mediaErr?.code === MediaError.MEDIA_ERR_DECODE) {
+                onStreamError('This video could not be decoded by your browser.');
+              } else if (mediaErr?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+                onStreamError('This video format is not supported by your browser. Try Download instead.');
+              } else if (mediaErr?.code === MediaError.MEDIA_ERR_NETWORK) {
+                onStreamError('Network error while loading the video stream. Please retry.');
+              } else {
                 onStreamError('Unable to load video stream.');
               }
             }}

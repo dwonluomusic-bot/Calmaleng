@@ -702,9 +702,15 @@ async function jsonRequest(url: string, init: RequestInit): Promise<{ response: 
   const text = await response.text();
   let data: Record<string, any> = {};
   try {
-    data = JSON.parse(text) as Record<string, any>;
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      data = parsed as Record<string, any>;
+    }
   } catch {
-    /* response may be empty */
+    const trimmed = text.trim();
+    if (!response.ok && trimmed) {
+      data = { _rawErrorText: trimmed.slice(0, 240) };
+    }
   }
   return { response, data };
 }
@@ -746,11 +752,31 @@ function providerError(provider: string, status: number, data: Record<string, an
   if (provider === 'pesapal' && code === 'invalid_consumer_key_or_secret_provided') {
     return new Error('Pesapal rejected the consumer key or secret. Confirm both keys belong to the selected live or sandbox account.');
   }
-  const message = data.error?.message || data.message || data.error_description;
-  const formatted = message
-    ? `${provider} request failed: ${String(message).slice(0, 180)}`
+  const errorArrayMessage = Array.isArray(data.errors)
+    ? data.errors
+        .map((item) =>
+          typeof item === 'string'
+            ? item
+            : item && typeof item === 'object' && typeof item.message === 'string'
+            ? item.message
+            : ''
+        )
+        .filter(Boolean)
+        .join('; ')
+    : '';
+  const message =
+    data.error?.message ||
+    (typeof data.error === 'string' ? data.error : '') ||
+    data.message ||
+    data.error_description ||
+    data.details ||
+    errorArrayMessage ||
+    (typeof data._rawErrorText === 'string' ? data._rawErrorText : '');
+  const safeMessage = message ? String(message).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  const formatted = safeMessage
+    ? `${provider} request failed (HTTP ${status}): ${safeMessage}`
     : `${provider} request failed (HTTP ${status}${code ? `; ${code}` : ''}).`;
-  const combined = `${String(code || '')} ${String(message || '')}`;
+  const combined = `${String(code || '')} ${safeMessage}`;
   if (
     /exceed(?:s|ed)?\s+(?:the\s+)?(?:transaction\s+|single\s+)?limit|amount[_\s-]*(?:exceeds|above|over)[_\s-]*limit|limit[_\s-]*exceeded|maximum\s+(?:transaction\s+)?amount/i.test(
       combined
@@ -896,7 +922,14 @@ export async function testGatewayCredentials(
     const { response, data } = await jsonRequest(statusUrl.toString(), {
       headers: { Authorization: `Bearer ${cleanCredentials.apiKey}`, Accept: 'application/json' },
     });
-    if (response.status === 401 || response.status === 403 || response.status >= 500) {
+    if (
+      response.status === 401 ||
+      response.status === 403 ||
+      response.status >= 500 ||
+      (response.status === 404 &&
+        data?.code === 'NOT_FOUND' &&
+        /function.*not found/i.test(String(data?.message || '')))
+    ) {
       throw providerError(preset, response.status, data);
     }
     return;
@@ -1036,6 +1069,8 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       : cleanPhoneNumber;
     const networkLabel =
       input.network === 'mtn' ? 'MTN_MOMO' : input.network === 'airtel' ? 'AIRTEL_MONEY' : undefined;
+    const normalizedAmount =
+      currency === 'UGX' ? Math.round(amountValue) : amountValue;
     const { response, data } = await jsonRequest(`${base}/create-payment-link-api`, {
       method: 'POST',
       headers: {
@@ -1047,7 +1082,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
         link_type: 'payment',
         product_name: description,
         amount_mode: 'fixed',
-        amount: amountValue,
+        amount: normalizedAmount,
         currency,
         description,
         redirect_url: callbackUrl,
@@ -1067,7 +1102,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
           ...(nardopayPhone ? { phone: nardopayPhone } : {}),
           ...(networkLabel ? { network: networkLabel, payment_method: 'mobile_money' } : {}),
           currency,
-          amount: amountValue,
+          amount: normalizedAmount,
         },
       }),
     });
@@ -1081,22 +1116,26 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
       '';
     const rawRedirectUrl =
       payload.checkout_url ||
+      payload.payment_link_url ||
       payload.payment_url ||
       payload.payment_link ||
       payload.url ||
       payload.link ||
       data.checkout_url ||
+      data.payment_link_url ||
       data.payment_url ||
       data.payment_link ||
       data.url ||
       data.link ||
       (rawLinkCode ? `https://nardopay.com/p/${encodeURIComponent(rawLinkCode)}?pay=1` : undefined);
     const providerReference =
+      payload.checkout_session_id ||
       payload.payment_link_id ||
       payload.link_code ||
       payload.transaction_id ||
       payload.id ||
       payload.reference ||
+      data.checkout_session_id ||
       data.payment_link_id ||
       data.link_code ||
       data.transaction_id ||
@@ -1409,12 +1448,14 @@ export function recordNardopayWebhookStatus(payload: Record<string, any>): Gatew
   addKey(status.reference);
   addKey(payload.reference);
   addKey(payload.client_reference_id);
+  addKey(payload.checkout_session_id);
   addKey(payload.transaction_id);
   addKey(payload.payment_link_id);
   addKey(payload.link_code);
   addKey(payload.id);
   addKey(record?.reference);
   addKey(record?.client_reference_id);
+  addKey(record?.checkout_session_id);
   addKey(record?.transaction_id);
   addKey(record?.payment_link_id);
   addKey(record?.link_code);
@@ -1461,6 +1502,8 @@ function normalizedStatus(provider: PresetProviderId, data: Record<string, any>)
       data.client_reference_id ||
       record.reference ||
       data.reference ||
+      record.checkout_session_id ||
+      data.checkout_session_id ||
       record.payment_link_id ||
       data.payment_link_id ||
       record.link_code ||
@@ -1622,6 +1665,12 @@ export async function queryGatewayPayment(
             .replace(/\{providerReference\}/gi, encodeURIComponent(providerReference)),
           'NardoPay status URL'
         )
+      : providerReference.startsWith('cs_')
+      ? (() => {
+          const url = new URL(`${base}/create-checkout-session`);
+          url.searchParams.set('id', providerReference);
+          return url.toString();
+        })()
       : (() => {
           const url = new URL(`${base}/get-transaction`);
           url.searchParams.set('reference', providerReference);

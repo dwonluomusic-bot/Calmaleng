@@ -240,6 +240,7 @@ export function DetailModal({
   const [isResolvingProxyStream, setIsResolvingProxyStream] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamRetryNonce, setStreamRetryNonce] = useState(0);
+  const [forceProxySourceKey, setForceProxySourceKey] = useState<string | null>(null);
   const [useDriveAudioFallback, setUseDriveAudioFallback] = useState(false);
   const [confirmDeleteMusic, setConfirmDeleteMusic] = useState(false);
   const [isDeletingMusic, setIsDeletingMusic] = useState(false);
@@ -367,16 +368,24 @@ export function DetailModal({
         isGoogleDriveFileUrl(resolvedStreamUrl) ||
         isGoogleDriveFolderUrl(resolvedStreamUrl))
   );
+  const directFallbackSourceKey = `${item?.id ?? ''}|${activeEpisode}|${user?.uid ?? 'anon'}|${resolvedStreamUrl}`;
+  const isForcedProxyForDirect = Boolean(
+    user &&
+      resolvedStreamUrl &&
+      isDirectVideoFile(resolvedStreamUrl) &&
+      forceProxySourceKey === directFallbackSourceKey
+  );
   const needsProxyStreamResolution = Boolean(
     isVideoTitle &&
       !isAudioOnlyMusic &&
       resolvedStreamUrl &&
-      !isDirectVideoFile(resolvedStreamUrl) &&
       !isHlsStream(resolvedStreamUrl) &&
-      (isGoogleDriveMovieLink ||
-        (!isYouTubeVideoUrl(resolvedStreamUrl) &&
-          !isYouTubeChannelLiveUrl(resolvedStreamUrl) &&
-          !isVimeoVideoUrl(resolvedStreamUrl)))
+      (isForcedProxyForDirect ||
+        (!isDirectVideoFile(resolvedStreamUrl) &&
+          (isGoogleDriveMovieLink ||
+            (!isYouTubeVideoUrl(resolvedStreamUrl) &&
+              !isYouTubeChannelLiveUrl(resolvedStreamUrl) &&
+              !isVimeoVideoUrl(resolvedStreamUrl)))))
   );
   const proxyStreamSourceKey = `${item?.id ?? ''}|${activeEpisode}|${user?.uid ?? 'anon'}|${resolvedStreamUrl}|${streamRetryNonce}`;
   const effectivePlayerStreamUrl = needsProxyStreamResolution
@@ -1336,6 +1345,19 @@ export function DetailModal({
                   onStreamError={setStreamError}
                   streamRetryNonce={streamRetryNonce}
                   onRetryStream={handleRetryStream}
+                  onDirectVideoErrorFallback={() => {
+                    if (
+                      !user ||
+                      !resolvedStreamUrl ||
+                      !isDirectVideoFile(resolvedStreamUrl) ||
+                      forceProxySourceKey === directFallbackSourceKey
+                    ) {
+                      return false;
+                    }
+                    setStreamError(null);
+                    setForceProxySourceKey(directFallbackSourceKey);
+                    return true;
+                  }}
                   canWatch={canWatch}
                   isLiveTv={isLiveTv}
                   isMini={isMini}
