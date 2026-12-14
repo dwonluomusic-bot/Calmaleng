@@ -193,6 +193,9 @@ const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 function toEmbedUrl(url: string): string {
   try {
     const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
     const host = parsed.hostname.toLowerCase();
     if (host.includes('youtube.com')) {
       if (parsed.pathname.startsWith('/embed/')) {
@@ -213,8 +216,50 @@ function toEmbedUrl(url: string): string {
         return `https://player.vimeo.com/video/${vid}?autoplay=1`;
       }
     }
+    if (host === 'drive.google.com' || host === 'drive.usercontent.google.com') {
+      const fileMatch = /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+      const id = fileMatch?.[1] || parsed.searchParams.get('id');
+      if (id) {
+        return `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
+      }
+    }
+    if (host.includes('dailymotion.com')) {
+      const match = /\/video\/([a-zA-Z0-9]+)/.exec(parsed.pathname);
+      if (match?.[1]) {
+        return `https://www.dailymotion.com/embed/video/${encodeURIComponent(match[1])}?autoplay=1`;
+      }
+    }
+    if (host === 'dai.ly') {
+      const vid = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+      if (vid) return `https://www.dailymotion.com/embed/video/${encodeURIComponent(vid)}?autoplay=1`;
+    }
+    if (host === 'ok.ru' || host === 'www.ok.ru' || host === 'm.ok.ru') {
+      const match = /\/video(?:embed)?\/(\d+)/.exec(parsed.pathname);
+      if (match?.[1]) {
+        return `https://ok.ru/videoembed/${match[1]}?autoplay=1`;
+      }
+    }
+    if (host === 'archive.org' || host === 'www.archive.org') {
+      const match = /\/details\/([^/?#]+)/.exec(parsed.pathname);
+      if (match?.[1]) {
+        return `https://archive.org/embed/${encodeURIComponent(match[1])}`;
+      }
+    }
+    if (host.includes('loom.com') && parsed.pathname.startsWith('/share/')) {
+      const id = parsed.pathname.replace(/^\/share\//, '').split('/')[0];
+      if (id) return `https://www.loom.com/embed/${encodeURIComponent(id)}`;
+    }
+    if (host === 'streamable.com' || host === 'www.streamable.com') {
+      const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+      if (id && id !== 'e') return `https://streamable.com/e/${encodeURIComponent(id)}?autoplay=1`;
+    }
+    if (host === 'dropbox.com' || host === 'www.dropbox.com') {
+      parsed.searchParams.delete('dl');
+      parsed.searchParams.set('raw', '1');
+      return parsed.toString();
+    }
   } catch {
-    return url;
+    return '';
   }
   return url;
 }
@@ -1267,7 +1312,8 @@ export function YouTubeVideoPlayer({
                 : toEmbedUrl(resolvedStreamUrl)
             }
             title={isVideoCatalogType(item.type) ? getItemPartCode(item) || item.genre : item.title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            referrerPolicy="no-referrer-when-downgrade"
             allowFullScreen
             className="w-full h-full border-0 bg-black"
           />

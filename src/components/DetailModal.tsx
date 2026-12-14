@@ -241,6 +241,7 @@ export function DetailModal({
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamRetryNonce, setStreamRetryNonce] = useState(0);
   const [forceProxySourceKey, setForceProxySourceKey] = useState<string | null>(null);
+  const [embedFallbackSourceKey, setEmbedFallbackSourceKey] = useState<string | null>(null);
   const [useDriveAudioFallback, setUseDriveAudioFallback] = useState(false);
   const [confirmDeleteMusic, setConfirmDeleteMusic] = useState(false);
   const [isDeletingMusic, setIsDeletingMusic] = useState(false);
@@ -369,6 +370,12 @@ export function DetailModal({
         isGoogleDriveFolderUrl(resolvedStreamUrl))
   );
   const directFallbackSourceKey = `${item?.id ?? ''}|${activeEpisode}|${user?.uid ?? 'anon'}|${resolvedStreamUrl}`;
+  const isEmbedFallbackActive = Boolean(
+    isVideoTitle &&
+      !isAudioOnlyMusic &&
+      resolvedStreamUrl &&
+      embedFallbackSourceKey === directFallbackSourceKey
+  );
   const isForcedProxyForDirect = Boolean(
     user &&
       resolvedStreamUrl &&
@@ -378,6 +385,7 @@ export function DetailModal({
   const needsProxyStreamResolution = Boolean(
     isVideoTitle &&
       !isAudioOnlyMusic &&
+      !isEmbedFallbackActive &&
       resolvedStreamUrl &&
       !isHlsStream(resolvedStreamUrl) &&
       (isForcedProxyForDirect ||
@@ -396,22 +404,25 @@ export function DetailModal({
 
   const hasHlsStream = Boolean(
     !isAudioOnlyMusic &&
+      !isEmbedFallbackActive &&
       !needsProxyStreamResolution &&
       resolvedStreamUrl &&
       isHlsStream(resolvedStreamUrl)
   );
   const hasDirectVideo = Boolean(
     !isAudioOnlyMusic &&
+      !isEmbedFallbackActive &&
       (needsProxyStreamResolution ||
         (resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl)))
   );
   const hasExternalStream = Boolean(
     !isAudioOnlyMusic &&
-      !needsProxyStreamResolution &&
-      !isGoogleDriveMovieLink &&
       resolvedStreamUrl &&
-      !hasDirectVideo &&
-      !hasHlsStream
+      (isEmbedFallbackActive ||
+        (!needsProxyStreamResolution &&
+          !isGoogleDriveMovieLink &&
+          !hasDirectVideo &&
+          !hasHlsStream))
   );
   const needsLiveChannelResolution = Boolean(
     hasExternalStream && isYouTubeChannelLiveUrl(resolvedStreamUrl)
@@ -557,10 +568,20 @@ export function DetailModal({
       })
       .catch((err) => {
         if (!active) return;
+        const message =
+          err instanceof Error ? err.message : 'Unable to stream this video right now.';
         setResolvedProxyStream(null);
-        setStreamError(
-          err instanceof Error ? err.message : 'Unable to stream this video right now.'
-        );
+        // If the link is a webpage or Drive preview page, fall back to the embedded player automatically
+        if (
+          resolvedStreamUrl &&
+          /^https?:\/\//i.test(resolvedStreamUrl) &&
+          /webpage|direct video file|not a direct|drive.*quota|preview/i.test(message)
+        ) {
+          setStreamError(null);
+          setEmbedFallbackSourceKey(directFallbackSourceKey);
+          return;
+        }
+        setStreamError(message);
       })
       .finally(() => {
         if (active) {
