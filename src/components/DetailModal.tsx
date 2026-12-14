@@ -349,9 +349,9 @@ export function DetailModal({
   const canUseDownloadAsStream = (candidate: string) =>
     Boolean(
       candidate &&
-        (isDirectVideoFile(candidate) ||
-          (isVideoTitle &&
-            (Boolean(extractGoogleDriveFileId(candidate)) || isGoogleDriveFileUrl(candidate))))
+        isVideoTitle &&
+        !isGoogleDriveFolderUrl(candidate) &&
+        /^https?:\/\//i.test(candidate)
     );
 
   const resolvedStreamUrl = isAudioOnlyMusic
@@ -374,7 +374,11 @@ export function DetailModal({
     isVideoTitle &&
       !isAudioOnlyMusic &&
       resolvedStreamUrl &&
-      embedFallbackSourceKey === directFallbackSourceKey
+      (embedFallbackSourceKey === directFallbackSourceKey ||
+        (!user &&
+          canWatch &&
+          !isDirectVideoFile(resolvedStreamUrl) &&
+          !isHlsStream(resolvedStreamUrl)))
   );
   const isForcedProxyForDirect = Boolean(
     user &&
@@ -386,6 +390,7 @@ export function DetailModal({
     isVideoTitle &&
       !isAudioOnlyMusic &&
       !isEmbedFallbackActive &&
+      Boolean(user) &&
       resolvedStreamUrl &&
       !isHlsStream(resolvedStreamUrl) &&
       (isForcedProxyForDirect ||
@@ -571,12 +576,8 @@ export function DetailModal({
         const message =
           err instanceof Error ? err.message : 'Unable to stream this video right now.';
         setResolvedProxyStream(null);
-        // If the link is a webpage or Drive preview page, fall back to the embedded player automatically
-        if (
-          resolvedStreamUrl &&
-          /^https?:\/\//i.test(resolvedStreamUrl) &&
-          /webpage|direct video file|not a direct|drive.*quota|preview/i.test(message)
-        ) {
+        // Automatically fall back to the embedded player for any valid http(s) link
+        if (resolvedStreamUrl && /^https?:\/\//i.test(resolvedStreamUrl)) {
           setStreamError(null);
           setEmbedFallbackSourceKey(directFallbackSourceKey);
           return;
@@ -813,6 +814,9 @@ export function DetailModal({
   }, [setWatchMode]);
 
   const handleRetryStream = useCallback(() => {
+    setStreamError(null);
+    setForceProxySourceKey(null);
+    setEmbedFallbackSourceKey(null);
     setStreamRetryNonce((n) => n + 1);
   }, []);
 
@@ -1363,7 +1367,22 @@ export function DetailModal({
                   resolvedLiveEmbedUrl={resolvedLiveEmbedUrl}
                   isResolvingLive={isResolvingLive}
                   streamError={streamError}
-                  onStreamError={setStreamError}
+                  onStreamError={(msg) => {
+                    if (
+                      msg &&
+                      isVideoTitle &&
+                      !isAudioOnlyMusic &&
+                      needsProxyStreamResolution &&
+                      resolvedStreamUrl &&
+                      /^https?:\/\//i.test(resolvedStreamUrl) &&
+                      embedFallbackSourceKey !== directFallbackSourceKey
+                    ) {
+                      setStreamError(null);
+                      setEmbedFallbackSourceKey(directFallbackSourceKey);
+                      return;
+                    }
+                    setStreamError(msg);
+                  }}
                   streamRetryNonce={streamRetryNonce}
                   onRetryStream={handleRetryStream}
                   onDirectVideoErrorFallback={() => {
