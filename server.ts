@@ -26,13 +26,16 @@ import {
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
+  detectNardopayKeyModeHint,
   encryptGatewaySecretEnvelope,
+  getLastNardopayWebhookSummary,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
   normalizePaymentAmount,
   normalizePaymentCurrency,
   probeAndStartGatewayPayment,
+  probeGatewayCredentials,
   queryGatewayPayment,
   readGatewayStore,
   recordNardopayWebhookStatus,
@@ -1013,6 +1016,26 @@ async function getNardopayCredentialState(): Promise<NardopayCredentialState> {
     // Environment credentials remain available when secure admin storage is unavailable.
   }
   return { credentials: envCredentials, source: envCredentials ? 'environment' : 'none' };
+}
+
+async function getNardopayWebhookSecretState(): Promise<{
+  secret: string | null;
+  source: 'admin' | 'environment' | 'none';
+}> {
+  try {
+    const store = await readGatewayStore();
+    const adminSecret = (store.credentials.nardopay?.webhookSecret || '').trim();
+    if (adminSecret) {
+      return { secret: adminSecret, source: 'admin' };
+    }
+  } catch {
+    // Fallback to environment secret
+  }
+  const envSecret = (process.env.NARDOPAY_WEBHOOK_SECRET || '').trim();
+  if (envSecret) {
+    return { secret: envSecret, source: 'environment' };
+  }
+  return { secret: null, source: 'none' };
 }
 
 interface R2Config {
@@ -4178,7 +4201,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     express.raw({ type: 'application/json', limit: '256kb' }),
     async (req: Request, res: Response) => {
       try {
-        const webhookSecret = (process.env.NARDOPAY_WEBHOOK_SECRET || '').trim();
+        const webhookSecretState = await getNardopayWebhookSecretState();
+        const webhookSecret = webhookSecretState.secret;
         if (!webhookSecret) {
           res.status(503).json({ error: 'NardoPay webhook secret is not configured.' });
           return;
@@ -5351,7 +5375,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           .map((docItem) => (typeof docItem.id === 'string' ? docItem.id : ''))
           .filter(Boolean)
       );
-      const nardopayState = await getNardopayCredentialState();
+      const [nardopayState, webhookSecretState] = await Promise.all([
+        getNardopayCredentialState(),
+        getNardopayWebhookSecretState(),
+      ]);
       const configured = Object.fromEntries(
         allGateways.map(({ id }) => [
           id,
@@ -5373,6 +5400,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ((process.env.SUPABASE_URL || '').trim() &&
             (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim())
       );
+      const lastWebhook = getLastNardopayWebhookSummary();
 
       res.json({
         activeGateway:
@@ -5382,6 +5410,19 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         persistentKeyConfigured,
         validatedAt: store.validatedAt,
         gateways: allGateways,
+        nardopayDiagnostics: {
+          configured: Boolean(configured.nardopay),
+          credentialSource: nardopayState.source,
+          keyModeHint: detectNardopayKeyModeHint(
+            nardopayState.credentials?.apiKey || store.credentials.nardopay?.apiKey
+          ),
+          webhookUrl: `${resolvePublicOrigin(req)}/api/nardopay/webhook`,
+          webhookSecretConfigured: Boolean(webhookSecretState.secret),
+          webhookSecretSource: webhookSecretState.source,
+          lastWebhookAt: lastWebhook?.receivedAt || null,
+          lastWebhookStatus: lastWebhook?.status || null,
+          lastWebhookReference: lastWebhook?.reference || null,
+        },
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to load payment gateway settings.';
@@ -5616,13 +5657,18 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   async function handleGatewayTest(req: Request, res: Response) {
     try {
       const { authResult, verifiedAdmin } = await resolveGatewayCallerAccess(req);
-      const body = req.body as { provider?: unknown; credentials?: unknown };
+      const body = req.body as { provider?: unknown; credentials?: unknown; useSaved?: unknown };
       const provider = String(body.provider || '').trim();
+      const useSaved = body.useSaved === true;
 
       if (!verifiedAdmin) {
         const setupState = await getFirstTimeGatewaySetupState();
         if (!setupState.unlocked) {
           sendLockedSetupRejection(res, authResult);
+          return;
+        }
+        if (useSaved) {
+          res.status(403).json({ error: 'Verified admin access is required to test saved credentials.' });
           return;
         }
         if (!isPresetProviderId(provider)) {
@@ -5633,14 +5679,52 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
       }
 
-      const allGateways = verifiedAdmin
-        ? (await hydrateGatewayStoreFromFirestore(authResult!.idToken)).allGateways
-        : BUILTIN_GATEWAY_DEFINITIONS;
+      const hydrated = verifiedAdmin
+        ? await hydrateGatewayStoreFromFirestore(authResult!.idToken)
+        : null;
+      const allGateways = hydrated ? hydrated.allGateways : BUILTIN_GATEWAY_DEFINITIONS;
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
       if (!gatewayDef) {
         res.status(400).json({ error: 'Choose a supported payment gateway.' });
         return;
       }
+
+      if (useSaved && hydrated) {
+        let savedCredentials = hydrated.store.credentials[provider];
+        let credentialSource: 'admin' | 'environment' | 'none' = savedCredentials ? 'admin' : 'none';
+        if (!savedCredentials && provider === 'nardopay') {
+          const nardopayState = await getNardopayCredentialState();
+          if (nardopayState.credentials) {
+            savedCredentials = { apiKey: nardopayState.credentials.apiKey };
+            credentialSource = nardopayState.source;
+          }
+        } else if (!savedCredentials && provider === 'pesapal') {
+          const pesapalState = await getPesapalCredentialState();
+          if (pesapalState.credentials) {
+            savedCredentials = {
+              consumerKey: pesapalState.credentials.consumerKey,
+              consumerSecret: pesapalState.credentials.consumerSecret,
+              mode: (process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live',
+            };
+            credentialSource = pesapalState.source;
+          }
+        }
+        if (!savedCredentials) {
+          res.status(400).json({ error: `No saved credentials found for ${gatewayDef.name}. Enter your key first.` });
+          return;
+        }
+        const probe = await probeGatewayCredentials(provider, savedCredentials, gatewayDef);
+        res.json({
+          valid: true,
+          initialSetup: false,
+          usedSaved: true,
+          latencyMs: probe.latencyMs,
+          keyModeHint: probe.keyModeHint,
+          credentialSource,
+        });
+        return;
+      }
+
       if (!body.credentials || typeof body.credentials !== 'object' || Array.isArray(body.credentials)) {
         res.status(400).json({ error: 'Enter the gateway credentials to validate.' });
         return;
@@ -5649,8 +5733,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         body.credentials as Record<string, string>,
         gatewayDef
       );
-      await testGatewayCredentials(provider, cleanCredentials, gatewayDef);
-      res.json({ valid: true, initialSetup: !verifiedAdmin });
+      const probe = await probeGatewayCredentials(provider, cleanCredentials, gatewayDef);
+      res.json({
+        valid: true,
+        initialSetup: !verifiedAdmin,
+        usedSaved: false,
+        latencyMs: probe.latencyMs,
+        keyModeHint: probe.keyModeHint,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
       res.status(400).json({ error: message });
@@ -5661,9 +5751,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     try {
       const { authResult, verifiedAdmin } = await resolveGatewayCallerAccess(req);
       const provider = String(req.params.provider || '').trim();
-      const bodyPayload = req.body as { credentials?: unknown; activate?: unknown };
+      const bodyPayload = req.body as {
+        credentials?: unknown;
+        activate?: unknown;
+        mergeExisting?: unknown;
+      };
       const rawCredentials = bodyPayload?.credentials;
       const activateRequested = bodyPayload?.activate === true;
+      const mergeExistingRequested = bodyPayload?.mergeExisting === true;
       if (!rawCredentials || typeof rawCredentials !== 'object' || Array.isArray(rawCredentials)) {
         res.status(400).json({ error: 'Gateway credentials are required.' });
         return;
@@ -5676,10 +5771,36 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           res.status(400).json({ error: 'Choose a supported payment gateway.' });
           return;
         }
-        const credentials = normalizeGatewayCredentials(
+        const incomingNormalized = normalizeGatewayCredentials(
           rawCredentials as Record<string, string>,
           gatewayDef
         );
+        let credentials = incomingNormalized;
+        if (mergeExistingRequested) {
+          let existingBase: PaymentGatewayCredentials = {
+            ...(store.credentials[provider] || {}),
+          };
+          if (provider === 'nardopay' && !existingBase.apiKey) {
+            const envApiKey = (process.env.NARDOPAY_API_KEY || '').trim();
+            if (envApiKey) {
+              existingBase.apiKey = envApiKey;
+            }
+          }
+          const merged: PaymentGatewayCredentials = { ...existingBase };
+          for (const [key, val] of Object.entries(incomingNormalized)) {
+            if (typeof val === 'string' && val.trim()) {
+              merged[key] = val.trim();
+            }
+          }
+          credentials = normalizeGatewayCredentials(merged, gatewayDef);
+        } else if (store.credentials[provider]) {
+          // Preserve optional fields (such as NardoPay webhookSecret) if omitted when rotating the main API key
+          for (const field of gatewayDef.fields) {
+            if (field.optional && !credentials[field.id] && store.credentials[provider]?.[field.id]) {
+              credentials[field.id] = store.credentials[provider][field.id];
+            }
+          }
+        }
         await testGatewayCredentials(provider, credentials, gatewayDef);
         const validatedAt = new Date().toISOString();
         store.credentials[provider] = credentials;

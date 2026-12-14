@@ -123,6 +123,7 @@ import {
   fetchPaymentGatewaySetupState,
   savePaymentGatewayCredentials,
   testPaymentGatewayCredentials,
+  testSavedPaymentGatewayCredentials,
   updatePaymentGateway,
   type CreateOrUpdateGatewayInput,
   type PaymentGatewayAdminStatus,
@@ -350,6 +351,16 @@ export function AdminDashboard({
     mode: 'live',
   });
   const [revealedSecretFields, setRevealedSecretFields] = useState<Record<string, boolean>>({});
+  const [gatewayDiagnosticsResult, setGatewayDiagnosticsResult] = useState<{
+    provider: string;
+    valid: boolean;
+    usedSaved?: boolean;
+    latencyMs?: number;
+    keyModeHint?: string | null;
+    checkedAt: string;
+    message: string;
+  } | null>(null);
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const [isGatewayModalOpen, setIsGatewayModalOpen] = useState(false);
   const [editingGateway, setEditingGateway] = useState<PaymentGatewayDefinition | null>(null);
   const [confirmDeleteGatewayId, setConfirmDeleteGatewayId] = useState<string | null>(null);
@@ -1375,13 +1386,62 @@ export function AdminDashboard({
     });
   };
 
+  const handleTestSavedGatewayCredentials = async () => {
+    if (!selectedGateway) return;
+    setGatewayNotice(null);
+    setGatewayError(null);
+    await runAction(`Running live check on saved ${selectedGateway.name} credentials...`, async () => {
+      try {
+        const result = await testSavedPaymentGatewayCredentials(selectedGateway.id);
+        const latencyLabel = result.latencyMs ? ` (${result.latencyMs}ms)` : '';
+        const modeLabel = result.keyModeHint ? ` · ${result.keyModeHint.toUpperCase()} key` : '';
+        const sourceLabel =
+          result.credentialSource === 'environment'
+            ? 'server environment'
+            : 'encrypted Admin vault';
+        const message = `${selectedGateway.name} live check succeeded via ${sourceLabel}${modeLabel}${latencyLabel}.`;
+        setGatewayDiagnosticsResult({
+          provider: selectedGateway.id,
+          valid: true,
+          usedSaved: true,
+          latencyMs: result.latencyMs,
+          keyModeHint: result.keyModeHint,
+          checkedAt: new Date().toLocaleTimeString(),
+          message,
+        });
+        setGatewayNotice(message);
+        await refreshGatewayStatus().catch(() => undefined);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to validate saved gateway credentials.';
+        setGatewayDiagnosticsResult({
+          provider: selectedGateway.id,
+          valid: false,
+          usedSaved: true,
+          checkedAt: new Date().toLocaleTimeString(),
+          message,
+        });
+        setGatewayError(message);
+        throw err;
+      }
+    });
+  };
+
   const handleTestGatewayCredentials = async () => {
     if (!selectedGateway) return;
     setGatewayNotice(null);
     setGatewayError(null);
     const normalized = buildNormalizedGatewayCredentials(selectedGateway, gatewayCredentialDraft);
-    const missingField = selectedGateway.fields.find(
-      (field) => field.type !== 'environment' && !field.optional && !normalized[field.id]
+    const nonEnvFields = selectedGateway.fields.filter((field) => field.type !== 'environment');
+    const hasAnyEnteredValue = nonEnvFields.some((field) => Boolean(normalized[field.id]));
+
+    if (!hasAnyEnteredValue && gatewayStatus?.configured[selectedGateway.id]) {
+      await handleTestSavedGatewayCredentials();
+      return;
+    }
+
+    const missingField = nonEnvFields.find(
+      (field) => !field.optional && !normalized[field.id]
     );
     if (missingField) {
       setGatewayError(`Enter ${missingField.label} before testing connection.`);
@@ -1389,32 +1449,65 @@ export function AdminDashboard({
     }
     await runAction(`Testing ${selectedGateway.name} credentials...`, async () => {
       try {
-        await testPaymentGatewayCredentials(selectedGateway.id, normalized);
-        setGatewayNotice(`${selectedGateway.name} credentials passed the read-only API check.`);
+        const result = await testPaymentGatewayCredentials(selectedGateway.id, normalized);
+        const latencyLabel = result.latencyMs ? ` (${result.latencyMs}ms)` : '';
+        const modeLabel = result.keyModeHint ? ` · ${result.keyModeHint.toUpperCase()} key` : '';
+        const message = `${selectedGateway.name} credentials passed the read-only live API check${modeLabel}${latencyLabel}.`;
+        setGatewayDiagnosticsResult({
+          provider: selectedGateway.id,
+          valid: true,
+          usedSaved: false,
+          latencyMs: result.latencyMs,
+          keyModeHint: result.keyModeHint,
+          checkedAt: new Date().toLocaleTimeString(),
+          message,
+        });
+        setGatewayNotice(message);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
+        setGatewayDiagnosticsResult({
+          provider: selectedGateway.id,
+          valid: false,
+          usedSaved: false,
+          checkedAt: new Date().toLocaleTimeString(),
+          message,
+        });
         setGatewayError(message);
         throw err;
       }
     });
   };
 
-  const handleSaveGatewayCredentials = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitGatewayCredentials = async (activateImmediately = false) => {
     if (!selectedGateway) return;
     setGatewayNotice(null);
     setGatewayError(null);
     const normalized = buildNormalizedGatewayCredentials(selectedGateway, gatewayCredentialDraft);
-    const missingField = selectedGateway.fields.find(
-      (field) => field.type !== 'environment' && !field.optional && !normalized[field.id]
-    );
-    if (missingField) {
-      setGatewayError(`Enter ${missingField.label} before saving.`);
+    const isAlreadyConfigured = Boolean(gatewayStatus?.configured[selectedGateway.id]);
+    const nonEnvFields = selectedGateway.fields.filter((field) => field.type !== 'environment');
+    const hasAnyEnteredValue = nonEnvFields.some((field) => Boolean(normalized[field.id]));
+
+    if (!hasAnyEnteredValue) {
+      setGatewayError(`Enter ${nonEnvFields.find((f) => !f.optional)?.label || 'credentials'} before saving.`);
       return;
     }
+
+    if (!isAlreadyConfigured) {
+      const missingField = nonEnvFields.find(
+        (field) => !field.optional && !normalized[field.id]
+      );
+      if (missingField) {
+        setGatewayError(`Enter ${missingField.label} before saving.`);
+        return;
+      }
+    }
+
     await runAction(`Validating and saving ${selectedGateway.name} credentials...`, async () => {
       try {
-        const result = await savePaymentGatewayCredentials(selectedGateway.id, normalized);
+        const result = await savePaymentGatewayCredentials(selectedGateway.id, normalized, {
+          activate: activateImmediately,
+          mergeExisting: isAlreadyConfigured,
+        });
         setGatewayCredentialDraft(buildInitialCredentialDraft(selectedGateway));
         setRevealedSecretFields({});
         await refreshGatewayStatus({
@@ -1437,6 +1530,22 @@ export function AdminDashboard({
         throw err;
       }
     });
+  };
+
+  const handleSaveGatewayCredentials = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitGatewayCredentials(false);
+  };
+
+  const handleCopyWebhookUrl = async (url: string) => {
+    if (!url.trim()) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedWebhookUrl(true);
+      window.setTimeout(() => setCopiedWebhookUrl(false), 2000);
+    } catch {
+      setGatewayError('Copy failed. Please copy the webhook URL manually.');
+    }
   };
 
   const handleActivateGateway = async (provider: PaymentGatewayId) => {
@@ -4079,6 +4188,15 @@ export function AdminDashboard({
                       {selectedGateway.fields.map((field) => {
                         const isPassword = field.type === 'password';
                         const isRevealed = Boolean(revealedSecretFields[field.id]);
+                        const isConfiguredGateway = Boolean(gatewayStatus?.configured[selectedGateway.id]);
+                        const placeholderText =
+                          selectedGateway.id === 'nardopay' && field.id === 'webhookSecret'
+                            ? gatewayStatus?.nardopayDiagnostics?.webhookSecretConfigured
+                              ? 'Saved securely · enter a new value to rotate'
+                              : 'whsec_... (optional unless verifying webhooks)'
+                            : isConfiguredGateway
+                            ? 'Saved securely · enter a new value to rotate'
+                            : '';
                         return (
                           <div key={field.id} className="space-y-1.5">
                             <label htmlFor={`gateway-${selectedGateway.id}-${field.id}`} className="text-xs font-medium text-white">
@@ -4108,7 +4226,7 @@ export function AdminDashboard({
                                   type={isPassword && !isRevealed ? 'password' : 'text'}
                                   autoComplete="off"
                                   maxLength={512}
-                                  required
+                                  required={!field.optional && !isConfiguredGateway}
                                   value={gatewayCredentialDraft[field.id] || ''}
                                   onChange={(event) => {
                                     setGatewayError(null);
@@ -4118,11 +4236,7 @@ export function AdminDashboard({
                                       [field.id]: event.target.value,
                                     }));
                                   }}
-                                  placeholder={
-                                    gatewayStatus?.configured[selectedGateway.id]
-                                      ? 'Enter a new value to rotate this credential'
-                                      : ''
-                                  }
+                                  placeholder={placeholderText}
                                   className={`h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 ${
                                     isPassword ? 'pr-10' : ''
                                   } text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb954d]`}
@@ -4148,6 +4262,116 @@ export function AdminDashboard({
                         );
                       })}
                     </div>
+
+                    {selectedGateway.id === 'nardopay' && (() => {
+                      const diag = gatewayStatus?.nardopayDiagnostics;
+                      const webhookUrl =
+                        diag?.webhookUrl ||
+                        (typeof window !== 'undefined' ? `${window.location.origin}/api/nardopay/webhook` : '/api/nardopay/webhook');
+                      const sourceLabel =
+                        diag?.credentialSource === 'admin'
+                          ? 'Encrypted Admin Vault'
+                          : diag?.credentialSource === 'environment'
+                          ? 'Server Environment'
+                          : 'Not saved';
+                      const keyModeLabel =
+                        diag?.keyModeHint === 'live'
+                          ? 'Live key (np_live_)'
+                          : diag?.keyModeHint === 'test'
+                          ? 'Test key (np_test_)'
+                          : diag?.keyModeHint === 'custom'
+                          ? 'Custom key'
+                          : 'None';
+                      const webhookSecretLabel = diag?.webhookSecretConfigured
+                        ? diag.webhookSecretSource === 'admin'
+                          ? 'Configured in Admin Vault'
+                          : 'Configured in Environment'
+                        : 'Not set (status polling active)';
+                      return (
+                        <div className="border-t border-[#1f293b] pt-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-xs font-semibold text-white">NardoPay Webhook &amp; Live Diagnostics</h4>
+                            {gatewayStatus?.validatedAt.nardopay && (
+                              <span className="text-[11px] text-[#7c869a] tabular-nums">
+                                Validated {new Date(gatewayStatus.validatedAt.nardopay).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 text-xs">
+                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
+                              <span className="text-[#8e98ad]">Key source</span>
+                              <span className="font-medium text-white tabular-nums">{sourceLabel}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
+                              <span className="text-[#8e98ad]">Key mode</span>
+                              <span className="font-medium text-white tabular-nums">{keyModeLabel}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
+                              <span className="text-[#8e98ad]">Webhook signing</span>
+                              <span className="font-medium text-white tabular-nums">{webhookSecretLabel}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
+                              <span className="text-[#8e98ad]">Last webhook event</span>
+                              <span className="font-medium text-white tabular-nums truncate max-w-[200px]">
+                                {diag?.lastWebhookAt
+                                  ? `${diag.lastWebhookStatus || 'RECEIVED'} · ${new Date(diag.lastWebhookAt).toLocaleTimeString()}`
+                                  : 'Awaiting first event'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label htmlFor="nardopay-webhook-url" className="block text-xs font-medium text-white">
+                              NardoPay Webhook Callback URL
+                            </label>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                id="nardopay-webhook-url"
+                                type="text"
+                                readOnly
+                                value={webhookUrl}
+                                className="h-10 flex-1 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 font-mono text-xs text-[#d4d9e4] focus:outline-none select-all"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyWebhookUrl(webhookUrl)}
+                                className="h-10 px-4 rounded-lg border border-[#2a364d] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                              >
+                                {copiedWebhookUrl ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                    <span>Copied URL</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5 text-[#fb954d]" />
+                                    <span>Copy webhook URL</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-[#7c869a]">
+                              Paste this HTTPS URL into your NardoPay dashboard Webhooks tab, then paste your NardoPay webhook secret above if you want HMAC-SHA256 instant push confirmation alongside status polling.
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {gatewayDiagnosticsResult && gatewayDiagnosticsResult.provider === selectedGateway.id && (
+                      <div
+                        role="status"
+                        className={`rounded-lg border p-3 text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums ${
+                          gatewayDiagnosticsResult.valid
+                            ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
+                            : 'border-[#ef4444]/40 bg-[#2a151b] text-[#fca5a5]'
+                        }`}
+                      >
+                        <span>{gatewayDiagnosticsResult.message}</span>
+                        <span className="text-[11px] opacity-80">Checked {gatewayDiagnosticsResult.checkedAt}</span>
+                      </div>
+                    )}
 
                     {gatewayError && (
                       <div role="alert" className="rounded-lg border border-[#ef4444]/40 bg-[#2a151b] p-3 text-xs text-[#fca5a5]">
@@ -4184,6 +4408,16 @@ export function AdminDashboard({
                             Disconnect keys
                           </button>
                         )}
+                        {gatewayStatus?.configured[selectedGateway.id] && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyMessage)}
+                            onClick={() => void handleTestSavedGatewayCredentials()}
+                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#2a5440] bg-[#162721] hover:border-[#34d399] px-4 text-xs font-medium text-[#a7f3d0] disabled:opacity-60 whitespace-nowrap"
+                          >
+                            Test saved key
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={Boolean(busyMessage)}
@@ -4192,6 +4426,16 @@ export function AdminDashboard({
                         >
                           Test connection
                         </button>
+                        {gatewayStatus?.activeGateway !== selectedGateway.id && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyMessage)}
+                            onClick={() => void submitGatewayCredentials(true)}
+                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#fb954d]/60 bg-[#231912] hover:bg-[#2f2117] px-4 text-xs font-semibold text-[#ffc18e] disabled:opacity-60 whitespace-nowrap"
+                          >
+                            Save &amp; activate
+                          </button>
+                        )}
                         <button
                           type="submit"
                           disabled={Boolean(busyMessage)}

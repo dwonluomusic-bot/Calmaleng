@@ -802,6 +802,35 @@ async function pesapalAccessToken(credentials: PaymentGatewayCredentials): Promi
   return String(data.token);
 }
 
+export function detectNardopayKeyModeHint(apiKey?: string | null): 'live' | 'test' | 'custom' | null {
+  const trimmed = (apiKey || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('np_live_')) return 'live';
+  if (trimmed.startsWith('np_test_')) return 'test';
+  return 'custom';
+}
+
+export async function probeGatewayCredentials(
+  provider: PaymentGatewayId,
+  credentials: PaymentGatewayCredentials,
+  gatewayDef?: PaymentGatewayDefinition
+): Promise<{
+  latencyMs: number;
+  keyModeHint: 'live' | 'test' | 'custom' | null;
+}> {
+  const startedAt = Date.now();
+  await testGatewayCredentials(provider, credentials, gatewayDef);
+  const latencyMs = Math.max(1, Date.now() - startedAt);
+  const resolved = gatewayDef || resolveGatewayDefinition(provider);
+  const isNardopay =
+    provider === 'nardopay' ||
+    (resolved?.kind === 'preset' && resolved.presetProvider === 'nardopay');
+  return {
+    latencyMs,
+    keyModeHint: isNardopay ? detectNardopayKeyModeHint(credentials.apiKey) : null,
+  };
+}
+
 export async function testGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials,
@@ -997,6 +1026,16 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
 
   if (preset === 'nardopay') {
     const base = gatewayBase(preset, mode);
+    const nardopayDigits = cleanPhoneNumber.replace(/\D/g, '');
+    const nardopayPhone = /^07\d{8}$/.test(nardopayDigits)
+      ? `+256${nardopayDigits.slice(1)}`
+      : /^2567\d{8}$/.test(nardopayDigits)
+      ? `+${nardopayDigits}`
+      : /^7\d{8}$/.test(nardopayDigits)
+      ? `+256${nardopayDigits}`
+      : cleanPhoneNumber;
+    const networkLabel =
+      input.network === 'mtn' ? 'MTN_MOMO' : input.network === 'airtel' ? 'AIRTEL_MONEY' : undefined;
     const { response, data } = await jsonRequest(`${base}/create-payment-link-api`, {
       method: 'POST',
       headers: {
@@ -1019,13 +1058,14 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
         customer: {
           email,
           name: displayName,
-          ...(cleanPhoneNumber ? { phone: cleanPhoneNumber } : {}),
+          ...(nardopayPhone ? { phone: nardopayPhone } : {}),
         },
         metadata: {
           reference,
           email,
           customer_name: displayName,
-          ...(cleanPhoneNumber ? { phone: cleanPhoneNumber } : {}),
+          ...(nardopayPhone ? { phone: nardopayPhone } : {}),
+          ...(networkLabel ? { network: networkLabel, payment_method: 'mobile_money' } : {}),
           currency,
           amount: amountValue,
         },
@@ -1343,7 +1383,19 @@ export async function probeAndStartGatewayPayment<TContext = unknown>(options: {
   }
 }
 
+export interface NardopayWebhookSummary {
+  receivedAt: string;
+  status: string;
+  verified: boolean;
+  reference: string | null;
+}
+
 const nardopayWebhookStatusCache = new Map<string, GatewayPaymentStatus>();
+let lastNardopayWebhookSummary: NardopayWebhookSummary | null = null;
+
+export function getLastNardopayWebhookSummary(): NardopayWebhookSummary | null {
+  return lastNardopayWebhookSummary ? { ...lastNardopayWebhookSummary } : null;
+}
 
 export function recordNardopayWebhookStatus(payload: Record<string, any>): GatewayPaymentStatus | null {
   const status = normalizedStatus('nardopay', payload);
@@ -1369,6 +1421,12 @@ export function recordNardopayWebhookStatus(payload: Record<string, any>): Gatew
   addKey(record?.id);
   addKey(record?.metadata?.reference);
   addKey(payload.metadata?.reference);
+  lastNardopayWebhookSummary = {
+    receivedAt: new Date().toISOString(),
+    status: status.status,
+    verified: status.verified,
+    reference: status.reference || Array.from(keys)[0] || null,
+  };
   if (keys.size === 0) return null;
   for (const key of keys) {
     nardopayWebhookStatusCache.set(key, status);
@@ -1378,6 +1436,7 @@ export function recordNardopayWebhookStatus(payload: Record<string, any>): Gatew
 
 export function clearNardopayWebhookStatusCache(): void {
   nardopayWebhookStatusCache.clear();
+  lastNardopayWebhookSummary = null;
 }
 
 function normalizedStatus(provider: PresetProviderId, data: Record<string, any>): GatewayPaymentStatus {

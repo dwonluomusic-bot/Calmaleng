@@ -4,6 +4,7 @@ import type {
   ActivePaymentGateway,
   CustomGatewayConfig,
   GatewayFieldDefinition,
+  NardopayDiagnostics,
   PaymentGatewayCredentials,
   PaymentGatewayDefinition,
   PaymentGatewayId,
@@ -15,6 +16,16 @@ import type { PlanAccessType, UgandaPlanId } from './firestoreService';
 export interface PaymentGatewayAdminStatus extends PaymentGatewayStatus {
   validatedAt: Partial<Record<PaymentGatewayId, string>>;
   gateways: PaymentGatewayDefinition[];
+  nardopayDiagnostics?: NardopayDiagnostics;
+}
+
+export interface GatewayTestResult {
+  valid: boolean;
+  initialSetup?: boolean;
+  usedSaved?: boolean;
+  latencyMs?: number;
+  keyModeHint?: 'live' | 'test' | 'custom' | null;
+  credentialSource?: 'admin' | 'environment' | 'none';
 }
 
 export interface PaymentGatewaySetupState {
@@ -216,7 +227,7 @@ export async function fetchPaymentGatewaySetupState(): Promise<PaymentGatewaySet
 export async function testPaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials
-): Promise<void> {
+): Promise<GatewayTestResult> {
   const user = await getCurrentUser();
   const endpoint = user
     ? '/api/admin/payment-gateways/test'
@@ -226,13 +237,28 @@ export async function testPaymentGatewayCredentials(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, credentials }),
   });
-  await readJson(response, 'Unable to validate gateway credentials.');
+  return readJson<GatewayTestResult>(response, 'Unable to validate gateway credentials.');
+}
+
+export async function testSavedPaymentGatewayCredentials(
+  provider: PaymentGatewayId
+): Promise<GatewayTestResult> {
+  const response = await fetchWithAuthRetry(
+    '/api/admin/payment-gateways/test',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, useSaved: true }),
+    },
+    'Log in as an admin to test saved payment gateways.'
+  );
+  return readJson<GatewayTestResult>(response, 'Unable to validate saved gateway credentials.');
 }
 
 export async function savePaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials,
-  options?: { activate?: boolean }
+  options?: { activate?: boolean; mergeExisting?: boolean }
 ): Promise<{
   saved: boolean;
   configured: boolean;
@@ -251,6 +277,7 @@ export async function savePaymentGatewayCredentials(
     body: JSON.stringify({
       credentials,
       ...(options?.activate ? { activate: true } : {}),
+      ...(options?.mergeExisting ? { mergeExisting: true } : {}),
     }),
   });
   return readJson(response, 'Unable to save gateway credentials.');

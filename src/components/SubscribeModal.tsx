@@ -66,6 +66,33 @@ function savePhone(value: string): void {
   }
 }
 
+function normalizeUgandaPhone(raw: string): string | null {
+  const digits = raw.replace(/\D/g, '');
+  if (/^07\d{8}$/.test(digits)) return `+256${digits.slice(1)}`;
+  if (/^2567\d{8}$/.test(digits)) return `+${digits}`;
+  if (/^7\d{8}$/.test(digits)) return `+256${digits}`;
+  return null;
+}
+
+function formatUgandaDisplayPhone(raw: string): string {
+  const e164 = normalizeUgandaPhone(raw);
+  if (!e164) return raw.trim();
+  const local = e164.slice(4);
+  return `+256 ${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`;
+}
+
+function inferUgandaNetwork(raw: string): 'mtn' | 'airtel' | null {
+  const digits = raw.replace(/\D/g, '');
+  const local = digits.startsWith('256')
+    ? digits.slice(3)
+    : digits.startsWith('0')
+    ? digits.slice(1)
+    : digits;
+  if (/^(77|78|76|39)/.test(local)) return 'mtn';
+  if (/^(70|75|74|20)/.test(local)) return 'airtel';
+  return null;
+}
+
 async function copyTextToClipboard(text: string): Promise<boolean> {
   const value = text.trim();
   if (!value || typeof window === 'undefined') return false;
@@ -224,7 +251,9 @@ export function SubscribeModal({
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [phone, setPhone] = useState(() => readSavedPhone());
   const [phoneCopied, setPhoneCopied] = useState(false);
-  const [network, setNetwork] = useState<'mtn' | 'airtel'>('mtn');
+  const [network, setNetwork] = useState<'mtn' | 'airtel'>(
+    () => inferUgandaNetwork(readSavedPhone()) || 'mtn'
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
@@ -637,14 +666,23 @@ export function SubscribeModal({
       );
       const effectiveMethod = supportsCardToggle ? paymentMethod : 'mobile';
       const cleanPhone = effectiveMethod === 'mobile' ? phone.trim() : '';
-      if (activeGateway.phoneRequired && !cleanPhone) {
-        setError('Enter the mobile-money phone number for this payment.');
+      const requiresMobilePrompt =
+        effectiveMethod === 'mobile' &&
+        (activeGateway.phoneRequired || activeGateway.id === 'nardopay');
+      if (requiresMobilePrompt && !cleanPhone) {
+        setError('Enter your MTN MoMo or Airtel Money number before continuing.');
         return;
       }
+      const normalizedUgandaPhone = cleanPhone ? normalizeUgandaPhone(cleanPhone) : null;
+      if (requiresMobilePrompt && !normalizedUgandaPhone) {
+        setError('Enter a valid Uganda mobile number (e.g. 0771 234 567 or 0751 234 567).');
+        return;
+      }
+      const checkoutPhone = normalizedUgandaPhone || cleanPhone;
 
       if (cleanPhone) {
         savePhone(cleanPhone);
-        void copyTextToClipboard(cleanPhone).then((copied) => {
+        void copyTextToClipboard(checkoutPhone).then((copied) => {
           if (copied) setPhoneCopied(true);
         });
       }
@@ -658,7 +696,7 @@ export function SubscribeModal({
       setIsLoading(true);
       try {
         const payment = await startPaymentGatewayCheckout(planId, {
-          phone: cleanPhone || undefined,
+          phone: checkoutPhone || undefined,
           network:
             effectiveMethod === 'mobile' && activeGateway.networks.length ? network : undefined,
           movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : undefined,
@@ -1407,9 +1445,45 @@ export function SubscribeModal({
 
                 {effectivePaymentMethod === 'mobile' ? (
                   <div className="space-y-3">
+                    {activeGateway.networks.length > 0 && (
+                      <div>
+                        <span className="block text-xs sm:text-sm font-semibold text-slate-800">
+                          Choose Uganda Mobile Money Network
+                        </span>
+                        <div className="grid grid-cols-2 gap-2 mt-1.5">
+                          {activeGateway.networks.map((item) => {
+                            const isSelectedNet = network === item.id;
+                            const prefixHint = item.id === 'mtn' ? '077 · 078 · 076' : '070 · 075 · 074';
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setError('');
+                                  setNetwork(item.id);
+                                }}
+                                className={`min-h-[52px] rounded-xl border-2 px-3 py-2 text-left transition-colors ${
+                                  isSelectedNet
+                                    ? 'border-[#ea580c] bg-orange-50 text-slate-900'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                }`}
+                              >
+                                <span className={`block text-xs sm:text-sm font-bold ${isSelectedNet ? 'text-[#ea580c]' : 'text-slate-900'}`}>
+                                  {item.label}
+                                </span>
+                                <span className="block text-[11px] text-slate-500 tabular-nums">
+                                  {prefixHint}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div>
                       <label htmlFor="payment-phone" className="block text-xs sm:text-sm font-semibold text-slate-800">
-                        Phone Number (Mobile Money)
+                        Uganda Mobile Money Number
                       </label>
                       <input
                         id="payment-phone"
@@ -1419,36 +1493,32 @@ export function SubscribeModal({
                         value={phone}
                         onChange={(event) => {
                           const next = event.target.value;
+                          setError('');
                           setPhone(next);
                           savePhone(next);
+                          const detected = inferUgandaNetwork(next);
+                          if (detected) {
+                            setNetwork(detected);
+                          }
                         }}
-                        placeholder="e.g. 0771234567"
+                        placeholder="e.g. 0771 234 567"
                         className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base sm:text-lg text-slate-900 placeholder-slate-400 tabular-nums shadow-sm focus:outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/20"
                       />
                       <p className="text-xs text-slate-500 mt-1.5">
                         {activeGateway.phoneRequired
-                          ? 'Enter your MTN MoMo or Airtel Money number.'
-                          : `Enter your MTN MoMo or Airtel Money number to pre-fill in ${gatewayDisplayName}.`}
+                          ? 'Enter your MTN MoMo or Airtel Money number to receive the PIN prompt.'
+                          : `We will pre-fill your ${network === 'mtn' ? 'MTN MoMo' : 'Airtel Money'} number and copy it before opening ${gatewayDisplayName}.`}
                       </p>
                     </div>
 
-                    {activeGateway.networks.length > 0 && (
-                      <div>
-                        <label htmlFor="payment-network" className="block text-xs sm:text-sm font-semibold text-slate-800">
-                          Mobile network
-                        </label>
-                        <select
-                          id="payment-network"
-                          value={network}
-                          onChange={(event) => setNetwork(event.target.value as 'mtn' | 'airtel')}
-                          className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 shadow-sm focus:outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/20"
-                        >
-                          {activeGateway.networks.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.label}
-                            </option>
-                          ))}
-                        </select>
+                    {normalizeUgandaPhone(phone) && !activeGateway.phoneRequired && (
+                      <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-700 shadow-sm space-y-0.5">
+                        <p className="font-semibold text-slate-900 tabular-nums">
+                          Mobile Money Prompt Ready · {network === 'mtn' ? 'MTN MoMo' : 'Airtel Money'} ({formatUgandaDisplayPhone(phone)})
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Tap continue below to open {gatewayDisplayName} and approve the Mobile Money prompt on your phone.
+                        </p>
                       </div>
                     )}
                   </div>
@@ -1501,6 +1571,8 @@ export function SubscribeModal({
                 ? 'Loading payment option…'
                 : !activeGateway
                 ? 'Payments unavailable'
+                : effectivePaymentMethod === 'mobile' && activeGateway.checkoutMode === 'redirect'
+                ? `Continue to ${gatewayDisplayName} · UGX ${formatAmountText(activeAmount)}`
                 : `Pay UGX ${formatAmountText(activeAmount)}`}
             </button>
           </div>

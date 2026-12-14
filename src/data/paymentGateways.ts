@@ -2,11 +2,12 @@ export const PAYMENT_GATEWAYS = [
   {
     id: 'nardopay',
     name: 'NardoPay',
-    description: 'Hosted payment links supporting Uganda mobile money and cards.',
+    description: 'Hosted checkout supporting Uganda mobile money (MTN MoMo, Airtel Money) and cards.',
     checkoutMode: 'redirect',
     phoneRequired: false,
     fields: [
       { id: 'apiKey', label: 'API key', type: 'password' },
+      { id: 'webhookSecret', label: 'Webhook signing secret (optional)', type: 'password', optional: true },
     ],
   },
   {
@@ -152,7 +153,10 @@ export const BUILTIN_GATEWAY_DEFINITIONS: PaymentGatewayDefinition[] = PAYMENT_G
     presetProvider: gateway.id,
     checkoutMode: gateway.checkoutMode,
     phoneRequired: gateway.phoneRequired,
-    networks: gateway.id === 'pawapay' ? ('mtn-airtel' as const) : ('none' as const),
+    networks:
+      gateway.id === 'pawapay' || gateway.id === 'nardopay'
+        ? ('mtn-airtel' as const)
+        : ('none' as const),
     fields: gateway.fields.map((field) => ({
       id: field.id,
       label: field.label,
@@ -163,12 +167,25 @@ export const BUILTIN_GATEWAY_DEFINITIONS: PaymentGatewayDefinition[] = PAYMENT_G
   })
 );
 
+export interface NardopayDiagnostics {
+  configured: boolean;
+  credentialSource: 'admin' | 'environment' | 'none';
+  keyModeHint: 'live' | 'test' | 'custom' | null;
+  webhookUrl: string;
+  webhookSecretConfigured: boolean;
+  webhookSecretSource: 'admin' | 'environment' | 'none';
+  lastWebhookAt: string | null;
+  lastWebhookStatus: string | null;
+  lastWebhookReference: string | null;
+}
+
 export interface PaymentGatewayStatus {
   activeGateway: PaymentGatewayId | null;
   configured: Record<string, boolean>;
   staleConfigured?: string[];
   persistentKeyConfigured?: boolean;
   gateways?: PaymentGatewayDefinition[];
+  nardopayDiagnostics?: NardopayDiagnostics;
 }
 
 export interface ActivePaymentGateway {

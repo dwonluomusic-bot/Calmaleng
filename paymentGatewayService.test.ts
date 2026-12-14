@@ -6,8 +6,10 @@ import {
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
+  detectNardopayKeyModeHint,
   encryptGatewaySecretEnvelope,
   GatewayAmountLimitError,
+  getLastNardopayWebhookSummary,
   hasConfiguredGatewayCredentials,
   isGatewayAmountLimitError,
   isGatewayPaymentVerified,
@@ -16,6 +18,7 @@ import {
   normalizePaymentAmount,
   normalizePaymentCurrency,
   probeAndStartGatewayPayment,
+  probeGatewayCredentials,
   queryGatewayPayment,
   recordNardopayWebhookStatus,
   resolveGatewayDefinition,
@@ -788,6 +791,62 @@ describe('custom and additional payment gateways', () => {
     };
     assert.equal(hasConfiguredGatewayCredentials(nardopayStore), true);
     assert.equal(isInitialGatewaySetupUnlocked(nardopayStore, ''), false);
+  });
+
+  it('tracks NardoPay diagnostics probe, Uganda phone/network metadata, and webhook summary', async () => {
+    const nardopayDef = resolveGatewayDefinition('nardopay');
+    assert.equal(nardopayDef?.networks, 'mtn-airtel');
+    assert.equal(nardopayDef?.fields.some((f) => f.id === 'webhookSecret' && f.optional), true);
+
+    assert.equal(detectNardopayKeyModeHint('np_live_abc12345'), 'live');
+    assert.equal(detectNardopayKeyModeHint('np_test_abc12345'), 'test');
+    assert.equal(detectNardopayKeyModeHint('custom_secret_key'), 'custom');
+    assert.equal(detectNardopayKeyModeHint(''), null);
+
+    stubFetch([json({ code: 'NOT_FOUND' }, 404)]);
+    const probe = await probeGatewayCredentials('nardopay', { apiKey: 'np_live_example_12345' }, nardopayDef);
+    assert.equal(probe.keyModeHint, 'live');
+    assert.ok(probe.latencyMs >= 1);
+
+    let capturedBody: Record<string, any> | undefined;
+    globalThis.fetch = (async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body || '{}')) as Record<string, any>;
+      return json({ success: true, link_code: 'np_momo_ug' });
+    }) as typeof fetch;
+
+    await startGatewayPayment({
+      provider: 'nardopay',
+      gateway: nardopayDef,
+      credentials: { apiKey: 'np_live_example_12345' },
+      amountUgx: 5000,
+      email: 'viewer@calmaleng.net',
+      displayName: 'Uganda Viewer',
+      phone: '0772 123 456',
+      network: 'mtn',
+      reference,
+      callbackUrl: 'https://app.example/?payment_gateway=nardopay&payment_order=tok',
+      ipnUrl: 'https://app.example/api/pesapal/ipn',
+    });
+
+    assert.equal(capturedBody?.customer?.phone, '+256772123456');
+    assert.equal(capturedBody?.metadata?.phone, '+256772123456');
+    assert.equal(capturedBody?.metadata?.network, 'MTN_MOMO');
+    assert.equal(capturedBody?.metadata?.payment_method, 'mobile_money');
+
+    assert.equal(getLastNardopayWebhookSummary(), null);
+    recordNardopayWebhookStatus({
+      event: 'payment.completed',
+      payment_link_id: 'np_momo_ug',
+      amount: 5000,
+      currency: 'UGX',
+      metadata: { reference },
+    });
+    const summary = getLastNardopayWebhookSummary();
+    assert.equal(summary?.verified, true);
+    assert.equal(summary?.status, 'COMPLETED');
+    assert.equal(summary?.reference, reference);
+    clearNardopayWebhookStatusCache();
+    assert.equal(getLastNardopayWebhookSummary(), null);
   });
 });
 
