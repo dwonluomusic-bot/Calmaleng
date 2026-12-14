@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFile, spawn, type ChildProcessByStdio } from 'child_process';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
 import dns from 'dns/promises';
@@ -2992,10 +2992,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   ): Promise<void> {
     const streamAbortController = new AbortController();
     let activeNodeStream: Readable | null = null;
+    let activeFfmpeg: ChildProcessByStdio<import('stream').Writable, import('stream').Readable, null> | null = null;
     res.on('close', () => {
       if (!res.writableEnded) {
         streamAbortController.abort();
         activeNodeStream?.destroy();
+        if (activeFfmpeg && !activeFfmpeg.killed) {
+          activeFfmpeg.kill('SIGKILL');
+        }
       }
     });
 
@@ -3014,8 +3018,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
+      const wantTranscode =
+        expectedDisposition === 'inline' &&
+        payload.mediaKind !== 'audio' &&
+        req.query.transcode === '1';
+
       const rangeHeader =
-        typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/i.test(req.headers.range)
+        !wantTranscode &&
+        typeof req.headers.range === 'string' &&
+        /^bytes=\d*-\d*$/i.test(req.headers.range)
           ? req.headers.range
           : undefined;
 
@@ -3061,11 +3072,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
       if (
         streamResult.contentType.includes('text/html') ||
-        streamResult.contentType.includes('application/xhtml+xml')
+        streamResult.contentType.includes('application/xhtml+xml') ||
+        (payload.mediaKind !== 'audio' &&
+          (streamResult.contentType.includes('text/plain') ||
+            streamResult.contentType.includes('application/json')))
       ) {
         await streamResult.upstream.body?.cancel().catch(() => undefined);
-        console.warn('[media/proxy-stream] upstream returned HTML instead of video');
-        res.status(502).json({ error: 'External video source returned HTML instead of a video file.' });
+        console.warn(`[media/proxy-stream] upstream returned ${streamResult.contentType || 'non-video'} instead of video`);
+        res.status(502).json({ error: 'External video source did not return a valid video file.' });
         return;
       }
 
@@ -3079,7 +3093,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
-      res.status(streamResult.upstream.status);
       const effectiveContentType =
         streamResult.contentType &&
         streamResult.contentType !== 'application/octet-stream' &&
@@ -3088,11 +3101,135 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? streamResult.contentType
           : payload.contentType || 'video/mp4';
 
+      const unsupportedBrowserVideoMimes = new Set([
+        'video/x-matroska',
+        'video/mkv',
+        'video/x-msvideo',
+        'video/avi',
+        'video/x-flv',
+        'video/x-ms-wmv',
+        'video/mp2t',
+        'video/x-ms-asf',
+        'video/quicktime',
+      ]);
+      const shouldTranscodeInline =
+        expectedDisposition === 'inline' &&
+        payload.mediaKind !== 'audio' &&
+        req.method !== 'HEAD' &&
+        Boolean(streamResult.upstream.body) &&
+        (wantTranscode || unsupportedBrowserVideoMimes.has(effectiveContentType));
+
+      const encodedStar = encodeRfc3986(payload.filename);
+      if (shouldTranscodeInline && streamResult.upstream.body) {
+        let sourceResult = streamResult;
+        if (sourceResult.upstream.status === 206) {
+          await sourceResult.upstream.body?.cancel().catch(() => undefined);
+          sourceResult = await openExternalMediaStream(payload.url, {
+            cookieHeader: payload.cookieHeader,
+            connectTimeoutMs: 25000,
+            signal: streamAbortController.signal,
+          });
+          if (!sourceResult.upstream.ok || !sourceResult.upstream.body) {
+            await sourceResult.upstream.body?.cancel().catch(() => undefined);
+            res.status(502).json({ error: 'Unable to open video source for transcoding.' });
+            return;
+          }
+        }
+
+        const nodeStream = Readable.fromWeb(
+          sourceResult.upstream.body as unknown as NodeWebReadableStream
+        );
+        activeNodeStream = nodeStream;
+
+        const ffmpeg = spawn(
+          'ffmpeg',
+          [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-i',
+            'pipe:0',
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '24',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-ac',
+            '2',
+            '-movflags',
+            'frag_keyframe+empty_moov+default_base_moof',
+            '-f',
+            'mp4',
+            'pipe:1',
+          ],
+          { stdio: ['pipe', 'pipe', 'ignore'] }
+        );
+        activeFfmpeg = ffmpeg;
+
+        let sentHeaders = false;
+        const sendTranscodeHeaders = () => {
+          if (sentHeaders || res.headersSent) return;
+          sentHeaders = true;
+          res.status(200);
+          res.setHeader('Content-Type', 'video/mp4');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'private, no-store');
+          res.setHeader(
+            'Content-Disposition',
+            `inline; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`
+          );
+        };
+
+        ffmpeg.stdin.on('error', () => {
+          // Ignore EPIPE when ffmpeg terminates early after client disconnect
+        });
+        nodeStream.on('error', () => {
+          if (!ffmpeg.killed) ffmpeg.kill('SIGKILL');
+          if (!res.headersSent) res.status(502).end();
+          else res.end();
+        });
+        ffmpeg.stdout.once('data', (firstChunk: Buffer) => {
+          sendTranscodeHeaders();
+          if (!res.writableEnded) res.write(firstChunk);
+          ffmpeg.stdout.pipe(res);
+        });
+        ffmpeg.on('error', (err) => {
+          console.warn(`[media/proxy-stream] ffmpeg spawn failed: ${err.message.slice(0, 120)}`);
+          nodeStream.destroy();
+          if (!res.headersSent) {
+            res.status(502).json({ error: 'Video transcoding is unavailable on this server.' });
+          } else if (!res.writableEnded) {
+            res.end();
+          }
+        });
+        ffmpeg.on('close', (code) => {
+          if (!sentHeaders && !res.headersSent && !streamAbortController.signal.aborted) {
+            console.warn(`[media/proxy-stream] ffmpeg exited before output (code ${code ?? 'null'})`);
+            res.status(502).json({ error: 'Unable to convert this video for browser playback.' });
+          } else if (!res.writableEnded) {
+            res.end();
+          }
+        });
+
+        nodeStream.pipe(ffmpeg.stdin);
+        return;
+      }
+
+      res.status(streamResult.upstream.status);
       res.setHeader('Content-Type', effectiveContentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'private, no-store');
-
-      const encodedStar = encodeRfc3986(payload.filename);
       res.setHeader(
         'Content-Disposition',
         `${expectedDisposition}; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`

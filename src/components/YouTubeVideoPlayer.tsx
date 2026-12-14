@@ -326,6 +326,16 @@ export function YouTubeVideoPlayer({
   const [detectedVideoHeight, setDetectedVideoHeight] = useState<number | null>(null);
   const [upNextCountdown, setUpNextCountdown] = useState<number | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
+  const [transcodeFallbackSource, setTranscodeFallbackSource] = useState<string | null>(null);
+  const isUsingTranscode = Boolean(
+    resolvedStreamUrl &&
+      resolvedStreamUrl.startsWith('/api/media/proxy-stream') &&
+      !resolvedStreamUrl.includes('transcode=1') &&
+      transcodeFallbackSource === `${resolvedStreamUrl}|${streamRetryNonce}`
+  );
+  const activeVideoSrc = isUsingTranscode
+    ? `${resolvedStreamUrl}${resolvedStreamUrl.includes('?') ? '&' : '?'}transcode=1`
+    : resolvedStreamUrl;
 
   const hideTimerRef = useRef<number | null>(null);
   const lastTouchTapRef = useRef<{ time: number; zone: 'left' | 'center' | 'right' } | null>(null);
@@ -1103,9 +1113,9 @@ export function YouTubeVideoPlayer({
           <div className="w-full h-full bg-black" />
         ) : (
           <video
-            key={hasHlsStream ? `hls:${resolvedStreamUrl}:${streamRetryNonce}` : `${resolvedStreamUrl}:${streamRetryNonce}`}
+            key={hasHlsStream ? `hls:${resolvedStreamUrl}:${streamRetryNonce}` : `${activeVideoSrc}:${streamRetryNonce}`}
             ref={videoRef}
-            src={hasHlsStream ? undefined : resolvedStreamUrl}
+            src={hasHlsStream ? undefined : activeVideoSrc}
             playsInline
             autoPlay={isPlaying}
             preload="metadata"
@@ -1164,7 +1174,13 @@ export function YouTubeVideoPlayer({
               }
               const mediaErr = e.currentTarget.error;
               if (isProxied) {
-                void fetch(resolvedStreamUrl, {
+                const probeUrl = activeVideoSrc;
+                const canSwitchToTranscode =
+                  !isUsingTranscode &&
+                  !resolvedStreamUrl.includes('transcode=1') &&
+                  (mediaErr?.code === MediaError.MEDIA_ERR_DECODE ||
+                    mediaErr?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+                void fetch(probeUrl, {
                   method: 'GET',
                   headers: { Range: 'bytes=0-0' },
                 })
@@ -1178,6 +1194,12 @@ export function YouTubeVideoPlayer({
                       onStreamError(`Unable to load video stream (HTTP ${res.status}).`);
                       return;
                     }
+                    if (canSwitchToTranscode) {
+                      onStreamError(null);
+                      setIsBuffering(true);
+                      setTranscodeFallbackSource(`${resolvedStreamUrl}|${streamRetryNonce}`);
+                      return;
+                    }
                     onStreamError(
                       mediaErr?.code === MediaError.MEDIA_ERR_DECODE ||
                         mediaErr?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
@@ -1186,6 +1208,12 @@ export function YouTubeVideoPlayer({
                     );
                   })
                   .catch(() => {
+                    if (canSwitchToTranscode) {
+                      onStreamError(null);
+                      setIsBuffering(true);
+                      setTranscodeFallbackSource(`${resolvedStreamUrl}|${streamRetryNonce}`);
+                      return;
+                    }
                     onStreamError('Unable to reach the video stream server. Please retry.');
                   });
                 return;
