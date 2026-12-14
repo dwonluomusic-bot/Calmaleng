@@ -73,6 +73,7 @@ import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay, type WelcomeAudioStatus } from './components/OpeningAdOverlay';
 import {
   fetchActivePaymentGateway,
+  fetchPaymentGatewayAdminStatus,
   fetchPaymentGatewaySetupState,
   verifyPaymentGatewayCheckout,
   type CheckoutPlanId,
@@ -1224,9 +1225,44 @@ export default function App() {
     }
   };
 
+  const gatewayVaultHydratedForUidRef = useRef<string | null>(null);
+
   useEffect(() => {
     void refreshGatewaySetupState();
+    void fetchActivePaymentGateway()
+      .then((gateway) => {
+        setActivePaymentGateway(gateway);
+        if (gateway) setGatewayLoadError(null);
+      })
+      .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!authReady || !currentUser || !isAdmin) {
+      if (!currentUser) {
+        gatewayVaultHydratedForUidRef.current = null;
+      }
+      return;
+    }
+    if (gatewayVaultHydratedForUidRef.current === currentUser.uid) return;
+    gatewayVaultHydratedForUidRef.current = currentUser.uid;
+    void fetchPaymentGatewayAdminStatus()
+      .then(async (status) => {
+        if (status.activeGateway || status.configured?.nardopay) {
+          const [gateway] = await Promise.all([
+            fetchActivePaymentGateway().catch(() => null),
+            refreshGatewaySetupState(),
+          ]);
+          setActivePaymentGateway(gateway);
+          if (gateway) {
+            setGatewayLoadError(null);
+          }
+        }
+      })
+      .catch(() => {
+        gatewayVaultHydratedForUidRef.current = null;
+      });
+  }, [authReady, currentUser, isAdmin]);
 
   useEffect(() => {
     if (isAuthOpen || isSubscribeOpen) {

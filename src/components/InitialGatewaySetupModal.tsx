@@ -57,7 +57,7 @@ export function InitialGatewaySetupModal({
     [gateways]
   );
 
-  const [selectedId, setSelectedId] = useState<PaymentGatewayId>('pesapal');
+  const [selectedId, setSelectedId] = useState<PaymentGatewayId>('nardopay');
   const [draft, setDraft] = useState<PaymentGatewayCredentials>(() =>
     buildInitialDraft(BUILTIN_GATEWAY_DEFINITIONS[0])
   );
@@ -173,8 +173,8 @@ export function InitialGatewaySetupModal({
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
               {isAdmin && !isUnlocked
-                ? 'Validate and activate your Pesapal or other built-in gateway API credentials for live checkout.'
-                : 'Add your payment provider’s API credentials without logging in. Once verified and saved, public setup locks automatically.'}
+                ? 'Validate and automatically activate NardoPay or another built-in gateway for live checkout.'
+                : 'Add your NardoPay or provider API key without logging in. Once verified and saved, it activates automatically and locks public setup.'}
             </p>
           </div>
           <button

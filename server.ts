@@ -5081,6 +5081,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     if (!store.activeGateway && fsActiveId && store.credentials[fsActiveId]) {
       store.activeGateway = fsActiveId;
       dirty = true;
+    } else if (!store.activeGateway && store.credentials.nardopay && store.validatedAt.nardopay) {
+      store.activeGateway = 'nardopay';
+      dirty = true;
     }
 
     if (dirty) {
@@ -5203,6 +5206,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           resolveGatewayDefinition(store.activeGateway, extraGateways)
         ) {
           activeGateway = store.activeGateway;
+          hasStoreCreds = true;
+        } else if (
+          store.credentials.nardopay &&
+          store.validatedAt.nardopay &&
+          resolveGatewayDefinition('nardopay', extraGateways)
+        ) {
+          activeGateway = 'nardopay';
           hasStoreCreds = true;
         }
       } catch {
@@ -5805,8 +5815,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const validatedAt = new Date().toISOString();
         store.credentials[provider] = credentials;
         store.validatedAt[provider] = validatedAt;
+        const isNardopaySave =
+          provider === 'nardopay' ||
+          (gatewayDef.kind === 'preset' && gatewayDef.presetProvider === 'nardopay');
         const autoActivated =
-          !store.activeGateway || (activateRequested && store.activeGateway !== provider);
+          !store.activeGateway ||
+          ((activateRequested || isNardopaySave) &&
+            bodyPayload?.activate !== false &&
+            store.activeGateway !== provider);
         if (autoActivated) {
           store.activeGateway = provider;
         }

@@ -1504,8 +1504,9 @@ export function AdminDashboard({
 
     await runAction(`Validating and saving ${selectedGateway.name} credentials...`, async () => {
       try {
+        const shouldActivate = activateImmediately || selectedGateway.id === 'nardopay';
         const result = await savePaymentGatewayCredentials(selectedGateway.id, normalized, {
-          activate: activateImmediately,
+          activate: shouldActivate,
           mergeExisting: isAlreadyConfigured,
         });
         setGatewayCredentialDraft(buildInitialCredentialDraft(selectedGateway));
@@ -4426,7 +4427,7 @@ export function AdminDashboard({
                         >
                           Test connection
                         </button>
-                        {gatewayStatus?.activeGateway !== selectedGateway.id && (
+                        {gatewayStatus?.activeGateway !== selectedGateway.id && selectedGateway.id !== 'nardopay' && (
                           <button
                             type="button"
                             disabled={Boolean(busyMessage)}
@@ -4442,7 +4443,11 @@ export function AdminDashboard({
                           className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] px-4 text-xs font-semibold text-white disabled:opacity-60 whitespace-nowrap"
                         >
                           <Check className="h-4 w-4" />
-                          {busyMessage?.includes('Validating') ? 'Validating...' : 'Validate and save'}
+                          {busyMessage?.includes('Validating')
+                            ? 'Validating...'
+                            : selectedGateway.id === 'nardopay' && gatewayStatus?.activeGateway !== 'nardopay'
+                            ? 'Validate, save & activate'
+                            : 'Validate and save'}
                         </button>
                       </div>
                     </div>
