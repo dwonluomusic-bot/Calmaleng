@@ -3052,10 +3052,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? req.headers.range
           : undefined;
 
-      let streamResult = await openExternalMediaStream(payload.url, {
+      let activeSourceUrl = payload.url;
+      let activeCookieHeader = payload.cookieHeader;
+
+      let streamResult = await openExternalMediaStream(activeSourceUrl, {
         rangeHeader,
-        cookieHeader: payload.cookieHeader,
-        connectTimeoutMs: 25000,
+        cookieHeader: activeCookieHeader,
+        connectTimeoutMs: 35000,
         signal: streamAbortController.signal,
       });
 
@@ -3075,33 +3078,52 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           payload.mediaKind === 'audio' ? 'audio' : 'video',
           { bypassCache: true }
         );
-        streamResult = await openExternalMediaStream(refreshed.resolvedUrl, {
+        activeSourceUrl = refreshed.resolvedUrl;
+        activeCookieHeader = refreshed.cookieHeader;
+        streamResult = await openExternalMediaStream(activeSourceUrl, {
           rangeHeader,
-          cookieHeader: refreshed.cookieHeader,
-          connectTimeoutMs: 25000,
+          cookieHeader: activeCookieHeader,
+          connectTimeoutMs: 35000,
           signal: streamAbortController.signal,
         });
       }
 
       if (streamResult.upstream.status === 416 && rangeHeader) {
         await streamResult.upstream.body?.cancel().catch(() => undefined);
-        streamResult = await openExternalMediaStream(payload.url, {
-          cookieHeader: payload.cookieHeader,
-          connectTimeoutMs: 25000,
+        streamResult = await openExternalMediaStream(activeSourceUrl, {
+          cookieHeader: activeCookieHeader,
+          connectTimeoutMs: 35000,
           signal: streamAbortController.signal,
         });
       }
 
-      if (
+      const filenameExtForMime = path.extname(payload.filename || '').toLowerCase();
+      const isKnownVideoFile =
+        payload.mediaKind !== 'audio' &&
+        (ALLOWED_VIDEO_EXTS.has(filenameExtForMime) ||
+          (payload.contentType || '').startsWith('video/'));
+
+      const isHtmlResponse =
         streamResult.contentType.includes('text/html') ||
-        streamResult.contentType.includes('application/xhtml+xml') ||
-        (payload.mediaKind !== 'audio' &&
-          (streamResult.contentType.includes('text/plain') ||
-            streamResult.contentType.includes('application/json')))
-      ) {
+        streamResult.contentType.includes('application/xhtml+xml');
+      const isJsonErrorResponse =
+        payload.mediaKind !== 'audio' &&
+        streamResult.contentType.includes('application/json');
+      const isTextPlainNonVideo =
+        payload.mediaKind !== 'audio' &&
+        streamResult.contentType.includes('text/plain') &&
+        !isKnownVideoFile;
+
+      if (isHtmlResponse || isJsonErrorResponse || isTextPlainNonVideo) {
         await streamResult.upstream.body?.cancel().catch(() => undefined);
-        console.warn(`[media/proxy-stream] upstream returned ${streamResult.contentType || 'non-video'} instead of video`);
-        res.status(502).json({ error: 'External video source did not return a valid video file.' });
+        console.warn(
+          `[media/proxy-stream] upstream returned ${streamResult.contentType || 'non-video'} (HTTP ${streamResult.upstream.status}) instead of video`
+        );
+        res.status(502).json({
+          error: isHtmlResponse
+            ? 'This video link returned a webpage instead of a direct video file.'
+            : `External video source returned ${streamResult.contentType} instead of a video file.`,
+        });
         return;
       }
 
@@ -3119,6 +3141,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         streamResult.contentType &&
         streamResult.contentType !== 'application/octet-stream' &&
         streamResult.contentType !== 'binary/octet-stream' &&
+        !streamResult.contentType.includes('text/plain') &&
         !streamResult.contentType.includes('html')
           ? streamResult.contentType
           : payload.contentType || 'video/mp4';
