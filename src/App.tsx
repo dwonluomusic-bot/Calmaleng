@@ -62,6 +62,7 @@ import { Header } from './components/Header';
 import { PosterGrid } from './components/PosterGrid';
 import { AgentPage } from './components/AgentPage';
 import { BottomNav, NavTab } from './components/BottomNav';
+import { DesktopSidebar } from './components/DesktopSidebar';
 import { DetailModal, type WatchDisplayMode } from './components/DetailModal';
 import { SubscribeModal, type AutoStartCheckoutDraft, type ConfirmedCustomPaymentReceipt } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
@@ -2009,51 +2010,61 @@ export default function App() {
         searchPlaceholder={siteAppearance.branding.searchPlaceholder}
       />
 
-      {activeTab === 'agent' && !showWatchlistOnly ? (
-        <AgentPage
-          agentPage={siteAppearance.agentPage}
-          catalogItems={catalogItems}
-          resolvedDurations={resolvedDurations}
-          pricingPlans={pricingPlans}
-          currentUser={currentUser}
-          isAdmin={isAdmin}
-          hasFullCatalogPass={hasFullCatalogPass}
-          hasActiveTimedPass={hasActiveTimedPass}
-          isWatchOnlyTimedPass={isWatchOnlyTimedPass}
-          passExpiresAtMs={passExpiresAtMs}
-          unlockedMovies={unlockedMovies}
-          downloads={downloads}
-          activePlanLabel={activePlanLabel}
-          nowMs={nowMs}
-          onSelectItem={handleOpenWatchItem}
-          onBrowseMovies={handleResetFilters}
-          onOpenSubscribe={(preferredPlan) => handleOpenSubscribe(null, preferredPlan)}
-          onOpenAuth={() => setIsAuthOpen(true)}
-          onCatalogChanged={refreshServerAgentMovies}
+      <div className="flex-1 mx-auto w-full max-w-7xl flex items-stretch">
+        <DesktopSidebar
+          items={siteAppearance.navigationItems}
+          activeItemId={activeNavItemId}
+          isLoginOpen={isAuthOpen}
+          isSubscribeOpen={isSubscribeOpen}
+          onSelectItem={handleSelectNavigationItem}
         />
-      ) : (
-        <PosterGrid
-          items={filteredItems}
-          allCatalogItems={catalogItems}
-          resolvedDurations={resolvedDurations}
-          onSelectItem={handleOpenWatchItem}
-          onResetFilters={handleResetFilters}
-          homeSections={siteAppearance.homeSections}
-          promoAds={siteAppearance.promoAds}
-          featuredSlides={siteAppearance.featuredSlides}
-          footerContacts={siteAppearance.footer.contacts}
-          isHomeTab={activeTab === 'home' && !showWatchlistOnly}
-          isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
-          showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
-          downloads={downloads}
-          downloadedCount={libraryDownloadedCount}
-          showDownloadedOnly={showDownloadedOnly}
-          onToggleDownloadedOnly={setShowDownloadedOnly}
-          onRemoveDownload={handleRemoveDownload}
-          hasFooter={false}
-          activeLabel={activeLabel}
-        />
-      )}
+
+        {activeTab === 'agent' && !showWatchlistOnly ? (
+          <AgentPage
+            agentPage={siteAppearance.agentPage}
+            catalogItems={catalogItems}
+            resolvedDurations={resolvedDurations}
+            pricingPlans={pricingPlans}
+            currentUser={currentUser}
+            isAdmin={isAdmin}
+            hasFullCatalogPass={hasFullCatalogPass}
+            hasActiveTimedPass={hasActiveTimedPass}
+            isWatchOnlyTimedPass={isWatchOnlyTimedPass}
+            passExpiresAtMs={passExpiresAtMs}
+            unlockedMovies={unlockedMovies}
+            downloads={downloads}
+            activePlanLabel={activePlanLabel}
+            nowMs={nowMs}
+            onSelectItem={handleOpenWatchItem}
+            onBrowseMovies={handleResetFilters}
+            onOpenSubscribe={(preferredPlan) => handleOpenSubscribe(null, preferredPlan)}
+            onOpenAuth={() => setIsAuthOpen(true)}
+            onCatalogChanged={refreshServerAgentMovies}
+          />
+        ) : (
+          <PosterGrid
+            items={filteredItems}
+            allCatalogItems={catalogItems}
+            resolvedDurations={resolvedDurations}
+            onSelectItem={handleOpenWatchItem}
+            onResetFilters={handleResetFilters}
+            homeSections={siteAppearance.homeSections}
+            promoAds={siteAppearance.promoAds}
+            featuredSlides={siteAppearance.featuredSlides}
+            footerContacts={siteAppearance.footer.contacts}
+            isHomeTab={activeTab === 'home' && !showWatchlistOnly}
+            isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
+            showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
+            downloads={downloads}
+            downloadedCount={libraryDownloadedCount}
+            showDownloadedOnly={showDownloadedOnly}
+            onToggleDownloadedOnly={setShowDownloadedOnly}
+            onRemoveDownload={handleRemoveDownload}
+            hasFooter={false}
+            activeLabel={activeLabel}
+          />
+        )}
+      </div>
 
       <BottomNav
         items={siteAppearance.navigationItems}

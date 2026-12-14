@@ -107,7 +107,7 @@ export function FeaturedHero({
   return (
     <section
       aria-label="Featured showcase"
-      className="relative isolate flex min-h-[200px] min-[480px]:min-h-[260px] md:min-h-[340px] lg:min-h-[400px] flex-col overflow-hidden bg-[#09090b] text-white lg:rounded-b-2xl"
+      className="relative isolate flex min-h-[200px] min-[480px]:min-h-[260px] md:min-h-[340px] lg:min-h-[400px] flex-col overflow-hidden bg-[#09090b] text-white lg:rounded-br-2xl"
     >
       {/* Cross-fading sharp full-bleed backdrop */}
       <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-[#1b120c] via-[#101014] to-[#09090b]">

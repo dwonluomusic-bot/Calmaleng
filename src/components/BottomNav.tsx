@@ -39,7 +39,7 @@ export function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl backdrop-blur-md ${
+      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl backdrop-blur-md lg:hidden ${
         navigationStyle === 'floating'
           ? isDenseGrid
             ? 'bg-transparent px-1.5 sm:px-3 pb-[env(safe-area-inset-bottom)]'

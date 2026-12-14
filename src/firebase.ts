@@ -18,7 +18,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       databaseId
@@ -50,6 +50,41 @@ function isTransientConnectionError(error: unknown): boolean {
     msg.includes('code=unavailable') ||
     msg.includes('could not reach cloud firestore')
   );
+}
+
+async function verifyFirestoreRestReachable(): Promise<boolean> {
+  if (!firebaseConfig.projectId || !firebaseConfig.apiKey || typeof fetch !== 'function') {
+    return false;
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    controller && typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), 5000)
+      : null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(
+      databaseId
+    )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    if (res.status === 200) return true;
+    if (res.status === 404) {
+      const body = await res.text().catch(() => '');
+      return !body.toLowerCase().includes('does not exist');
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
 }
 
 let hasStartedConnectionTest = false;
@@ -86,20 +121,29 @@ async function testConnection() {
   try {
     await probe();
   } catch (error) {
-    if (isTransientConnectionError(error)) {
+    if (!isTransientConnectionError(error)) return;
+    const retryDelaysMs = [1500, 2500];
+    let lastError: unknown = error;
+    for (const delayMs of retryDelaysMs) {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       await enableNetwork(db).catch(() => undefined);
-      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      await new Promise((resolve) => window.setTimeout(resolve, delayMs));
       try {
         await probe();
+        return;
       } catch (retryError) {
-        if (
-          retryError instanceof Error &&
-          retryError.message.includes('the client is offline') &&
-          (typeof navigator === 'undefined' || navigator.onLine !== false)
-        ) {
-          console.error('Please check your Firebase configuration or network connection.');
-        }
+        lastError = retryError;
+        if (!isTransientConnectionError(retryError)) return;
+      }
+    }
+    if (
+      lastError instanceof Error &&
+      lastError.message.toLowerCase().includes('the client is offline') &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      const restReachable = await verifyFirestoreRestReachable();
+      if (!restReachable) {
+        console.error('Please check your Firebase configuration or network connection.');
       }
     }
   }

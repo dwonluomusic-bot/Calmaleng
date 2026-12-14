@@ -459,7 +459,7 @@ export function AgentPage({
   );
 
   return (
-    <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-[calc(92px+env(safe-area-inset-bottom))] space-y-10">
+    <main className="flex-1 min-w-0 w-full px-4 sm:px-6 pt-6 sm:pt-8 pb-[calc(92px+env(safe-area-inset-bottom))] lg:pb-12 space-y-10">
       <section className="border-b border-slate-200 pb-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           {agentPage.eyebrow && (

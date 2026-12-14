@@ -328,8 +328,10 @@ export function PosterGrid({
 
   return (
     <main
-      className={`flex-1 w-full max-w-7xl mx-auto ${
-        hasFooter ? 'pb-10 sm:pb-14' : 'pb-[calc(84px+env(safe-area-inset-bottom))]'
+      className={`flex-1 min-w-0 w-full ${
+        hasFooter
+          ? 'pb-10 sm:pb-14'
+          : 'pb-[calc(84px+env(safe-area-inset-bottom))] lg:pb-12'
       }`}
     >
       {homeSections.showHero && !activeLabel && heroSlides.length > 0 && (
