@@ -2505,6 +2505,74 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     return null;
   }
 
+  function extractDirectVideoUrlFromHtml(html: string, baseUrl: string): string | null {
+    const candidates: string[] = [];
+    const addCandidate = (raw: string | undefined) => {
+      const cleaned = (raw || '')
+        .replace(/&amp;/gi, '&')
+        .replace(/\\u003d/gi, '=')
+        .replace(/\\u0026/gi, '&')
+        .replace(/\\\//g, '/')
+        .trim();
+      if (!cleaned || cleaned.startsWith('data:') || cleaned.startsWith('blob:') || cleaned.startsWith('javascript:')) {
+        return;
+      }
+      candidates.push(cleaned);
+    };
+
+    // 1. OpenGraph / Twitter direct video meta tags
+    const metaRegex = /<meta\b[^>]*>/gi;
+    let metaMatch: RegExpExecArray | null;
+    while ((metaMatch = metaRegex.exec(html)) !== null) {
+      const attrs = parseHtmlTagAttributes(metaMatch[0]);
+      const key = (attrs.property || attrs.name || '').toLowerCase();
+      if (
+        key === 'og:video:secure_url' ||
+        key === 'og:video:url' ||
+        key === 'og:video' ||
+        key === 'twitter:player:stream'
+      ) {
+        addCandidate(attrs.content);
+      }
+    }
+
+    // 2. <video src="..."> and <source src="...">
+    const mediaTagRegex = /<(?:video|source)\b[^>]*>/gi;
+    let mediaMatch: RegExpExecArray | null;
+    while ((mediaMatch = mediaTagRegex.exec(html)) !== null) {
+      const attrs = parseHtmlTagAttributes(mediaMatch[0]);
+      if (attrs.src) {
+        addCandidate(attrs.src);
+      }
+    }
+
+    // 3. Direct download buttons (e.g., MediaFire #downloadButton) and anchor links to video files
+    const anchorRegex = /<a\b[^>]*>/gi;
+    let anchorMatch: RegExpExecArray | null;
+    while ((anchorMatch = anchorRegex.exec(html)) !== null) {
+      const attrs = parseHtmlTagAttributes(anchorMatch[0]);
+      if (!attrs.href) continue;
+      if (
+        attrs.id === 'downloadButton' ||
+        /\.(mp4|webm|mkv|mov|m4v|avi|wmv|flv|ts|mpg|mpeg|3gp|ogv)(?:[?#]|$)/i.test(attrs.href)
+      ) {
+        addCandidate(attrs.href);
+      }
+    }
+
+    for (const candidate of candidates) {
+      try {
+        const resolved = new URL(candidate, baseUrl);
+        if (resolved.protocol === 'https:' || resolved.protocol === 'http:') {
+          return resolved.toString();
+        }
+      } catch {
+        // Skip malformed candidate URL
+      }
+    }
+    return null;
+  }
+
   function inferDownloadExtFromHeadersAndUrl(
     contentDisposition: string | null,
     resolvedUrl: string,
@@ -2680,6 +2748,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         parsed.searchParams.set('dl', '1');
         return parsed.toString();
       }
+      if (host === 'pixeldrain.com' || host === 'www.pixeldrain.com') {
+        const match = /^\/u\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+        if (match?.[1]) {
+          return `https://pixeldrain.com/api/file/${encodeURIComponent(match[1])}`;
+        }
+      }
+      if (host === 'onedrive.live.com' || host === '1drv.ms') {
+        parsed.searchParams.set('download', '1');
+        return parsed.toString();
+      }
       return rawUrl.trim();
     } catch {
       return rawUrl.trim();
@@ -2838,7 +2916,58 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               );
             }
           }
-          lastError = 'This video link returned a webpage instead of a downloadable video file.';
+          const extractedVideoUrl =
+            !driveFileId ? extractDirectVideoUrlFromHtml(html, probe.finalUrl) : null;
+          if (extractedVideoUrl && extractedVideoUrl !== probe.finalUrl) {
+            let extractedProbe = await openExternalMediaStream(extractedVideoUrl, {
+              rangeHeader: 'bytes=0-0',
+              cookieHeader: probe.cookieHeader,
+              connectTimeoutMs: 12000,
+            });
+            if (
+              extractedProbe.upstream.status === 416 ||
+              extractedProbe.upstream.status === 400 ||
+              extractedProbe.upstream.status === 403 ||
+              extractedProbe.upstream.status === 405 ||
+              extractedProbe.upstream.status === 501
+            ) {
+              await extractedProbe.upstream.body?.cancel().catch(() => undefined);
+              extractedProbe = await openExternalMediaStream(extractedVideoUrl, {
+                cookieHeader: probe.cookieHeader,
+                connectTimeoutMs: 12000,
+              });
+            }
+            const extractedIsHtml =
+              extractedProbe.contentType.includes('text/html') ||
+              extractedProbe.contentType.includes('application/xhtml+xml');
+            if (
+              (extractedProbe.upstream.ok || extractedProbe.upstream.status === 206) &&
+              !extractedIsHtml
+            ) {
+              const ext = inferDownloadExtFromHeadersAndUrl(
+                extractedProbe.upstream.headers.get('content-disposition'),
+                extractedProbe.finalUrl,
+                extractedProbe.contentType,
+                mediaKind
+              );
+              const resolvedMime = normalizeMediaContentType(
+                extractedProbe.contentType,
+                ext,
+                mediaKind
+              );
+              await extractedProbe.upstream.body?.cancel().catch(() => undefined);
+              return cacheAndReturn({
+                resolvedUrl: extractedProbe.finalUrl,
+                contentType: resolvedMime,
+                ext,
+                ...(extractedProbe.cookieHeader
+                  ? { cookieHeader: extractedProbe.cookieHeader }
+                  : {}),
+              });
+            }
+            await extractedProbe.upstream.body?.cancel().catch(() => undefined);
+          }
+          lastError = 'This video link returned a webpage instead of a direct video file.';
           continue;
         }
 
