@@ -269,7 +269,7 @@ export function PosterGrid({
             ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
             : undefined
         }
-        className={`group w-[124px] sm:w-[152px] shrink-0 text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
+        className={`group w-[124px] sm:w-[156px] lg:w-[184px] shrink-0 text-left rounded-[6px] transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
           isClone ? 'latest-marquee-clone' : ''
         }`}
       >
@@ -328,7 +328,7 @@ export function PosterGrid({
 
   return (
     <main
-      className={`flex-1 w-full max-w-[1600px] mx-auto ${
+      className={`flex-1 w-full max-w-7xl mx-auto ${
         hasFooter ? 'pb-10 sm:pb-14' : 'pb-[calc(84px+env(safe-area-inset-bottom))]'
       }`}
     >
@@ -462,7 +462,7 @@ export function PosterGrid({
                         </span>
                       </div>
                       {shouldAutoScrollLatest ? (
-                        <div className="latest-marquee-viewport relative -mx-4 overflow-hidden pb-2 sm:-mx-6">
+                        <div className="latest-marquee-viewport relative -mx-4 overflow-hidden pb-2 sm:-mx-6 lg:mx-0">
                           <div
                             aria-hidden="true"
                             className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-background to-transparent sm:w-8"
@@ -472,7 +472,7 @@ export function PosterGrid({
                             className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-background to-transparent sm:w-8"
                           />
                           <div className="animate-latest-marquee flex w-max items-start">
-                            <div className="flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3">
+                            <div className="flex shrink-0 items-start gap-2.5 pr-2.5 lg:gap-4 lg:pr-4">
                               {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
                                 latestMovies.map((item) =>
                                   renderLatestCard(item, `latest-a-${copyIndex}-${item.id}`, copyIndex > 0)
@@ -480,7 +480,7 @@ export function PosterGrid({
                               )}
                             </div>
                             <div
-                              className="latest-marquee-clone flex shrink-0 items-start gap-2 pr-2 lg:gap-3 lg:pr-3"
+                              className="latest-marquee-clone flex shrink-0 items-start gap-2.5 pr-2.5 lg:gap-4 lg:pr-4"
                               aria-hidden="true"
                             >
                               {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
@@ -492,7 +492,7 @@ export function PosterGrid({
                           </div>
                         </div>
                       ) : (
-                        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:gap-3">
+                        <div className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:gap-4">
                           {latestMovies.map((item) => renderLatestCard(item, `latest-single-${item.id}`))}
                         </div>
                       )}
@@ -626,8 +626,8 @@ export function PosterGrid({
         <div
           className={
             isLiveTvTab
-              ? 'mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8'
-              : 'mx-auto grid max-w-7xl grid-cols-3 items-start gap-2 px-4 md:grid-cols-6 md:gap-2.5 lg:grid-cols-8 sm:px-6'
+              ? 'mx-auto grid max-w-7xl grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-4 sm:gap-4 sm:px-6 md:grid-cols-5 lg:grid-cols-6'
+              : 'mx-auto grid max-w-7xl grid-cols-3 items-start gap-2.5 px-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 lg:gap-4 sm:px-6'
           }
         >
           {gridItems.map((item) => {
@@ -735,7 +735,7 @@ export function PosterGrid({
                   </div>
 
                   {isVideoTitle ? (
-                    <h3 className="mt-1.5 w-full px-0.5 text-center text-[10px] md:text-[11px] font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand transition-colors">
+                    <h3 className="mt-1.5 w-full px-0.5 text-center text-[10.5px] sm:text-xs font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand transition-colors">
                       {item.title}
                     </h3>
                   ) : (

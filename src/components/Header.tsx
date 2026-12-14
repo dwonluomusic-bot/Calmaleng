@@ -36,10 +36,10 @@ export function Header({
 
   return (
     <header
-      className="sticky top-0 z-30 w-full border-b border-white/10 text-white pt-[env(safe-area-inset-top)] backdrop-blur-md"
+      className="sticky top-0 z-30 mx-auto w-full max-w-7xl border-b border-white/10 text-white pt-[env(safe-area-inset-top)] backdrop-blur-md"
       style={{ backgroundColor: 'color-mix(in srgb, var(--header-bg, #09090b) 95%, transparent)' }}
     >
-      <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-1.5 px-2.5 py-1.5 min-[380px]:gap-2.5 min-[380px]:px-3 sm:gap-4 sm:px-6 sm:py-2.5">
+      <div className="flex w-full items-center justify-between gap-1.5 px-2.5 py-1.5 min-[380px]:gap-2.5 min-[380px]:px-3 sm:gap-4 sm:px-6 sm:py-2.5">
         <button
           type="button"
           onClick={onLogoClick}

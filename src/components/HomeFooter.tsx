@@ -24,10 +24,10 @@ export function HomeFooter({
   return (
     <footer
       aria-label={`${siteName} footer`}
-      className="w-full border-t border-white/10 text-white"
+      className="mx-auto w-full max-w-7xl border-t border-white/10 text-white"
       style={{ backgroundColor: 'var(--footer-bg, #09090b)' }}
     >
-      <div className="mx-auto max-w-7xl px-4 pt-8 pb-[calc(88px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-10">
+      <div className="px-4 pt-8 pb-[calc(88px+env(safe-area-inset-bottom))] sm:px-6 sm:pt-10">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-2 md:gap-12">
           <nav aria-label="Footer catalog links">
             <h3 className="text-sm font-semibold tracking-[0.01em] text-white">

@@ -39,7 +39,7 @@ export function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className={`fixed inset-x-0 bottom-0 z-40 backdrop-blur-md ${
+      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl backdrop-blur-md ${
         navigationStyle === 'floating'
           ? isDenseGrid
             ? 'bg-transparent px-1.5 sm:px-3 pb-[env(safe-area-inset-bottom)]'
@@ -55,7 +55,7 @@ export function BottomNav({
             ? isDenseGrid
               ? 'mb-2 h-[58px] max-w-2xl rounded-full border border-slate-200 bg-white/95 px-1 sm:px-2 shadow-xl shadow-slate-900/10'
               : 'mb-2 h-[58px] max-w-xl rounded-full border border-slate-200 bg-white/95 px-2 shadow-xl shadow-slate-900/10'
-            : 'h-[54px] w-full max-w-3xl'
+            : 'h-[54px] w-full max-w-4xl'
         }`}
         style={
           !isScrollable && safeItems.length > 0
