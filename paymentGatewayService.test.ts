@@ -108,7 +108,10 @@ describe('payment gateway credentials', () => {
 
   it('performs read-only credential checks for all supported providers', async () => {
     const cases: Array<{ provider: PaymentGatewayId; responses: Response[] }> = [
-      { provider: 'nardopay', responses: [json({ success: false }, 404)] },
+      {
+        provider: 'nardopay',
+        responses: [json({ error: 'NOT_FOUND', message: 'No checkout session with that id on this account.' }, 404)],
+      },
       { provider: 'pesapal', responses: [json({ token: 'token' })] },
       { provider: 'flutterwave', responses: [json({ status: 'success', data: { currency: 'UGX' } })] },
       { provider: 'mtn', responses: [json({ access_token: 'token' })] },
@@ -120,6 +123,20 @@ describe('payment gateway credentials', () => {
       stubFetch(testCase.responses);
       await assert.doesNotReject(testGatewayCredentials(testCase.provider, credentials(testCase.provider)));
     }
+
+    let nardopayProbeUrl = '';
+    let nardopayProbeAuth = '';
+    globalThis.fetch = (async (input, init) => {
+      nardopayProbeUrl = String(input);
+      nardopayProbeAuth = String((init?.headers as Record<string, string> | undefined)?.Authorization || '');
+      return json({ error: 'UNAUTHORIZED', message: 'Invalid API key.' }, 401);
+    }) as typeof fetch;
+    await assert.rejects(
+      testGatewayCredentials('nardopay', { apiKey: '  "Bearer np_live_bad_key"  ' }),
+      /nardopay request failed \(HTTP 401\): UNAUTHORIZED \(Invalid API key\.\)/i
+    );
+    assert.match(nardopayProbeUrl, /\/create-checkout-session\?id=cs_credential_check_/);
+    assert.equal(nardopayProbeAuth, 'Bearer np_live_bad_key');
 
     stubFetch([json({ error: 'Unauthorized' }, 401)]);
     await assert.rejects(
@@ -140,13 +157,25 @@ describe('payment gateway credentials', () => {
     assert.equal(detectNardopayKeyModeHint('custom_abc'), 'custom');
     assert.equal(detectNardopayKeyModeHint(''), null);
 
-    stubFetch([json({ success: false }, 404)]);
+    stubFetch([json({ error: 'NOT_FOUND', message: 'No checkout session with that id on this account.' }, 404)]);
     const probe = await probeGatewayCredentials('nardopay', { apiKey: 'np_live_sample_key' });
     assert.equal(probe.keyModeHint, 'live');
     assert.ok(probe.latencyMs >= 1);
   });
 
   it('trims pasted whitespace from credentials and defaults environment mode to live', async () => {
+    const nardopayDef = resolveGatewayDefinition('nardopay');
+    assert.deepEqual(
+      normalizeGatewayCredentials(
+        { apiKey: ' "Bearer np_live_trimmed_123" ', webhookSecret: " 'whsec_abc' " },
+        nardopayDef
+      ),
+      {
+        apiKey: 'np_live_trimmed_123',
+        webhookSecret: 'whsec_abc',
+      }
+    );
+
     const pesapalDef = resolveGatewayDefinition('pesapal');
     const normalized = normalizeGatewayCredentials(
       { consumerKey: '  demo-key \n', consumerSecret: '\tdemo-secret  ' },

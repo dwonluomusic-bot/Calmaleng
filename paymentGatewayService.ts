@@ -610,6 +610,14 @@ export function resolveGatewayDefinition(
   return getAllGatewayDefinitions(extraGateways).find((gateway) => gateway.id === providerId);
 }
 
+export function sanitizeNardopayApiKey(raw?: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+}
+
 export function normalizeGatewayCredentials(
   credentials: PaymentGatewayCredentials,
   gatewayDef?: PaymentGatewayDefinition
@@ -618,6 +626,20 @@ export function normalizeGatewayCredentials(
   for (const [key, value] of Object.entries(credentials)) {
     if (typeof value === 'string') {
       normalized[key] = value.trim();
+    }
+  }
+  const isNardopay =
+    gatewayDef?.id === 'nardopay' ||
+    (gatewayDef?.kind === 'preset' && gatewayDef.presetProvider === 'nardopay');
+  if (isNardopay || (typeof normalized.apiKey === 'string' && /^["'`]?Bearer\s+np_/i.test(normalized.apiKey))) {
+    if (typeof normalized.apiKey === 'string') {
+      normalized.apiKey = sanitizeNardopayApiKey(normalized.apiKey);
+    }
+    if (typeof normalized.webhookSecret === 'string') {
+      normalized.webhookSecret = normalized.webhookSecret
+        .trim()
+        .replace(/^["'`]+|["'`]+$/g, '')
+        .trim();
     }
   }
   const hasEnvField = gatewayDef?.fields.some((field) => field.type === 'environment');
@@ -760,10 +782,20 @@ function providerError(provider: string, status: number, data: Record<string, an
         .filter(Boolean)
         .join('; ')
     : '';
+  const rawErrorString = typeof data.error === 'string' ? data.error.trim() : '';
+  const rawMessageString = typeof data.message === 'string' ? data.message.trim() : '';
+  const combinedErrorAndMessage =
+    rawErrorString &&
+    rawMessageString &&
+    rawErrorString !== rawMessageString &&
+    /^[A-Z0-9_:-]+$/.test(rawErrorString)
+      ? `${rawErrorString} (${rawMessageString})`
+      : '';
   const message =
     data.error?.message ||
-    (typeof data.error === 'string' ? data.error : '') ||
-    data.message ||
+    combinedErrorAndMessage ||
+    rawErrorString ||
+    rawMessageString ||
     data.error_description ||
     data.details ||
     errorArrayMessage ||
@@ -910,12 +942,13 @@ export async function testGatewayCredentials(
 
   if (preset === 'nardopay') {
     const base = gatewayBase(preset, cleanCredentials.mode);
-    const probeRef = `credential-check-${crypto.randomUUID()}`;
+    const apiKey = sanitizeNardopayApiKey(cleanCredentials.apiKey);
+    const probeRef = `cs_credential_check_${crypto.randomUUID()}`;
     const { response, data } = await jsonRequest(
-      `${base}/get-transaction?id=${encodeURIComponent(probeRef)}`,
+      `${base}/create-checkout-session?id=${encodeURIComponent(probeRef)}`,
       {
         headers: {
-          Authorization: `Bearer ${cleanCredentials.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
           Accept: 'application/json',
         },
       }
@@ -1060,6 +1093,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
 
   if (preset === 'nardopay') {
     const base = gatewayBase(preset, mode);
+    const apiKey = sanitizeNardopayApiKey(credentials.apiKey);
     const e164Phone = cleanPhoneNumber ? `+${mobileMsisdn(cleanPhoneNumber)}` : undefined;
     const mappedNetwork =
       input.network === 'mtn'
@@ -1092,7 +1126,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     const { response, data } = await jsonRequest(`${base}/create-payment-link-api`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${credentials.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
@@ -1137,7 +1171,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
           {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${credentials.apiKey}`,
+              Authorization: `Bearer ${apiKey}`,
               Accept: 'application/json',
               'Content-Type': 'application/json',
             },
@@ -1697,8 +1731,9 @@ export async function queryGatewayPayment(
     }
     const base = gatewayBase(preset, credentials.mode);
     const statusBase = (process.env.NARDOPAY_STATUS_URL || '').trim().replace(/\/+$/, '');
+    const apiKey = sanitizeNardopayApiKey(credentials.apiKey);
     const authHeaders = {
-      Authorization: `Bearer ${credentials.apiKey}`,
+      Authorization: `Bearer ${apiKey}`,
       Accept: 'application/json',
     };
     if (providerReference.startsWith('cs_')) {
