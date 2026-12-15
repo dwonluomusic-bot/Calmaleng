@@ -154,7 +154,7 @@ export const BUILTIN_GATEWAY_DEFINITIONS: PaymentGatewayDefinition[] = PAYMENT_G
     checkoutMode: gateway.checkoutMode,
     phoneRequired: gateway.phoneRequired,
     networks:
-      gateway.id === 'pawapay' || gateway.id === 'nardopay'
+      gateway.id === 'pawapay'
         ? ('mtn-airtel' as const)
         : ('none' as const),
     fields: gateway.fields.map((field) => ({
