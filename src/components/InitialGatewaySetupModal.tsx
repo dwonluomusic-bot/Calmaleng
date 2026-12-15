@@ -169,12 +169,12 @@ export function InitialGatewaySetupModal({
               id="initial-gateway-setup-title"
               className="font-display text-xl font-bold text-white mt-1"
             >
-              Connect Payment Gateway API
+              Connect NardoPay / Payment Gateway API
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
               {isAdmin && !isUnlocked
-                ? 'Validate and automatically activate NardoPay or another built-in gateway for live checkout.'
-                : 'Add your NardoPay or provider API key without logging in. Once verified and saved, it activates automatically and locks public setup.'}
+                ? 'Validate and automatically activate NardoPay or another built-in payment gateway for live checkout.'
+                : 'Add your NardoPay or payment provider API key without logging in. Once verified and saved, it activates automatically and locks public setup.'}
             </p>
           </div>
           <button

@@ -1015,6 +1015,7 @@ async function savePesapalCredentials(credentials: PesapalCredentials, updatedBy
 
 interface NardopayCredentials {
   apiKey: string;
+  webhookSecret?: string;
 }
 
 interface NardopayCredentialState {
@@ -1023,14 +1024,24 @@ interface NardopayCredentialState {
 }
 
 async function getNardopayCredentialState(): Promise<NardopayCredentialState> {
-  const envApiKey = (process.env.NARDOPAY_API_KEY || '').trim();
-  const envCredentials = envApiKey ? { apiKey: envApiKey } : null;
+  const envKey = (process.env.NARDOPAY_API_KEY || '').trim();
+  const envWebhookSecret = (process.env.NARDOPAY_WEBHOOK_SECRET || '').trim();
+  const envCredentials: NardopayCredentials | null = envKey
+    ? { apiKey: envKey, ...(envWebhookSecret ? { webhookSecret: envWebhookSecret } : {}) }
+    : null;
   try {
     const store = await readGatewayStore();
-    const adminApiKey = (store.credentials.nardopay?.apiKey || '').trim();
-    if (adminApiKey && store.validatedAt.nardopay) {
+    const adminCredentials = store.credentials.nardopay;
+    if (adminCredentials?.apiKey?.trim()) {
       return {
-        credentials: { apiKey: adminApiKey },
+        credentials: {
+          apiKey: adminCredentials.apiKey.trim(),
+          ...(adminCredentials.webhookSecret?.trim()
+            ? { webhookSecret: adminCredentials.webhookSecret.trim() }
+            : envWebhookSecret
+            ? { webhookSecret: envWebhookSecret }
+            : {}),
+        },
         source: 'admin',
       };
     }
@@ -1046,12 +1057,12 @@ async function getNardopayWebhookSecretState(): Promise<{
 }> {
   try {
     const store = await readGatewayStore();
-    const adminSecret = (store.credentials.nardopay?.webhookSecret || '').trim();
+    const adminSecret = store.credentials.nardopay?.webhookSecret?.trim();
     if (adminSecret) {
       return { secret: adminSecret, source: 'admin' };
     }
   } catch {
-    // Fallback to environment secret
+    // Environment webhook secret remains available when secure admin storage is unavailable.
   }
   const envSecret = (process.env.NARDOPAY_WEBHOOK_SECRET || '').trim();
   if (envSecret) {
@@ -4632,50 +4643,48 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     express.raw({ type: 'application/json', limit: '256kb' }),
     async (req: Request, res: Response) => {
       try {
+        const rawBody = Buffer.isBuffer(req.body)
+          ? req.body
+          : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}), 'utf8');
         const webhookSecretState = await getNardopayWebhookSecretState();
-        const webhookSecret = webhookSecretState.secret;
-        if (!webhookSecret) {
-          res.status(503).json({ error: 'NardoPay webhook secret is not configured.' });
-          return;
+        if (webhookSecretState.secret) {
+          const signatureHeader = String(req.headers['x-nardopay-signature'] || '').trim();
+          const provided = signatureHeader.replace(/^sha256=/i, '').trim();
+          if (!provided) {
+            res.status(401).json({ error: 'Missing NardoPay webhook signature.' });
+            return;
+          }
+          const expectedHex = crypto
+            .createHmac('sha256', webhookSecretState.secret)
+            .update(rawBody)
+            .digest('hex');
+          const expectedB64 = crypto
+            .createHmac('sha256', webhookSecretState.secret)
+            .update(rawBody)
+            .digest('base64');
+          const matches = (a: string, b: string) => {
+            const bufA = Buffer.from(a, 'utf8');
+            const bufB = Buffer.from(b, 'utf8');
+            return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+          };
+          if (
+            !matches(provided.toLowerCase(), expectedHex.toLowerCase()) &&
+            !matches(provided, expectedB64)
+          ) {
+            res.status(401).json({ error: 'Invalid NardoPay webhook signature.' });
+            return;
+          }
         }
-        if (!Buffer.isBuffer(req.body)) {
-          res.status(400).json({ error: 'Raw JSON payload is required.' });
-          return;
-        }
-        const rawSignature = (req.header('x-nardopay-signature') || '')
-          .replace(/^sha256=/i, '')
-          .trim()
-          .toLowerCase();
-        if (!/^[a-f0-9]{64}$/.test(rawSignature)) {
-          res.status(401).json({ error: 'Missing or invalid webhook signature.' });
-          return;
-        }
-        const expectedHex = crypto
-          .createHmac('sha256', webhookSecret)
-          .update(req.body)
-          .digest('hex')
-          .toLowerCase();
-        const sigBuf = Buffer.from(rawSignature, 'hex');
-        const expectedBuf = Buffer.from(expectedHex, 'hex');
-        if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
-          console.warn('[nardopay/webhook] rejected: invalid HMAC signature');
-          res.status(401).json({ error: 'Invalid webhook signature.' });
-          return;
-        }
-        const parsed = JSON.parse(req.body.toString('utf8')) as unknown;
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          res.status(400).json({ error: 'Invalid JSON webhook payload.' });
-          return;
-        }
-        const recorded = recordNardopayWebhookStatus(parsed as Record<string, any>);
-        console.info(
-          `[nardopay/webhook] received status=${recorded?.status ?? 'UNKNOWN'} verified=${Boolean(recorded?.verified)}`
-        );
-        res.status(200).json({ received: true });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'unknown error';
-        console.warn(`[nardopay/webhook] failed to process payload: ${message.slice(0, 120)}`);
-        res.status(400).json({ error: 'Unable to process NardoPay webhook.' });
+        const payload = JSON.parse(rawBody.toString('utf8') || '{}') as Record<string, unknown>;
+        const statusSummary = recordNardopayWebhookStatus(payload);
+        res.json({
+          received: true,
+          verified: statusSummary.verified,
+          status: statusSummary.status,
+          reference: statusSummary.reference,
+        });
+      } catch {
+        res.status(400).json({ error: 'Invalid NardoPay webhook payload.' });
       }
     }
   );
@@ -5486,8 +5495,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
     for (const rawDoc of fsGateways) {
       const id = typeof rawDoc.id === 'string' ? rawDoc.id : '';
+      if (!id) continue;
       const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
-      if (id && validatedAt && !store.validatedAt[id]) {
+      if (validatedAt && !store.validatedAt[id]) {
         store.validatedAt[id] = validatedAt;
         dirty = true;
       }
@@ -5511,14 +5521,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
     }
 
-    const fsActiveId =
+    const rawFsActiveId =
       typeof fsPaymentSettings?.activeGatewayId === 'string'
         ? fsPaymentSettings.activeGatewayId
+        : '';
+    const fsActiveId =
+      rawFsActiveId &&
+      resolveGatewayDefinition(rawFsActiveId, mergedGateways)
+        ? rawFsActiveId
         : '';
     if (!store.activeGateway && fsActiveId && store.credentials[fsActiveId]) {
       store.activeGateway = fsActiveId;
       dirty = true;
-    } else if (!store.activeGateway && store.credentials.nardopay && store.validatedAt.nardopay) {
+    }
+    if (!store.activeGateway && store.credentials.nardopay && store.validatedAt.nardopay) {
       store.activeGateway = 'nardopay';
       dirty = true;
     }
@@ -5644,13 +5660,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         ) {
           activeGateway = store.activeGateway;
           hasStoreCreds = true;
-        } else if (
-          store.credentials.nardopay &&
-          store.validatedAt.nardopay &&
-          resolveGatewayDefinition('nardopay', extraGateways)
-        ) {
-          activeGateway = 'nardopay';
-          hasStoreCreds = true;
         }
       } catch {
         // Fallback to environment when local vault is unavailable
@@ -5714,15 +5723,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       firestoreGetDoc('settings', 'payment').catch(() => null),
       getNardopayCredentialState().catch(() => ({ credentials: null, source: 'none' as const })),
     ]);
-    const fsActiveId =
+    const rawFsActiveId =
       typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId : '';
+    const fsActiveId =
+      rawFsActiveId &&
+      resolveGatewayDefinition(rawFsActiveId, store.gateways)
+        ? rawFsActiveId
+        : '';
     const storeActiveId = store.activeGateway || null;
-    const unlocked = !nardopayState.credentials && isInitialGatewaySetupUnlocked(store, fsActiveId);
+    const envActiveFallback = nardopayState.credentials ? 'nardopay' : '';
+    const unlocked = isInitialGatewaySetupUnlocked(store, fsActiveId || envActiveFallback);
     return {
       unlocked,
       hasConfiguredGateway: !unlocked,
-      activeGateway:
-        storeActiveId || (fsActiveId ? fsActiveId : nardopayState.credentials ? 'nardopay' : null),
+      activeGateway: storeActiveId || (fsActiveId ? fsActiveId : envActiveFallback || null),
       store,
     };
   }
@@ -5808,9 +5822,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         idToken: authResult.idToken,
       });
       const { store, allGateways, fsGateways, fsSecrets, fsPaymentSettings } = hydrated;
-      const fsActiveId =
+      const rawFsActiveId =
         typeof fsPaymentSettings?.activeGatewayId === 'string'
           ? fsPaymentSettings.activeGatewayId
+          : '';
+      const fsActiveId =
+        rawFsActiveId &&
+        resolveGatewayDefinition(rawFsActiveId, allGateways)
+          ? rawFsActiveId
           : '';
       const fsConfiguredIds = new Set(
         fsGateways
@@ -5822,7 +5841,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           .map((docItem) => (typeof docItem.id === 'string' ? docItem.id : ''))
           .filter(Boolean)
       );
-      const [nardopayState, webhookSecretState] = await Promise.all([
+      const [nardopayState, nardopayWebhookSecret] = await Promise.all([
         getNardopayCredentialState(),
         getNardopayWebhookSecretState(),
       ]);
@@ -5848,28 +5867,28 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim())
       );
       const lastWebhook = getLastNardopayWebhookSummary();
+      const nardopayDiagnostics = {
+        configured: Boolean(nardopayState.credentials),
+        credentialSource: nardopayState.source,
+        keyModeHint: detectNardopayKeyModeHint(nardopayState.credentials?.apiKey),
+        webhookUrl: `${resolvePublicOrigin(req)}/api/nardopay/webhook`,
+        webhookSecretConfigured: Boolean(nardopayWebhookSecret.secret),
+        webhookSecretSource: nardopayWebhookSecret.source,
+        lastWebhookAt: lastWebhook?.receivedAt ?? null,
+        lastWebhookStatus: lastWebhook?.status ?? null,
+        lastWebhookReference: lastWebhook?.reference ?? null,
+      };
 
       res.json({
         activeGateway:
-          store.activeGateway || (fsActiveId ? fsActiveId : nardopayState.credentials ? 'nardopay' : null),
+          store.activeGateway ||
+          (fsActiveId ? fsActiveId : nardopayState.credentials ? 'nardopay' : null),
         configured,
         staleConfigured,
         persistentKeyConfigured,
         validatedAt: store.validatedAt,
         gateways: allGateways,
-        nardopayDiagnostics: {
-          configured: Boolean(configured.nardopay),
-          credentialSource: nardopayState.source,
-          keyModeHint: detectNardopayKeyModeHint(
-            nardopayState.credentials?.apiKey || store.credentials.nardopay?.apiKey
-          ),
-          webhookUrl: `${resolvePublicOrigin(req)}/api/nardopay/webhook`,
-          webhookSecretConfigured: Boolean(webhookSecretState.secret),
-          webhookSecretSource: webhookSecretState.source,
-          lastWebhookAt: lastWebhook?.receivedAt || null,
-          lastWebhookStatus: lastWebhook?.status || null,
-          lastWebhookReference: lastWebhook?.reference || null,
-        },
+        nardopayDiagnostics,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to load payment gateway settings.';
@@ -5920,9 +5939,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? store.credentials[provider]
           : undefined;
       if (!credentials && provider === 'nardopay') {
-        const nardopayState = await getNardopayCredentialState();
-        if (nardopayState.credentials) {
-          credentials = { apiKey: nardopayState.credentials.apiKey };
+        const nardoState = await getNardopayCredentialState();
+        if (nardoState.credentials) {
+          credentials = {
+            apiKey: nardoState.credentials.apiKey,
+            ...(nardoState.credentials.webhookSecret
+              ? { webhookSecret: nardoState.credentials.webhookSecret }
+              : {}),
+          };
         }
       }
       if (!credentials) {
@@ -6140,12 +6164,18 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         let savedCredentials = hydrated.store.credentials[provider];
         let credentialSource: 'admin' | 'environment' | 'none' = savedCredentials ? 'admin' : 'none';
         if (!savedCredentials && provider === 'nardopay') {
-          const nardopayState = await getNardopayCredentialState();
-          if (nardopayState.credentials) {
-            savedCredentials = { apiKey: nardopayState.credentials.apiKey };
-            credentialSource = nardopayState.source;
+          const nardoState = await getNardopayCredentialState();
+          if (nardoState.credentials) {
+            savedCredentials = {
+              apiKey: nardoState.credentials.apiKey,
+              ...(nardoState.credentials.webhookSecret
+                ? { webhookSecret: nardoState.credentials.webhookSecret }
+                : {}),
+            };
+            credentialSource = nardoState.source;
           }
-        } else if (!savedCredentials && provider === 'pesapal') {
+        }
+        if (!savedCredentials && provider === 'pesapal') {
           const pesapalState = await getPesapalCredentialState();
           if (pesapalState.credentials) {
             savedCredentials = {
@@ -6224,13 +6254,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         );
         let credentials = incomingNormalized;
         if (mergeExistingRequested) {
-          let existingBase: PaymentGatewayCredentials = {
+          const existingBase: PaymentGatewayCredentials = {
             ...(store.credentials[provider] || {}),
           };
-          if (provider === 'nardopay' && !existingBase.apiKey) {
-            const envApiKey = (process.env.NARDOPAY_API_KEY || '').trim();
-            if (envApiKey) {
-              existingBase.apiKey = envApiKey;
+          if (!existingBase.apiKey && provider === 'nardopay') {
+            const nardoState = await getNardopayCredentialState();
+            if (nardoState.credentials?.apiKey) {
+              existingBase.apiKey = nardoState.credentials.apiKey;
             }
           }
           const merged: PaymentGatewayCredentials = { ...existingBase };
@@ -6241,7 +6271,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           }
           credentials = normalizeGatewayCredentials(merged, gatewayDef);
         } else if (store.credentials[provider]) {
-          // Preserve optional fields (such as NardoPay webhookSecret) if omitted when rotating the main API key
+          // Preserve optional fields if omitted when rotating the primary credential
           for (const field of gatewayDef.fields) {
             if (field.optional && !credentials[field.id] && store.credentials[provider]?.[field.id]) {
               credentials[field.id] = store.credentials[provider][field.id];
@@ -6253,13 +6283,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         store.credentials[provider] = credentials;
         store.validatedAt[provider] = validatedAt;
         const isNardopaySave =
-          provider === 'nardopay' ||
-          (gatewayDef.kind === 'preset' && gatewayDef.presetProvider === 'nardopay');
+          gatewayDef.kind === 'preset' && gatewayDef.presetProvider === 'nardopay';
         const autoActivated =
           !store.activeGateway ||
-          ((activateRequested || isNardopaySave) &&
-            bodyPayload?.activate !== false &&
-            store.activeGateway !== provider);
+          ((activateRequested || isNardopaySave) && store.activeGateway !== provider);
         if (autoActivated) {
           store.activeGateway = provider;
         }
@@ -6378,7 +6405,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     try {
       const authResult = await verifyFirebaseToken(req);
       const uid = authResult?.user.uid || `guest_${crypto.randomUUID()}`;
-      const email = authResult?.user.email || 'guest@wanluomovies.local';
+      const rawUserEmail = (authResult?.user.email || '').trim();
+      const email = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawUserEmail)
+        ? rawUserEmail
+        : 'guest@wanluomovies.com';
       const displayName = authResult?.user.displayName || 'Guest User';
       let provider: PaymentGatewayId | null = null;
       let credentials: PaymentGatewayCredentials | null = null;
@@ -6396,14 +6426,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!provider || !credentials) {
-        const nardopayState =
-          !provider || provider === 'nardopay'
-            ? await getNardopayCredentialState()
-            : { credentials: null };
+        const nardopayState = await getNardopayCredentialState();
         if (nardopayState.credentials) {
           provider = 'nardopay';
           credentials = {
             apiKey: nardopayState.credentials.apiKey,
+            ...(nardopayState.credentials.webhookSecret
+              ? { webhookSecret: nardopayState.credentials.webhookSecret }
+              : {}),
           };
         } else {
           const pesapalState = await getPesapalCredentialState();
@@ -6582,6 +6612,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               description: gatewayDescription.slice(0, 100),
               email,
               displayName,
+              customerId: uid,
               phone: typeof body.phone === 'string' ? body.phone : undefined,
               network: body.network === 'mtn' || body.network === 'airtel' ? body.network : undefined,
               reference,
@@ -6743,7 +6774,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       if (!credentials && order.provider === 'nardopay') {
         const nardopayState = await getNardopayCredentialState();
         if (nardopayState.credentials) {
-          credentials = { apiKey: nardopayState.credentials.apiKey };
+          credentials = {
+            apiKey: nardopayState.credentials.apiKey,
+            ...(nardopayState.credentials.webhookSecret
+              ? { webhookSecret: nardopayState.credentials.webhookSecret }
+              : {}),
+          };
         }
       }
       if (!credentials && order.provider === 'pesapal') {

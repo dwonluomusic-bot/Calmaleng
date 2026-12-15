@@ -351,6 +351,7 @@ export function AdminDashboard({
     mode: 'live',
   });
   const [revealedSecretFields, setRevealedSecretFields] = useState<Record<string, boolean>>({});
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const [gatewayDiagnosticsResult, setGatewayDiagnosticsResult] = useState<{
     provider: string;
     valid: boolean;
@@ -360,7 +361,6 @@ export function AdminDashboard({
     checkedAt: string;
     message: string;
   } | null>(null);
-  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const [isGatewayModalOpen, setIsGatewayModalOpen] = useState(false);
   const [editingGateway, setEditingGateway] = useState<PaymentGatewayDefinition | null>(null);
   const [confirmDeleteGatewayId, setConfirmDeleteGatewayId] = useState<string | null>(null);
@@ -1539,13 +1539,13 @@ export function AdminDashboard({
   };
 
   const handleCopyWebhookUrl = async (url: string) => {
-    if (!url.trim()) return;
+    if (!url || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedWebhookUrl(true);
       window.setTimeout(() => setCopiedWebhookUrl(false), 2000);
     } catch {
-      setGatewayError('Copy failed. Please copy the webhook URL manually.');
+      // Ignore clipboard write errors
     }
   };
 
@@ -4190,14 +4190,15 @@ export function AdminDashboard({
                         const isPassword = field.type === 'password';
                         const isRevealed = Boolean(revealedSecretFields[field.id]);
                         const isConfiguredGateway = Boolean(gatewayStatus?.configured[selectedGateway.id]);
-                        const placeholderText =
-                          selectedGateway.id === 'nardopay' && field.id === 'webhookSecret'
-                            ? gatewayStatus?.nardopayDiagnostics?.webhookSecretConfigured
-                              ? 'Saved securely · enter a new value to rotate'
-                              : 'whsec_... (optional unless verifying webhooks)'
-                            : isConfiguredGateway
-                            ? 'Saved securely · enter a new value to rotate'
-                            : '';
+                        const isNardopayWebhookSecret =
+                          selectedGateway.id === 'nardopay' && field.id === 'webhookSecret';
+                        const placeholderText = isNardopayWebhookSecret
+                          ? gatewayStatus?.nardopayDiagnostics?.webhookSecretConfigured
+                            ? 'Saved securely · enter a new whsec_ value to rotate'
+                            : 'Optional · paste whsec_... webhook signing secret'
+                          : isConfiguredGateway
+                          ? 'Saved securely · enter a new value to rotate'
+                          : '';
                         return (
                           <div key={field.id} className="space-y-1.5">
                             <label htmlFor={`gateway-${selectedGateway.id}-${field.id}`} className="text-xs font-medium text-white">
@@ -4264,101 +4265,56 @@ export function AdminDashboard({
                       })}
                     </div>
 
-                    {selectedGateway.id === 'nardopay' && (() => {
-                      const diag = gatewayStatus?.nardopayDiagnostics;
-                      const webhookUrl =
-                        diag?.webhookUrl ||
-                        (typeof window !== 'undefined' ? `${window.location.origin}/api/nardopay/webhook` : '/api/nardopay/webhook');
-                      const sourceLabel =
-                        diag?.credentialSource === 'admin'
-                          ? 'Encrypted Admin Vault'
-                          : diag?.credentialSource === 'environment'
-                          ? 'Server Environment'
-                          : 'Not saved';
-                      const keyModeLabel =
-                        diag?.keyModeHint === 'live'
-                          ? 'Live key (np_live_)'
-                          : diag?.keyModeHint === 'test'
-                          ? 'Test key (np_test_)'
-                          : diag?.keyModeHint === 'custom'
-                          ? 'Custom key'
-                          : 'None';
-                      const webhookSecretLabel = diag?.webhookSecretConfigured
-                        ? diag.webhookSecretSource === 'admin'
-                          ? 'Configured in Admin Vault'
-                          : 'Configured in Environment'
-                        : 'Not set (status polling active)';
-                      return (
-                        <div className="border-t border-[#1f293b] pt-4 space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="text-xs font-semibold text-white">NardoPay Webhook &amp; Live Diagnostics</h4>
-                            {gatewayStatus?.validatedAt.nardopay && (
-                              <span className="text-[11px] text-[#7c869a] tabular-nums">
-                                Validated {new Date(gatewayStatus.validatedAt.nardopay).toLocaleString()}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 text-xs">
-                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
-                              <span className="text-[#8e98ad]">Key source</span>
-                              <span className="font-medium text-white tabular-nums">{sourceLabel}</span>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
-                              <span className="text-[#8e98ad]">Key mode</span>
-                              <span className="font-medium text-white tabular-nums">{keyModeLabel}</span>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
-                              <span className="text-[#8e98ad]">Webhook signing</span>
-                              <span className="font-medium text-white tabular-nums">{webhookSecretLabel}</span>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 border-b border-[#1f293b]/70 py-1.5">
-                              <span className="text-[#8e98ad]">Last webhook event</span>
-                              <span className="font-medium text-white tabular-nums truncate max-w-[200px]">
-                                {diag?.lastWebhookAt
-                                  ? `${diag.lastWebhookStatus || 'RECEIVED'} · ${new Date(diag.lastWebhookAt).toLocaleTimeString()}`
-                                  : 'Awaiting first event'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <label htmlFor="nardopay-webhook-url" className="block text-xs font-medium text-white">
-                              NardoPay Webhook Callback URL
-                            </label>
-                            <div className="flex flex-col sm:flex-row gap-2">
-                              <input
-                                id="nardopay-webhook-url"
-                                type="text"
-                                readOnly
-                                value={webhookUrl}
-                                className="h-10 flex-1 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 font-mono text-xs text-[#d4d9e4] focus:outline-none select-all"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyWebhookUrl(webhookUrl)}
-                                className="h-10 px-4 rounded-lg border border-[#2a364d] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                              >
-                                {copiedWebhookUrl ? (
-                                  <>
-                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                    <span>Copied URL</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3.5 h-3.5 text-[#fb954d]" />
-                                    <span>Copy webhook URL</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                            <p className="text-[11px] leading-relaxed text-[#7c869a]">
-                              Paste this HTTPS URL into your NardoPay dashboard Webhooks tab, then paste your NardoPay webhook secret above if you want HMAC-SHA256 instant push confirmation alongside status polling.
-                            </p>
-                          </div>
+                    {selectedGateway.id === 'nardopay' && gatewayStatus?.nardopayDiagnostics && (
+                      <div className="rounded-xl border border-[#243047] bg-[#0f1622] p-4 space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-white">NardoPay Diagnostics &amp; Webhook</span>
+                          <span className="text-[11px] text-[#9aa5ba] tabular-nums">
+                            Source: {gatewayStatus.nardopayDiagnostics.credentialSource}
+                            {gatewayStatus.nardopayDiagnostics.keyModeHint
+                              ? ` · ${gatewayStatus.nardopayDiagnostics.keyModeHint.toUpperCase()} key`
+                              : ''}
+                          </span>
                         </div>
-                      );
-                    })()}
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={gatewayStatus.nardopayDiagnostics.webhookUrl}
+                            aria-label="NardoPay webhook URL"
+                            className="flex-1 min-w-0 h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-[11px] font-mono text-[#cbd5e1]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyWebhookUrl(gatewayStatus.nardopayDiagnostics!.webhookUrl)}
+                            className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#182131] hover:border-[#fb954d] text-[11px] font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{copiedWebhookUrl ? 'Copied' : 'Copy webhook URL'}</span>
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#8e98ad] tabular-nums">
+                          <span>
+                            Webhook secret:{' '}
+                            <strong className="text-white">
+                              {gatewayStatus.nardopayDiagnostics.webhookSecretConfigured
+                                ? `Configured (${gatewayStatus.nardopayDiagnostics.webhookSecretSource})`
+                                : 'Not set'}
+                            </strong>
+                          </span>
+                          <span>
+                            Last webhook:{' '}
+                            <strong className="text-white">
+                              {gatewayStatus.nardopayDiagnostics.lastWebhookAt
+                                ? `${gatewayStatus.nardopayDiagnostics.lastWebhookStatus || 'RECEIVED'} (${new Date(
+                                    gatewayStatus.nardopayDiagnostics.lastWebhookAt
+                                  ).toLocaleTimeString()})`
+                                : 'None received yet'}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     {gatewayDiagnosticsResult && gatewayDiagnosticsResult.provider === selectedGateway.id && (
                       <div
@@ -4445,8 +4401,8 @@ export function AdminDashboard({
                           <Check className="h-4 w-4" />
                           {busyMessage?.includes('Validating')
                             ? 'Validating...'
-                            : selectedGateway.id === 'nardopay' && gatewayStatus?.activeGateway !== 'nardopay'
-                            ? 'Validate, save & activate'
+                            : selectedGateway.id === 'nardopay'
+                            ? 'Save & activate NardoPay'
                             : 'Validate and save'}
                         </button>
                       </div>

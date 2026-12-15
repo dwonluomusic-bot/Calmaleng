@@ -667,8 +667,7 @@ export function SubscribeModal({
       const effectiveMethod = supportsCardToggle ? paymentMethod : 'mobile';
       const cleanPhone = effectiveMethod === 'mobile' ? phone.trim() : '';
       const requiresMobilePrompt =
-        effectiveMethod === 'mobile' &&
-        (activeGateway.phoneRequired || activeGateway.id === 'nardopay');
+        effectiveMethod === 'mobile' && (activeGateway.phoneRequired || activeGateway.id === 'nardopay');
       if (requiresMobilePrompt && !cleanPhone) {
         setError('Enter your MTN MoMo or Airtel Money number before continuing.');
         return;

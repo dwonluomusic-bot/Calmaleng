@@ -2,12 +2,12 @@ export const PAYMENT_GATEWAYS = [
   {
     id: 'nardopay',
     name: 'NardoPay',
-    description: 'Hosted checkout supporting Uganda mobile money (MTN MoMo, Airtel Money) and cards.',
+    description: 'Instant mobile-money and card payment links.',
     checkoutMode: 'redirect',
     phoneRequired: false,
     fields: [
       { id: 'apiKey', label: 'API key', type: 'password' },
-      { id: 'webhookSecret', label: 'Webhook signing secret (optional)', type: 'password', optional: true },
+      { id: 'webhookSecret', label: 'Webhook secret (optional)', type: 'password', optional: true },
     ],
   },
   {
