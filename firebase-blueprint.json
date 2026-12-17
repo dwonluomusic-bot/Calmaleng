@@ -417,7 +417,7 @@
         },
         "welcomeAd": {
           "type": "object",
-          "description": "Optional admin-configured opening banner image, audio, duration, and skip controls."
+          "description": "Optional admin-configured opening loading screen & welcome banner settings, post-open soundtrack audio URL (or /audio/off to mute), 3-60s duration, and skip controls."
         },
         "homeSections": {
           "type": "object",

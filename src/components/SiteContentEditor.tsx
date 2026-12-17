@@ -22,9 +22,11 @@ import {
   DEFAULT_AGENT_PAGE_SETTINGS,
   DEFAULT_FOOTER_SETTINGS,
   DEFAULT_HOME_SECTIONS,
+  DEFAULT_POST_OPEN_SOUNDTRACK_URL,
   DEFAULT_SITE_BRANDING,
   DEFAULT_SITE_THEME,
   DEFAULT_WELCOME_AD,
+  MUTED_SOUNDTRACK_SENTINEL,
   type FooterLinkTarget,
   type SiteAppearanceSettings,
   THEME_COLOR_PRESETS,
@@ -237,7 +239,7 @@ export function SiteContentEditor({
   const tabs: ReadonlyArray<{ id: EditorTab; label: string; icon: typeof Palette }> = [
     { id: 'brand', label: 'Brand & Theme', icon: Palette },
     { id: 'home', label: 'Home & Hero', icon: Layout },
-    { id: 'welcome', label: 'Welcome Ad', icon: Megaphone },
+    { id: 'welcome', label: 'Loading & Audio', icon: Megaphone },
     { id: 'footer', label: 'Footer & Contacts', icon: Phone },
     { id: 'agent', label: 'Agent Page', icon: UserCheck },
   ];
@@ -794,28 +796,48 @@ export function SiteContentEditor({
                   Customize the clickable phone banner displayed right under the Hero slider.
                 </p>
               </div>
-              <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
-                <span>
-                  {uploadTarget?.key === 'call-badge'
-                    ? `Uploading ${uploadTarget.percent}%`
-                    : 'Upload Badge Image'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*,.png,.jpg,.jpeg,.webp"
-                  className="sr-only"
-                  disabled={Boolean(uploadTarget)}
-                  onChange={(e) =>
-                    void handleAssetUpload(e, 'image', 'call-badge', (url) =>
-                      updateDraft((curr) => ({
-                        ...curr,
-                        homeSections: { ...curr.homeSections, callStripImageUrl: url },
-                      }))
-                    )
-                  }
-                />
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                {draft.homeSections.callStripImageUrl &&
+                  draft.homeSections.callStripImageUrl !== DEFAULT_HOME_SECTIONS.callStripImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDraft((curr) => ({
+                          ...curr,
+                          homeSections: {
+                            ...curr.homeSections,
+                            callStripImageUrl: DEFAULT_HOME_SECTIONS.callStripImageUrl,
+                          },
+                        }))
+                      }
+                      className="h-9 px-3 rounded-lg border border-[#2c3a54] bg-[#0f1622] text-xs font-medium text-[#b7c0d1] hover:text-white"
+                    >
+                      Use Default Call Button
+                    </button>
+                  )}
+                <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                  <span>
+                    {uploadTarget?.key === 'call-badge'
+                      ? `Uploading ${uploadTarget.percent}%`
+                      : 'Upload Custom Badge'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,.png,.jpg,.jpeg,.webp"
+                    className="sr-only"
+                    disabled={Boolean(uploadTarget)}
+                    onChange={(e) =>
+                      void handleAssetUpload(e, 'image', 'call-badge', (url) =>
+                        updateDraft((curr) => ({
+                          ...curr,
+                          homeSections: { ...curr.homeSections, callStripImageUrl: url },
+                        }))
+                      )
+                    }
+                  />
+                </label>
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
@@ -993,279 +1015,336 @@ export function SiteContentEditor({
         </div>
       )}
 
-      {/* WELCOME AD TAB */}
-      {activeTab === 'welcome' && (
-        <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-white">Opening Welcome Banner & Audio</h2>
-              <p className="mt-1 text-xs text-[#8e98ad]">
-                Configure the splash advertisement shown when visitors open the app.
-              </p>
+      {/* OPENING LOADING SCREEN & SOUNDTRACK TAB */}
+      {activeTab === 'welcome' && (() => {
+        const isSoundtrackMuted = draft.welcomeAd.audioUrl.trim() === MUTED_SOUNDTRACK_SENTINEL;
+        const previewAudioUrl = isSoundtrackMuted
+          ? ''
+          : draft.welcomeAd.audioUrl.trim() || DEFAULT_POST_OPEN_SOUNDTRACK_URL;
+
+        return (
+          <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-white">Opening Loading Screen &amp; Soundtrack</h2>
+                <p className="mt-1 text-xs text-[#8e98ad]">
+                  Customize the opening loader duration, label, optional splash banner, and automatic post-open soundtrack.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[#243047] bg-[#0f1622] px-3 py-2 text-xs font-medium text-white cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.welcomeAd.enabled}
+                  onChange={(e) =>
+                    updateDraft((curr) => ({
+                      ...curr,
+                      welcomeAd: { ...curr.welcomeAd, enabled: e.target.checked },
+                    }))
+                  }
+                  className="h-4 w-4 accent-[#fb954d]"
+                />
+                <span>Show Custom Banner Image on Open</span>
+              </label>
             </div>
-            <label className="inline-flex items-center gap-2 rounded-lg border border-[#243047] bg-[#0f1622] px-3 py-2 text-xs font-medium text-white cursor-pointer">
-              <input
-                type="checkbox"
-                checked={draft.welcomeAd.enabled}
-                onChange={(e) =>
-                  updateDraft((curr) => ({
-                    ...curr,
-                    welcomeAd: { ...curr.welcomeAd, enabled: e.target.checked },
-                  }))
-                }
-                className="h-4 w-4 accent-[#fb954d]"
-              />
-              <span>Enable Welcome Overlay</span>
-            </label>
-          </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
-              <span>Top Corner Label</span>
-              <input
-                type="text"
-                maxLength={60}
-                value={draft.welcomeAd.topLabel}
-                onChange={(e) =>
-                  updateDraft((curr) => ({
-                    ...curr,
-                    welcomeAd: { ...curr.welcomeAd, topLabel: e.target.value },
-                  }))
-                }
-                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
-              />
-            </label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+                <span>Loading / Header Label</span>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={draft.welcomeAd.topLabel}
+                  onChange={(e) =>
+                    updateDraft((curr) => ({
+                      ...curr,
+                      welcomeAd: { ...curr.welcomeAd, topLabel: e.target.value },
+                    }))
+                  }
+                  placeholder="Loading"
+                  className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                />
+              </label>
 
-            <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
-              <span>Display Duration (seconds)</span>
-              <input
-                type="number"
-                min={3}
-                max={60}
-                value={draft.welcomeAd.durationSeconds}
-                onChange={(e) =>
-                  updateDraft((curr) => ({
-                    ...curr,
-                    welcomeAd: {
-                      ...curr.welcomeAd,
-                      durationSeconds: Math.min(60, Math.max(3, Number(e.target.value) || 14)),
-                    },
-                  }))
-                }
-                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
-              />
-            </label>
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+                <span>Loading Seconds (3–60s)</span>
+                <input
+                  type="number"
+                  min={3}
+                  max={60}
+                  value={draft.welcomeAd.durationSeconds}
+                  onChange={(e) =>
+                    updateDraft((curr) => ({
+                      ...curr,
+                      welcomeAd: {
+                        ...curr.welcomeAd,
+                        durationSeconds: Math.min(60, Math.max(3, Number(e.target.value) || 3)),
+                      },
+                    }))
+                  }
+                  className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                />
+              </label>
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-[#b7c0d1]">Skip Button</span>
-              <div className="flex items-center gap-2">
-                <label className="h-10 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] inline-flex items-center gap-2 text-xs text-white cursor-pointer shrink-0">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-[#b7c0d1]">Skip Button</span>
+                <div className="flex items-center gap-2">
+                  <label className="h-10 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] inline-flex items-center gap-2 text-xs text-white cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={draft.welcomeAd.showSkipButton}
+                      onChange={(e) =>
+                        updateDraft((curr) => ({
+                          ...curr,
+                          welcomeAd: { ...curr.welcomeAd, showSkipButton: e.target.checked },
+                        }))
+                      }
+                      className="h-4 w-4 accent-[#fb954d]"
+                    />
+                    <span>Show</span>
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={draft.welcomeAd.showSkipButton}
+                    type="text"
+                    maxLength={24}
+                    value={draft.welcomeAd.skipButtonLabel}
                     onChange={(e) =>
                       updateDraft((curr) => ({
                         ...curr,
-                        welcomeAd: { ...curr.welcomeAd, showSkipButton: e.target.checked },
+                        welcomeAd: { ...curr.welcomeAd, skipButtonLabel: e.target.value },
                       }))
                     }
-                    className="h-4 w-4 accent-[#fb954d]"
+                    className="flex-1 min-w-0 h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
                   />
-                  <span>Show</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Banner Image (Optional) */}
+            <div className="border-t border-[#1f293b] pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-white">Optional Splash Banner Image</span>
+                <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                  <span>
+                    {uploadTarget?.key === 'welcome-image'
+                      ? `Uploading ${uploadTarget.percent}%`
+                      : 'Upload Banner Image'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,.png,.jpg,.jpeg,.webp"
+                    className="sr-only"
+                    disabled={Boolean(uploadTarget)}
+                    onChange={(e) =>
+                      void handleAssetUpload(e, 'image', 'welcome-image', (url) =>
+                        updateDraft((curr) => ({
+                          ...curr,
+                          welcomeAd: { ...curr.welcomeAd, imageUrl: url },
+                        }))
+                      )
+                    }
+                  />
                 </label>
-                <input
-                  type="text"
-                  maxLength={24}
-                  value={draft.welcomeAd.skipButtonLabel}
-                  onChange={(e) =>
-                    updateDraft((curr) => ({
-                      ...curr,
-                      welcomeAd: { ...curr.welcomeAd, skipButtonLabel: e.target.value },
-                    }))
-                  }
-                  className="flex-1 min-w-0 h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
-                />
               </div>
-            </div>
-          </div>
 
-          {/* Banner Image */}
-          <div className="border-t border-[#1f293b] pt-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">Welcome Banner Image</span>
-              <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
-                <span>
-                  {uploadTarget?.key === 'welcome-image'
-                    ? `Uploading ${uploadTarget.percent}%`
-                    : 'Upload Banner Image'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*,.png,.jpg,.jpeg,.webp"
-                  className="sr-only"
-                  disabled={Boolean(uploadTarget)}
-                  onChange={(e) =>
-                    void handleAssetUpload(e, 'image', 'welcome-image', (url) =>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+                  <span>Banner Image URL</span>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={draft.welcomeAd.imageUrl}
+                    onChange={(e) =>
                       updateDraft((curr) => ({
                         ...curr,
-                        welcomeAd: { ...curr.welcomeAd, imageUrl: url },
-                      }))
-                    )
-                  }
-                />
-              </label>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
-                <span>Banner Image URL</span>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={draft.welcomeAd.imageUrl}
-                  onChange={(e) =>
-                    updateDraft((curr) => ({
-                      ...curr,
-                      welcomeAd: { ...curr.welcomeAd, imageUrl: e.target.value },
-                    }))
-                  }
-                  className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
-                <span>Banner Alt Text</span>
-                <input
-                  type="text"
-                  maxLength={240}
-                  value={draft.welcomeAd.imageAlt}
-                  onChange={(e) =>
-                    updateDraft((curr) => ({
-                      ...curr,
-                      welcomeAd: { ...curr.welcomeAd, imageAlt: e.target.value },
-                    }))
-                  }
-                  className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
-                />
-              </label>
-            </div>
-
-            {draft.welcomeAd.imageUrl && (
-              <div className="rounded-xl border border-[#243047] bg-[#09090b] p-3 flex justify-center">
-                <ResilientPosterImage
-                  src={draft.welcomeAd.imageUrl}
-                  alt={draft.welcomeAd.imageAlt}
-                  className="max-h-48 w-full object-contain rounded-lg"
-                />
-              </div>
-            )}
-
-            {imageAssets.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-                {imageAssets.map((asset) => (
-                  <button
-                    key={asset.id}
-                    type="button"
-                    onClick={() =>
-                      updateDraft((curr) => ({
-                        ...curr,
-                        welcomeAd: { ...curr.welcomeAd, imageUrl: asset.url },
+                        welcomeAd: { ...curr.welcomeAd, imageUrl: e.target.value },
                       }))
                     }
-                    title={asset.name}
-                    className={`w-12 h-9 rounded overflow-hidden shrink-0 border-2 bg-[#0f1622] ${
-                      draft.welcomeAd.imageUrl === asset.url
-                        ? 'border-[#fb954d]'
-                        : 'border-transparent opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <ResilientPosterImage
-                      src={asset.url}
-                      alt={asset.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                  />
+                </label>
 
-          {/* Welcome Audio */}
-          <div className="border-t border-[#1f293b] pt-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">Welcome Audio Track (Optional)</span>
-              <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
-                <Music className="w-3.5 h-3.5 text-[#38bdf8]" />
-                <span>
-                  {uploadTarget?.key === 'welcome-audio'
-                    ? `Uploading ${uploadTarget.percent}%`
-                    : 'Upload Audio'}
-                </span>
-                <input
-                  type="file"
-                  accept=".mp3,.wav,.aac,.m4a,.ogg,.flac,audio/*"
-                  className="sr-only"
-                  disabled={Boolean(uploadTarget)}
-                  onChange={(e) =>
-                    void handleAssetUpload(e, 'audio', 'welcome-audio', (url) =>
+                <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
+                  <span>Banner Alt Text</span>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={draft.welcomeAd.imageAlt}
+                    onChange={(e) =>
                       updateDraft((curr) => ({
                         ...curr,
-                        welcomeAd: { ...curr.welcomeAd, audioUrl: url },
+                        welcomeAd: { ...curr.welcomeAd, imageAlt: e.target.value },
                       }))
-                    )
-                  }
-                />
-              </label>
-            </div>
+                    }
+                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                  />
+                </label>
+              </div>
 
-            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-              <input
-                type="text"
-                maxLength={500}
-                aria-label="Welcome audio URL"
-                value={draft.welcomeAd.audioUrl}
-                onChange={(e) =>
-                  updateDraft((curr) => ({
-                    ...curr,
-                    welcomeAd: { ...curr.welcomeAd, audioUrl: e.target.value },
-                  }))
-                }
-                placeholder="Leave empty for silent banner"
-                className="flex-1 h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
-              />
-              {draft.welcomeAd.audioUrl && (
-                <audio controls src={draft.welcomeAd.audioUrl} className="h-10 max-w-full sm:w-64" />
+              {draft.welcomeAd.imageUrl && (
+                <div className="rounded-xl border border-[#243047] bg-[#09090b] p-3 flex justify-center">
+                  <ResilientPosterImage
+                    src={draft.welcomeAd.imageUrl}
+                    alt={draft.welcomeAd.imageAlt}
+                    className="max-h-48 w-full object-contain rounded-lg"
+                  />
+                </div>
+              )}
+
+              {imageAssets.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+                  {imageAssets.map((asset) => (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() =>
+                        updateDraft((curr) => ({
+                          ...curr,
+                          welcomeAd: { ...curr.welcomeAd, imageUrl: asset.url },
+                        }))
+                      }
+                      title={asset.name}
+                      className={`w-12 h-9 rounded overflow-hidden shrink-0 border-2 bg-[#0f1622] ${
+                        draft.welcomeAd.imageUrl === asset.url
+                          ? 'border-[#fb954d]'
+                          : 'border-transparent opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <ResilientPosterImage
+                        src={asset.url}
+                        alt={asset.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
 
-            {audioAssets.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {audioAssets.map((asset) => (
+            {/* Post-Open Soundtrack */}
+            <div className="border-t border-[#1f293b] pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-semibold text-white">Post-Open Soundtrack</span>
+                  <p className="text-[11px] text-[#7c869a] mt-0.5">
+                    {isSoundtrackMuted
+                      ? 'Soundtrack is muted for visitors.'
+                      : 'Plays automatically right after the loading screen finishes.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={asset.id}
                     type="button"
                     onClick={() =>
                       updateDraft((curr) => ({
                         ...curr,
-                        welcomeAd: { ...curr.welcomeAd, audioUrl: asset.url },
+                        welcomeAd: {
+                          ...curr.welcomeAd,
+                          audioUrl: DEFAULT_POST_OPEN_SOUNDTRACK_URL,
+                        },
                       }))
                     }
-                    className={`h-8 px-2.5 rounded-lg border text-[11px] inline-flex items-center gap-1.5 ${
-                      draft.welcomeAd.audioUrl === asset.url
-                        ? 'border-[#fb954d] bg-[#2a1d14] text-white'
-                        : 'border-[#243047] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                    className="h-9 px-3 rounded-lg border border-[#2c3a54] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white"
+                  >
+                    Use Default Track
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateDraft((curr) => ({
+                        ...curr,
+                        welcomeAd: {
+                          ...curr.welcomeAd,
+                          audioUrl: isSoundtrackMuted
+                            ? DEFAULT_POST_OPEN_SOUNDTRACK_URL
+                            : MUTED_SOUNDTRACK_SENTINEL,
+                        },
+                      }))
+                    }
+                    className={`h-9 px-3 rounded-lg border text-xs font-medium ${
+                      isSoundtrackMuted
+                        ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
+                        : 'border-[#59262f] bg-[#25171c] text-[#fca5a5]'
                     }`}
                   >
-                    <Music className="w-3 h-3 text-[#38bdf8]" />
-                    <span className="truncate max-w-[160px]">{asset.name}</span>
+                    {isSoundtrackMuted ? 'Unmute Soundtrack' : 'Mute / Turn Off'}
                   </button>
-                ))}
+                  <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
+                    <Music className="w-3.5 h-3.5 text-[#38bdf8]" />
+                    <span>
+                      {uploadTarget?.key === 'welcome-audio'
+                        ? `Uploading ${uploadTarget.percent}%`
+                        : 'Upload Audio'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".mp3,.wav,.aac,.m4a,.ogg,.flac,audio/*"
+                      className="sr-only"
+                      disabled={Boolean(uploadTarget)}
+                      onChange={(e) =>
+                        void handleAssetUpload(e, 'audio', 'welcome-audio', (url) =>
+                          updateDraft((curr) => ({
+                            ...curr,
+                            welcomeAd: { ...curr.welcomeAd, audioUrl: url },
+                          }))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
               </div>
-            )}
-          </div>
-        </section>
-      )}
+
+              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                <input
+                  type="text"
+                  maxLength={500}
+                  aria-label="Soundtrack audio URL"
+                  value={isSoundtrackMuted ? '' : draft.welcomeAd.audioUrl}
+                  onChange={(e) =>
+                    updateDraft((curr) => ({
+                      ...curr,
+                      welcomeAd: { ...curr.welcomeAd, audioUrl: e.target.value },
+                    }))
+                  }
+                  placeholder={
+                    isSoundtrackMuted
+                      ? 'Muted (paste URL or click Use Default Track to re-enable)'
+                      : DEFAULT_POST_OPEN_SOUNDTRACK_URL
+                  }
+                  className="flex-1 h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                />
+                {previewAudioUrl && (
+                  <audio controls src={previewAudioUrl} className="h-10 max-w-full sm:w-64" />
+                )}
+              </div>
+
+              {audioAssets.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {audioAssets.map((asset) => (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() =>
+                        updateDraft((curr) => ({
+                          ...curr,
+                          welcomeAd: { ...curr.welcomeAd, audioUrl: asset.url },
+                        }))
+                      }
+                      className={`h-8 px-2.5 rounded-lg border text-[11px] inline-flex items-center gap-1.5 ${
+                        draft.welcomeAd.audioUrl === asset.url
+                          ? 'border-[#fb954d] bg-[#2a1d14] text-white'
+                          : 'border-[#243047] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                      }`}
+                    >
+                      <Music className="w-3 h-3 text-[#38bdf8]" />
+                      <span className="truncate max-w-[160px]">{asset.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* FOOTER & CONTACTS TAB */}
       {activeTab === 'footer' && (

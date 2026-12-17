@@ -71,6 +71,9 @@ export interface SiteThemeSettings {
   footerBackgroundColor: string;
 }
 
+export const DEFAULT_POST_OPEN_SOUNDTRACK_URL = '/assets/aistudio/SOUNDTRACK_2222222_8793c8be.MP3';
+export const MUTED_SOUNDTRACK_SENTINEL = '/audio/off';
+
 export interface WelcomeAdSettings {
   enabled: boolean;
   topLabel: string;
@@ -207,10 +210,10 @@ export const DEFAULT_SITE_THEME: SiteThemeSettings = {
 
 export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
   enabled: false,
-  topLabel: 'Wanluomovies · Loading',
+  topLabel: 'Loading',
   imageUrl: '',
   imageAlt: '',
-  audioUrl: '',
+  audioUrl: DEFAULT_POST_OPEN_SOUNDTRACK_URL,
   durationSeconds: 3,
   showSkipButton: false,
   skipButtonLabel: 'Skip',
@@ -628,12 +631,16 @@ function sanitizeWelcomeAd(raw: unknown): WelcomeAdSettings {
     typeof input.durationSeconds === 'number' && Number.isFinite(input.durationSeconds)
       ? Math.round(input.durationSeconds)
       : DEFAULT_WELCOME_AD.durationSeconds;
+  const audioUrl =
+    typeof input.audioUrl === 'string'
+      ? sanitizeSiteAssetUrl(input.audioUrl, '')
+      : DEFAULT_WELCOME_AD.audioUrl;
   return {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_WELCOME_AD.enabled,
     topLabel: sanitizeText(input.topLabel, DEFAULT_WELCOME_AD.topLabel, 60, true),
     imageUrl: sanitizeSiteAssetUrl(input.imageUrl, DEFAULT_WELCOME_AD.imageUrl),
     imageAlt: sanitizeText(input.imageAlt, DEFAULT_WELCOME_AD.imageAlt, 240, true),
-    audioUrl: sanitizeSiteAssetUrl(input.audioUrl, DEFAULT_WELCOME_AD.audioUrl),
+    audioUrl,
     durationSeconds: Math.min(60, Math.max(3, rawDur)),
     showSkipButton:
       typeof input.showSkipButton === 'boolean'

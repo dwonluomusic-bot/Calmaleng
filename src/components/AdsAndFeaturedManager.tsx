@@ -17,11 +17,15 @@ import {
   Star,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
 import {
+  DEFAULT_POST_OPEN_SOUNDTRACK_URL,
   type FeaturedSlideItem,
+  MUTED_SOUNDTRACK_SENTINEL,
   type PromoAdItem,
   type PromoAdPlacement,
   type SiteAppearanceSettings,
@@ -578,76 +582,129 @@ export function AdsAndFeaturedManager({
       {/* PROMO ADS TAB */}
       {subTab === 'ads' && (
         <div className="space-y-5">
-          {/* Welcome Splash Ad Quick Card */}
-          <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2a364d] bg-[#0e151f] shrink-0">
-                <ResilientPosterImage
-                  src={settings.welcomeAd.imageUrl}
-                  alt={settings.welcomeAd.topLabel || 'Welcome Ad'}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-white truncate">
-                    Opening Welcome Splash Ad
-                  </h2>
-                  <span
-                    className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded ${
-                      settings.welcomeAd.enabled
-                        ? 'bg-[#162721] text-[#34d399]'
-                        : 'bg-[#1a2232] text-[#8e98ad]'
-                    }`}
-                  >
-                    {settings.welcomeAd.enabled ? 'Enabled' : 'Disabled'}
-                  </span>
+          {/* Opening Loading Screen & Soundtrack Quick Card */}
+          {(() => {
+            const isSoundtrackMuted = settings.welcomeAd.audioUrl.trim() === MUTED_SOUNDTRACK_SENTINEL;
+            return (
+              <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2a364d] bg-[#0e151f] shrink-0 flex items-center justify-center">
+                    {settings.welcomeAd.imageUrl ? (
+                      <ResilientPosterImage
+                        src={settings.welcomeAd.imageUrl}
+                        alt={settings.welcomeAd.topLabel || 'Loading Screen'}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Sparkles className="w-5 h-5 text-[#fb954d]" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-sm font-semibold text-white truncate">
+                        Opening Loading &amp; Soundtrack
+                      </h2>
+                      <span
+                        className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded ${
+                          settings.welcomeAd.enabled
+                            ? 'bg-[#162721] text-[#34d399]'
+                            : 'bg-[#1a2232] text-[#8e98ad]'
+                        }`}
+                      >
+                        {settings.welcomeAd.enabled ? 'Banner On' : 'Circular Loader'}
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded ${
+                          isSoundtrackMuted
+                            ? 'bg-[#25171c] text-[#fca5a5]'
+                            : 'bg-[#162721] text-[#34d399]'
+                        }`}
+                      >
+                        {isSoundtrackMuted ? 'Soundtrack Muted' : 'Soundtrack On'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#8e98ad] mt-0.5 truncate">
+                      Shows for {settings.welcomeAd.durationSeconds}s when visitors open the app.
+                    </p>
+                  </div>
                 </div>
-                <p className="text-xs text-[#8e98ad] mt-0.5 truncate">
-                  Shows for {settings.welcomeAd.durationSeconds}s when visitors open the app.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() =>
-                  void persistAppearance(
-                    {
-                      ...settings,
-                      welcomeAd: {
-                        ...settings.welcomeAd,
-                        enabled: !settings.welcomeAd.enabled,
-                      },
-                    },
-                    settings.welcomeAd.enabled ? 'Welcome splash ad disabled.' : 'Welcome splash ad enabled.'
-                  )
-                }
-                className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                {settings.welcomeAd.enabled ? (
-                  <>
-                    <EyeOff className="w-3.5 h-3.5 text-[#8e98ad]" />
-                    <span>Disable</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-3.5 h-3.5 text-[#34d399]" />
-                    <span>Enable</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={onOpenWelcomeEditor}
-                className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Audio &amp; Timing</span>
-              </button>
-            </div>
-          </section>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      void persistAppearance(
+                        {
+                          ...settings,
+                          welcomeAd: {
+                            ...settings.welcomeAd,
+                            audioUrl: isSoundtrackMuted
+                              ? DEFAULT_POST_OPEN_SOUNDTRACK_URL
+                              : MUTED_SOUNDTRACK_SENTINEL,
+                          },
+                        },
+                        isSoundtrackMuted
+                          ? 'Post-open soundtrack enabled.'
+                          : 'Post-open soundtrack muted.'
+                      )
+                    }
+                    className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    {isSoundtrackMuted ? (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5 text-[#34d399]" />
+                        <span>Enable Audio</span>
+                      </>
+                    ) : (
+                      <>
+                        <VolumeX className="w-3.5 h-3.5 text-[#fca5a5]" />
+                        <span>Mute Audio</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      void persistAppearance(
+                        {
+                          ...settings,
+                          welcomeAd: {
+                            ...settings.welcomeAd,
+                            enabled: !settings.welcomeAd.enabled,
+                          },
+                        },
+                        settings.welcomeAd.enabled
+                          ? 'Switched back to circular loading overlay.'
+                          : 'Custom opening banner enabled.'
+                      )
+                    }
+                    className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    {settings.welcomeAd.enabled ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5 text-[#8e98ad]" />
+                        <span>Hide Banner</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5 text-[#34d399]" />
+                        <span>Show Banner</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenWelcomeEditor}
+                    className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Audio &amp; Timing</span>
+                  </button>
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Add / Edit Promo Ad Form */}
           {isAdFormOpen && (

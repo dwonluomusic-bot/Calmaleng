@@ -11,7 +11,9 @@ import {
 } from './data/catalog';
 import { auth } from './firebase';
 import {
+  DEFAULT_POST_OPEN_SOUNDTRACK_URL,
   DEFAULT_SITE_APPEARANCE,
+  MUTED_SOUNDTRACK_SENTINEL,
   type NavigationItem,
   sanitizeSiteAppearance,
   SITE_FONT_PRESETS,
@@ -71,6 +73,7 @@ import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal'
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay } from './components/OpeningAdOverlay';
+import { HomeFooter, type FooterBrowseTarget } from './components/HomeFooter';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewayAdminStatus,
@@ -99,8 +102,6 @@ const EMPTY_LOCAL_VERIFIED_PASSES: LocalVerifiedPassCache = {
   perMovieUnlocks: {},
   subscriptions: [],
 };
-
-const POST_OPEN_SOUNDTRACK_SRC = '/assets/aistudio/SOUNDTRACK_2222222_8793c8be.MP3';
 
 function getLocalVerifiedPassStorageKey(uid: string): string {
   return `wanluomovies-verified-passes-v1:${uid}`;
@@ -193,6 +194,8 @@ export default function App() {
   showOpeningAdRef.current = showOpeningAd;
   const selectedItemRef = useRef(selectedItem);
   selectedItemRef.current = selectedItem;
+  const isAdminOpenRef = useRef(isAdminOpen);
+  isAdminOpenRef.current = isAdminOpen;
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -272,6 +275,13 @@ export default function App() {
   pricingPlansRef.current = pricingPlans;
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
+  const resolvedSoundtrackSrc = useMemo(() => {
+    const raw = (siteAppearance.welcomeAd?.audioUrl || '').trim();
+    if (raw === MUTED_SOUNDTRACK_SENTINEL) return '';
+    return raw || DEFAULT_POST_OPEN_SOUNDTRACK_URL;
+  }, [siteAppearance.welcomeAd?.audioUrl]);
+  const prevSoundtrackSrcRef = useRef(resolvedSoundtrackSrc);
+
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const siteName = siteAppearance.branding?.siteName?.trim() || 'Wanluomovies';
@@ -332,12 +342,34 @@ export default function App() {
   // Persistent soundtrack controller: unlocks on loading interactions, auto-plays after loading when allowed,
   // and falls back to WebAudio / first-gesture playback on strict refresh autoplay policies.
   useEffect(() => {
-    if (typeof window === 'undefined' || isCheckoutRelayFrame || postOpenAudioDoneRef.current) {
+    const srcChanged = prevSoundtrackSrcRef.current !== resolvedSoundtrackSrc;
+    prevSoundtrackSrcRef.current = resolvedSoundtrackSrc;
+
+    if (typeof window === 'undefined' || isCheckoutRelayFrame) {
       return;
     }
 
     const audio = postOpenAudioRef.current;
-    if (!audio) return;
+    if (!resolvedSoundtrackSrc) {
+      if (audio) {
+        audio.pause();
+        try {
+          audio.currentTime = 0;
+        } catch {
+          // Ignore seek reset errors
+        }
+      }
+      return;
+    }
+
+    if (srcChanged && !isAdminOpenRef.current && selectedItemRef.current === null) {
+      postOpenAudioDoneRef.current = false;
+      postOpenAudioUnlockedRef.current = false;
+    }
+
+    if (postOpenAudioDoneRef.current || !audio) {
+      return;
+    }
     const audioEl = audio;
 
     let disposed = false;
@@ -370,7 +402,7 @@ export default function App() {
 
     const fetchAudioBytes = (): Promise<ArrayBuffer | null> => {
       if (rawBytesPromise) return rawBytesPromise;
-      rawBytesPromise = fetch(POST_OPEN_SOUNDTRACK_SRC, { cache: 'force-cache' })
+      rawBytesPromise = fetch(resolvedSoundtrackSrc, { cache: 'force-cache' })
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .catch(() => null);
       return rawBytesPromise;
@@ -746,10 +778,10 @@ export default function App() {
         audioCtx = null;
       }
     };
-  }, [isCheckoutRelayFrame]);
+  }, [isCheckoutRelayFrame, resolvedSoundtrackSrc]);
 
   useEffect(() => {
-    if (isCheckoutRelayFrame || postOpenAudioDoneRef.current) {
+    if (isCheckoutRelayFrame || !resolvedSoundtrackSrc || postOpenAudioDoneRef.current) {
       return;
     }
     if (selectedItem !== null) {
@@ -757,7 +789,7 @@ export default function App() {
     } else if (!showOpeningAd) {
       startPostOpenAudioRef.current();
     }
-  }, [isCheckoutRelayFrame, showOpeningAd, selectedItem]);
+  }, [isCheckoutRelayFrame, resolvedSoundtrackSrc, showOpeningAd, selectedItem]);
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -1773,6 +1805,29 @@ export default function App() {
     setShowDownloadedOnly(false);
   };
 
+  const handleFooterBrowseTab = (target: FooterBrowseTarget) => {
+    if (selectedItem && watchMode === 'full') {
+      setWatchMode('mini');
+    }
+    const matchingNav = siteAppearance.navigationItems.find((item) => item.actionType === target);
+    setActiveTab(target);
+    if (matchingNav) {
+      setActiveNavItemId(matchingNav.id);
+    }
+    setSearchQuery('');
+    setSelectedGenre('All');
+    setShowWatchlistOnly(false);
+    setShowDownloadedOnly(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const catalogById = useMemo(
+    () => new Map(catalogItems.map((item) => [item.id, item])),
+    [catalogItems]
+  );
+
   const libraryDownloadedCount = useMemo(() => {
     const downloadSet = new Set(downloads);
     return catalogItems.filter(
@@ -2162,51 +2217,59 @@ export default function App() {
           onSelectItem={handleSelectNavigationItem}
         />
 
-        {activeTab === 'agent' && !showWatchlistOnly ? (
-          <AgentPage
-            agentPage={siteAppearance.agentPage}
-            catalogItems={catalogItems}
-            resolvedDurations={resolvedDurations}
-            pricingPlans={pricingPlans}
-            currentUser={currentUser}
-            isAdmin={isAdmin}
-            hasFullCatalogPass={hasFullCatalogPass}
-            hasActiveTimedPass={hasActiveTimedPass}
-            isWatchOnlyTimedPass={isWatchOnlyTimedPass}
-            passExpiresAtMs={passExpiresAtMs}
-            unlockedMovies={unlockedMovies}
-            downloads={downloads}
-            activePlanLabel={activePlanLabel}
-            nowMs={nowMs}
-            onSelectItem={handleOpenWatchItem}
-            onBrowseMovies={handleResetFilters}
-            onOpenSubscribe={(preferredPlan) => handleOpenSubscribe(null, preferredPlan)}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            onCatalogChanged={refreshServerAgentMovies}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {activeTab === 'agent' && !showWatchlistOnly ? (
+            <AgentPage
+              agentPage={siteAppearance.agentPage}
+              catalogItems={catalogItems}
+              resolvedDurations={resolvedDurations}
+              pricingPlans={pricingPlans}
+              currentUser={currentUser}
+              isAdmin={isAdmin}
+              hasFullCatalogPass={hasFullCatalogPass}
+              hasActiveTimedPass={hasActiveTimedPass}
+              isWatchOnlyTimedPass={isWatchOnlyTimedPass}
+              passExpiresAtMs={passExpiresAtMs}
+              unlockedMovies={unlockedMovies}
+              downloads={downloads}
+              activePlanLabel={activePlanLabel}
+              nowMs={nowMs}
+              onSelectItem={handleOpenWatchItem}
+              onBrowseMovies={handleResetFilters}
+              onOpenSubscribe={(preferredPlan) => handleOpenSubscribe(null, preferredPlan)}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              onCatalogChanged={refreshServerAgentMovies}
+            />
+          ) : (
+            <PosterGrid
+              items={filteredItems}
+              allCatalogItems={catalogItems}
+              resolvedDurations={resolvedDurations}
+              onSelectItem={handleOpenWatchItem}
+              onResetFilters={handleResetFilters}
+              homeSections={siteAppearance.homeSections}
+              promoAds={siteAppearance.promoAds}
+              featuredSlides={siteAppearance.featuredSlides}
+              footerContacts={siteAppearance.footer.contacts}
+              isHomeTab={activeTab === 'home' && !showWatchlistOnly}
+              isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
+              showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
+              downloads={downloads}
+              downloadedCount={libraryDownloadedCount}
+              showDownloadedOnly={showDownloadedOnly}
+              onToggleDownloadedOnly={setShowDownloadedOnly}
+              onRemoveDownload={handleRemoveDownload}
+              hasFooter={siteAppearance.footer.enabled}
+              activeLabel={activeLabel}
+            />
+          )}
+
+          <HomeFooter
+            footerSettings={siteAppearance.footer}
+            siteName={siteAppearance.branding.siteName}
+            onBrowseTab={handleFooterBrowseTab}
           />
-        ) : (
-          <PosterGrid
-            items={filteredItems}
-            allCatalogItems={catalogItems}
-            resolvedDurations={resolvedDurations}
-            onSelectItem={handleOpenWatchItem}
-            onResetFilters={handleResetFilters}
-            homeSections={siteAppearance.homeSections}
-            promoAds={siteAppearance.promoAds}
-            featuredSlides={siteAppearance.featuredSlides}
-            footerContacts={siteAppearance.footer.contacts}
-            isHomeTab={activeTab === 'home' && !showWatchlistOnly}
-            isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
-            showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
-            downloads={downloads}
-            downloadedCount={libraryDownloadedCount}
-            showDownloadedOnly={showDownloadedOnly}
-            onToggleDownloadedOnly={setShowDownloadedOnly}
-            onRemoveDownload={handleRemoveDownload}
-            hasFooter={false}
-            activeLabel={activeLabel}
-          />
-        )}
+        </div>
       </div>
 
       <BottomNav
@@ -2481,7 +2544,7 @@ export default function App() {
       {!isCheckoutRelayFrame && (
         <audio
           ref={postOpenAudioRef}
-          src={POST_OPEN_SOUNDTRACK_SRC}
+          src={resolvedSoundtrackSrc || undefined}
           playsInline
           preload="auto"
           aria-hidden="true"
@@ -2492,6 +2555,15 @@ export default function App() {
         <OpeningAdOverlay
           isReady={isInitialContentReady}
           siteName={siteAppearance.branding.siteName}
+          branding={siteAppearance.branding}
+          welcomeAd={siteAppearance.welcomeAd}
+          promoAds={siteAppearance.promoAds}
+          catalogById={catalogById}
+          onSelectItem={(item) => {
+            stopPostOpenAudioRef.current();
+            setShowOpeningAd(false);
+            handleOpenWatchItem(item);
+          }}
           onComplete={() => {
             setShowOpeningAd(false);
           }}

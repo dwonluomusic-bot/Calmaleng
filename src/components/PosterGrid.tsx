@@ -9,6 +9,8 @@ import {
   type PromoAdItem,
 } from '../data/siteAppearance';
 import { FeaturedHero, type FeaturedHeroSlide } from './FeaturedHero';
+import { PromoAdSlot } from './PromoAdSlot';
+import { ProducerCreditStrip } from './ProducerCreditStrip';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -42,7 +44,9 @@ export function PosterGrid({
   onSelectItem,
   onResetFilters,
   homeSections = DEFAULT_HOME_SECTIONS,
+  promoAds = [],
   featuredSlides = [],
+  footerContacts,
   isHomeTab = false,
   isLiveTvTab = false,
   showDownloadFilter = false,
@@ -56,6 +60,7 @@ export function PosterGrid({
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
   const [selectedLiveNetwork, setSelectedLiveNetwork] = useState<'All' | 'StarTimes' | 'DStv'>('All');
+  const [callStripImgFailed, setCallStripImgFailed] = useState(false);
   const [mountNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -315,6 +320,29 @@ export function PosterGrid({
   ).trim();
   const telHref = trimmedCallPhone.replace(/[^+\d]/g, '');
 
+  const customCallImage = (homeSections.callStripImageUrl || '').trim();
+  const hasCustomCallImage =
+    Boolean(customCallImage) &&
+    customCallImage !== DEFAULT_HOME_SECTIONS.callStripImageUrl &&
+    !callStripImgFailed;
+
+  useEffect(() => {
+    setCallStripImgFailed(false);
+  }, [customCallImage]);
+
+  const homeBannerAds = useMemo(
+    () => promoAds.filter((ad) => ad.active && ad.placement === 'home-banner' && Boolean(ad.imageUrl)),
+    [promoAds]
+  );
+
+  const betweenSectionAds = useMemo(
+    () =>
+      promoAds.filter(
+        (ad) => ad.active && ad.placement === 'between-sections' && Boolean(ad.imageUrl)
+      ),
+    [promoAds]
+  );
+
   return (
     <main
       className={`flex-1 min-w-0 w-full ${
@@ -332,29 +360,58 @@ export function PosterGrid({
         />
       )}
 
-      {isHomeTab && !activeLabel && !isEmptyCatalog && telHref && (
+      {isHomeTab && !activeLabel && !isEmptyCatalog && homeSections.showProducerStrip && (
+        <ProducerCreditStrip contacts={footerContacts} />
+      )}
+
+      {isHomeTab && !activeLabel && !isEmptyCatalog && homeSections.showCallStrip && (telHref || hasCustomCallImage) && (
         <div className="flex justify-center px-4 pt-4 pb-1 sm:px-6 sm:pt-5 sm:pb-2">
-          <a
-            href={`tel:${telHref}`}
-            aria-label={`Call Us Now on ${trimmedCallPhone}`}
-            title={`CALL US NOW! · ${trimmedCallPhone}`}
-            className="group/call relative inline-flex max-w-full min-h-[44px] h-11 sm:h-12 items-center gap-2.5 sm:gap-3 rounded-full border border-[#6be0fa]/70 bg-[#1ebce3] hover:bg-[#15a6cb] pl-4 pr-1.5 sm:pl-6 sm:pr-1.5 text-white shadow-[0_8px_20px_-4px_rgba(30,188,227,0.45)] transition-colors duration-150 motion-reduce:transition-none active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1ebce3] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
-          >
-            <span className="flex min-w-0 items-center gap-1.5 text-[11px] min-[400px]:text-xs sm:text-sm font-extrabold uppercase tracking-[0.04em] whitespace-nowrap [text-shadow:0_1px_2px_rgba(8,51,68,0.25)]">
-              <span>CALL US NOW!</span>
-              <span aria-hidden="true" className="text-white/75">
-                ·
-              </span>
-              <span className="truncate tabular-nums">{trimmedCallPhone}</span>
-            </span>
-            <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#f1f5f9] text-[#1ebce3] transition-colors duration-150 group-hover/call:bg-white group-hover/call:text-[#15a6cb] shadow-sm">
-              <Phone
-                className="h-4 w-4 sm:h-[18px] sm:w-[18px] fill-current"
-                aria-hidden="true"
+          {hasCustomCallImage ? (
+            <a
+              href={telHref ? `tel:${telHref}` : '#'}
+              aria-label={homeSections.callStripAlt || `Call Us Now on ${trimmedCallPhone}`}
+              title={trimmedCallPhone ? `CALL US NOW! · ${trimmedCallPhone}` : homeSections.callStripAlt}
+              className="inline-flex max-w-full items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+            >
+              <img
+                src={customCallImage}
+                alt={homeSections.callStripAlt || `Call ${trimmedCallPhone}`}
+                onError={() => setCallStripImgFailed(true)}
+                className="h-11 sm:h-12 w-auto max-w-full object-contain rounded-full shadow-sm"
               />
-            </span>
-          </a>
+            </a>
+          ) : (
+            <a
+              href={`tel:${telHref}`}
+              aria-label={`Call Us Now on ${trimmedCallPhone}`}
+              title={`CALL US NOW! · ${trimmedCallPhone}`}
+              className="group/call relative inline-flex max-w-full min-h-[44px] h-11 sm:h-12 items-center gap-2.5 sm:gap-3 rounded-full border border-[#6be0fa]/70 bg-[#1ebce3] hover:bg-[#15a6cb] pl-4 pr-1.5 sm:pl-6 sm:pr-1.5 text-white shadow-[0_8px_20px_-4px_rgba(30,188,227,0.45)] transition-colors duration-150 motion-reduce:transition-none active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1ebce3] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+            >
+              <span className="flex min-w-0 items-center gap-1.5 text-[11px] min-[400px]:text-xs sm:text-sm font-extrabold uppercase tracking-[0.04em] whitespace-nowrap [text-shadow:0_1px_2px_rgba(8,51,68,0.25)]">
+                <span>CALL US NOW!</span>
+                <span aria-hidden="true" className="text-white/75">
+                  ·
+                </span>
+                <span className="truncate tabular-nums">{trimmedCallPhone}</span>
+              </span>
+              <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#f1f5f9] text-[#1ebce3] transition-colors duration-150 group-hover/call:bg-white group-hover/call:text-[#15a6cb] shadow-sm">
+                <Phone
+                  className="h-4 w-4 sm:h-[18px] sm:w-[18px] fill-current"
+                  aria-hidden="true"
+                />
+              </span>
+            </a>
+          )}
         </div>
+      )}
+
+      {isHomeTab && !activeLabel && !isEmptyCatalog && homeBannerAds.length > 0 && (
+        <PromoAdSlot
+          ads={homeBannerAds}
+          catalogById={fullCatalogById}
+          onSelectItem={onSelectItem}
+          ariaLabel="Home promotion"
+        />
       )}
 
       {isEmptyCatalog ? (
@@ -483,6 +540,14 @@ export function PosterGrid({
 
                   <div className="mx-4 border-t border-slate-200 sm:mx-6" />
                 </>
+              )}
+              {isHomeTab && betweenSectionAds.length > 0 && (
+                <PromoAdSlot
+                  ads={betweenSectionAds}
+                  catalogById={fullCatalogById}
+                  onSelectItem={onSelectItem}
+                  ariaLabel="Featured promotion"
+                />
               )}
               <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6 flex flex-wrap items-end justify-between gap-3">
                 <div>
