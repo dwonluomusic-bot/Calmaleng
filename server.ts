@@ -5949,7 +5949,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({
         activeGateway:
           store.activeGateway ||
-          (fsActiveId ? fsActiveId : nardopayState.credentials ? 'nardopay' : null),
+          (fsActiveId && configured[fsActiveId]
+            ? fsActiveId
+            : nardopayState.credentials
+            ? 'nardopay'
+            : null),
         configured,
         staleConfigured,
         persistentKeyConfigured,
