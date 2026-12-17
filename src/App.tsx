@@ -73,7 +73,6 @@ import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal'
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay } from './components/OpeningAdOverlay';
-import { HomeFooter, type FooterBrowseTarget } from './components/HomeFooter';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewayAdminStatus,
@@ -1805,24 +1804,6 @@ export default function App() {
     setShowDownloadedOnly(false);
   };
 
-  const handleFooterBrowseTab = (target: FooterBrowseTarget) => {
-    if (selectedItem && watchMode === 'full') {
-      setWatchMode('mini');
-    }
-    const matchingNav = siteAppearance.navigationItems.find((item) => item.actionType === target);
-    setActiveTab(target);
-    if (matchingNav) {
-      setActiveNavItemId(matchingNav.id);
-    }
-    setSearchQuery('');
-    setSelectedGenre('All');
-    setShowWatchlistOnly(false);
-    setShowDownloadedOnly(false);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
   const catalogById = useMemo(
     () => new Map(catalogItems.map((item) => [item.id, item])),
     [catalogItems]
@@ -2230,16 +2211,10 @@ export default function App() {
               showDownloadedOnly={showDownloadedOnly}
               onToggleDownloadedOnly={setShowDownloadedOnly}
               onRemoveDownload={handleRemoveDownload}
-              hasFooter={siteAppearance.footer.enabled}
+              hasFooter={false}
               activeLabel={activeLabel}
             />
           )}
-
-          <HomeFooter
-            footerSettings={siteAppearance.footer}
-            siteName={siteAppearance.branding.siteName}
-            onBrowseTab={handleFooterBrowseTab}
-          />
         </div>
       </div>
 
