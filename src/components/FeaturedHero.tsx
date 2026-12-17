@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
+import type { FooterContactItem } from '../data/siteAppearance';
 import { isVideoCatalogType } from '../utils/mediaPart';
+import { ProducerCreditStrip } from './ProducerCreditStrip';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 export interface FeaturedHeroSlide {
@@ -20,6 +22,8 @@ interface FeaturedHeroProps {
   resolvedDurations?: Record<string, string>;
   autoRotateMs?: number;
   onSelectItem: (item: CatalogItem) => void;
+  producerContacts?: FooterContactItem[];
+  showProducerMarquee?: boolean;
 }
 
 export function FeaturedHero({
@@ -28,6 +32,8 @@ export function FeaturedHero({
   resolvedDurations: _resolvedDurations,
   autoRotateMs = 6000,
   onSelectItem,
+  producerContacts = [],
+  showProducerMarquee = false,
 }: FeaturedHeroProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState<number | null>(null);
@@ -104,10 +110,19 @@ export function FeaturedHero({
       : Math.min(Math.max(0, normalizedIndex - Math.floor(maxDots / 2)), slideCount - maxDots);
   const visibleDots = resolvedSlides.slice(dotWindowStart, dotWindowStart + maxDots);
 
+  const validProducerContacts = (producerContacts ?? []).filter(
+    (c) => Boolean(c?.name?.trim()) && Boolean(c?.phone?.trim())
+  );
+  const hasBottomMarquee = Boolean(showProducerMarquee && validProducerContacts.length > 0);
+
   return (
     <section
       aria-label="Featured showcase"
-      className="relative isolate flex min-h-[200px] min-[480px]:min-h-[260px] md:min-h-[340px] lg:min-h-[400px] flex-col overflow-hidden bg-[#09090b] text-white lg:rounded-br-2xl"
+      className={`relative isolate flex ${
+        hasBottomMarquee
+          ? 'min-h-[224px] min-[480px]:min-h-[280px] md:min-h-[340px] lg:min-h-[400px]'
+          : 'min-h-[200px] min-[480px]:min-h-[260px] md:min-h-[340px] lg:min-h-[400px]'
+      } flex-col overflow-hidden bg-[#09090b] text-white lg:rounded-br-2xl`}
     >
       {/* Cross-fading sharp full-bleed backdrop */}
       <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-[#1b120c] via-[#101014] to-[#09090b]">
@@ -183,7 +198,11 @@ export function FeaturedHero({
       {slide.kind === 'custom' && (slide.title || slide.subtitle) && (
         <div
           className={`pointer-events-none relative z-20 mx-auto mt-auto w-full max-w-7xl px-12 sm:px-14 lg:px-20 ${
-            slideCount > 1 ? 'pb-2' : 'pb-5'
+            slideCount > 1
+              ? 'pb-2'
+              : hasBottomMarquee
+              ? 'pb-14 lg:pb-16'
+              : 'pb-5'
           }`}
         >
           <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-[#fb954d]">
@@ -207,7 +226,13 @@ export function FeaturedHero({
             slide.kind === 'custom' ? '' : 'flex-1'
           }`}
         >
-          <div className="mx-auto flex w-full max-w-7xl flex-col items-center gap-2 px-12 pb-2.5 min-[480px]:px-14 md:px-16 md:pb-3.5 lg:px-20">
+          <div
+            className={`mx-auto flex w-full max-w-7xl flex-col items-center gap-2 px-12 min-[480px]:px-14 md:px-16 lg:px-20 ${
+              hasBottomMarquee
+                ? 'pb-[54px] md:pb-[58px] lg:pb-[64px]'
+                : 'pb-2.5 md:pb-3.5'
+            }`}
+          >
             <div
               className="pointer-events-auto inline-flex items-center gap-[7px]"
               aria-label={`Featured slide ${normalizedIndex + 1} of ${slideCount}`}
@@ -248,7 +273,9 @@ export function FeaturedHero({
             type="button"
             aria-label="Previous featured slide"
             onClick={() => goTo(-1)}
-            className="absolute left-2.5 md:left-5 top-[75%] md:top-[72%] -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className={`absolute left-2.5 md:left-5 ${
+              hasBottomMarquee ? 'top-[56%] md:top-[62%]' : 'top-[75%] md:top-[72%]'
+            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <ChevronLeft className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
@@ -256,11 +283,20 @@ export function FeaturedHero({
             type="button"
             aria-label="Next featured slide"
             onClick={() => goTo(1)}
-            className="absolute right-2.5 md:right-5 top-[75%] md:top-[72%] -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className={`absolute right-2.5 md:right-5 ${
+              hasBottomMarquee ? 'top-[56%] md:top-[62%]' : 'top-[75%] md:top-[72%]'
+            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <ChevronRight className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
         </>
+      )}
+
+      {/* Overlaid luoancientmovies-style scrolling producer numbers band */}
+      {hasBottomMarquee && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+          <ProducerCreditStrip contacts={validProducerContacts} />
+        </div>
       )}
     </section>
   );

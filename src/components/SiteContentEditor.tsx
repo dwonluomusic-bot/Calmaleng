@@ -640,7 +640,7 @@ export function SiteContentEditor({
                 [
                   { key: 'showHero', label: 'Show Featured Hero Carousel' },
                   { key: 'showCallStrip', label: 'Show Call Badge Strip on Home' },
-                  { key: 'showProducerStrip', label: 'Show Producer Credit Marquee Strip' },
+                  { key: 'showProducerStrip', label: 'Show Featured Bottom Scrolling Numbers' },
                   { key: 'showLatestSection', label: 'Show Latest Movies Strip' },
                 ] as const
               ).map(({ key, label }) => (
@@ -1450,7 +1450,7 @@ export function SiteContentEditor({
                   Producer & Support Contacts ({draft.footer.contacts.length}/10)
                 </h3>
                 <p className="text-xs text-[#7c869a]">
-                  Displayed in both the Home Footer and the scrolling Producer Credit Strip.
+                  Displayed in the scrolling Featured bottom marquee strip.
                 </p>
               </div>
               {draft.footer.contacts.length < 10 && (

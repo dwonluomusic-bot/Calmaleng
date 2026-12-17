@@ -1,43 +1,54 @@
-import { Phone } from 'lucide-react';
 import { DEFAULT_FOOTER_SETTINGS, type FooterContactItem } from '../data/siteAppearance';
 
 interface ProducerCreditStripProps {
   contacts?: FooterContactItem[];
 }
 
+function formatTelHref(phone: string): string {
+  const sanitized = phone.replace(/[^\d+]/g, '');
+  return `tel:${sanitized || phone.replace(/\s+/g, '')}`;
+}
+
 function MarqueePhrase({
   contacts,
   hiddenFromScreenReaders = false,
+  className = '',
 }: {
   contacts: FooterContactItem[];
   hiddenFromScreenReaders?: boolean;
+  className?: string;
 }) {
   return (
     <div
       aria-hidden={hiddenFromScreenReaders || undefined}
-      className="inline-flex shrink-0 items-center gap-3 px-6 text-[13px] sm:text-sm font-semibold tracking-[0.01em] text-zinc-100 whitespace-nowrap"
+      className={`inline-flex shrink-0 items-center whitespace-nowrap ${className}`}
     >
       {contacts.map((producer, index) => (
-        <span key={`${producer.phone}-${index}`} className="inline-flex items-center gap-3">
-          {index > 0 && (
-            <span className="text-zinc-500" aria-hidden="true">
-              /
-            </span>
-          )}
+        <span
+          key={`${producer.phone}-${index}`}
+          className="inline-flex items-center"
+        >
           <a
-            href={`tel:${producer.phone.replace(/\s+/g, '')}`}
+            href={formatTelHref(producer.phone)}
             tabIndex={hiddenFromScreenReaders ? -1 : undefined}
             aria-label={
               hiddenFromScreenReaders
                 ? undefined
                 : `Call ${producer.name} on ${producer.phone}`
             }
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-sm transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="inline-flex min-h-[44px] items-center rounded px-2 transition-[filter,transform] duration-150 hover:brightness-125 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02afff]"
           >
-            <Phone className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
-            <span>{producer.name}</span>
-            <span className="tabular-nums">{producer.phone}</span>
+            <span className="hero-marquee-text inline-flex items-baseline gap-2">
+              <span>{producer.name}</span>
+              <span className="tabular-nums">{producer.phone}</span>
+            </span>
           </a>
+          <span
+            aria-hidden="true"
+            className="hero-marquee-text mx-3 sm:mx-4 opacity-80 select-none"
+          >
+            ·
+          </span>
         </span>
       ))}
     </div>
@@ -47,31 +58,48 @@ function MarqueePhrase({
 export function ProducerCreditStrip({
   contacts = DEFAULT_FOOTER_SETTINGS.contacts,
 }: ProducerCreditStripProps) {
-  if (!contacts || contacts.length === 0) return null;
+  const validContacts = (contacts ?? []).filter(
+    (c) => Boolean(c?.name?.trim()) && Boolean(c?.phone?.trim())
+  );
+  if (validContacts.length === 0) return null;
 
   return (
-    <div className="border-y border-white/10 bg-[#121216]">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="group relative flex min-h-[44px] w-full items-center overflow-hidden">
+    <div
+      role="region"
+      aria-label="Producer contact numbers"
+      className="hero-marquee-band group pointer-events-auto relative flex h-11 lg:h-12 w-full items-center overflow-hidden backdrop-blur-[3px]"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 z-10 w-5 bg-gradient-to-r from-[#050811]/90 to-transparent sm:w-8"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 right-0 z-10 w-5 bg-gradient-to-l from-[#050811]/90 to-transparent sm:w-8"
+      />
+
+      <div className="producer-marquee-viewport flex h-full w-full items-center overflow-hidden">
+        <div className="animate-producer-marquee flex w-max items-center group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused]">
+          <div className="flex shrink-0 items-center">
+            <MarqueePhrase contacts={validContacts} />
+            <MarqueePhrase
+              contacts={validContacts}
+              hiddenFromScreenReaders
+              className="producer-marquee-clone"
+            />
+            <MarqueePhrase
+              contacts={validContacts}
+              hiddenFromScreenReaders
+              className="producer-marquee-clone"
+            />
+          </div>
           <div
+            className="producer-marquee-clone flex shrink-0 items-center"
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-[#121216] to-transparent sm:w-10"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[#121216] to-transparent sm:w-10"
-          />
-          <div className="animate-producer-marquee flex w-max items-center group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused]">
-            <div className="flex shrink-0 items-center">
-              <MarqueePhrase contacts={contacts} />
-              <MarqueePhrase contacts={contacts} hiddenFromScreenReaders />
-              <MarqueePhrase contacts={contacts} hiddenFromScreenReaders />
-            </div>
-            <div className="flex shrink-0 items-center" aria-hidden="true">
-              <MarqueePhrase contacts={contacts} hiddenFromScreenReaders />
-              <MarqueePhrase contacts={contacts} hiddenFromScreenReaders />
-              <MarqueePhrase contacts={contacts} hiddenFromScreenReaders />
-            </div>
+          >
+            <MarqueePhrase contacts={validContacts} hiddenFromScreenReaders />
+            <MarqueePhrase contacts={validContacts} hiddenFromScreenReaders />
+            <MarqueePhrase contacts={validContacts} hiddenFromScreenReaders />
           </div>
         </div>
       </div>

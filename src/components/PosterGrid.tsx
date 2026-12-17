@@ -10,7 +10,6 @@ import {
 } from '../data/siteAppearance';
 import { FeaturedHero, type FeaturedHeroSlide } from './FeaturedHero';
 import { PromoAdSlot } from './PromoAdSlot';
-import { ProducerCreditStrip } from './ProducerCreditStrip';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -357,11 +356,9 @@ export function PosterGrid({
           resolvedDurations={resolvedDurations}
           autoRotateMs={homeSections.heroAutoRotateMs}
           onSelectItem={onSelectItem}
+          producerContacts={footerContacts}
+          showProducerMarquee={isHomeTab && !isEmptyCatalog && homeSections.showProducerStrip}
         />
-      )}
-
-      {isHomeTab && !activeLabel && !isEmptyCatalog && homeSections.showProducerStrip && (
-        <ProducerCreditStrip contacts={footerContacts} />
       )}
 
       {isHomeTab && !activeLabel && !isEmptyCatalog && homeSections.showCallStrip && (telHref || hasCustomCallImage) && (

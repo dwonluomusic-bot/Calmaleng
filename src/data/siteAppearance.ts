@@ -227,7 +227,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionsSettings = {
   callStripPhone: '0783018655',
   callStripImageUrl: '/assets/aistudio/Glossy_Green_Phone_Contact_Badge_2fc9fb7d.png',
   callStripAlt: 'Call 0783018655',
-  showProducerStrip: false,
+  showProducerStrip: true,
   showLatestSection: true,
   latestEyebrow: 'Fresh picks',
   latestHeading: 'Latest Movies',
