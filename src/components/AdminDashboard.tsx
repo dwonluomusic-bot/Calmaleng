@@ -38,7 +38,18 @@ import {
   Sparkles,
   AlertTriangle,
   Database,
+  Lock,
+  Unlock,
+  KeyRound,
+  Clock,
 } from 'lucide-react';
+import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+} from 'firebase/auth';
+import { auth } from '../firebase';
 import {
   type AgentReleaseTarget,
   CatalogItem,
@@ -264,6 +275,9 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+const ADMIN_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const ADMIN_IDLE_WARNING_MS = 30 * 1000;
+
 export function AdminDashboard({
   adminUid,
   adminEmail,
@@ -386,6 +400,14 @@ export function AdminDashboard({
     subscription: SubscriptionRecord | null;
   }>({ open: false, subscription: null });
 
+  const [isAdminLocked, setIsAdminLocked] = useState(false);
+  const [lockReason, setLockReason] = useState<'idle' | 'manual'>('idle');
+  const [idleCountdownSec, setIdleCountdownSec] = useState<number | null>(null);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const lastAdminActivityRef = useRef<number>(Date.now());
+
   const refreshR2Credentials = async () => {
     try {
       const status = await fetchR2CredentialAdminStatus();
@@ -485,6 +507,70 @@ export function AdminDashboard({
       }
     };
   }, [posterLocalPreview]);
+
+  const lockAdminTools = (reason: 'idle' | 'manual') => {
+    setGatewayCredentialDraft({ mode: 'live' });
+    setRevealedSecretFields({});
+    setR2Draft((prev) => ({ ...prev, accessKeyId: '', secretAccessKey: '' }));
+    setIsFormOpen(false);
+    setEditingUserModalTarget(null);
+    setAgentModalState({ open: false, agent: null });
+    setSubscriptionModalState({ open: false, subscription: null });
+    setAssetTargetPicker(null);
+    setPerMovieGrantTarget(null);
+    setUnlockPassword('');
+    setUnlockError(null);
+    setIdleCountdownSec(null);
+    setLockReason(reason);
+    setIsAdminLocked(true);
+  };
+
+  useEffect(() => {
+    if (isAdminLocked) return;
+
+    lastAdminActivityRef.current = Date.now();
+    const recordActivity = () => {
+      lastAdminActivityRef.current = Date.now();
+      setIdleCountdownSec(null);
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'touchstart',
+      'scroll',
+      'wheel',
+      'pointerdown',
+    ];
+    for (const eventName of activityEvents) {
+      window.addEventListener(eventName, recordActivity, { passive: true });
+    }
+
+    const timer = window.setInterval(() => {
+      if (uploadStatus || busyMessage) {
+        lastAdminActivityRef.current = Date.now();
+        setIdleCountdownSec(null);
+        return;
+      }
+      const elapsed = Date.now() - lastAdminActivityRef.current;
+      const remaining = ADMIN_IDLE_TIMEOUT_MS - elapsed;
+      if (remaining <= 0) {
+        lockAdminTools('idle');
+      } else if (remaining <= ADMIN_IDLE_WARNING_MS) {
+        setIdleCountdownSec(Math.max(1, Math.ceil(remaining / 1000)));
+      } else {
+        setIdleCountdownSec(null);
+      }
+    }, 1000);
+
+    return () => {
+      for (const eventName of activityEvents) {
+        window.removeEventListener(eventName, recordActivity);
+      }
+      window.clearInterval(timer);
+    };
+  }, [isAdminLocked, uploadStatus, busyMessage]);
 
   useEffect(() => {
     if (!isFormOpen || formType === 'live-tv') return;
@@ -1539,6 +1625,185 @@ export function AdminDashboard({
   const brandLogoUrl = siteAppearance.branding?.logoUrl || BRAND_LOGO_SOURCE;
   const brandLogoFallbackUrl = siteAppearance.branding?.logoFallbackUrl || BRAND_LOGO_FALLBACK;
 
+  const activeAuthUser = auth.currentUser;
+  const providerIds = new Set(
+    (activeAuthUser?.providerData || []).map((entry) => entry?.providerId).filter(Boolean)
+  );
+  const hasGoogleProvider = providerIds.has('google.com');
+  const hasPasswordProvider = providerIds.has('password') && Boolean(activeAuthUser?.email);
+
+  const handleUnlockWithGoogle = async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      setUnlockError('Your session expired. Exit Admin and log in again.');
+      return;
+    }
+    setUnlockError(null);
+    setIsUnlocking(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await reauthenticateWithPopup(current, provider);
+      if (cred.user.uid !== adminUid) {
+        setUnlockError('Re-authenticated Google account does not match the signed-in admin.');
+        return;
+      }
+      await cred.user.getIdToken(true);
+      lastAdminActivityRef.current = Date.now();
+      setIdleCountdownSec(null);
+      setIsAdminLocked(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to verify Google account.';
+      setUnlockError(msg);
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
+  const handleUnlockWithPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    const current = auth.currentUser;
+    if (!current || !current.email) {
+      setUnlockError('Your session expired. Exit Admin and log in again.');
+      return;
+    }
+    if (!unlockPassword) {
+      setUnlockError('Enter your admin account password to unlock.');
+      return;
+    }
+    setUnlockError(null);
+    setIsUnlocking(true);
+    try {
+      const cred = EmailAuthProvider.credential(current.email, unlockPassword);
+      const result = await reauthenticateWithCredential(current, cred);
+      if (result.user.uid !== adminUid) {
+        setUnlockError('Account mismatch. Please sign in as the authorized admin.');
+        return;
+      }
+      await result.user.getIdToken(true);
+      setUnlockPassword('');
+      lastAdminActivityRef.current = Date.now();
+      setIdleCountdownSec(null);
+      setIsAdminLocked(false);
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        setUnlockError('Incorrect password. Please try again.');
+      } else if (code === 'auth/too-many-requests') {
+        setUnlockError('Too many failed unlock attempts. Wait a moment and try again.');
+      } else {
+        setUnlockError(err instanceof Error ? err.message : 'Unable to verify password.');
+      }
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
+  if (isAdminLocked) {
+    return (
+      <div
+        className="fixed inset-0 z-50 h-dvh w-full bg-[#090d14]/95 backdrop-blur-md text-white flex items-center justify-center p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-lock-title"
+      >
+        <div className="w-full max-w-md rounded-3xl bg-[#111824] border border-[#243047] shadow-2xl p-6 sm:p-7 space-y-5">
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#2a1d14] border border-[#fb954d]/40 text-[#fb954d] flex items-center justify-center shrink-0">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#fb954d]">
+                Admin Security Lock
+              </p>
+              <h2 id="admin-lock-title" className="font-display text-xl font-bold text-white mt-0.5">
+                Admin Tools Locked
+              </h2>
+              <p className="text-xs text-[#9aa5ba] mt-1 leading-relaxed">
+                {lockReason === 'idle'
+                  ? 'Locked automatically after 5 minutes of inactivity. Re-verify your admin account to continue.'
+                  : 'Admin tools were locked manually and unsaved credential fields were cleared.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#0b1018] border border-[#1f293b] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] text-[#6d778a]">Protected session</p>
+              <p className="text-xs font-medium text-white truncate">{adminEmail || 'Administrator'}</p>
+            </div>
+            <Shield className="w-4 h-4 text-[#fb954d] shrink-0" />
+          </div>
+
+          {unlockError && (
+            <div className="p-3 rounded-xl bg-[#2a151b] border border-[#ef4444]/40 text-xs text-[#fca5a5]">
+              {unlockError}
+            </div>
+          )}
+
+          {hasPasswordProvider && (
+            <form onSubmit={handleUnlockWithPassword} className="space-y-3">
+              <div className="space-y-1.5">
+                <label htmlFor="admin-unlock-password" className="block text-xs font-medium text-[#cbd5e1]">
+                  Admin Password
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-[#6d778a] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="admin-unlock-password"
+                    type="password"
+                    autoFocus
+                    autoComplete="current-password"
+                    value={unlockPassword}
+                    onChange={(e) => setUnlockPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-[#0b1018] border border-[#243047] text-sm text-white placeholder-[#64748b] focus:outline-none focus:border-[#fb954d]"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={isUnlocking}
+                className="w-full h-11 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:opacity-95 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all"
+              >
+                <Unlock className="w-4 h-4" />
+                <span>{isUnlocking ? 'Verifying...' : 'Unlock Admin Tools'}</span>
+              </button>
+            </form>
+          )}
+
+          {(hasGoogleProvider || !hasPasswordProvider) && (
+            <button
+              type="button"
+              disabled={isUnlocking}
+              onClick={() => void handleUnlockWithGoogle()}
+              className={`w-full h-11 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all disabled:opacity-60 ${
+                hasPasswordProvider
+                  ? 'bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-white'
+                  : 'bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:opacity-95 text-white'
+              }`}
+            >
+              <Unlock className="w-4 h-4" />
+              <span>{isUnlocking ? 'Verifying...' : 'Verify with Google to Unlock'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full h-10 rounded-full bg-[#151d2b] hover:bg-[#1c2638] border border-[#263147] text-xs font-medium text-[#cbd5e1] inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Catalog</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 h-dvh w-full bg-[#0d131d] text-white flex flex-col lg:flex-row overflow-hidden">
       {/* Desktop Sidebar */}
@@ -1593,6 +1858,14 @@ export function AdminDashboard({
           </div>
           <button
             type="button"
+            onClick={() => lockAdminTools('manual')}
+            className="w-full h-10 px-3 rounded-xl bg-[#201914] hover:bg-[#2a2018] border border-[#fb954d]/35 text-xs font-medium text-[#fb954d] flex items-center justify-center gap-2 transition-colors"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Lock Admin Tools</span>
+          </button>
+          <button
+            type="button"
             onClick={onClose}
             className="w-full h-10 px-3 rounded-xl bg-[#182131] hover:bg-[#212c40] border border-[#2a364d] text-xs font-medium text-white flex items-center justify-center gap-2 transition-colors"
           >
@@ -1630,6 +1903,15 @@ export function AdminDashboard({
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Title</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => lockAdminTools('manual')}
+              aria-label="Lock admin tools"
+              className="lg:hidden h-9 px-3 rounded-full bg-[#201914] border border-[#fb954d]/35 text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock</span>
             </button>
             <button
               type="button"
@@ -1684,6 +1966,27 @@ export function AdminDashboard({
               {sectionDescriptions[section]}
             </p>
           </div>
+
+          {idleCountdownSec !== null && (
+            <div className="p-3.5 rounded-xl bg-[#241b12] border border-[#fb954d]/45 text-xs text-[#fed7aa] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#fb954d] shrink-0" />
+                <span>
+                  Admin tools will auto-lock in <strong className="tabular-nums text-white">{idleCountdownSec}s</strong> due to inactivity.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  lastAdminActivityRef.current = Date.now();
+                  setIdleCountdownSec(null);
+                }}
+                className="h-8 px-3 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                Keep Unlocked
+              </button>
+            </div>
+          )}
 
           {(errorBanner || syncError) && (
             <div className="p-3.5 rounded-xl bg-[#2a151b] border border-[#ef4444]/40 text-xs text-[#fca5a5] flex items-center justify-between gap-3">

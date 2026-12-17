@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import {
   Check,
   Clock,
+  Crown,
   Film,
   Image as ImageIcon,
   Loader2,
+  Lock,
   Plus,
   Save,
   Send,
@@ -20,7 +22,9 @@ import {
   MediaType,
 } from '../data/catalog';
 import {
+  DEFAULT_AGENT_PLAN,
   deleteCatalogItem,
+  isAgentPlanIdentity,
   normalizeGoogleDrivePosterUrl,
   PricingPlan,
   sanitizeMediaUrl,
@@ -44,6 +48,7 @@ interface AgentPageProps {
   isAdmin: boolean;
   hasFullCatalogPass: boolean;
   hasActiveTimedPass: boolean;
+  hasActiveAgentSubscription?: boolean;
   isWatchOnlyTimedPass: boolean;
   passExpiresAtMs: number;
   unlockedMovies: string[];
@@ -101,7 +106,7 @@ function readRegistrationDraft(): AgentRegistrationDraft {
 function getFriendlySaveError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err || '');
   if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
-    return 'Unable to save registration right now. Please sign in with Google or email and try again.';
+    return 'Please subscribe to the Agent Pass first before saving your agent registration.';
   }
   try {
     const parsed = JSON.parse(raw) as { error?: string };
@@ -145,10 +150,14 @@ export function AgentPage({
   agentPage = DEFAULT_AGENT_PAGE_SETTINGS,
   catalogItems,
   resolvedDurations,
+  pricingPlans,
   currentUser,
   isAdmin,
+  hasActiveAgentSubscription = false,
+  activePlanLabel,
   nowMs,
   onSelectItem,
+  onOpenSubscribe,
   onOpenAuth,
   onCatalogChanged,
 }: AgentPageProps) {
@@ -157,8 +166,16 @@ export function AgentPage({
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const pendingSaveAfterAuthRef = useRef(false);
+  const pendingSaveAfterSubscribeRef = useRef(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+
+  const agentPlan = useMemo(
+    () =>
+      pricingPlans.find((plan) => isAgentPlanIdentity(plan.id, plan.label)) ?? DEFAULT_AGENT_PLAN,
+    [pricingPlans]
+  );
+  const canSaveAgentRegistration = Boolean(isAdmin || hasActiveAgentSubscription);
 
   // Admin Agent-Page Upload State
   const [isUploadOpen, setIsUploadOpen] = useState(true);
@@ -201,46 +218,104 @@ export function AgentPage({
     return null;
   }, []);
 
-  const persistRegistration = useCallback(async (user: User, value: AgentRegistrationDraft) => {
-    setIsSaving(true);
-    setFormError('');
-    setFormSuccess('');
-    try {
-      await submitAgentRegistration(user, {
-        fullName: value.fullName,
-        phone: value.phone,
-        location: value.location,
-        businessName: value.businessName,
-      });
-      setDraft({ ...EMPTY_DRAFT });
-      if (typeof window !== 'undefined') {
-        try {
-          window.localStorage.removeItem(REGISTRATION_DRAFT_STORAGE_KEY);
-        } catch {
-          // Ignore storage errors
-        }
+  const persistRegistration = useCallback(
+    async (user: User, value: AgentRegistrationDraft, viaAutoSubscribe = false) => {
+      if (!canSaveAgentRegistration) {
+        pendingSaveAfterSubscribeRef.current = true;
+        setFormError(
+          `Subscribe to ${agentPlan.label} (${agentPlan.priceUgx.toLocaleString()} UGX) first to save your registration.`
+        );
+        setFormSuccess('');
+        onOpenSubscribe(agentPlan.id);
+        return;
       }
-      setFormSuccess('Registration saved! Our admin team can now view your details.');
-    } catch (err) {
-      setFormError(getFriendlySaveError(err));
-    } finally {
-      setIsSaving(false);
-    }
-  }, []);
+      setIsSaving(true);
+      setFormError('');
+      setFormSuccess('');
+      try {
+        await submitAgentRegistration(
+          user,
+          {
+            fullName: value.fullName,
+            phone: value.phone,
+            location: value.location,
+            businessName: value.businessName,
+          },
+          {
+            hasActiveAgentSubscription: canSaveAgentRegistration,
+            isAdmin,
+          }
+        );
+        setDraft({ ...EMPTY_DRAFT });
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.removeItem(REGISTRATION_DRAFT_STORAGE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        setFormSuccess(
+          viaAutoSubscribe
+            ? 'Agent subscription active — registration saved! Our admin team can now view your details.'
+            : 'Registration saved! Our admin team can now view your details.'
+        );
+      } catch (err) {
+        setFormError(getFriendlySaveError(err));
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [agentPlan.id, agentPlan.label, agentPlan.priceUgx, canSaveAgentRegistration, isAdmin, onOpenSubscribe]
+  );
 
   useEffect(() => {
-    if (!currentUser || currentUser.isAnonymous || !pendingSaveAfterAuthRef.current || isSaving) {
+    if (!currentUser || currentUser.isAnonymous || isSaving) {
       return;
     }
-    pendingSaveAfterAuthRef.current = false;
-    const latestDraft = draftRef.current;
-    const validationErr = validateDraft(latestDraft);
-    if (validationErr) {
-      setFormError(validationErr);
+
+    if (pendingSaveAfterAuthRef.current) {
+      pendingSaveAfterAuthRef.current = false;
+      const latestDraft = draftRef.current;
+      const validationErr = validateDraft(latestDraft);
+      if (validationErr) {
+        setFormError(validationErr);
+        return;
+      }
+      if (!canSaveAgentRegistration) {
+        pendingSaveAfterSubscribeRef.current = true;
+        setFormError(
+          `Account signed in! Subscribe to ${agentPlan.label} (${agentPlan.priceUgx.toLocaleString()} UGX) to save your registration.`
+        );
+        setFormSuccess('');
+        onOpenSubscribe(agentPlan.id);
+        return;
+      }
+      pendingSaveAfterSubscribeRef.current = false;
+      void persistRegistration(currentUser, latestDraft);
       return;
     }
-    void persistRegistration(currentUser, latestDraft);
-  }, [currentUser, isSaving, persistRegistration, validateDraft]);
+
+    if (pendingSaveAfterSubscribeRef.current && canSaveAgentRegistration) {
+      pendingSaveAfterSubscribeRef.current = false;
+      const latestDraft = draftRef.current;
+      const validationErr = validateDraft(latestDraft);
+      if (validationErr) {
+        setFormError(validationErr);
+        return;
+      }
+      void persistRegistration(currentUser, latestDraft, true);
+    }
+  }, [
+    agentPlan.id,
+    agentPlan.label,
+    agentPlan.priceUgx,
+    canSaveAgentRegistration,
+    currentUser,
+    isSaving,
+    onOpenSubscribe,
+    persistRegistration,
+    validateDraft,
+  ]);
 
   const handleSaveSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -253,11 +328,23 @@ export function AgentPage({
     }
     if (!currentUser || currentUser.isAnonymous) {
       pendingSaveAfterAuthRef.current = true;
-      setFormError('Sign in with Google or email to save your registration so our admin team can view it.');
+      setFormError(
+        `Sign in with Google or email first, then subscribe to ${agentPlan.label} to save your registration.`
+      );
       setFormSuccess('');
       onOpenAuth();
       return;
     }
+    if (!canSaveAgentRegistration) {
+      pendingSaveAfterSubscribeRef.current = true;
+      setFormError(
+        `Subscribe to ${agentPlan.label} (${agentPlan.priceUgx.toLocaleString()} UGX) first to save your registration.`
+      );
+      setFormSuccess('');
+      onOpenSubscribe(agentPlan.id);
+      return;
+    }
+    pendingSaveAfterSubscribeRef.current = false;
     await persistRegistration(currentUser, draft);
   };
 
@@ -866,13 +953,49 @@ export function AgentPage({
           onSubmit={(e) => void handleSaveSubmit(e)}
           className="max-w-3xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
         >
-          <div>
-            <h2
-              id="agent-registration-heading"
-              className="font-display text-lg sm:text-xl font-bold text-slate-900"
-            >
-              {agentPage.formHeading}
-            </h2>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="agent-registration-heading"
+                className="font-display text-lg sm:text-xl font-bold text-slate-900"
+              >
+                {agentPage.formHeading}
+              </h2>
+              {!isAdmin && hasActiveAgentSubscription && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                  <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{activePlanLabel || agentPlan.label} Active</span>
+                </span>
+              )}
+            </div>
+
+            {!canSaveAgentRegistration && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="text-xs text-amber-950 space-y-0.5">
+                    <p className="font-bold">Agent subscription required before saving</p>
+                    <p className="text-amber-800">
+                      Subscribe to {agentPlan.label} ({agentPlan.priceUgx.toLocaleString()} UGX) to save your registration details.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!validateDraft(draft)) {
+                      pendingSaveAfterSubscribeRef.current = true;
+                    }
+                    setFormError('');
+                    onOpenSubscribe(agentPlan.id);
+                  }}
+                  className="min-h-[38px] px-4 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+                >
+                  <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <span>Subscribe ({agentPlan.priceUgx.toLocaleString()} UGX)</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -959,7 +1082,7 @@ export function AgentPage({
             </p>
           )}
 
-          <div className="pt-1">
+          <div className="pt-1 flex flex-wrap items-center gap-3">
             <button
               type="submit"
               disabled={isSaving}
@@ -970,13 +1093,23 @@ export function AgentPage({
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   <span>Saving...</span>
                 </>
-              ) : (
+              ) : canSaveAgentRegistration ? (
                 <>
                   <Save className="w-4 h-4" aria-hidden="true" />
                   <span>{agentPage.submitButtonLabel}</span>
                 </>
+              ) : (
+                <>
+                  <Crown className="w-4 h-4" aria-hidden="true" />
+                  <span>Subscribe &amp; {agentPage.submitButtonLabel}</span>
+                </>
               )}
             </button>
+            {!canSaveAgentRegistration && (
+              <p className="text-[11px] text-slate-500">
+                Your details stay filled in and save automatically after your {agentPlan.label} subscription completes.
+              </p>
+            )}
           </div>
         </form>
       </section>

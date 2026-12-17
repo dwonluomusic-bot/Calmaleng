@@ -846,7 +846,7 @@
     },
     "/agent_registrations/{registrationId}": {
       "schema": { "$ref": "#/entities/AgentRegistration" },
-      "description": "Submitted agent registrations containing contact PII; created by signed-in members with status 'pending' and reviewed/managed by admins."
+      "description": "Submitted agent registrations containing contact PII; created by signed-in members with an active Agent subscription (status 'pending') and reviewed/managed by admins."
     }
   }
 }

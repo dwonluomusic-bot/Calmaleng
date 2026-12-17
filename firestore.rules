@@ -64,6 +64,26 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.musicUploadExpiresAtMs > request.time.toMillis();
     }
 
+    function isActiveAgentProfile(profile) {
+      return profile.isSubscribed == true
+        && 'activePlanId' in profile
+        && (
+          (profile.activePlanId is string && (profile.activePlanId == 'agent' || profile.activePlanId.matches('^agent([_-].*)?$')))
+          || ('activePlanLabel' in profile && profile.activePlanLabel is string && profile.activePlanLabel.lower().matches('.*agent.*'))
+        )
+        && (
+          !('passExpiresAtMs' in profile)
+          || profile.passExpiresAtMs == 0
+          || (profile.passExpiresAtMs is int && profile.passExpiresAtMs > request.time.toMillis())
+        );
+    }
+
+    function hasActiveAgentSubscription() {
+      return isNonAnonymousMember()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && isActiveAgentProfile(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
+    }
+
     // --- Validation Blueprints ---
     function isValidCatalogItem(data) {
       return data.keys().hasAll([
@@ -151,7 +171,7 @@ service cloud.firestore {
         && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
         && isValidId(data.planId) && data.planId != 'none'
         && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 80
-        && data.amountUgx is number && data.amountUgx > 0
+        && data.amountUgx is number && data.amountUgx > 0 && data.amountUgx <= 500000000
         && (!('movieId' in data) || (data.movieId is string && data.movieId.size() <= 128))
         && (!('movieTitle' in data) || (data.movieTitle is string && data.movieTitle.size() <= 120))
         && (!('expiresAtMs' in data) || (data.expiresAtMs is int && data.expiresAtMs >= 0))
@@ -766,13 +786,21 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (incoming().role == 'user' && incoming().isSubscribed == false && incoming().activePlanId == 'none')
+          (
+            incoming().role == 'user'
+            && incoming().isSubscribed == false
+            && incoming().activePlanId == 'none'
+            && (!('passExpiresAtMs' in incoming()) || incoming().passExpiresAtMs == 0)
+            && (!('musicUploadExpiresAtMs' in incoming()) || incoming().musicUploadExpiresAtMs == 0)
+            && (!('unlockedMovies' in incoming()) || incoming().unlockedMovies.size() == 0)
+          )
         );
 
       allow update: if isNonAnonymousMember()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == existing().uid
+        && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
@@ -792,6 +820,7 @@ service cloud.firestore {
               'musicUploadExpiresAtMs', 'unlockedMovies', 'downloads', 'updatedAt'
             ])
             && incoming().role == existing().role
+            && (!('passExpiresAtMs' in incoming()) || incoming().passExpiresAtMs <= request.time.toMillis() + 31622400000)
             && (!('musicUploadExpiresAtMs' in incoming()) || incoming().musicUploadExpiresAtMs <= request.time.toMillis() + 31622400000))
         );
 
@@ -812,7 +841,12 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (incoming().userId == request.auth.uid && incoming().status == 'active') ||
+          (
+            incoming().userId == request.auth.uid
+            && incoming().status == 'active'
+            && (!('expiresAtMs' in incoming()) || incoming().expiresAtMs <= request.time.toMillis() + 31622400000)
+            && (!('email' in request.auth.token) || incoming().userEmail.lower() == request.auth.token.email.lower())
+          ) ||
           isAdmin()
         );
 
@@ -1002,7 +1036,11 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (incoming().userId == request.auth.uid && incoming().status == 'pending') ||
+          (
+            incoming().userId == request.auth.uid
+            && incoming().status == 'pending'
+            && hasActiveAgentSubscription()
+          ) ||
           isAdmin()
         );
 

@@ -266,13 +266,14 @@ export async function startPaymentGatewayCheckout(
     splitToken?: string;
   }
 ): Promise<GatewayPaymentStart> {
-  const response = await fetchWithOptionalAuth(
+  const response = await fetchWithAuthRetry(
     '/api/payments/initialize',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ planId, ...details }),
-    }
+    },
+    'Please log in before starting a payment.'
   );
   return readJson<GatewayPaymentStart>(response, 'Unable to start payment.');
 }

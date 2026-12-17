@@ -37,6 +37,7 @@ import {
   fetchSiteAppearanceOnce,
   getDefaultDurationMinutesForPlan,
   inferPlanAccessType,
+  isAgentPlanIdentity,
   isBootstrappedAdminEmail,
   type PlanAccessType,
   PricingPlan,
@@ -1341,6 +1342,29 @@ export default function App() {
   );
   const isSubscribed =
     hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.length > 0 || musicUploadExpiresAtMs > nowMs;
+  const hasActiveAgentSubscription = useMemo(() => {
+    if (isAdmin) return true;
+    const profileIsAgent = Boolean(
+      effectiveIsProfileSubscribed &&
+        isAgentPlanIdentity(effectiveActivePlanId, effectiveActivePlanLabel) &&
+        (passExpiresAtMs === 0 || passExpiresAtMs > nowMs)
+    );
+    if (profileIsAgent) return true;
+    return mergedUserSubscriptions.some(
+      (sub) =>
+        sub.status === 'active' &&
+        isAgentPlanIdentity(sub.planId, sub.planLabel) &&
+        (!sub.expiresAtMs || sub.expiresAtMs > nowMs)
+    );
+  }, [
+    isAdmin,
+    effectiveIsProfileSubscribed,
+    effectiveActivePlanId,
+    effectiveActivePlanLabel,
+    passExpiresAtMs,
+    nowMs,
+    mergedUserSubscriptions,
+  ]);
   const activePlanLabel = isAdmin ? 'Admin · Free Access' : effectiveActivePlanLabel || null;
   const watchlist = userProfile?.watchlist ?? [];
   const downloads = userProfile?.downloads ?? [];
@@ -2180,6 +2204,7 @@ export default function App() {
               isAdmin={isAdmin}
               hasFullCatalogPass={hasFullCatalogPass}
               hasActiveTimedPass={hasActiveTimedPass}
+              hasActiveAgentSubscription={hasActiveAgentSubscription}
               isWatchOnlyTimedPass={isWatchOnlyTimedPass}
               passExpiresAtMs={passExpiresAtMs}
               unlockedMovies={unlockedMovies}

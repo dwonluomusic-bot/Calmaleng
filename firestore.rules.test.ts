@@ -178,4 +178,32 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     expected: 'PERMISSION_DENIED',
     payload: { featuredSlides: [{ id: 'feat-1', title: 'XSS Slide', subtitle: '', posterUrl: 'https://example.com/p.png', catalogItemId: '', linkUrl: 'javascript:alert(1)', active: true }] },
   },
+  {
+    name: 'Far-Future Pass Expiry Forgery',
+    collection: 'users',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    payload: { isSubscribed: true, activePlanId: '30-mins', passExpiresAtMs: 9999999999999 },
+  },
+  {
+    name: 'Initial Unlocked Movies Forgery on Signup',
+    collection: 'users',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { uid: 'uid1', role: 'user', isSubscribed: false, activePlanId: 'none', unlockedMovies: ['hard-target'] },
+  },
+  {
+    name: 'Forged Far-Future Subscription Expiry & Excessive Amount',
+    collection: 'subscriptions',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { userId: 'uid1', planId: '30-mins', amountUgx: 99999999999, expiresAtMs: 9999999999999 },
+  },
+  {
+    name: 'Unsubscribed Agent Registration Creation',
+    collection: 'agent_registrations',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'reg-unpaid', userId: 'uid1', fullName: 'Okello', phone: '0783018655', location: 'Kampala', businessName: '', status: 'pending' },
+  },
 ];

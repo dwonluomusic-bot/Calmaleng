@@ -160,6 +160,17 @@ export function isWatchOnlyPlan(
   );
 }
 
+export function isAgentPlanIdentity(
+  planId?: string | null,
+  planLabel?: string | null
+): boolean {
+  const id = (planId || '').trim().toLowerCase();
+  const label = (planLabel || '').trim().toLowerCase();
+  if (id === 'agent' || /^agent([_-].*)?$/.test(id)) return true;
+  if (label.includes('agent')) return true;
+  return false;
+}
+
 export function sanitizePricingPlanId(raw: string): string {
   const cleaned = raw
     .toLowerCase()
@@ -5010,10 +5021,17 @@ function mapServerAgentRegistration(raw: Record<string, unknown>): AgentRegistra
 
 export async function submitAgentRegistration(
   user: User,
-  input: SubmitAgentRegistrationInput
+  input: SubmitAgentRegistrationInput,
+  options?: {
+    hasActiveAgentSubscription?: boolean;
+    isAdmin?: boolean;
+  }
 ): Promise<AgentRegistrationRecord> {
   if (!user || user.isAnonymous) {
     throw new Error('Please sign in with Google or email to save your agent registration.');
+  }
+  if (options && !options.isAdmin && options.hasActiveAgentSubscription === false) {
+    throw new Error('Please subscribe to the Agent Pass first before saving your agent registration.');
   }
 
   const fullName = input.fullName.trim().slice(0, 120);

@@ -45,6 +45,13 @@ import {
   type GatewayCredentialStore,
   type SplitPaymentProgress,
 } from './paymentGatewayService.ts';
+import {
+  applySecurityHeaders,
+  createReplayGuard,
+  createSecurityShield,
+  getAllowedCorsOrigin,
+  isCrossSiteMediaLeech,
+} from './serverSecurity.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
 dotenv.config({ override: false });
@@ -1884,6 +1891,181 @@ async function hasActiveMusicUploadPass(uid: string, idToken: string): Promise<b
   }
 }
 
+function isAgentPlanIdentity(planId?: string | null, planLabel?: string | null): boolean {
+  const id = (planId || '').trim().toLowerCase();
+  const label = (planLabel || '').trim().toLowerCase();
+  if (id === 'agent' || /^agent([_-].*)?$/.test(id)) return true;
+  if (label.includes('agent')) return true;
+  return false;
+}
+
+interface VerifiedAgentSubscriptionEntry {
+  uid: string;
+  planId: string;
+  planLabel: string;
+  expiresAtMs: number;
+  verifiedAtMs: number;
+}
+
+const VERIFIED_AGENT_SUB_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'calmaleng-data')
+  : path.resolve(process.cwd(), '.data');
+const VERIFIED_AGENT_SUB_FILE = path.join(
+  VERIFIED_AGENT_SUB_DIR,
+  'verified-agent-subscriptions.json'
+);
+const verifiedAgentSubscriptionsByUid = new Map<string, VerifiedAgentSubscriptionEntry>();
+let verifiedAgentSubLoaded = false;
+let verifiedAgentSubWriteChain: Promise<unknown> = Promise.resolve();
+
+async function ensureVerifiedAgentSubscriptionsLoaded(): Promise<void> {
+  if (verifiedAgentSubLoaded) return;
+  verifiedAgentSubLoaded = true;
+  try {
+    const raw = await fs.promises.readFile(VERIFIED_AGENT_SUB_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as Partial<VerifiedAgentSubscriptionEntry>;
+      if (
+        typeof entry.uid === 'string' &&
+        entry.uid.trim() &&
+        typeof entry.planId === 'string' &&
+        typeof entry.expiresAtMs === 'number' &&
+        Number.isFinite(entry.expiresAtMs) &&
+        typeof entry.verifiedAtMs === 'number' &&
+        Number.isFinite(entry.verifiedAtMs)
+      ) {
+        verifiedAgentSubscriptionsByUid.set(entry.uid, {
+          uid: entry.uid,
+          planId: entry.planId,
+          planLabel: typeof entry.planLabel === 'string' ? entry.planLabel : '',
+          expiresAtMs: entry.expiresAtMs,
+          verifiedAtMs: entry.verifiedAtMs,
+        });
+      }
+    }
+  } catch {
+    // No persisted verified agent subscriptions yet
+  }
+}
+
+function computeAgentPlanExpiryMs(
+  planId?: string | null,
+  accessType?: unknown,
+  durationMinutes?: number | null
+): number {
+  const safePlanId = (planId || 'agent').trim();
+  const resolvedAccessType = inferServerPlanAccessType(safePlanId, accessType);
+  if (resolvedAccessType === 'all-movies') {
+    return 0;
+  }
+  const mins =
+    typeof durationMinutes === 'number' && Number.isFinite(durationMinutes) && durationMinutes > 0
+      ? Math.round(durationMinutes)
+      : getServerDefaultDurationMinutes(safePlanId);
+  return Date.now() + Math.max(1, mins) * 60 * 1000;
+}
+
+async function recordVerifiedAgentSubscription(
+  uid: string,
+  planId?: string | null,
+  planLabel?: string | null,
+  accessType?: unknown,
+  durationMinutes?: number | null
+): Promise<void> {
+  if (!uid || !isAgentPlanIdentity(planId, planLabel)) return;
+  await ensureVerifiedAgentSubscriptionsLoaded();
+  const now = Date.now();
+  const expiresAtMs = computeAgentPlanExpiryMs(planId, accessType, durationMinutes);
+  const entry: VerifiedAgentSubscriptionEntry = {
+    uid,
+    planId: (planId || 'agent').trim().slice(0, 64),
+    planLabel: (planLabel || 'Agent Pass').trim().slice(0, 80),
+    expiresAtMs,
+    verifiedAtMs: now,
+  };
+  verifiedAgentSubscriptionsByUid.set(uid, entry);
+  const snapshot = Array.from(verifiedAgentSubscriptionsByUid.values());
+  verifiedAgentSubWriteChain = verifiedAgentSubWriteChain
+    .then(async () => {
+      await fs.promises.mkdir(VERIFIED_AGENT_SUB_DIR, { recursive: true });
+      const tempPath = `${VERIFIED_AGENT_SUB_FILE}.${process.pid}.${Date.now()}.tmp`;
+      await fs.promises.writeFile(tempPath, JSON.stringify(snapshot, null, 2), 'utf8');
+      await fs.promises.rename(tempPath, VERIFIED_AGENT_SUB_FILE);
+    })
+    .catch(() => undefined);
+  await verifiedAgentSubWriteChain;
+}
+
+async function hasActiveAgentSubscriptionOnServer(
+  uid: string,
+  idToken: string
+): Promise<boolean> {
+  if (!uid) return false;
+  await ensureVerifiedAgentSubscriptionsLoaded();
+  const now = Date.now();
+  let firestoreExplicitlyInactiveAfterVerify = false;
+  const cached = verifiedAgentSubscriptionsByUid.get(uid);
+
+  if (firebaseProjectId && idToken) {
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseProjectId
+      )}/databases/${encodeURIComponent(
+        firebaseDatabaseId
+      )}/documents/users/${encodeURIComponent(uid)}`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${idToken}` },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok) {
+        const docData = (await res.json()) as {
+          updateTime?: string;
+          fields?: {
+            isSubscribed?: { booleanValue?: boolean };
+            activePlanId?: { stringValue?: string };
+            activePlanLabel?: { stringValue?: string };
+            passExpiresAtMs?: { integerValue?: string; doubleValue?: number | string };
+            updatedAt?: { timestampValue?: string };
+          };
+        };
+        const isSubscribed = Boolean(docData.fields?.isSubscribed?.booleanValue);
+        const activePlanId = docData.fields?.activePlanId?.stringValue || '';
+        const activePlanLabel = docData.fields?.activePlanLabel?.stringValue || '';
+        const rawExp =
+          docData.fields?.passExpiresAtMs?.integerValue ??
+          docData.fields?.passExpiresAtMs?.doubleValue;
+        const expiresAtMs = rawExp !== undefined ? Number(rawExp) : 0;
+        const isUnexpired =
+          !Number.isFinite(expiresAtMs) || expiresAtMs === 0 || expiresAtMs > now;
+        if (isSubscribed && isAgentPlanIdentity(activePlanId, activePlanLabel) && isUnexpired) {
+          return true;
+        }
+        const fsUpdatedIso = docData.fields?.updatedAt?.timestampValue ?? docData.updateTime;
+        const fsUpdatedMs = fsUpdatedIso ? Date.parse(fsUpdatedIso) : NaN;
+        if (
+          cached &&
+          (!isSubscribed || activePlanId === 'none') &&
+          Number.isFinite(fsUpdatedMs) &&
+          fsUpdatedMs > cached.verifiedAtMs + 5000
+        ) {
+          firestoreExplicitlyInactiveAfterVerify = true;
+        }
+      }
+    } catch {
+      // Fall back to server-verified payment record if Firestore is temporarily unreachable
+    }
+  }
+
+  if (cached && !firestoreExplicitlyInactiveAfterVerify) {
+    return cached.expiresAtMs === 0 || cached.expiresAtMs > now;
+  }
+
+  return false;
+}
+
 async function getLiveUgandaPlanCatalog(): Promise<
   Record<string, ServerPricingPlan>
 > {
@@ -2153,7 +2335,32 @@ function resolvePublicOrigin(req: Request): string {
 
 export async function createServerApp(withFrontend = false, httpServer?: http.Server) {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', true);
+
+  const securityShield = createSecurityShield();
+  const paymentReplayGuard = createReplayGuard();
+
+  app.use(applySecurityHeaders);
+  app.use(securityShield.shieldMiddleware);
+
+  // Guard /uploads against cross-site video/audio hotlinking while allowing same-origin playback & posters
+  app.use('/uploads', (req: Request, res: Response, next: NextFunction) => {
+    const ext = path.extname(req.path).toLowerCase();
+    const isMediaStreamOrAudio =
+      Boolean(ext) &&
+      (ALLOWED_VIDEO_EXTS.has(ext) || ALLOWED_AUDIO_EXTS.has(ext));
+    if (isMediaStreamOrAudio && isCrossSiteMediaLeech(req)) {
+      res.status(403).json({ error: 'Cross-site media hotlinking is not allowed.' });
+      return;
+    }
+    const allowedOrigin = getAllowedCorsOrigin(req);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
+    next();
+  });
 
   // Serve admin-uploaded media files with byte-range support and explicit MIME types (e.g. .jfif, .avif, .bmp, .heic)
   app.use(
@@ -2170,15 +2377,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         if (inferred !== 'application/octet-stream') {
           res.setHeader('Content-Type', inferred);
         }
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         res.setHeader('X-Content-Type-Options', 'nosniff');
       },
     })
   );
 
-  app.use('/uploads', (_req: Request, res: Response) => {
-    const ext = path.extname(_req.path).toLowerCase();
+  app.use('/uploads', (req: Request, res: Response) => {
+    const ext = path.extname(req.path).toLowerCase();
     if (ext && ALLOWED_AUDIO_EXTS.has(ext)) {
       res.status(404).json({ error: 'Uploaded audio file not found.' });
       return;
@@ -2201,12 +2407,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       <text x="400" y="710" font-family="system-ui, sans-serif" font-size="20" fill="#929d97" text-anchor="middle">Media Asset Ready</text>
     </svg>`;
     res.setHeader('Content-Type', 'image/svg+xml');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    const allowedOrigin = getAllowedCorsOrigin(req);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.status(200).send(svg);
   });
 
   app.get('/api/media/download/:filename', (req: Request, res: Response) => {
+    if (isCrossSiteMediaLeech(req)) {
+      res.status(403).json({ error: 'Cross-site media downloads are blocked.' });
+      return;
+    }
     const rawName = String(req.params.filename || '').trim();
     if (
       !rawName ||
@@ -2237,7 +2451,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           <text x="400" y="710" font-family="system-ui, sans-serif" font-size="20" fill="#929d97" text-anchor="middle">Media Asset Ready</text>
         </svg>`;
         res.setHeader('Content-Type', 'image/svg+xml');
-        res.setHeader('Access-Control-Allow-Origin', '*');
+        const allowedOrigin = getAllowedCorsOrigin(req);
+        if (allowedOrigin) {
+          res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+          res.setHeader('Vary', 'Origin');
+        }
         res.status(200).send(svg);
         return;
       }
@@ -2250,6 +2468,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   });
 
   app.get('/api/audio/download/:filename', (req: Request, res: Response) => {
+    if (isCrossSiteMediaLeech(req)) {
+      res.status(403).json({ error: 'Cross-site audio downloads are blocked.' });
+      return;
+    }
     const rawName = String(req.params.filename || '').trim();
     if (!rawName || !/^[a-zA-Z0-9._-]+\.(mp3|wav|aac|m4a|flac|ogg)$/i.test(rawName)) {
       res.status(400).json({ error: 'Invalid audio filename.' });
@@ -2967,129 +3189,152 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     throw new Error(lastError);
   }
 
-  app.post('/api/media/download-ticket', express.json(), async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Please log in to download this video.' });
-        return;
-      }
+  app.post(
+    '/api/media/download-ticket',
+    express.json({ limit: '32kb' }),
+    securityShield.bodyInspectionMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const authResult = await verifyFirebaseToken(req);
+        if (!authResult) {
+          res.status(401).json({ error: 'Please log in to download this video.' });
+          return;
+        }
+        if (authResult.user.signInProvider === 'anonymous') {
+          res.status(403).json({ error: 'Please log in with Google or email to download.' });
+          return;
+        }
 
-      const body = (req.body || {}) as {
-        url?: unknown;
-        filename?: unknown;
-        mediaKind?: unknown;
-      };
-      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
-      const rawFilename = typeof body.filename === 'string' ? body.filename.trim() : '';
-      const mediaKind: 'video' | 'audio' = body.mediaKind === 'audio' ? 'audio' : 'video';
+        const body = (req.body || {}) as {
+          url?: unknown;
+          filename?: unknown;
+          mediaKind?: unknown;
+        };
+        const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+        const rawFilename = typeof body.filename === 'string' ? body.filename.trim() : '';
+        const mediaKind: 'video' | 'audio' = body.mediaKind === 'audio' ? 'audio' : 'video';
 
-      if (!rawUrl || rawUrl.length > 1500) {
-        res.status(400).json({ error: 'A valid media URL is required for download.' });
-        return;
-      }
+        if (!rawUrl || rawUrl.length > 1500) {
+          res.status(400).json({ error: 'A valid media URL is required for download.' });
+          return;
+        }
 
-      const resolved = await resolveExternalDownloadTarget(rawUrl, mediaKind);
-      const safeName = sanitizeDownloadFilename(
-        rawFilename,
-        mediaKind === 'audio' ? `wanluomovies-audio${resolved.ext}` : `wanluomovies-movie${resolved.ext}`,
-        resolved.ext
-      );
+        const resolved = await resolveExternalDownloadTarget(rawUrl, mediaKind);
+        const safeName = sanitizeDownloadFilename(
+          rawFilename,
+          mediaKind === 'audio' ? `wanluomovies-audio${resolved.ext}` : `wanluomovies-movie${resolved.ext}`,
+          resolved.ext
+        );
 
-      const ticket = createSignedDownloadTicket({
-        uid: authResult.user.uid,
-        url: resolved.resolvedUrl,
-        originalUrl: rawUrl,
-        mediaKind,
-        disposition: 'attachment',
-        filename: safeName,
-        contentType: resolved.contentType,
-        ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
-          ? { cookieHeader: resolved.cookieHeader }
-          : {}),
-      });
-
-      res.json({
-        downloadUrl: `/api/media/proxy-download?ticket=${encodeURIComponent(ticket)}`,
-        filename: safeName,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to prepare video download.';
-      const status =
-        message.includes('not allowed') || message.includes('Invalid') || message.includes('folder')
-          ? 400
-          : message.includes('YouTube') || message.includes('playlist') || message.includes('webpage')
-          ? 422
-          : 502;
-      res.status(status).json({ error: message });
-    }
-  });
-
-  app.post('/api/media/stream-ticket', express.json(), async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Please log in to stream this video.' });
-        return;
-      }
-
-      const body = (req.body || {}) as {
-        url?: unknown;
-        filename?: unknown;
-      };
-      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
-      const rawFilename = typeof body.filename === 'string' ? body.filename.trim() : '';
-
-      if (!rawUrl || rawUrl.length > 1500) {
-        res.status(400).json({ error: 'A valid media URL is required for streaming.' });
-        return;
-      }
-
-      const resolved = await resolveExternalDownloadTarget(rawUrl, 'video');
-      const safeName = sanitizeDownloadFilename(
-        rawFilename,
-        `wanluomovies-stream${resolved.ext}`,
-        resolved.ext
-      );
-
-      const ticket = createSignedDownloadTicket(
-        {
+        const ticket = createSignedDownloadTicket({
           uid: authResult.user.uid,
           url: resolved.resolvedUrl,
           originalUrl: rawUrl,
-          mediaKind: 'video',
-          disposition: 'inline',
+          mediaKind,
+          disposition: 'attachment',
           filename: safeName,
           contentType: resolved.contentType,
           ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
             ? { cookieHeader: resolved.cookieHeader }
             : {}),
-        },
-        6 * 60 * 60 * 1000
-      );
+        });
 
-      res.json({
-        streamUrl: `/api/media/proxy-stream?ticket=${encodeURIComponent(ticket)}`,
-        contentType: resolved.contentType,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to prepare video stream.';
-      const status =
-        message.includes('not allowed') || message.includes('Invalid') || message.includes('folder')
-          ? 400
-          : message.includes('YouTube') || message.includes('playlist') || message.includes('webpage')
-          ? 422
-          : 502;
-      console.warn(`[media/stream-ticket] failed (HTTP ${status}): ${message.slice(0, 180)}`);
-      res.status(status).json({ error: message });
+        res.json({
+          downloadUrl: `/api/media/proxy-download?ticket=${encodeURIComponent(ticket)}`,
+          filename: safeName,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to prepare video download.';
+        const status =
+          message.includes('not allowed') || message.includes('Invalid') || message.includes('folder')
+            ? 400
+            : message.includes('YouTube') || message.includes('playlist') || message.includes('webpage')
+            ? 422
+            : 502;
+        res.status(status).json({ error: message });
+      }
     }
-  });
+  );
+
+  app.post(
+    '/api/media/stream-ticket',
+    express.json({ limit: '32kb' }),
+    securityShield.bodyInspectionMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const authResult = await verifyFirebaseToken(req);
+        if (!authResult) {
+          res.status(401).json({ error: 'Please log in to stream this video.' });
+          return;
+        }
+        if (authResult.user.signInProvider === 'anonymous') {
+          res.status(403).json({ error: 'Please log in with Google or email to stream.' });
+          return;
+        }
+
+        const body = (req.body || {}) as {
+          url?: unknown;
+          filename?: unknown;
+        };
+        const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+        const rawFilename = typeof body.filename === 'string' ? body.filename.trim() : '';
+
+        if (!rawUrl || rawUrl.length > 1500) {
+          res.status(400).json({ error: 'A valid media URL is required for streaming.' });
+          return;
+        }
+
+        const resolved = await resolveExternalDownloadTarget(rawUrl, 'video');
+        const safeName = sanitizeDownloadFilename(
+          rawFilename,
+          `wanluomovies-stream${resolved.ext}`,
+          resolved.ext
+        );
+
+        const ticket = createSignedDownloadTicket(
+          {
+            uid: authResult.user.uid,
+            url: resolved.resolvedUrl,
+            originalUrl: rawUrl,
+            mediaKind: 'video',
+            disposition: 'inline',
+            filename: safeName,
+            contentType: resolved.contentType,
+            ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
+              ? { cookieHeader: resolved.cookieHeader }
+              : {}),
+          },
+          6 * 60 * 60 * 1000
+        );
+
+        res.json({
+          streamUrl: `/api/media/proxy-stream?ticket=${encodeURIComponent(ticket)}`,
+          contentType: resolved.contentType,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to prepare video stream.';
+        const status =
+          message.includes('not allowed') || message.includes('Invalid') || message.includes('folder')
+            ? 400
+            : message.includes('YouTube') || message.includes('playlist') || message.includes('webpage')
+            ? 422
+            : 502;
+        console.warn(`[media/stream-ticket] failed (HTTP ${status}): ${message.slice(0, 180)}`);
+        res.status(status).json({ error: message });
+      }
+    }
+  );
 
   async function handleProxiedMediaRequest(
     req: Request,
     res: Response,
     expectedDisposition: 'attachment' | 'inline'
   ): Promise<void> {
+    if (isCrossSiteMediaLeech(req)) {
+      res.status(403).json({ error: 'Cross-site media streaming is blocked.' });
+      return;
+    }
+
     const streamAbortController = new AbortController();
     let activeNodeStream: Readable | null = null;
     let activeFfmpeg: ChildProcessByStdio<import('stream').Writable, import('stream').Readable, null> | null = null;
@@ -4122,6 +4367,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
   // Stream or download Cloudflare R2 objects with byte-range support
   app.get('/api/media/r2/*', async (req: Request, res: Response) => {
+    const rawKeyCandidate = String(req.params[0] || '');
+    const extCandidate = path.extname(rawKeyCandidate).toLowerCase();
+    const isMediaStreamOrAudio =
+      Boolean(extCandidate) &&
+      (ALLOWED_VIDEO_EXTS.has(extCandidate) || ALLOWED_AUDIO_EXTS.has(extCandidate));
+    if (isMediaStreamOrAudio && isCrossSiteMediaLeech(req)) {
+      res.status(403).json({ error: 'Cross-site media streaming is blocked.' });
+      return;
+    }
+
     const r2AbortController = new AbortController();
     let activeNodeStream: Readable | null = null;
     res.on('close', () => {
@@ -4138,7 +4393,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
-      const rawKey = decodeURIComponent(String(req.params[0] || ''));
+      const rawKey = decodeURIComponent(rawKeyCandidate);
       const objectKey = validateR2ObjectKey(rawKey);
       if (!objectKey) {
         res.status(400).json({ error: 'Invalid R2 object key.' });
@@ -4576,7 +4831,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     await handleR2RawUpload(req, res, { allowMusicUser: true });
   });
 
-  app.use(express.json());
+  app.use(express.json({ limit: '512kb' }));
+  app.use(securityShield.bodyInspectionMiddleware);
 
   app.get('/api/admin/r2/credentials', async (req: Request, res: Response) => {
     try {
@@ -6067,12 +6323,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   app.post('/api/payments/initialize', async (req: Request, res: Response) => {
     try {
       const authResult = await verifyFirebaseToken(req);
-      const uid = authResult?.user.uid || `guest_${crypto.randomUUID()}`;
-      const rawUserEmail = (authResult?.user.email || '').trim();
+      if (!authResult) {
+        res.status(401).json({ error: 'Please log in with Google or email to start a payment.' });
+        return;
+      }
+      if (authResult.user.signInProvider === 'anonymous') {
+        res.status(403).json({ error: 'Please sign in with Google or email (not guest mode) to start a payment.' });
+        return;
+      }
+      const uid = authResult.user.uid;
+      const rawUserEmail = (authResult.user.email || '').trim();
       const email = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawUserEmail)
         ? rawUserEmail
-        : 'guest@wanluomovies.com';
-      const displayName = authResult?.user.displayName || 'Guest User';
+        : 'member@wanluomovies.com';
+      const displayName = authResult.user.displayName || 'Member User';
       let provider: PaymentGatewayId | null = null;
       let credentials: PaymentGatewayCredentials | null = null;
 
@@ -6363,6 +6627,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.status(401).json({ error: 'Authentication is required to verify a payment.' });
         return;
       }
+      if (authResult.user.signInProvider === 'anonymous') {
+        res.status(403).json({ error: 'Sign in with Google or email to verify a payment.' });
+        return;
+      }
       const body = req.body as {
         orderToken?: unknown;
         providerReference?: unknown;
@@ -6430,6 +6698,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       );
       const verified = isGatewayPaymentVerified(order, status);
       const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
+      if (verified) {
+        const replayKey = `gateway:${order.provider}:${providerReference}`;
+        if (!paymentReplayGuard.claim(replayKey, authResult.user.uid)) {
+          res.status(409).json({
+            error: 'This payment reference has already been claimed by another account.',
+          });
+          return;
+        }
+      }
 
       if (splitSession) {
         if (!verified) {
@@ -6513,6 +6790,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           issuedAt: splitSession.issuedAt,
         });
 
+        if (splitComplete) {
+          await recordVerifiedAgentSubscription(
+            authResult.user.uid,
+            splitSession.planId,
+            splitSession.planLabel,
+            splitSession.accessType,
+            splitSession.durationMinutes
+          );
+        }
+
         res.json({
           verified: true,
           status: status.status,
@@ -6544,6 +6831,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           movieTitle: splitSession.movieTitle || null,
         });
         return;
+      }
+
+      if (verified) {
+        await recordVerifiedAgentSubscription(
+          authResult.user.uid,
+          order.planId,
+          order.planLabel,
+          order.accessType,
+          order.durationMinutes
+        );
       }
 
       res.json({
@@ -6633,6 +6930,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const authResult = await verifyFirebaseToken(req);
       if (!authResult) {
         res.status(401).json({ error: 'Authentication required to initiate checkout.' });
+        return;
+      }
+      if (authResult.user.signInProvider === 'anonymous') {
+        res.status(403).json({ error: 'Sign in with Google or email to initiate checkout.' });
         return;
       }
       const user = authResult.user;
@@ -6866,6 +7167,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.status(401).json({ error: 'Authentication required to verify payment status.' });
         return;
       }
+      if (authResult.user.signInProvider === 'anonymous') {
+        res.status(403).json({ error: 'Sign in with Google or email to verify payment status.' });
+        return;
+      }
       const user = authResult.user;
 
       const orderTrackingId = String(req.query.orderTrackingId || '').trim();
@@ -6929,7 +7234,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const amount = customStatusData.amount ?? existingOrder?.amountUgx ?? null;
         const currency = customStatusData.currency || expectedCurrency;
         const belongsToUser = existingOrder
-          ? (existingOrder.uid === user.uid || existingOrder.uid.startsWith('guest_'))
+          ? existingOrder.uid === user.uid
           : Boolean(recoveredOrder);
         const amountMatches =
           expectedAmount !== undefined &&
@@ -6938,6 +7243,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           Math.round(Number(amount) * 100) === Math.round(expectedAmount * 100) &&
           currency.toUpperCase() === expectedCurrency;
         const verified = Boolean(customStatusData.verified && belongsToUser && amountMatches);
+        if (verified) {
+          const replayKey = `pesapal:${orderTrackingId}`;
+          if (!paymentReplayGuard.claim(replayKey, user.uid)) {
+            res.status(409).json({
+              error: 'This payment transaction has already been claimed by another account.',
+            });
+            return;
+          }
+        }
         const statusText = (
           customStatusData.status || (verified ? 'COMPLETED' : 'PENDING')
         ).toUpperCase();
@@ -6956,6 +7270,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
         if (existingOrder) {
           existingOrder.status = statusText;
+        }
+        if (verified) {
+          await recordVerifiedAgentSubscription(user.uid, planId, planLabel);
         }
 
         res.json({
@@ -7014,7 +7331,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const amount = statusData.amount ?? existingOrder?.amountUgx ?? null;
       const currency = statusData.currency || expectedCurrency;
       const belongsToUser = existingOrder
-        ? (existingOrder.uid === user.uid || existingOrder.uid.startsWith('guest_'))
+        ? existingOrder.uid === user.uid
         : Boolean(recoveredOrder);
       const paymentCompleted = statusData.status_code === 1 || desc === 'COMPLETED';
       const verified = Boolean(
@@ -7026,6 +7343,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           Math.round(Number(amount) * 100) === Math.round(expectedAmount * 100) &&
           currency.toUpperCase() === expectedCurrency
       );
+      if (verified) {
+        const replayKey = `pesapal:${orderTrackingId}`;
+        if (!paymentReplayGuard.claim(replayKey, user.uid)) {
+          res.status(409).json({
+            error: 'This payment transaction has already been claimed by another account.',
+          });
+          return;
+        }
+      }
       const statusText = desc || (verified ? 'COMPLETED' : 'PENDING');
       const fallbackTitle =
         (planId &&
@@ -7042,6 +7368,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
       if (existingOrder) {
         existingOrder.status = statusText;
+      }
+      if (verified) {
+        await recordVerifiedAgentSubscription(user.uid, planId, planLabel);
       }
 
       res.json({
@@ -7707,6 +8036,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        const hasAgentSub = await hasActiveAgentSubscriptionOnServer(
+          authResult.user.uid,
+          authResult.idToken
+        );
+        if (!hasAgentSub) {
+          res.status(403).json({
+            error: 'Please subscribe to the Agent Pass first before saving your agent registration.',
+            code: 'AGENT_SUBSCRIPTION_REQUIRED',
+          });
+          return;
+        }
+      }
+
       const requestedStatus =
         isAdminCaller &&
         (body.status === 'pending' || body.status === 'approved' || body.status === 'rejected')
@@ -8463,9 +8806,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   }
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    res.status(500).json({ error: message });
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const errObj = err as { status?: unknown; statusCode?: unknown; type?: unknown; message?: unknown };
+    const statusNum = Number(errObj?.status ?? errObj?.statusCode ?? 0);
+    if (errObj?.type === 'entity.too.large' || statusNum === 413) {
+      res.status(413).json({ error: 'Request payload too large.' });
+      return;
+    }
+    if (err instanceof SyntaxError && statusNum === 400) {
+      res.status(400).json({ error: 'Malformed JSON request payload.' });
+      return;
+    }
+    const safeMsg = err instanceof Error ? err.message.slice(0, 160) : 'Unknown error';
+    console.error(`[server] unhandled error on ${req.method} ${req.path}: ${safeMsg}`);
+    res.status(500).json({ error: 'Internal server error.' });
   });
 
   return app;
