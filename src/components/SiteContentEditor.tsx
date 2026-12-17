@@ -639,7 +639,6 @@ export function SiteContentEditor({
               {(
                 [
                   { key: 'showHero', label: 'Show Featured Hero Carousel' },
-                  { key: 'showCallStrip', label: 'Show Call Badge Strip on Home' },
                   { key: 'showProducerStrip', label: 'Show Featured Bottom Scrolling Numbers' },
                   { key: 'showLatestSection', label: 'Show Latest Movies Strip' },
                 ] as const
@@ -785,120 +784,6 @@ export function SiteContentEditor({
                 </label>
               </div>
             </div>
-          </section>
-
-          {/* Call Badge Strip Settings */}
-          <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-white">Home Call Badge Strip</h3>
-                <p className="text-xs text-[#7c869a]">
-                  Customize the clickable phone banner displayed right under the Hero slider.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {draft.homeSections.callStripImageUrl &&
-                  draft.homeSections.callStripImageUrl !== DEFAULT_HOME_SECTIONS.callStripImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateDraft((curr) => ({
-                          ...curr,
-                          homeSections: {
-                            ...curr.homeSections,
-                            callStripImageUrl: DEFAULT_HOME_SECTIONS.callStripImageUrl,
-                          },
-                        }))
-                      }
-                      className="h-9 px-3 rounded-lg border border-[#2c3a54] bg-[#0f1622] text-xs font-medium text-[#b7c0d1] hover:text-white"
-                    >
-                      Use Default Call Button
-                    </button>
-                  )}
-                <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
-                  <span>
-                    {uploadTarget?.key === 'call-badge'
-                      ? `Uploading ${uploadTarget.percent}%`
-                      : 'Upload Custom Badge'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*,.png,.jpg,.jpeg,.webp"
-                    className="sr-only"
-                    disabled={Boolean(uploadTarget)}
-                    onChange={(e) =>
-                      void handleAssetUpload(e, 'image', 'call-badge', (url) =>
-                        updateDraft((curr) => ({
-                          ...curr,
-                          homeSections: { ...curr.homeSections, callStripImageUrl: url },
-                        }))
-                      )
-                    }
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
-                <span>Phone Number (tel:)</span>
-                <input
-                  type="text"
-                  maxLength={32}
-                  value={draft.homeSections.callStripPhone}
-                  onChange={(e) =>
-                    updateDraft((curr) => ({
-                      ...curr,
-                      homeSections: { ...curr.homeSections, callStripPhone: e.target.value },
-                    }))
-                  }
-                  className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
-                <span>Badge Image URL</span>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={draft.homeSections.callStripImageUrl}
-                  onChange={(e) =>
-                    updateDraft((curr) => ({
-                      ...curr,
-                      homeSections: { ...curr.homeSections, callStripImageUrl: e.target.value },
-                    }))
-                  }
-                  className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1]">
-                <span>Image Alt Text</span>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={draft.homeSections.callStripAlt}
-                  onChange={(e) =>
-                    updateDraft((curr) => ({
-                      ...curr,
-                      homeSections: { ...curr.homeSections, callStripAlt: e.target.value },
-                    }))
-                  }
-                  className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
-                />
-              </label>
-            </div>
-
-            {draft.homeSections.callStripImageUrl && (
-              <div className="rounded-lg bg-[#121216] border border-[#243047] p-3 flex justify-center">
-                <img
-                  src={draft.homeSections.callStripImageUrl}
-                  alt={draft.homeSections.callStripAlt}
-                  className="h-12 object-contain"
-                />
-              </div>
-            )}
           </section>
 
           {/* Featured Hero Carousel Titles Picker */}

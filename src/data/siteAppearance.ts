@@ -223,7 +223,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionsSettings = {
   showHero: true,
   heroAutoRotateMs: 6000,
   featuredCatalogIds: [],
-  showCallStrip: true,
+  showCallStrip: false,
   callStripPhone: '0783018655',
   callStripImageUrl: '/assets/aistudio/Glossy_Green_Phone_Contact_Badge_2fc9fb7d.png',
   callStripAlt: 'Call 0783018655',
