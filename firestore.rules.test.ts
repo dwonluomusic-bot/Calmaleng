@@ -206,4 +206,11 @@ export const DIRTY_DOZEN_SPECS: SecurityTestCase[] = [
     expected: 'PERMISSION_DENIED',
     payload: { id: 'reg-unpaid', userId: 'uid1', fullName: 'Okello', phone: '0783018655', location: 'Kampala', businessName: '', status: 'pending' },
   },
+  {
+    name: 'Non-Admin Short Video Catalog Write',
+    collection: 'catalog',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    payload: { id: 'short-hack', type: 'short', title: 'Unauthorized Short', uploadedBy: 'uid1' },
+  },
 ];

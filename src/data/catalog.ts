@@ -1,4 +1,4 @@
-export type MediaType = 'movie' | 'series' | 'live-tv' | 'music';
+export type MediaType = 'movie' | 'series' | 'live-tv' | 'music' | 'short';
 export type AgentReleaseTarget = 'home' | 'nigerian' | 'action';
 
 export const AGENT_EXCLUSIVE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;

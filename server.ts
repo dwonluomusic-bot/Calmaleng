@@ -8280,7 +8280,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     id: string;
     title: string;
     year: number;
-    type: 'movie' | 'series' | 'live-tv' | 'music';
+    type: 'movie' | 'series' | 'live-tv' | 'music' | 'short';
     genre: string;
     duration: string;
     rating: string;
@@ -8407,7 +8407,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
       const rawType = body.type;
       const type: ServerAgentMovieRecord['type'] =
-        rawType === 'series' || rawType === 'live-tv' || rawType === 'music' ? rawType : 'movie';
+        rawType === 'series' || rawType === 'live-tv' || rawType === 'music' || rawType === 'short'
+          ? rawType
+          : 'movie';
       const parsedYear = Number(body.year);
       const year = Number.isFinite(parsedYear)
         ? Math.min(2100, Math.max(1900, Math.round(parsedYear)))
@@ -8415,7 +8417,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const genre = ((typeof body.genre === 'string' ? body.genre.trim() : '') || 'Nigerian').slice(0, 40);
       const duration = (
         (typeof body.duration === 'string' ? body.duration.trim() : '') ||
-        (type === 'series' ? 'Series' : 'Full Movie')
+        (type === 'series' ? 'Series' : type === 'short' ? 'Short' : 'Full Movie')
       ).slice(0, 40);
       const rating = ((typeof body.rating === 'string' ? body.rating.trim() : '') || 'PG-13').slice(0, 20);
       const cast = Array.isArray(body.cast)
@@ -8751,7 +8753,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.json({
           name: 'Wanluomovies — Movies & Series',
           short_name: 'Wanluomovies',
-          description: 'Mobile-first movie, series, live TV, and music streaming catalog.',
+          description: 'Mobile-first movie, series, shorts, live TV, and music streaming catalog.',
           start_url: '/',
           display: 'standalone',
           background_color: '#070b09',

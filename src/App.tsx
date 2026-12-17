@@ -7,6 +7,7 @@ import {
   DEFAULT_LIVE_TV_CHANNELS,
   isActionCatalogItem,
   isNigerianCatalogItem,
+  type MediaType,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from './data/catalog';
 import { auth } from './firebase';
@@ -64,6 +65,7 @@ import {
 import { Header } from './components/Header';
 import { PosterGrid } from './components/PosterGrid';
 import { AgentPage } from './components/AgentPage';
+import { ShortsFeed } from './components/ShortsFeed';
 import { BottomNav, NavTab } from './components/BottomNav';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DetailModal, type WatchDisplayMode } from './components/DetailModal';
@@ -178,6 +180,8 @@ export default function App() {
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [adminInitialCatalogType, setAdminInitialCatalogType] = useState<MediaType | null>(null);
+  const [focusedShortId, setFocusedShortId] = useState<string | null>(null);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
   const isCheckoutRelayFrame =
     typeof window !== 'undefined' &&
@@ -1533,6 +1537,21 @@ export default function App() {
 
   const handleOpenWatchItem = (item: CatalogItem) => {
     setShowOpeningAd(false);
+    if (item.type === 'short') {
+      if (selectedItem && watchMode === 'full') {
+        setWatchMode('mini');
+      }
+      const shortsNav = siteAppearance.navigationItems.find(
+        (nav) => nav.actionType === 'shorts'
+      );
+      setActiveNavItemId(shortsNav?.id || 'shorts');
+      setShowWatchlistOnly(false);
+      setShowDownloadedOnly(false);
+      setActiveTab('shorts');
+      setSelectedGenre('All');
+      setFocusedShortId(item.id);
+      return;
+    }
     setSelectedItem(item);
     setWatchMode('full');
   };
@@ -1780,6 +1799,10 @@ export default function App() {
     const matchedMovie = receipt.movieId
       ? catalogItems.find((item) => item.id === receipt.movieId) ?? null
       : null;
+    if (matchedMovie?.type === 'short' || (activeTab === 'shorts' && !matchedMovie)) {
+      setShowOpeningAd(false);
+      return;
+    }
     const targetToWatch =
       matchedMovie ??
       (activeSelectedItem && activeSelectedItem.type !== 'music' ? activeSelectedItem : null) ??
@@ -1827,6 +1850,7 @@ export default function App() {
     const mappedTab: NavTab =
       item.actionType === 'movies' ||
       item.actionType === 'series' ||
+      item.actionType === 'shorts' ||
       item.actionType === 'live-tv' ||
       item.actionType === 'agent'
         ? item.actionType
@@ -1862,6 +1886,11 @@ export default function App() {
     ).length;
   }, [catalogItems, downloads]);
 
+  const shortItems = useMemo(
+    () => catalogItems.filter((item) => item.type === 'short'),
+    [catalogItems]
+  );
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const moviesTabLabel = (
@@ -1882,7 +1911,7 @@ export default function App() {
     const isActionTab = seriesTabLabel.includes('action');
 
     return catalogItems.filter((item) => {
-      if (item.type === 'music') return false;
+      if (item.type === 'music' || item.type === 'short') return false;
       const isInAgentExclusiveWindow =
         typeof item.agentExclusiveUntilMs === 'number' && item.agentExclusiveUntilMs > nowMs;
       if (isInAgentExclusiveWindow && !showWatchlistOnly && !showDownloadedOnly) {
@@ -2190,6 +2219,7 @@ export default function App() {
           if (selectedItem && watchMode === 'full') {
             setWatchMode('mini');
           }
+          setAdminInitialCatalogType(null);
           setIsAdminOpen(true);
         }}
         isSubscribed={isSubscribed}
@@ -2238,6 +2268,26 @@ export default function App() {
               onOpenSubscribe={(preferredPlan) => handleOpenSubscribe(null, preferredPlan)}
               onOpenAuth={() => setIsAuthOpen(true)}
               onCatalogChanged={refreshServerAgentMovies}
+            />
+          ) : activeTab === 'shorts' && !showWatchlistOnly ? (
+            <ShortsFeed
+              shorts={shortItems}
+              initialShortId={focusedShortId}
+              onInitialShortHandled={() => setFocusedShortId(null)}
+              searchQuery={searchQuery}
+              isAdmin={isAdmin}
+              hasFullCatalogPass={hasFullCatalogPass}
+              hasActiveTimedPass={hasActiveTimedPass}
+              unlockedMovies={unlockedMovies}
+              watchlist={watchlist}
+              onToggleWatchlist={handleToggleWatchlist}
+              onRequireSubscribe={(shortItem) => handleOpenSubscribe(shortItem)}
+              onOpenAdminUploadShort={() => {
+                setAdminInitialCatalogType('short');
+                setIsAdminOpen(true);
+              }}
+              onClearSearch={() => setSearchQuery('')}
+              onBrowseMovies={handleResetFilters}
             />
           ) : (
             <PosterGrid
@@ -2529,9 +2579,13 @@ export default function App() {
             await adminUpdateSiteAppearance(settings, currentUser.uid);
             setSiteAppearance(sanitizeSiteAppearance(settings));
           }}
+          initialCreateType={adminInitialCatalogType}
           resolvedDurations={resolvedDurations}
           syncError={adminSyncError}
-          onClose={() => setIsAdminOpen(false)}
+          onClose={() => {
+            setAdminInitialCatalogType(null);
+            setIsAdminOpen(false);
+          }}
         />
       )}
       {!isCheckoutRelayFrame && (

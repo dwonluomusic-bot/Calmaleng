@@ -634,6 +634,8 @@ function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogIt
         ? 'live-tv'
         : data.type === 'music'
         ? 'music'
+        : data.type === 'short'
+        ? 'short'
         : 'movie',
     genre: String(data.genre ?? 'Action'),
     duration: String(data.duration ?? '1h 30m'),
@@ -1340,6 +1342,8 @@ export async function upsertCatalogItem(
       ? 'series'
       : item.type === 'live-tv'
       ? 'live-tv'
+      : item.type === 'short'
+      ? 'short'
       : isMusic
       ? 'music'
       : 'movie';
@@ -1347,13 +1351,17 @@ export async function upsertCatalogItem(
   if (!cleanTitle) {
     throw new Error('Title is required.');
   }
-  const cleanGenre = (item.genre.trim() || (isMusic ? 'Music' : 'Action')).slice(0, 40);
+  const cleanGenre = (
+    item.genre.trim() || (isMusic ? 'Music' : resolvedType === 'short' ? 'Shorts' : 'Action')
+  ).slice(0, 40);
   const cleanDuration = (
     item.duration.trim() ||
     (resolvedType === 'series'
       ? 'Series'
       : resolvedType === 'live-tv'
       ? 'Live Stream'
+      : resolvedType === 'short'
+      ? 'Short'
       : isMusic
       ? 'Audio'
       : 'Full Movie')

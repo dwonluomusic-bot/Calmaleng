@@ -1,6 +1,6 @@
 {
   "name": "wanluomovies",
-  "description": "Mobile-first movie and series streaming catalog featuring curated films, dramas, and instant search.",
+  "description": "Mobile-first movie, series, shorts, live TV, and music streaming catalog featuring curated films, dramas, and instant search.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

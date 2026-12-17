@@ -23,7 +23,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'Wanluomovies — Movies & Series',
           short_name: 'Wanluomovies',
-          description: 'Mobile-first movie, series, live TV, and music streaming catalog.',
+          description: 'Mobile-first movie, series, shorts, live TV, and music streaming catalog.',
           theme_color: '#070b09',
           background_color: '#070b09',
           display: 'standalone',

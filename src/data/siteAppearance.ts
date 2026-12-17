@@ -3,12 +3,13 @@ import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from './brand';
 export type PublicNavigationId = 'home' | 'movies' | 'series' | 'liveTv' | 'music' | 'login';
 export type PublicNavigationStyle = 'bar' | 'floating';
 export type SiteFontStyle = 'cinematic' | 'editorial' | 'system';
-export type FooterLinkTarget = 'home' | 'movies' | 'series' | 'live-tv' | 'agent';
+export type FooterLinkTarget = 'home' | 'movies' | 'series' | 'shorts' | 'live-tv' | 'agent';
 
 export const NAVIGATION_ICON_IDS = [
   'home',
   'movies',
   'series',
+  'shorts',
   'live-tv',
   'music',
   'login',
@@ -31,6 +32,7 @@ export const NAVIGATION_ACTION_TYPES = [
   'home',
   'movies',
   'series',
+  'shorts',
   'live-tv',
   'agent',
   'watchlist',
@@ -184,6 +186,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
   { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
+  { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
@@ -361,7 +364,7 @@ export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings
 
 const ICON_SET = new Set<string>(NAVIGATION_ICON_IDS);
 const ACTION_SET = new Set<string>(NAVIGATION_ACTION_TYPES);
-const FOOTER_TARGET_SET = new Set<string>(['home', 'movies', 'series', 'live-tv', 'agent']);
+const FOOTER_TARGET_SET = new Set<string>(['home', 'movies', 'series', 'shorts', 'live-tv', 'agent']);
 
 export function sanitizeNavigationId(raw: string, fallbackIndex = 0): string {
   const cleaned = raw
@@ -460,6 +463,7 @@ export function buildNavigationItemsFromLabels(
     { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
     { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
     { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
+    { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
     { id: 'live-tv', label: labels.liveTv || 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
     { id: 'agent', label: agentLabel, icon: 'music', actionType: 'agent' },
     { id: 'login', label: profileLabel, icon: 'login', actionType: 'login' },
@@ -527,6 +531,7 @@ export function sanitizeNavigationItems(
       ? 'music'
       : actionType === 'movies' ||
         actionType === 'series' ||
+        actionType === 'shorts' ||
         actionType === 'live-tv' ||
         actionType === 'login' ||
         actionType === 'home'
@@ -950,10 +955,29 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       navigationItems[0],
       { ...navigationItems[1], label: 'Nigerian' },
       { ...navigationItems[2], label: 'Action' },
+      { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
       navigationItems[3],
       { ...navigationItems[4], id: 'agent', label: 'Agent', actionType: 'agent' },
       { ...navigationItems[5], label: normalizeProfileLabel(navigationItems[5]?.label) },
     ];
+  } else {
+    const isLegacyFiveDefaults =
+      navigationItems.length === 5 &&
+      navigationItems[0]?.id === 'home' &&
+      navigationItems[1]?.id === 'movies' &&
+      navigationItems[2]?.id === 'series' &&
+      navigationItems[3]?.id === 'agent' &&
+      navigationItems[4]?.id === 'login';
+    if (isLegacyFiveDefaults) {
+      navigationItems = [
+        navigationItems[0],
+        navigationItems[1],
+        navigationItems[2],
+        { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
+        navigationItems[3],
+        navigationItems[4],
+      ];
+    }
   }
 
   const syncedLabels = Array.isArray(input.navigationItems) && input.navigationItems.length > 0

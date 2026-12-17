@@ -100,7 +100,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.year is int && data.year >= 1900 && data.year <= 2100
-        && data.type in ['movie', 'series', 'live-tv', 'music']
+        && data.type in ['movie', 'series', 'live-tv', 'music', 'short']
         && data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40
         && data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 40
         && data.rating is string && data.rating.size() >= 1 && data.rating.size() <= 20
@@ -332,12 +332,12 @@ service cloud.firestore {
         && isValidId(item.id)
         && item.label is string && item.label.size() >= 1 && item.label.size() <= 24
         && item.icon in [
-          'home', 'movies', 'series', 'live-tv', 'music', 'login',
+          'home', 'movies', 'series', 'shorts', 'live-tv', 'music', 'login',
           'flame', 'star', 'sparkles', 'compass', 'bookmark', 'heart',
           'globe', 'clapperboard', 'folder', 'cartoon', 'external-link'
         ]
         && item.actionType in [
-          'home', 'movies', 'series', 'live-tv', 'music', 'agent',
+          'home', 'movies', 'series', 'shorts', 'live-tv', 'music', 'agent',
           'watchlist', 'genre', 'login', 'subscribe', 'external-url'
         ]
         && (!('genreFilter' in item) || (item.genreFilter is string && item.genreFilter.size() <= 40))
@@ -468,7 +468,7 @@ service cloud.firestore {
       return l is map
         && l.keys().hasAll(['target', 'label'])
         && l.keys().hasOnly(['target', 'label'])
-        && l.target in ['home', 'movies', 'series', 'live-tv', 'agent']
+        && l.target in ['home', 'movies', 'series', 'shorts', 'live-tv', 'agent']
         && l.label is string && l.label.size() >= 1 && l.label.size() <= 32;
     }
 

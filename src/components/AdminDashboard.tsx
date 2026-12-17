@@ -167,6 +167,7 @@ interface AdminDashboardProps {
   pricingPlans: PricingPlan[];
   siteAppearance: SiteAppearanceSettings;
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
+  initialCreateType?: MediaType | null;
   resolvedDurations?: Record<string, string>;
   syncError?: string | null;
   onClose: () => void;
@@ -293,11 +294,12 @@ export function AdminDashboard({
   pricingPlans,
   siteAppearance,
   onSaveSiteAppearance,
+  initialCreateType = null,
   resolvedDurations,
   syncError,
   onClose,
 }: AdminDashboardProps) {
-  const [section, setSection] = useState<AdminSection>('overview');
+  const [section, setSection] = useState<AdminSection>(initialCreateType ? 'catalog' : 'overview');
   const [siteEditorInitialTab, setSiteEditorInitialTab] = useState<'brand' | 'home' | 'welcome' | 'footer' | 'agent' | undefined>(undefined);
   const availableGenres = useMemo(
     () =>
@@ -599,6 +601,7 @@ export function AdminDashboard({
   const stats = useMemo(() => {
     const moviesCount = catalog.filter((c) => c.type === 'movie').length;
     const seriesCount = catalog.filter((c) => c.type === 'series').length;
+    const shortsCount = catalog.filter((c) => c.type === 'short').length;
     const liveTvCount = catalog.filter((c) => c.type === 'live-tv').length;
     const musicCount = catalog.filter((c) => c.type === 'music').length;
     const activeSubs = subscriptions.filter((s) => s.status === 'active');
@@ -610,6 +613,7 @@ export function AdminDashboard({
     return {
       moviesCount,
       seriesCount,
+      shortsCount,
       liveTvCount,
       musicCount,
       activeSubsCount: activeSubs.length,
@@ -803,15 +807,31 @@ export function AdminDashboard({
     )}:${pad(d.getMinutes())}`;
   };
 
-  const openCreateForm = () => {
+  const openCreateForm = (presetType?: MediaType | unknown) => {
+    const resolvedPreset: MediaType =
+      presetType === 'movie' ||
+      presetType === 'series' ||
+      presetType === 'short' ||
+      presetType === 'live-tv' ||
+      presetType === 'music'
+        ? presetType
+        : 'movie';
     setEditingItem(null);
     setFormTitle('');
     setFormArtist('');
     setFormYear('2026');
-    setFormType('movie');
-    setFormGenre('Action');
-    setFormDuration('');
-    setFormRating('PG-13');
+    setFormType(resolvedPreset);
+    setFormGenre(
+      resolvedPreset === 'short' ? 'Shorts' : resolvedPreset === 'music' ? 'Music' : 'Action'
+    );
+    setFormDuration(resolvedPreset === 'music' ? 'Audio' : '');
+    setFormRating(
+      resolvedPreset === 'short' || resolvedPreset === 'music'
+        ? 'FREE'
+        : resolvedPreset === 'live-tv'
+        ? 'LIVE'
+        : 'PG-13'
+    );
     setFormPoster('');
     setFormCast('');
     setFormSynopsis('');
@@ -832,6 +852,14 @@ export function AdminDashboard({
     setUploadStatus(null);
     setIsFormOpen(true);
   };
+
+  useEffect(() => {
+    if (initialCreateType) {
+      setSection('catalog');
+      setCatalogTypeFilter(initialCreateType);
+      openCreateForm(initialCreateType);
+    }
+  }, [initialCreateType]);
 
   const openEditForm = (item: CatalogItem) => {
     setEditingItem(item);
@@ -1183,6 +1211,8 @@ export function AdminDashboard({
               ? 'Series'
               : formType === 'live-tv'
               ? 'Live Stream'
+              : formType === 'short'
+              ? 'Short'
               : isMusic
               ? 'Audio'
               : 'Full Movie'),
@@ -2035,7 +2065,7 @@ export function AdminDashboard({
                     {catalog.length}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
-                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.liveTvCount} live TV · {stats.musicCount} music
+                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.shortsCount} shorts · {stats.liveTvCount} live TV · {stats.musicCount} music
                   </p>
                 </div>
 
@@ -2211,8 +2241,8 @@ export function AdminDashboard({
                       </span>
                     </button>
                   )}
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
-                    {(['all', 'movie', 'series', 'live-tv', 'music'] as const).map((typeOpt) => (
+                  <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
+                    {(['all', 'movie', 'series', 'short', 'live-tv', 'music'] as const).map((typeOpt) => (
                       <button
                         key={typeOpt}
                         type="button"
@@ -2229,6 +2259,8 @@ export function AdminDashboard({
                           ? 'Movies'
                           : typeOpt === 'series'
                           ? 'Series'
+                          : typeOpt === 'short'
+                          ? 'Shorts'
                           : typeOpt === 'live-tv'
                           ? 'Live TV'
                           : 'Music'}
@@ -4529,23 +4561,36 @@ export function AdminDashboard({
                     const next = e.target.value as MediaType;
                     setFormType(next);
                     if (next === 'music') {
-                      if (!formGenre || formGenre === 'Action') setFormGenre('Music');
+                      if (!formGenre || formGenre === 'Action' || formGenre === 'Shorts') setFormGenre('Music');
                       if (!formDuration || formDuration === '1h 45m') setFormDuration('Audio');
                       if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
                         setFormRating('FREE');
                       }
+                    } else if (next === 'short') {
+                      if (formDuration === 'Audio') setFormDuration('');
+                      if (!formGenre || formGenre === 'Action' || formGenre === 'Music') setFormGenre('Shorts');
+                      if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
+                        setFormRating('FREE');
+                      }
                     } else if (next === 'live-tv') {
+                      if (formDuration === 'Audio') setFormDuration('');
+                      if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Action');
                       if (!formRating || formRating === 'PG-13' || formRating === 'FREE') {
                         setFormRating('LIVE');
                       }
-                    } else if (!formRating || formRating === 'FREE' || formRating === 'LIVE') {
-                      setFormRating('PG-13');
+                    } else {
+                      if (formDuration === 'Audio') setFormDuration('');
+                      if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Action');
+                      if (!formRating || formRating === 'FREE' || formRating === 'LIVE') {
+                        setFormRating('PG-13');
+                      }
                     }
                   }}
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 >
                   <option value="movie">Movie</option>
                   <option value="series">Series</option>
+                  <option value="short">Short Video (2-min Preview)</option>
                   <option value="live-tv">Live TV</option>
                   <option value="music">Music (Audio Only)</option>
                 </select>
@@ -5196,84 +5241,86 @@ export function AdminDashboard({
                   <span>Feature this title on the Home Hero carousel</span>
                 </label>
 
-                <div className="rounded-xl border border-[#242e42] bg-[#0e151f] p-3.5 space-y-2.5">
-                  <p className="text-xs font-semibold text-white">
-                    Release Placement &amp; Agent 3-Day Window
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: 'public', label: 'Public Now (Home)' },
-                        { id: 'exclusive-3d', label: 'Agent 3-Day Exclusive' },
-                        { id: 'exclusive-custom', label: 'Custom Release Time' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setFormAgentMode(opt.id);
-                          if (opt.id === 'exclusive-custom' && !formAgentExclusiveUntilInput) {
-                            setFormAgentExclusiveUntilInput(
-                              toDateTimeLocalInput(Date.now() + 3 * 24 * 60 * 60 * 1000)
-                            );
-                          }
-                        }}
-                        className={`h-9 px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${
-                          formAgentMode === opt.id
-                            ? 'bg-[#2a1d14] border-[#fb954d] text-[#fb954d]'
-                            : 'bg-[#131a26] border-[#242d3e] text-[#9aa5ba] hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {formAgentMode !== 'public' && (
-                    <div className="space-y-2 pt-1">
-                      {formAgentMode === 'exclusive-custom' && (
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-[#9aa5ba]">
-                            Release to Public After
-                          </label>
-                          <input
-                            type="datetime-local"
-                            value={formAgentExclusiveUntilInput}
-                            onChange={(e) => setFormAgentExclusiveUntilInput(e.target.value)}
-                            className="w-full h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-xs text-white"
-                          />
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="text-[11px] text-[#9aa5ba]">Auto-release targets:</span>
-                        {(['home', 'nigerian', 'action'] as const).map((target) => {
-                          const checked = formAgentTargets.includes(target);
-                          return (
-                            <label
-                              key={target}
-                              className="inline-flex items-center gap-1.5 text-[11px] text-white cursor-pointer capitalize"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  setFormAgentTargets((prev) =>
-                                    prev.includes(target)
-                                      ? prev.filter((t) => t !== target)
-                                      : [...prev, target]
-                                  )
-                                }
-                                className="h-3.5 w-3.5 accent-[#fb954d]"
-                              />
-                              <span>{target}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
+                {(formType === 'movie' || formType === 'series') && (
+                  <div className="rounded-xl border border-[#242e42] bg-[#0e151f] p-3.5 space-y-2.5">
+                    <p className="text-xs font-semibold text-white">
+                      Release Placement &amp; Agent 3-Day Window
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'public', label: 'Public Now (Home)' },
+                          { id: 'exclusive-3d', label: 'Agent 3-Day Exclusive' },
+                          { id: 'exclusive-custom', label: 'Custom Release Time' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setFormAgentMode(opt.id);
+                            if (opt.id === 'exclusive-custom' && !formAgentExclusiveUntilInput) {
+                              setFormAgentExclusiveUntilInput(
+                                toDateTimeLocalInput(Date.now() + 3 * 24 * 60 * 60 * 1000)
+                              );
+                            }
+                          }}
+                          className={`h-9 px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                            formAgentMode === opt.id
+                              ? 'bg-[#2a1d14] border-[#fb954d] text-[#fb954d]'
+                              : 'bg-[#131a26] border-[#242d3e] text-[#9aa5ba] hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
                     </div>
-                  )}
-                </div>
+
+                    {formAgentMode !== 'public' && (
+                      <div className="space-y-2 pt-1">
+                        {formAgentMode === 'exclusive-custom' && (
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-[#9aa5ba]">
+                              Release to Public After
+                            </label>
+                            <input
+                              type="datetime-local"
+                              value={formAgentExclusiveUntilInput}
+                              onChange={(e) => setFormAgentExclusiveUntilInput(e.target.value)}
+                              className="w-full h-9 px-2.5 rounded-lg bg-[#131a26] border border-[#242d3e] text-xs text-white"
+                            />
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="text-[11px] text-[#9aa5ba]">Auto-release targets:</span>
+                          {(['home', 'nigerian', 'action'] as const).map((target) => {
+                            const checked = formAgentTargets.includes(target);
+                            return (
+                              <label
+                                key={target}
+                                className="inline-flex items-center gap-1.5 text-[11px] text-white cursor-pointer capitalize"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setFormAgentTargets((prev) =>
+                                      prev.includes(target)
+                                        ? prev.filter((t) => t !== target)
+                                        : [...prev, target]
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 accent-[#fb954d]"
+                                />
+                                <span>{target}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

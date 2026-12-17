@@ -25,7 +25,7 @@
         "type": {
           "type": "string",
           "description": "Media category.",
-          "enum": ["movie", "series", "live-tv", "music"]
+          "enum": ["movie", "series", "live-tv", "music", "short"]
         },
         "genre": {
           "type": "string",

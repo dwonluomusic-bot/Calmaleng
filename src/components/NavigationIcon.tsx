@@ -137,10 +137,31 @@ function CartoonIcon({ className }: IconProps) {
 }
 
 
+function ShortsIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <rect
+        x="5"
+        y="2"
+        width="14"
+        height="20"
+        rx="4"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <path
+        d="M10.2 9.4C10.2 8.88 10.78 8.56 11.22 8.84L15.1 11.44C15.5 11.71 15.5 12.29 15.1 12.56L11.22 15.16C10.78 15.44 10.2 15.12 10.2 14.6V9.4Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'movies', label: 'Movies' },
   { id: 'series', label: 'Series' },
+  { id: 'shorts', label: 'Shorts' },
   { id: 'live-tv', label: 'Live TV' },
   { id: 'music', label: 'Music' },
   { id: 'login', label: 'Profile' },
@@ -171,6 +192,8 @@ export function NavigationIcon({
       return <MoviesIcon className={className} />;
     case 'series':
       return <SeriesIcon className={className} />;
+    case 'shorts':
+      return <ShortsIcon className={className} />;
     case 'live-tv':
       return <LiveTvIcon className={className} />;
     case 'music':
