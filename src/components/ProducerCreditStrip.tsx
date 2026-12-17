@@ -36,9 +36,9 @@ function MarqueePhrase({
                 ? undefined
                 : `Call ${producer.name} on ${producer.phone}`
             }
-            className="inline-flex min-h-[44px] items-center rounded px-2 transition-[filter,transform] duration-150 hover:brightness-125 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02afff]"
+            className="inline-flex min-h-[44px] items-center rounded px-2 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7dd3fc]"
           >
-            <span className="hero-marquee-text inline-flex items-baseline gap-2">
+            <span className="hero-marquee-text inline-flex items-baseline gap-2.5">
               <span>{producer.name}</span>
               <span className="tabular-nums">{producer.phone}</span>
             </span>

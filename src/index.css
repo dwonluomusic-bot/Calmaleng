@@ -109,11 +109,8 @@
   letter-spacing: 0.055em;
   text-transform: uppercase;
   white-space: nowrap;
-  background-image: linear-gradient(100deg, #02afff, #6d45f9, #d71cd0);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 1px 1.5px rgba(2, 6, 23, 0.9));
+  color: #7dd3fc;
+  text-shadow: 0 2px 0 rgba(2, 6, 23, 0.95), 0 3px 10px rgba(2, 6, 23, 0.85);
 }
 
 @keyframes producer-marquee {
