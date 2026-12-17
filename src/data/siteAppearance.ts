@@ -206,14 +206,13 @@ export const DEFAULT_SITE_THEME: SiteThemeSettings = {
 };
 
 export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
-  enabled: true,
-  topLabel: 'Wanluomovies · Welcome',
-  imageUrl: '/assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png',
-  imageAlt:
-    'Wanluomovies — Your Home of Great Entertainment. Movies, Live TV, Series, Anywhere, Anytime. Contact +256783018655 or 0748791234.',
-  audioUrl: '/assets/aistudio/advert_b7e202c4.mp3',
-  durationSeconds: 14,
-  showSkipButton: true,
+  enabled: false,
+  topLabel: 'Wanluomovies · Loading',
+  imageUrl: '',
+  imageAlt: '',
+  audioUrl: '',
+  durationSeconds: 3,
+  showSkipButton: false,
   skipButtonLabel: 'Skip',
 };
 

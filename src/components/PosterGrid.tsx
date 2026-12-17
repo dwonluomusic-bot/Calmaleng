@@ -9,7 +9,6 @@ import {
   type PromoAdItem,
 } from '../data/siteAppearance';
 import { FeaturedHero, type FeaturedHeroSlide } from './FeaturedHero';
-import { PromoAdSlot } from './PromoAdSlot';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
@@ -43,7 +42,6 @@ export function PosterGrid({
   onSelectItem,
   onResetFilters,
   homeSections = DEFAULT_HOME_SECTIONS,
-  promoAds = [],
   featuredSlides = [],
   isHomeTab = false,
   isLiveTvTab = false,
@@ -178,15 +176,6 @@ export function PosterGrid({
       catalogItem: item,
     }));
   }, [featuredSlides, homeSections.featuredCatalogIds, displayedItems, fullCatalogById, homeSpotlightItems]);
-
-  const homeBannerAds = useMemo(
-    () => promoAds.filter((ad) => ad.active && ad.placement === 'home-banner'),
-    [promoAds]
-  );
-  const betweenSectionAds = useMemo(
-    () => promoAds.filter((ad) => ad.active && ad.placement === 'between-sections'),
-    [promoAds]
-  );
   const latestMovies = homeSpotlightItems.slice(0, 8);
   const shouldAutoScrollLatest = latestMovies.length > 1;
   const latestRepeatCount = shouldAutoScrollLatest
@@ -368,15 +357,6 @@ export function PosterGrid({
         </div>
       )}
 
-      {isHomeTab && !activeLabel && homeBannerAds.length > 0 && (
-        <PromoAdSlot
-          ads={homeBannerAds}
-          catalogById={fullCatalogById}
-          onSelectItem={onSelectItem}
-          ariaLabel="Home promotional banner"
-        />
-      )}
-
       {isEmptyCatalog ? (
         <>
           {activeLabel && (
@@ -503,14 +483,6 @@ export function PosterGrid({
 
                   <div className="mx-4 border-t border-slate-200 sm:mx-6" />
                 </>
-              )}
-              {isHomeTab && betweenSectionAds.length > 0 && (
-                <PromoAdSlot
-                  ads={betweenSectionAds}
-                  catalogById={fullCatalogById}
-                  onSelectItem={onSelectItem}
-                  ariaLabel="Featured sponsorship banner"
-                />
               )}
               <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6 flex flex-wrap items-end justify-between gap-3">
                 <div>

@@ -1,190 +1,214 @@
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
-import { DEFAULT_WELCOME_AD, type WelcomeAdSettings } from '../data/siteAppearance';
+import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 
 export type WelcomeAudioStatus = 'loading' | 'playing' | 'blocked' | 'ended';
 
 interface OpeningAdOverlayProps {
-  durationMs?: number;
-  audioStatus: WelcomeAudioStatus;
-  audioStartedAtMs: number | null;
-  onUnlockSound?: () => void;
-  onSkip: () => void;
-  imageSrc?: string;
-  welcomeAd?: WelcomeAdSettings;
+  isReady?: boolean;
+  minDurationMs?: number;
+  maxDurationMs?: number;
   siteName?: string;
   onComplete: () => void;
 }
 
 export function OpeningAdOverlay({
-  durationMs = 13600,
-  audioStatus,
-  audioStartedAtMs,
-  onUnlockSound,
-  onSkip,
-  imageSrc,
-  welcomeAd = DEFAULT_WELCOME_AD,
+  isReady = true,
+  minDurationMs = 3000,
+  maxDurationMs = 4500,
   siteName = 'Wanluomovies',
   onComplete,
 }: OpeningAdOverlayProps) {
   const mountedAtRef = useRef<number>(Date.now());
-  const [secondsLeft, setSecondsLeft] = useState(() => Math.max(1, Math.ceil(durationMs / 1000)));
+  const [progress, setProgress] = useState(4);
   const [isClosing, setIsClosing] = useState(false);
-  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const [logoSrc, setLogoSrc] = useState(BRAND_LOGO_SOURCE);
   const completedRef = useRef(false);
+  const isReadyRef = useRef(isReady);
+  isReadyRef.current = isReady;
   const onCompleteRef = useRef(onComplete);
-  const onSkipRef = useRef(onSkip);
   onCompleteRef.current = onComplete;
-  onSkipRef.current = onSkip;
 
-  const isAudioActive = audioStatus === 'playing';
-  const timelineOriginMs = isAudioActive && audioStartedAtMs ? audioStartedAtMs : mountedAtRef.current;
-  const resolvedImageSrc = imageSrc || welcomeAd.imageUrl || DEFAULT_WELCOME_AD.imageUrl;
-  const resolvedImageAlt = welcomeAd.imageAlt || DEFAULT_WELCOME_AD.imageAlt;
-  const resolvedTopLabel = welcomeAd.topLabel;
-  const showSkip = welcomeAd.showSkipButton !== false;
-  const skipLabel = welcomeAd.skipButtonLabel || 'Skip';
-
-  const dismiss = (skipped: boolean) => {
+  const dismiss = () => {
     if (completedRef.current) return;
     completedRef.current = true;
-    if (skipped) {
-      onSkipRef.current();
-    }
+    setProgress(100);
     setIsClosing(true);
     window.setTimeout(() => {
       onCompleteRef.current();
-    }, 280);
+    }, 260);
   };
 
   useEffect(() => {
-    if (audioStatus === 'ended') {
-      dismiss(false);
-    }
-  }, [audioStatus]);
+    const intervalId = window.setInterval(() => {
+      const elapsed = Date.now() - mountedAtRef.current;
+      const minFraction = Math.min(1, elapsed / Math.max(1, minDurationMs));
 
-  useEffect(() => {
-    const updateCountdown = () => {
-      const remainingMs = Math.max(0, durationMs - (Date.now() - timelineOriginMs));
-      setSecondsLeft(Math.max(1, Math.ceil(remainingMs / 1000)));
-      if (remainingMs <= 0 && !isAudioActive) {
-        dismiss(false);
+      if (isReadyRef.current && elapsed >= minDurationMs) {
+        setProgress(100);
+        window.clearInterval(intervalId);
+        window.setTimeout(dismiss, 140);
+        return;
       }
-    };
 
-    updateCountdown();
-    const intervalId = window.setInterval(updateCountdown, 200);
+      if (elapsed >= maxDurationMs) {
+        setProgress(100);
+        window.clearInterval(intervalId);
+        window.setTimeout(dismiss, 140);
+        return;
+      }
 
-    // Safety fallback if audio is active and 'ended' does not fire on time
-    const safetyTimer = window.setTimeout(
-      () => {
-        dismiss(false);
-      },
-      Math.max(1000, durationMs - (Date.now() - timelineOriginMs) + 1200)
-    );
+      const targetCap = isReadyRef.current ? 99 : 88;
+      const nextValue = Math.min(targetCap, Math.max(4, Math.round(minFraction * targetCap)));
+      setProgress((prev) => (nextValue > prev ? nextValue : prev));
+    }, 50);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        dismiss(true);
+        dismiss();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
       window.clearInterval(intervalId);
-      window.clearTimeout(safetyTimer);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [durationMs, timelineOriginMs, isAudioActive]);
+  }, [minDurationMs, maxDurationMs]);
 
-  useEffect(() => {
-    const bar = progressBarRef.current;
-    if (!bar) return;
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion || typeof bar.animate !== 'function') {
-      bar.classList.remove('scale-x-0');
-      bar.classList.add('scale-x-100');
-      return;
-    }
-
-    const elapsedMs = Math.max(0, Date.now() - timelineOriginMs);
-    const startProgress = Math.min(1, elapsedMs / Math.max(1, durationMs));
-    const remainingMs = Math.max(50, durationMs - elapsedMs);
-
-    const animation = bar.animate(
-      [{ transform: `scaleX(${startProgress})` }, { transform: 'scaleX(1)' }],
-      {
-        duration: remainingMs,
-        easing: 'linear',
-        fill: 'forwards',
-      }
-    );
-
-    return () => {
-      animation.cancel();
-    };
-  }, [durationMs, timelineOriginMs]);
+  const radius = 50;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference * (1 - progress / 100);
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${siteName} welcome advertisement`}
-      onClick={() => {
-        if (!isAudioActive) {
-          onUnlockSound?.();
-        }
-      }}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[radial-gradient(circle_at_center,#006bff_0%,#0049c7_65%,#002e8a_100%)] px-3 py-4 sm:px-6 transition-opacity duration-300 ease-out ${
+      role="status"
+      aria-live="polite"
+      aria-label={`Loading ${siteName}`}
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#07090e] px-6 transition-opacity duration-300 ease-out ${
         isClosing ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
-        <span className="text-xs font-medium tracking-wide text-white/85 truncate">
-          {resolvedTopLabel}
-        </span>
-        {showSkip && (
-          <button
-            type="button"
-            data-welcome-skip="true"
-            onClick={(event) => {
-              event.stopPropagation();
-              dismiss(true);
-            }}
-            aria-label="Skip advertisement"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/35 px-4 text-xs font-semibold text-white backdrop-blur-sm tabular-nums transition-colors hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0"
-          >
-            <span>
-              {skipLabel} ({secondsLeft}s)
-            </span>
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-
-      {resolvedImageSrc && (
-        <div className="flex w-full max-w-6xl items-center justify-center">
-          <img
-            src={resolvedImageSrc}
-            referrerPolicy="no-referrer"
-            alt={resolvedImageAlt}
-            className="max-h-[80dvh] w-full rounded-xl object-contain shadow-2xl shadow-black/35 sm:rounded-2xl"
-          />
-        </div>
-      )}
-
+      {/* Subtle radial glow behind spinner */}
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 bottom-0 h-1 bg-white/20"
-      >
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(234,88,12,0.16)_0%,rgba(251,149,77,0.05)_32%,transparent_68%)]"
+      />
+
+      <div className="relative flex flex-col items-center text-center">
+        {/* Circular Loading Ring */}
+        <div className="relative flex h-32 w-32 sm:h-36 sm:w-36 items-center justify-center">
+          <svg
+            className="h-full w-full -rotate-90"
+            viewBox="0 0 120 120"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="wanluo-loading-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#ea580c" />
+                <stop offset="55%" stopColor="#fb954d" />
+                <stop offset="100%" stopColor="#fde047" />
+              </linearGradient>
+            </defs>
+            {/* Outer background track */}
+            <circle
+              cx="60"
+              cy="60"
+              r={radius}
+              fill="none"
+              stroke="rgba(255,255,255,0.08)"
+              strokeWidth="6"
+            />
+            {/* Progress arc */}
+            <circle
+              cx="60"
+              cy="60"
+              r={radius}
+              fill="none"
+              stroke="url(#wanluo-loading-grad)"
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={strokeDashoffset}
+              className="transition-[stroke-dashoffset] duration-150 ease-out"
+            />
+          </svg>
+
+          {/* Spinning outer orbit accent */}
+          <svg
+            className="absolute inset-0 h-full w-full animate-spin motion-reduce:animate-none"
+            style={{ animationDuration: '2.2s' }}
+            viewBox="0 0 120 120"
+            aria-hidden="true"
+          >
+            <circle
+              cx="60"
+              cy="60"
+              r="57"
+              fill="none"
+              stroke="rgba(251,149,77,0.35)"
+              strokeWidth="1.5"
+              strokeDasharray="24 72 10 72"
+              strokeLinecap="round"
+            />
+          </svg>
+
+          {/* Counter-rotating inner segmented ring */}
+          <svg
+            className="absolute inset-3.5 h-[calc(100%-1.75rem)] w-[calc(100%-1.75rem)] animate-spin motion-reduce:animate-none"
+            style={{ animationDuration: '3.6s', animationDirection: 'reverse' }}
+            viewBox="0 0 100 100"
+            aria-hidden="true"
+          >
+            <circle
+              cx="50"
+              cy="50"
+              r="42"
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth="1.75"
+              strokeDasharray="4 6"
+            />
+          </svg>
+
+          {/* Center percentage readout */}
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white tabular-nums">
+              {progress}%
+            </span>
+          </div>
+        </div>
+
+        {/* Brand & Loading Label */}
+        <div className="mt-6 flex items-center gap-2.5">
+          <img
+            src={logoSrc}
+            onError={() => {
+              if (logoSrc !== BRAND_LOGO_FALLBACK) {
+                setLogoSrc(BRAND_LOGO_FALLBACK);
+              }
+            }}
+            alt=""
+            className="h-6 w-6 rounded-md object-contain"
+          />
+          <span className="font-display text-base sm:text-lg font-bold tracking-wide text-white">
+            {siteName}
+          </span>
+        </div>
+
+        <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-[#fb954d]">
+          Loading{progress < 100 ? '...' : ''}
+        </p>
+
+        {/* Horizontal progress bar */}
         <div
-          ref={progressBarRef}
-          className="h-full w-full origin-left scale-x-0 bg-[#fde047]"
-        />
+          aria-hidden="true"
+          className="mt-4 h-1.5 w-56 sm:w-64 overflow-hidden rounded-full bg-white/10"
+        >
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#fb954d] to-[#fde047] transition-[width] duration-150 ease-out"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
       </div>
     </div>
   );

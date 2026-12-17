@@ -70,7 +70,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
-import { OpeningAdOverlay, type WelcomeAudioStatus } from './components/OpeningAdOverlay';
+import { OpeningAdOverlay } from './components/OpeningAdOverlay';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewayAdminStatus,
@@ -100,7 +100,7 @@ const EMPTY_LOCAL_VERIFIED_PASSES: LocalVerifiedPassCache = {
   subscriptions: [],
 };
 
-const DEFAULT_WELCOME_AD_DURATION_MS = 13600;
+const POST_OPEN_SOUNDTRACK_SRC = '/assets/aistudio/SOUNDTRACK_2222222_8793c8be.MP3';
 
 function getLocalVerifiedPassStorageKey(uid: string): string {
   return `wanluomovies-verified-passes-v1:${uid}`;
@@ -183,18 +183,16 @@ export default function App() {
     window.self !== window.top &&
     window.name === 'calmaleng-checkout-frame';
   const [showOpeningAd, setShowOpeningAd] = useState(!isCheckoutRelayFrame);
-  const [welcomeAudioStatus, setWelcomeAudioStatus] = useState<WelcomeAudioStatus>('loading');
-  const [welcomeAudioDurationMs, setWelcomeAudioDurationMs] = useState(DEFAULT_WELCOME_AD_DURATION_MS);
-  const [welcomeAudioStartedAtMs, setWelcomeAudioStartedAtMs] = useState<number | null>(null);
-  const welcomeAudioRef = useRef<HTMLAudioElement | null>(null);
-  const welcomeAudioStartedRef = useRef(false);
-  const welcomeAudioCancelledRef = useRef(false);
+  const [isInitialContentReady, setIsInitialContentReady] = useState(false);
+  const postOpenAudioRef = useRef<HTMLAudioElement | null>(null);
+  const postOpenAudioDoneRef = useRef(false);
+  const postOpenAudioUnlockedRef = useRef(false);
+  const stopPostOpenAudioRef = useRef<() => void>(() => {});
+  const startPostOpenAudioRef = useRef<() => void>(() => {});
   const showOpeningAdRef = useRef(showOpeningAd);
   showOpeningAdRef.current = showOpeningAd;
-  const selectedItemRef = useRef<CatalogItem | null>(selectedItem);
+  const selectedItemRef = useRef(selectedItem);
   selectedItemRef.current = selectedItem;
-  const stopWelcomeAudioRef = useRef<() => void>(() => {});
-  const unlockWelcomeAudioRef = useRef<() => void>(() => {});
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -290,13 +288,6 @@ export default function App() {
     rootStyle.setProperty('--footer-bg', theme.footerBackgroundColor);
   }, [siteAppearance.branding, siteAppearance.theme]);
 
-  useEffect(() => {
-    if (!siteAppearance.welcomeAd.enabled) {
-      stopWelcomeAudioRef.current();
-      setShowOpeningAd(false);
-    }
-  }, [siteAppearance.welcomeAd.enabled]);
-
   const persistPricingCache = (plans: PricingPlan[]) => {
     if (typeof window === 'undefined') return;
     try {
@@ -314,351 +305,413 @@ export default function App() {
   // Load public catalog, pricing, and appearance once on mount; attach live listeners only when authenticated
   useEffect(() => {
     let active = true;
-    void fetchCatalogOnce().then((items) => {
-      if (active) setFirestoreCatalog(items);
-    });
-    void fetchServerAgentMovies().then((movies) => {
-      if (active) setServerAgentMovies(movies);
-    });
-    void fetchPricingPlansOnce().then(({ plans, requiresMigration }) => {
-      if (!active || plans === null) return;
-      setPricingRequiresMigration(requiresMigration);
-      setPricingPlans(plans);
-      persistPricingCache(plans);
-    });
-    void fetchSiteAppearanceOnce().then((settings) => {
-      if (active) setSiteAppearance(settings);
+    void Promise.allSettled([
+      fetchCatalogOnce().then((items) => {
+        if (active) setFirestoreCatalog(items);
+      }),
+      fetchServerAgentMovies().then((movies) => {
+        if (active) setServerAgentMovies(movies);
+      }),
+      fetchPricingPlansOnce().then(({ plans, requiresMigration }) => {
+        if (!active || plans === null) return;
+        setPricingRequiresMigration(requiresMigration);
+        setPricingPlans(plans);
+        persistPricingCache(plans);
+      }),
+      fetchSiteAppearanceOnce().then((settings) => {
+        if (active) setSiteAppearance(settings);
+      }),
+    ]).finally(() => {
+      if (active) setIsInitialContentReady(true);
     });
     return () => {
       active = false;
     };
   }, []);
 
-  // Play the welcome advert audio automatically once per fresh app open
-  const welcomeAdAudioSrc = siteAppearance.welcomeAd.audioUrl?.trim() || '';
-  const welcomeAdEnabled = siteAppearance.welcomeAd.enabled;
+  // Persistent soundtrack controller: unlocks on loading interactions, auto-plays after loading when allowed,
+  // and falls back to WebAudio / first-gesture playback on strict refresh autoplay policies.
   useEffect(() => {
-    if (typeof window === 'undefined' || isCheckoutRelayFrame || !welcomeAdEnabled || !welcomeAdAudioSrc) {
+    if (typeof window === 'undefined' || isCheckoutRelayFrame || postOpenAudioDoneRef.current) {
       return;
     }
 
-    const audio = welcomeAudioRef.current;
+    const audio = postOpenAudioRef.current;
     if (!audio) return;
+    const audioEl = audio;
 
     let disposed = false;
     let gestureListenersAttached = false;
-    let playAttemptInFlight = false;
-    let nonGestureBlocked = false;
-    let webAudioTriedNonGesture = false;
-    let cachedArrayBuffer: ArrayBuffer | null = null;
-    let webAudioCtx: AudioContext | null = null;
+    let unlockAttemptInFlight = false;
+    let autoAttemptInFlight = false;
+    let isPlaying = false;
+    let webAudioStarting = false;
+    let audioCtx: AudioContext | null = null;
     let webAudioSource: AudioBufferSourceNode | null = null;
+    let decodedBuffer: AudioBuffer | null = null;
+    let rawBytesPromise: Promise<ArrayBuffer | null> | null = null;
 
-    audio.muted = false;
-    audio.volume = 1;
+    const getAudioContextCtor = (): typeof AudioContext | null => {
+      const win = window as Window & { webkitAudioContext?: typeof AudioContext };
+      return window.AudioContext || win.webkitAudioContext || null;
+    };
 
-    // Pre-fetch advert MP3 bytes so WebAudio fallback can start synchronously on gesture
-    const bufferFetchPromise = fetch(welcomeAdAudioSrc)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => {
-        if (!disposed && buf) {
-          cachedArrayBuffer = buf;
-        }
-        return buf;
-      })
-      .catch(() => null);
+    const ensureAudioContext = (): AudioContext | null => {
+      if (audioCtx) return audioCtx;
+      const Ctor = getAudioContextCtor();
+      if (!Ctor) return null;
+      try {
+        audioCtx = new Ctor();
+        return audioCtx;
+      } catch {
+        return null;
+      }
+    };
 
-    const cleanupWebAudio = () => {
+    const fetchAudioBytes = (): Promise<ArrayBuffer | null> => {
+      if (rawBytesPromise) return rawBytesPromise;
+      rawBytesPromise = fetch(POST_OPEN_SOUNDTRACK_SRC, { cache: 'force-cache' })
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .catch(() => null);
+      return rawBytesPromise;
+    };
+
+    const ensureDecodedBuffer = async (): Promise<AudioBuffer | null> => {
+      if (decodedBuffer) return decodedBuffer;
+      const ctx = ensureAudioContext();
+      if (!ctx) return null;
+      const bytes = await fetchAudioBytes();
+      if (!bytes || disposed) return null;
+      try {
+        decodedBuffer = await ctx.decodeAudioData(bytes.slice(0));
+        return decodedBuffer;
+      } catch {
+        return null;
+      }
+    };
+
+    const stopWebAudio = () => {
       if (webAudioSource) {
         try {
           webAudioSource.onended = null;
           webAudioSource.stop();
         } catch {
-          // Ignore already stopped source
+          // Ignore stop errors if source already ended
+        }
+        try {
+          webAudioSource.disconnect();
+        } catch {
+          // Ignore disconnect errors
         }
         webAudioSource = null;
-      }
-      if (webAudioCtx) {
-        void webAudioCtx.close().catch(() => undefined);
-        webAudioCtx = null;
       }
     };
 
     const removeGestureListeners = () => {
       if (!gestureListenersAttached) return;
       gestureListenersAttached = false;
-      window.removeEventListener('touchend', handleFirstGesture, true);
-      window.removeEventListener('click', handleFirstGesture, true);
-      window.removeEventListener('keydown', handleFirstGesture, true);
+      window.removeEventListener('pointerdown', handleUserGesture, true);
+      window.removeEventListener('touchstart', handleUserGesture, true);
+      window.removeEventListener('touchend', handleUserGesture, true);
+      window.removeEventListener('mousedown', handleUserGesture, true);
+      window.removeEventListener('click', handleUserGesture, true);
+      window.removeEventListener('keydown', handleUserGesture, true);
     };
 
     const stopAudio = () => {
-      welcomeAudioCancelledRef.current = true;
-      welcomeAudioStartedRef.current = true;
+      postOpenAudioDoneRef.current = true;
+      isPlaying = false;
       removeGestureListeners();
-      cleanupWebAudio();
-      audio.pause();
+      stopWebAudio();
+      audioEl.pause();
       try {
-        audio.currentTime = 0;
+        audioEl.currentTime = 0;
       } catch {
         // Ignore seek reset errors before metadata loads
       }
-      setWelcomeAudioStatus('ended');
     };
 
     const handleEnded = () => {
       if (disposed) return;
-      welcomeAudioStartedRef.current = true;
+      postOpenAudioDoneRef.current = true;
+      isPlaying = false;
       removeGestureListeners();
-      cleanupWebAudio();
-      setWelcomeAudioStatus('ended');
-    };
-
-    const tryWebAudioPlay = async (fromGesture: boolean): Promise<boolean> => {
-      if (
-        disposed ||
-        (!fromGesture && webAudioTriedNonGesture) ||
-        welcomeAudioStartedRef.current ||
-        welcomeAudioCancelledRef.current
-      ) {
-        return false;
-      }
-      if (!fromGesture) {
-        webAudioTriedNonGesture = true;
-      }
-      const AudioCtx =
-        window.AudioContext ||
-        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return false;
-
-      const ctx = new AudioCtx();
-      try {
-        if (ctx.state === 'suspended') {
-          if (fromGesture) {
-            await ctx.resume().catch(() => undefined);
-          } else {
-            // Never await ctx.resume() indefinitely outside a user gesture; it hangs in Chromium/Safari
-            await Promise.race([
-              ctx.resume().catch(() => undefined),
-              new Promise<void>((resolve) => window.setTimeout(resolve, 200)),
-            ]);
-          }
-        }
-        if (
-          disposed ||
-          ctx.state !== 'running' ||
-          welcomeAudioCancelledRef.current ||
-          welcomeAudioStartedRef.current
-        ) {
-          void ctx.close().catch(() => undefined);
-          return false;
-        }
-        const buf = cachedArrayBuffer ?? (await bufferFetchPromise);
-        if (!buf) {
-          void ctx.close().catch(() => undefined);
-          return false;
-        }
-        const decoded = await ctx.decodeAudioData(buf.slice(0));
-        if (disposed || welcomeAudioCancelledRef.current || welcomeAudioStartedRef.current) {
-          void ctx.close().catch(() => undefined);
-          return false;
-        }
-        const gain = ctx.createGain();
-        gain.gain.value = 1;
-        gain.connect(ctx.destination);
-
-        const source = ctx.createBufferSource();
-        source.buffer = decoded;
-        source.connect(gain);
-        source.onended = handleEnded;
-
-        webAudioCtx = ctx;
-        webAudioSource = source;
-
-        if (Number.isFinite(decoded.duration) && decoded.duration > 0) {
-          setWelcomeAudioDurationMs(Math.max(4000, Math.ceil(decoded.duration * 1000)));
-        }
-        welcomeAudioStartedRef.current = true;
-        removeGestureListeners();
-        setWelcomeAudioStartedAtMs((prev) => prev ?? Date.now());
-        setWelcomeAudioStatus('playing');
-        source.start(0);
-        return true;
-      } catch {
-        void ctx.close().catch(() => undefined);
-        return false;
-      }
-    };
-
-    const markPlayingFromHtmlAudio = () => {
-      if (disposed) return;
-      if (welcomeAudioCancelledRef.current) {
-        audio.pause();
-        return;
-      }
-      audio.muted = false;
-      audio.volume = 1;
-      welcomeAudioStartedRef.current = true;
-      removeGestureListeners();
-      cleanupWebAudio();
-      setWelcomeAudioStartedAtMs((prev) => prev ?? Date.now());
-      setWelcomeAudioStatus('playing');
-    };
-
-    const attemptPlay = async (fromGesture = false) => {
-      if (disposed || welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) {
-        return;
-      }
-      if (!fromGesture && nonGestureBlocked) {
-        return;
-      }
-      if (playAttemptInFlight) {
-        return;
-      }
-      playAttemptInFlight = true;
-      try {
-        audio.muted = false;
-        audio.volume = 1;
-        if (audio.error) {
-          audio.load();
-        }
-        if (fromGesture && audio.paused && audio.currentTime > 0 && audio.currentTime < 1) {
-          try {
-            audio.currentTime = 0;
-          } catch {
-            // Ignore seek errors before metadata loads
-          }
-        }
-        // Call audio.play() synchronously inside user gesture handlers to preserve activation
-        await audio.play();
-        if (disposed || welcomeAudioCancelledRef.current) {
-          audio.pause();
-          return;
-        }
-        markPlayingFromHtmlAudio();
-      } catch (playErr) {
-        if (disposed || welcomeAudioCancelledRef.current || welcomeAudioStartedRef.current) {
-          return;
-        }
-        const errName = playErr instanceof Error ? playErr.name : '';
-        const startedViaWebAudio = await tryWebAudioPlay(fromGesture);
-        if (startedViaWebAudio || disposed || welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) {
-          return;
-        }
-        if (!fromGesture && errName === 'NotAllowedError') {
-          nonGestureBlocked = true;
-        }
-        setWelcomeAudioStatus('blocked');
-        attachGestureListeners();
-      } finally {
-        playAttemptInFlight = false;
-      }
-    };
-
-    function handleFirstGesture(event: Event) {
-      if (disposed || welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) {
-        removeGestureListeners();
-        return;
-      }
-      if (event instanceof KeyboardEvent && event.key === 'Escape' && showOpeningAdRef.current) {
-        return;
-      }
-      const target = event.target;
-      if (target instanceof Element && target.closest('[data-welcome-skip="true"]')) {
-        return;
-      }
-      if (selectedItemRef.current !== null || !showOpeningAdRef.current) {
-        stopAudio();
-        return;
-      }
-      void attemptPlay(true);
-    }
-
-    function attachGestureListeners() {
-      if (disposed || gestureListenersAttached || welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) {
-        return;
-      }
-      gestureListenersAttached = true;
-      window.addEventListener('touchend', handleFirstGesture, true);
-      window.addEventListener('click', handleFirstGesture, true);
-      window.addEventListener('keydown', handleFirstGesture, true);
-    }
-
-    const handleLoadedMetadata = () => {
-      if (!disposed && Number.isFinite(audio.duration) && audio.duration > 0) {
-        setWelcomeAudioDurationMs(Math.max(4000, Math.ceil(audio.duration * 1000)));
-      }
     };
 
     const handleNativePlay = () => {
-      markPlayingFromHtmlAudio();
-    };
-
-    const handleCanPlay = () => {
-      if (!disposed && !welcomeAudioStartedRef.current && !welcomeAudioCancelledRef.current && !nonGestureBlocked) {
-        void attemptPlay(false);
+      if (disposed) return;
+      if (showOpeningAdRef.current || postOpenAudioDoneRef.current || selectedItemRef.current !== null) {
+        return;
       }
+      isPlaying = true;
+      stopWebAudio();
+      removeGestureListeners();
     };
 
-    const handleVisibilityOrFocus = () => {
+    const startWebAudioFallback = async (fromGesture: boolean): Promise<boolean> => {
       if (
-        !disposed &&
-        document.visibilityState === 'visible' &&
-        !welcomeAudioStartedRef.current &&
-        !welcomeAudioCancelledRef.current &&
-        !nonGestureBlocked
+        disposed ||
+        webAudioStarting ||
+        isPlaying ||
+        showOpeningAdRef.current ||
+        postOpenAudioDoneRef.current ||
+        selectedItemRef.current !== null
       ) {
-        void attemptPlay(false);
+        return false;
       }
-    };
-
-    const handleError = () => {
-      if (disposed || welcomeAudioStartedRef.current || welcomeAudioCancelledRef.current) return;
-      void tryWebAudioPlay(false).then((started) => {
-        if (!started && !disposed && !welcomeAudioStartedRef.current && !welcomeAudioCancelledRef.current) {
-          setWelcomeAudioStatus('blocked');
-          attachGestureListeners();
+      const ctx = ensureAudioContext();
+      if (!ctx) return false;
+      webAudioStarting = true;
+      try {
+        if (ctx.state === 'suspended') {
+          if (!fromGesture) return false;
+          await ctx.resume();
         }
-      });
-    };
-
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('canplay', handleCanPlay);
-    audio.addEventListener('play', handleNativePlay);
-    audio.addEventListener('ended', handleEnded);
-    audio.addEventListener('error', handleError);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('focus', handleVisibilityOrFocus);
-
-    stopWelcomeAudioRef.current = stopAudio;
-    unlockWelcomeAudioRef.current = () => {
-      if (!disposed && !welcomeAudioStartedRef.current && !welcomeAudioCancelledRef.current) {
-        void attemptPlay(true);
+        const buffer = await ensureDecodedBuffer();
+        if (
+          !buffer ||
+          disposed ||
+          isPlaying ||
+          showOpeningAdRef.current ||
+          postOpenAudioDoneRef.current ||
+          selectedItemRef.current !== null ||
+          ctx.state !== 'running'
+        ) {
+          return false;
+        }
+        audioEl.pause();
+        stopWebAudio();
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.onended = () => {
+          if (webAudioSource === source) {
+            webAudioSource = null;
+          }
+          if (!disposed) {
+            postOpenAudioDoneRef.current = true;
+            isPlaying = false;
+            removeGestureListeners();
+          }
+        };
+        webAudioSource = source;
+        isPlaying = true;
+        removeGestureListeners();
+        source.start(0);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        webAudioStarting = false;
       }
     };
-    // Register audio-valid first-gesture listeners up front so tap/click/keypress unlocks sound cleanly
-    attachGestureListeners();
 
-    if (!audio.paused) {
-      handleNativePlay();
+    const startPlayback = (fromGesture: boolean) => {
+      if (disposed || showOpeningAdRef.current || postOpenAudioDoneRef.current || isPlaying) {
+        return;
+      }
+      if (selectedItemRef.current !== null) {
+        stopAudio();
+        return;
+      }
+      if (!audioEl.paused && !audioEl.ended) {
+        isPlaying = true;
+        stopWebAudio();
+        removeGestureListeners();
+        return;
+      }
+      if (!fromGesture && autoAttemptInFlight) {
+        return;
+      }
+
+      if (fromGesture) {
+        const ctx = ensureAudioContext();
+        if (ctx && ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+      }
+
+      if (audioEl.error) {
+        void startWebAudioFallback(fromGesture).then((started) => {
+          if (!started && !disposed && !postOpenAudioDoneRef.current) {
+            attachGestureListeners();
+          }
+        });
+        return;
+      }
+
+      if (!fromGesture) {
+        autoAttemptInFlight = true;
+      }
+
+      try {
+        audioEl.muted = false;
+        audioEl.volume = 1;
+        if (audioEl.readyState === 0) {
+          audioEl.load();
+        }
+        const playPromise = audioEl.play();
+        if (!playPromise || typeof playPromise.then !== 'function') {
+          autoAttemptInFlight = false;
+          isPlaying = true;
+          stopWebAudio();
+          removeGestureListeners();
+          return;
+        }
+        void playPromise
+          .then(() => {
+            autoAttemptInFlight = false;
+            if (disposed || postOpenAudioDoneRef.current || selectedItemRef.current !== null) {
+              audioEl.pause();
+              return;
+            }
+            isPlaying = true;
+            stopWebAudio();
+            removeGestureListeners();
+          })
+          .catch(async () => {
+            autoAttemptInFlight = false;
+            if (disposed || postOpenAudioDoneRef.current || selectedItemRef.current !== null) {
+              return;
+            }
+            const startedFallback = await startWebAudioFallback(fromGesture);
+            if (!startedFallback && !disposed && !postOpenAudioDoneRef.current && !isPlaying) {
+              attachGestureListeners();
+            }
+          });
+      } catch {
+        autoAttemptInFlight = false;
+        void startWebAudioFallback(fromGesture).then((started) => {
+          if (!started && !disposed && !postOpenAudioDoneRef.current && !isPlaying) {
+            attachGestureListeners();
+          }
+        });
+      }
+    };
+
+    function handleUserGesture(event: Event) {
+      if (disposed || postOpenAudioDoneRef.current || isPlaying) {
+        removeGestureListeners();
+        return;
+      }
+      if (event instanceof KeyboardEvent && event.key === 'Escape') {
+        return;
+      }
+
+      const ctx = ensureAudioContext();
+      if (ctx && ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+
+      if (showOpeningAdRef.current) {
+        void ensureDecodedBuffer();
+        if (postOpenAudioUnlockedRef.current || unlockAttemptInFlight) return;
+        unlockAttemptInFlight = true;
+        audioEl.muted = true;
+        void audioEl
+          .play()
+          .then(() => {
+            postOpenAudioUnlockedRef.current = true;
+            if (showOpeningAdRef.current && !disposed) {
+              audioEl.pause();
+              try {
+                audioEl.currentTime = 0;
+              } catch {
+                // Ignore seek reset errors
+              }
+              audioEl.muted = false;
+            }
+          })
+          .catch(() => {
+            audioEl.muted = false;
+          })
+          .finally(() => {
+            unlockAttemptInFlight = false;
+          });
+        return;
+      }
+
+      startPlayback(true);
+    }
+
+    function attachGestureListeners() {
+      if (disposed || gestureListenersAttached || postOpenAudioDoneRef.current || isPlaying) {
+        return;
+      }
+      gestureListenersAttached = true;
+      window.addEventListener('pointerdown', handleUserGesture, { capture: true, passive: true });
+      window.addEventListener('touchstart', handleUserGesture, { capture: true, passive: true });
+      window.addEventListener('touchend', handleUserGesture, { capture: true, passive: true });
+      window.addEventListener('mousedown', handleUserGesture, { capture: true, passive: true });
+      window.addEventListener('click', handleUserGesture, { capture: true, passive: true });
+      window.addEventListener('keydown', handleUserGesture, { capture: true, passive: true });
+    }
+
+    const handleReadyOrFocusRetry = () => {
+      if (
+        disposed ||
+        isPlaying ||
+        showOpeningAdRef.current ||
+        postOpenAudioDoneRef.current ||
+        selectedItemRef.current !== null ||
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
+      startPlayback(false);
+    };
+
+    stopPostOpenAudioRef.current = stopAudio;
+    startPostOpenAudioRef.current = () => startPlayback(false);
+
+    audioEl.addEventListener('play', handleNativePlay);
+    audioEl.addEventListener('ended', handleEnded);
+    audioEl.addEventListener('canplay', handleReadyOrFocusRetry);
+    audioEl.addEventListener('canplaythrough', handleReadyOrFocusRetry);
+    document.addEventListener('visibilitychange', handleReadyOrFocusRetry);
+    window.addEventListener('focus', handleReadyOrFocusRetry);
+
+    void fetchAudioBytes();
+    if (audioEl.readyState === 0) {
+      audioEl.load();
+    }
+
+    if (selectedItemRef.current !== null) {
+      stopAudio();
+    } else if (showOpeningAdRef.current) {
+      attachGestureListeners();
     } else {
-      void attemptPlay(false);
+      attachGestureListeners();
+      startPlayback(false);
     }
 
     return () => {
       disposed = true;
       removeGestureListeners();
-      cleanupWebAudio();
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('canplay', handleCanPlay);
-      audio.removeEventListener('play', handleNativePlay);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('error', handleError);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      audio.pause();
+      stopWebAudio();
+      audioEl.removeEventListener('play', handleNativePlay);
+      audioEl.removeEventListener('ended', handleEnded);
+      audioEl.removeEventListener('canplay', handleReadyOrFocusRetry);
+      audioEl.removeEventListener('canplaythrough', handleReadyOrFocusRetry);
+      document.removeEventListener('visibilitychange', handleReadyOrFocusRetry);
+      window.removeEventListener('focus', handleReadyOrFocusRetry);
+      if (audioCtx) {
+        void audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
     };
-  }, [isCheckoutRelayFrame, welcomeAdEnabled, welcomeAdAudioSrc]);
+  }, [isCheckoutRelayFrame]);
+
+  useEffect(() => {
+    if (isCheckoutRelayFrame || postOpenAudioDoneRef.current) {
+      return;
+    }
+    if (selectedItem !== null) {
+      stopPostOpenAudioRef.current();
+    } else if (!showOpeningAd) {
+      startPostOpenAudioRef.current();
+    }
+  }, [isCheckoutRelayFrame, showOpeningAd, selectedItem]);
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -1354,7 +1407,8 @@ export default function App() {
   };
 
   const handleOpenWatchItem = (item: CatalogItem) => {
-    stopWelcomeAudioRef.current();
+    stopPostOpenAudioRef.current();
+    setShowOpeningAd(false);
     setSelectedItem(item);
     setWatchMode('full');
   };
@@ -1609,7 +1663,8 @@ export default function App() {
       null;
 
     if (targetToWatch) {
-      stopWelcomeAudioRef.current();
+      stopPostOpenAudioRef.current();
+      setShowOpeningAd(false);
       setSelectedItem(targetToWatch);
       setWatchMode('full');
       setAutoPlayNonce((n) => n + 1);
@@ -2377,55 +2432,30 @@ export default function App() {
           onClose={() => setIsAdminOpen(false)}
         />
       )}
-      {!isCheckoutRelayFrame && siteAppearance.welcomeAd.enabled && welcomeAdAudioSrc && (
+      {!isCheckoutRelayFrame && (
         <audio
-          ref={welcomeAudioRef}
-          src={welcomeAdAudioSrc}
-          autoPlay
+          ref={postOpenAudioRef}
+          src={POST_OPEN_SOUNDTRACK_SRC}
           playsInline
           preload="auto"
           aria-hidden="true"
           className="pointer-events-none fixed h-0 w-0 opacity-0"
         />
       )}
-      {showOpeningAd && siteAppearance.welcomeAd.enabled && (() => {
-        const activeWelcomePromo = (siteAppearance.promoAds ?? []).find(
-          (ad) => ad.active && ad.placement === 'welcome'
-        );
-        const resolvedWelcomeAd = activeWelcomePromo
-          ? {
-              ...siteAppearance.welcomeAd,
-              topLabel: activeWelcomePromo.title,
-              imageUrl: activeWelcomePromo.imageUrl,
-              imageAlt: activeWelcomePromo.subtitle || activeWelcomePromo.title,
-            }
-          : siteAppearance.welcomeAd;
-        return (
-          <OpeningAdOverlay
-            durationMs={
-              welcomeAudioStatus === 'playing'
-                ? welcomeAudioDurationMs
-                : siteAppearance.welcomeAd.durationSeconds * 1000
-            }
-            audioStatus={welcomeAdAudioSrc ? welcomeAudioStatus : 'loading'}
-            audioStartedAtMs={welcomeAudioStartedAtMs}
-            imageSrc={activeWelcomePromo?.imageUrl}
-            welcomeAd={resolvedWelcomeAd}
-            siteName={siteAppearance.branding.siteName}
-            onUnlockSound={() => unlockWelcomeAudioRef.current()}
-            onSkip={() => stopWelcomeAudioRef.current()}
-            onComplete={() => {
-              stopWelcomeAudioRef.current();
-              setShowOpeningAd(false);
-            }}
-          />
-        );
-      })()}
+      {showOpeningAd && (
+        <OpeningAdOverlay
+          isReady={isInitialContentReady}
+          siteName={siteAppearance.branding.siteName}
+          onComplete={() => {
+            setShowOpeningAd(false);
+          }}
+        />
+      )}
       <PWAInstallPrompt
         siteName={siteAppearance.branding.siteName}
         suppressed={
           isCheckoutRelayFrame ||
-          (showOpeningAd && siteAppearance.welcomeAd.enabled) ||
+          showOpeningAd ||
           Boolean(activeSelectedItem && watchMode === 'full') ||
           isSubscribeOpen ||
           isAuthOpen ||
