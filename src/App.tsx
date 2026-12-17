@@ -448,7 +448,17 @@ export default function App() {
       removeGestureListeners();
     };
 
-    const startWebAudioFallback = async (fromGesture: boolean): Promise<boolean> => {
+    let autoRetryCount = 0;
+    let autoRetryTimer: number | null = null;
+
+    const clearAutoRetryTimer = () => {
+      if (autoRetryTimer !== null) {
+        window.clearTimeout(autoRetryTimer);
+        autoRetryTimer = null;
+      }
+    };
+
+    const startWebAudioFallback = async (_fromGesture: boolean): Promise<boolean> => {
       if (
         disposed ||
         webAudioStarting ||
@@ -464,7 +474,6 @@ export default function App() {
       webAudioStarting = true;
       try {
         if (ctx.state === 'suspended') {
-          if (!fromGesture) return false;
           await ctx.resume();
         }
         const buffer = await ensureDecodedBuffer();
@@ -496,6 +505,7 @@ export default function App() {
         };
         webAudioSource = source;
         isPlaying = true;
+        clearAutoRetryTimer();
         removeGestureListeners();
         source.start(0);
         return true;
@@ -504,6 +514,25 @@ export default function App() {
       } finally {
         webAudioStarting = false;
       }
+    };
+
+    const scheduleAutoRetry = (delayMs: number) => {
+      if (
+        disposed ||
+        isPlaying ||
+        postOpenAudioDoneRef.current ||
+        showOpeningAdRef.current ||
+        selectedItemRef.current !== null ||
+        autoRetryCount >= 4
+      ) {
+        return;
+      }
+      clearAutoRetryTimer();
+      autoRetryCount += 1;
+      autoRetryTimer = window.setTimeout(() => {
+        autoRetryTimer = null;
+        startPlayback(false);
+      }, delayMs);
     };
 
     const startPlayback = (fromGesture: boolean) => {
@@ -516,6 +545,7 @@ export default function App() {
       }
       if (!audioEl.paused && !audioEl.ended) {
         isPlaying = true;
+        clearAutoRetryTimer();
         stopWebAudio();
         removeGestureListeners();
         return;
@@ -547,13 +577,17 @@ export default function App() {
       try {
         audioEl.muted = false;
         audioEl.volume = 1;
-        if (audioEl.readyState === 0) {
+        if (
+          audioEl.networkState === HTMLMediaElement.NETWORK_EMPTY ||
+          audioEl.networkState === HTMLMediaElement.NETWORK_NO_SOURCE
+        ) {
           audioEl.load();
         }
         const playPromise = audioEl.play();
         if (!playPromise || typeof playPromise.then !== 'function') {
           autoAttemptInFlight = false;
           isPlaying = true;
+          clearAutoRetryTimer();
           stopWebAudio();
           removeGestureListeners();
           return;
@@ -566,18 +600,24 @@ export default function App() {
               return;
             }
             isPlaying = true;
+            clearAutoRetryTimer();
             stopWebAudio();
             removeGestureListeners();
           })
-          .catch(async () => {
+          .catch(async (err: unknown) => {
             autoAttemptInFlight = false;
             if (disposed || postOpenAudioDoneRef.current || selectedItemRef.current !== null) {
               return;
             }
+            const errName = err instanceof DOMException ? err.name : '';
             const startedFallback = await startWebAudioFallback(fromGesture);
-            if (!startedFallback && !disposed && !postOpenAudioDoneRef.current && !isPlaying) {
-              attachGestureListeners();
+            if (startedFallback || disposed || postOpenAudioDoneRef.current || isPlaying) {
+              return;
             }
+            if (!fromGesture && errName !== 'NotAllowedError') {
+              scheduleAutoRetry(250);
+            }
+            attachGestureListeners();
           });
       } catch {
         autoAttemptInFlight = false;
@@ -661,7 +701,10 @@ export default function App() {
       startPlayback(false);
     };
 
-    stopPostOpenAudioRef.current = stopAudio;
+    stopPostOpenAudioRef.current = () => {
+      clearAutoRetryTimer();
+      stopAudio();
+    };
     startPostOpenAudioRef.current = () => startPlayback(false);
 
     audioEl.addEventListener('play', handleNativePlay);
@@ -670,9 +713,10 @@ export default function App() {
     audioEl.addEventListener('canplaythrough', handleReadyOrFocusRetry);
     document.addEventListener('visibilitychange', handleReadyOrFocusRetry);
     window.addEventListener('focus', handleReadyOrFocusRetry);
+    window.addEventListener('pageshow', handleReadyOrFocusRetry);
 
     void fetchAudioBytes();
-    if (audioEl.readyState === 0) {
+    if (audioEl.networkState === HTMLMediaElement.NETWORK_EMPTY) {
       audioEl.load();
     }
 
@@ -687,6 +731,7 @@ export default function App() {
 
     return () => {
       disposed = true;
+      clearAutoRetryTimer();
       removeGestureListeners();
       stopWebAudio();
       audioEl.removeEventListener('play', handleNativePlay);
@@ -695,6 +740,7 @@ export default function App() {
       audioEl.removeEventListener('canplaythrough', handleReadyOrFocusRetry);
       document.removeEventListener('visibilitychange', handleReadyOrFocusRetry);
       window.removeEventListener('focus', handleReadyOrFocusRetry);
+      window.removeEventListener('pageshow', handleReadyOrFocusRetry);
       if (audioCtx) {
         void audioCtx.close().catch(() => {});
         audioCtx = null;
