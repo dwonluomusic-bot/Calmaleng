@@ -192,8 +192,6 @@ export default function App() {
   const startPostOpenAudioRef = useRef<() => void>(() => {});
   const showOpeningAdRef = useRef(showOpeningAd);
   showOpeningAdRef.current = showOpeningAd;
-  const selectedItemRef = useRef(selectedItem);
-  selectedItemRef.current = selectedItem;
   const isAdminOpenRef = useRef(isAdminOpen);
   isAdminOpenRef.current = isAdminOpen;
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
@@ -362,7 +360,7 @@ export default function App() {
       return;
     }
 
-    if (srcChanged && !isAdminOpenRef.current && selectedItemRef.current === null) {
+    if (srcChanged && !isAdminOpenRef.current) {
       postOpenAudioDoneRef.current = false;
       postOpenAudioUnlockedRef.current = false;
     }
@@ -472,7 +470,7 @@ export default function App() {
 
     const handleNativePlay = () => {
       if (disposed) return;
-      if (showOpeningAdRef.current || postOpenAudioDoneRef.current || selectedItemRef.current !== null) {
+      if (showOpeningAdRef.current || postOpenAudioDoneRef.current) {
         return;
       }
       isPlaying = true;
@@ -490,23 +488,39 @@ export default function App() {
       }
     };
 
-    const startWebAudioFallback = async (_fromGesture: boolean): Promise<boolean> => {
+    const resumeContextWithTimeout = async (ctx: AudioContext, timeoutMs = 350): Promise<boolean> => {
+      if (ctx.state === 'running') return true;
+      try {
+        await Promise.race([
+          ctx.resume(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs)),
+        ]);
+      } catch {
+        return false;
+      }
+      return (ctx.state as string) === 'running';
+    };
+
+    const startWebAudioFallback = async (fromGesture: boolean): Promise<boolean> => {
       if (
         disposed ||
         webAudioStarting ||
         isPlaying ||
         showOpeningAdRef.current ||
-        postOpenAudioDoneRef.current ||
-        selectedItemRef.current !== null
+        postOpenAudioDoneRef.current
       ) {
         return false;
       }
       const ctx = ensureAudioContext();
       if (!ctx) return false;
+      if (ctx.state === 'suspended' && !fromGesture) {
+        return false;
+      }
       webAudioStarting = true;
       try {
         if (ctx.state === 'suspended') {
-          await ctx.resume();
+          const running = await resumeContextWithTimeout(ctx, 350);
+          if (!running || disposed) return false;
         }
         const buffer = await ensureDecodedBuffer();
         if (
@@ -515,7 +529,7 @@ export default function App() {
           isPlaying ||
           showOpeningAdRef.current ||
           postOpenAudioDoneRef.current ||
-          selectedItemRef.current !== null ||
+          (!audioEl.paused && !audioEl.ended) ||
           ctx.state !== 'running'
         ) {
           return false;
@@ -554,7 +568,6 @@ export default function App() {
         isPlaying ||
         postOpenAudioDoneRef.current ||
         showOpeningAdRef.current ||
-        selectedItemRef.current !== null ||
         autoRetryCount >= 4
       ) {
         return;
@@ -571,11 +584,9 @@ export default function App() {
       if (disposed || showOpeningAdRef.current || postOpenAudioDoneRef.current || isPlaying) {
         return;
       }
-      if (selectedItemRef.current !== null) {
-        stopAudio();
-        return;
-      }
       if (!audioEl.paused && !audioEl.ended) {
+        audioEl.muted = false;
+        audioEl.volume = 1;
         isPlaying = true;
         clearAutoRetryTimer();
         stopWebAudio();
@@ -627,7 +638,7 @@ export default function App() {
         void playPromise
           .then(() => {
             autoAttemptInFlight = false;
-            if (disposed || postOpenAudioDoneRef.current || selectedItemRef.current !== null) {
+            if (disposed || postOpenAudioDoneRef.current) {
               audioEl.pause();
               return;
             }
@@ -638,7 +649,7 @@ export default function App() {
           })
           .catch(async (err: unknown) => {
             autoAttemptInFlight = false;
-            if (disposed || postOpenAudioDoneRef.current || selectedItemRef.current !== null) {
+            if (disposed || postOpenAudioDoneRef.current) {
               return;
             }
             const errName = err instanceof DOMException ? err.name : '';
@@ -684,7 +695,12 @@ export default function App() {
           .play()
           .then(() => {
             postOpenAudioUnlockedRef.current = true;
-            if (showOpeningAdRef.current && !disposed) {
+            if (disposed) {
+              audioEl.pause();
+              audioEl.muted = false;
+              return;
+            }
+            if (showOpeningAdRef.current) {
               audioEl.pause();
               try {
                 audioEl.currentTime = 0;
@@ -692,6 +708,19 @@ export default function App() {
                 // Ignore seek reset errors
               }
               audioEl.muted = false;
+              audioEl.volume = 1;
+            } else if (!postOpenAudioDoneRef.current) {
+              try {
+                audioEl.currentTime = 0;
+              } catch {
+                // Ignore seek reset errors
+              }
+              audioEl.muted = false;
+              audioEl.volume = 1;
+              isPlaying = true;
+              clearAutoRetryTimer();
+              stopWebAudio();
+              removeGestureListeners();
             }
           })
           .catch(() => {
@@ -725,7 +754,6 @@ export default function App() {
         isPlaying ||
         showOpeningAdRef.current ||
         postOpenAudioDoneRef.current ||
-        selectedItemRef.current !== null ||
         document.visibilityState === 'hidden'
       ) {
         return;
@@ -752,9 +780,7 @@ export default function App() {
       audioEl.load();
     }
 
-    if (selectedItemRef.current !== null) {
-      stopAudio();
-    } else if (showOpeningAdRef.current) {
+    if (showOpeningAdRef.current) {
       attachGestureListeners();
     } else {
       attachGestureListeners();
@@ -784,12 +810,10 @@ export default function App() {
     if (isCheckoutRelayFrame || !resolvedSoundtrackSrc || postOpenAudioDoneRef.current) {
       return;
     }
-    if (selectedItem !== null) {
-      stopPostOpenAudioRef.current();
-    } else if (!showOpeningAd) {
+    if (!showOpeningAd) {
       startPostOpenAudioRef.current();
     }
-  }, [isCheckoutRelayFrame, resolvedSoundtrackSrc, showOpeningAd, selectedItem]);
+  }, [isCheckoutRelayFrame, resolvedSoundtrackSrc, showOpeningAd]);
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -1508,7 +1532,6 @@ export default function App() {
   };
 
   const handleOpenWatchItem = (item: CatalogItem) => {
-    stopPostOpenAudioRef.current();
     setShowOpeningAd(false);
     setSelectedItem(item);
     setWatchMode('full');
@@ -1764,7 +1787,6 @@ export default function App() {
       null;
 
     if (targetToWatch) {
-      stopPostOpenAudioRef.current();
       setShowOpeningAd(false);
       setSelectedItem(targetToWatch);
       setWatchMode('full');
@@ -2531,7 +2553,6 @@ export default function App() {
           promoAds={siteAppearance.promoAds}
           catalogById={catalogById}
           onSelectItem={(item) => {
-            stopPostOpenAudioRef.current();
             setShowOpeningAd(false);
             handleOpenWatchItem(item);
           }}
