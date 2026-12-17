@@ -74,18 +74,6 @@ function normalizeUgandaPhone(raw: string): string | null {
   return null;
 }
 
-function inferUgandaNetwork(raw: string): 'mtn' | 'airtel' | null {
-  const digits = raw.replace(/\D/g, '');
-  const local = digits.startsWith('256')
-    ? digits.slice(3)
-    : digits.startsWith('0')
-    ? digits.slice(1)
-    : digits;
-  if (/^(77|78|76|39)/.test(local)) return 'mtn';
-  if (/^(70|75|74|20)/.test(local)) return 'airtel';
-  return null;
-}
-
 async function copyTextToClipboard(text: string): Promise<boolean> {
   const value = text.trim();
   if (!value || typeof window === 'undefined') return false;
@@ -243,9 +231,6 @@ export function SubscribeModal({
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [phone, setPhone] = useState(() => readSavedPhone());
   const [phoneCopied, setPhoneCopied] = useState(false);
-  const [network, setNetwork] = useState<'mtn' | 'airtel'>(
-    () => inferUgandaNetwork(readSavedPhone()) || 'mtn'
-  );
   const [isLoading, setIsLoading] = useState(false);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
@@ -261,8 +246,6 @@ export function SubscribeModal({
   const splitTokenRef = useRef<string | null>(null);
   const activePlanIdRef = useRef<CheckoutPlanId>('single-movie');
   const phoneRef = useRef(phone);
-  const networkRef = useRef(network);
-  const activeGatewayRef = useRef(activeGateway);
   const targetMovieRef = useRef(targetMovie);
   const resolvedSelectedMovieRef = useRef<{ id: string; title: string } | null>(null);
   const onActivateRef = useRef(onActivate);
@@ -275,8 +258,6 @@ export function SubscribeModal({
   } | null>(null);
   const completedTokensRef = useRef<Set<string>>(new Set());
   phoneRef.current = phone;
-  networkRef.current = network;
-  activeGatewayRef.current = activeGateway;
   targetMovieRef.current = targetMovie;
   onActivateRef.current = onActivate;
   plansRef.current = plans;
@@ -420,7 +401,6 @@ export function SubscribeModal({
               const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
                 splitToken: result.nextSplitToken,
                 phone: phoneRef.current.trim() || undefined,
-                network: activeGatewayRef.current?.networks.length ? networkRef.current : undefined,
               });
               const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
               splitTokenRef.current = resolvedSplitToken;
@@ -527,11 +507,7 @@ export function SubscribeModal({
           completedTokensRef.current.add(token);
           clearPendingCheckoutState();
           setError(
-            activeGatewayRef.current?.id === 'mtn'
-              ? normalizedStatus === 'TIMEOUT' || normalizedStatus === 'EXPIRED'
-                ? 'The MTN MoMo PIN prompt expired before it was approved. Try again and confirm on your phone.'
-                : 'The MTN MoMo payment was declined or cancelled. Check your MoMo balance and try again.'
-              : 'The payment was not completed. You can try again or contact support if you were charged.'
+            'The payment was not completed. You can try again or contact support if you were charged.'
           );
           return true;
         }
@@ -660,29 +636,12 @@ export function SubscribeModal({
         return;
       }
       const cleanPhone = phone.trim();
-      const isMtnGateway = activeGateway.id === 'mtn';
-      if (activeGateway.phoneRequired && !cleanPhone) {
-        setError(
-          isMtnGateway
-            ? 'Enter your MTN MoMo number (e.g. 0771 234 567) before continuing.'
-            : 'Enter your MTN MoMo or Airtel Money number before continuing.'
-        );
-        return;
-      }
       const normalizedUgandaPhone = cleanPhone ? normalizeUgandaPhone(cleanPhone) : null;
       if (cleanPhone && !normalizedUgandaPhone) {
-        setError(
-          isMtnGateway
-            ? 'Enter a valid MTN Uganda number (e.g. 0771 234 567, 0781 234 567, 0761 234 567, or 0391 234 567).'
-            : 'Enter a valid Uganda mobile number (e.g. 0771 234 567 or 0751 234 567).'
-        );
+        setError('Enter a valid Uganda mobile number (e.g. 0771 234 567 or 0751 234 567).');
         return;
       }
       const checkoutPhone = normalizedUgandaPhone || cleanPhone;
-      if (isMtnGateway && checkoutPhone && inferUgandaNetwork(checkoutPhone) === 'airtel') {
-        setError('Enter an MTN Uganda number (077, 078, 076, or 039) for MTN MoMo.');
-        return;
-      }
 
       if (cleanPhone) {
         savePhone(cleanPhone);
@@ -696,10 +655,8 @@ export function SubscribeModal({
       setError('');
       setIsLoading(true);
       try {
-        const inferredNet = checkoutPhone ? inferUgandaNetwork(checkoutPhone) : null;
         const payment = await startPaymentGatewayCheckout(planId, {
           phone: checkoutPhone || undefined,
-          network: activeGateway.networks.length ? network : inferredNet || undefined,
           movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : undefined,
           movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : undefined,
         });
@@ -747,7 +704,6 @@ export function SubscribeModal({
       activeGateway,
       gatewayError,
       phone,
-      network,
       resolvedSelectedMovie,
       onRequireAuth,
     ]
@@ -767,8 +723,7 @@ export function SubscribeModal({
   const formattedActivePrice = currentPassPlan
     ? `${formatAmountText(activeAmount)} ${activeCurrency}`
     : 'Unavailable';
-  const isMtnGateway = !activeGateway || activeGateway.id === 'mtn';
-  const gatewayDisplayName = activeGateway?.name || 'MTN MoMo';
+  const gatewayDisplayName = activeGateway?.name || 'Pesapal';
   const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
   if (checkoutUrl) {
@@ -1109,9 +1064,7 @@ export function SubscribeModal({
           )}
 
           <p className="text-[11px] sm:text-xs text-center text-slate-500 pt-1">
-            {isMtnGateway
-              ? `Powered by ${gatewayDisplayName} \u2022 Instant mobile money PIN prompt`
-              : `Powered by ${gatewayDisplayName} \u2022 MTN MoMo & Airtel Money accepted`}
+            Powered by {gatewayDisplayName} &bull; MTN MoMo, Airtel Money &amp; cards accepted
           </p>
         </div>
       </div>
@@ -1276,23 +1229,11 @@ export function SubscribeModal({
                   </p>
                 </div>
                 <p className="text-xs leading-relaxed text-slate-600">
-                  {isMtnGateway ? (
-                    <>
-                      Check your MTN phone ({phone}) for the MoMo PIN prompt to approve{' '}
-                      {splitProgress
-                        ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
-                        : formattedActivePrice}
-                      . Keep this window open while MTN MoMo confirms your transaction.
-                    </>
-                  ) : (
-                    <>
-                      {activeGateway?.name} sent a payment prompt for{' '}
-                      {splitProgress
-                        ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
-                        : formattedActivePrice}{' '}
-                      to {phone}. Keep this window open while we confirm the provider response.
-                    </>
-                  )}
+                  Pesapal is verifying your{' '}
+                  {splitProgress
+                    ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
+                    : formattedActivePrice}{' '}
+                  payment{phone ? ` for ${phone}` : ''}. Keep this window open while we confirm your transaction.
                 </p>
               </div>
               {error && <p className="text-xs text-rose-600 font-medium" role="alert">{error}</p>}
@@ -1414,49 +1355,9 @@ export function SubscribeModal({
 
             {user && activeGateway && (
               <div className="space-y-3">
-                {activeGateway.phoneRequired && activeGateway.networks.length > 0 && (
-                  <div>
-                    <span className="block text-xs sm:text-sm font-semibold text-slate-800">
-                      Choose Uganda Mobile Money Network
-                    </span>
-                    <div className="grid grid-cols-2 gap-2 mt-1.5">
-                      {activeGateway.networks.map((item) => {
-                        const isSelectedNet = network === item.id;
-                        const prefixHint = item.id === 'mtn' ? '077 · 078 · 076' : '070 · 075 · 074';
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              setError('');
-                              setNetwork(item.id);
-                            }}
-                            className={`min-h-[52px] rounded-xl border-2 px-3 py-2 text-left transition-colors ${
-                              isSelectedNet
-                                ? 'border-[#ea580c] bg-orange-50 text-slate-900'
-                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                            }`}
-                          >
-                            <span className={`block text-xs sm:text-sm font-bold ${isSelectedNet ? 'text-[#ea580c]' : 'text-slate-900'}`}>
-                              {item.label}
-                            </span>
-                            <span className="block text-[11px] text-slate-500 tabular-nums">
-                              {prefixHint}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 <div>
                   <label htmlFor="payment-phone" className="block text-xs sm:text-sm font-semibold text-slate-800">
-                    {isMtnGateway
-                      ? 'MTN MoMo Number'
-                      : activeGateway.phoneRequired
-                      ? 'Uganda Mobile Money Number'
-                      : 'Uganda Mobile Money Number (optional)'}
+                    Uganda Mobile Money Number (optional)
                   </label>
                   <input
                     id="payment-phone"
@@ -1469,21 +1370,13 @@ export function SubscribeModal({
                       setError('');
                       setPhone(next);
                       savePhone(next);
-                      const detected = inferUgandaNetwork(next);
-                      if (detected) {
-                        setNetwork(detected);
-                      }
                     }}
                     placeholder="e.g. 0771 234 567"
                     className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base sm:text-lg text-slate-900 placeholder-slate-400 tabular-nums shadow-sm focus:outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/20"
                   />
-                  {activeGateway.phoneRequired && (
-                    <p className="text-xs text-slate-500 mt-1.5">
-                      {isMtnGateway
-                        ? 'Enter your MTN Uganda number (077, 078, 076, or 039) to receive the MoMo PIN prompt.'
-                        : 'Enter your MTN MoMo or Airtel Money number to receive the PIN prompt.'}
-                    </p>
-                  )}
+                  <p className="text-xs text-slate-500 mt-1.5">
+                    Prefills your phone number inside Pesapal checkout for MTN MoMo or Airtel Money.
+                  </p>
                 </div>
               </div>
             )}

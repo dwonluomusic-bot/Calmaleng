@@ -1,10 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Check, Eye, EyeOff, Lock, X } from 'lucide-react';
+import type { PaymentGatewayCredentials, PaymentGatewayDefinition } from '../data/paymentGateways';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
-  type PaymentGatewayCredentials,
-  type PaymentGatewayDefinition,
-  type PaymentGatewayId,
 } from '../data/paymentGateways';
 import {
   savePaymentGatewayCredentials,
@@ -52,29 +50,21 @@ export function InitialGatewaySetupModal({
   onSetupComplete,
   onClose,
 }: InitialGatewaySetupModalProps) {
-  const availableGateways = useMemo(
-    () => (gateways && gateways.length > 0 ? gateways : BUILTIN_GATEWAY_DEFINITIONS),
+  const selectedGateway = useMemo(
+    () =>
+      gateways?.find((item) => item.id === 'pesapal') ||
+      BUILTIN_GATEWAY_DEFINITIONS[0],
     [gateways]
   );
 
-  const [selectedId, setSelectedId] = useState<PaymentGatewayId>(() =>
-    availableGateways.find((item) => item.id === 'mtn')?.id || availableGateways[0].id
-  );
   const [draft, setDraft] = useState<PaymentGatewayCredentials>(() =>
-    buildInitialDraft(
-      availableGateways.find((item) => item.id === 'mtn') || BUILTIN_GATEWAY_DEFINITIONS[0]
-    )
+    buildInitialDraft(selectedGateway)
   );
   const [revealedFields, setRevealedFields] = useState<Record<string, boolean>>({});
   const [busyAction, setBusyAction] = useState<'test' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [completedGatewayName, setCompletedGatewayName] = useState<string | null>(null);
-
-  const selectedGateway = useMemo(
-    () => availableGateways.find((item) => item.id === selectedId) || availableGateways[0],
-    [availableGateways, selectedId]
-  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -88,14 +78,6 @@ export function InitialGatewaySetupModal({
   }, [isOpen, selectedGateway]);
 
   if (!isOpen) return null;
-
-  const handleSelectGateway = (gateway: PaymentGatewayDefinition) => {
-    setSelectedId(gateway.id);
-    setDraft(buildInitialDraft(gateway));
-    setRevealedFields({});
-    setError(null);
-    setNotice(null);
-  };
 
   const validateMissingField = () => {
     const normalized = normalizeDraft(selectedGateway, draft);
@@ -167,18 +149,18 @@ export function InitialGatewaySetupModal({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#fb954d]">
-              {isAdmin && !isUnlocked ? 'Admin Gateway Setup · Built-in providers' : 'First-time setup · Built-in gateways'}
+              {isAdmin && !isUnlocked ? 'Admin Gateway Setup · Pesapal' : 'First-time setup · Pesapal'}
             </p>
             <h2
               id="initial-gateway-setup-title"
               className="font-display text-xl font-bold text-white mt-1"
             >
-              Connect MTN MoMo / Payment Gateway API
+              Connect Pesapal API
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
               {isAdmin && !isUnlocked
-                ? 'Validate and automatically activate MTN MoMo or another built-in payment gateway for live checkout.'
-                : 'Add your MTN MoMo or payment provider API keys without logging in. Once verified and saved, it activates automatically and locks public setup.'}
+                ? 'Validate and automatically activate Pesapal for live checkout.'
+                : 'Add your Pesapal Consumer Key and Consumer Secret without logging in. Once verified and saved, Pesapal activates automatically and locks public setup.'}
             </p>
           </div>
           <button
@@ -199,8 +181,8 @@ export function InitialGatewaySetupModal({
                 <p className="text-sm font-semibold text-white">Setup is locked for visitors</p>
                 <p className="text-xs leading-relaxed text-[#9aa5ba]">
                   {activeGatewayName
-                    ? `${activeGatewayName} is currently active. Log in with your admin account to connect or switch gateways.`
-                    : 'A payment gateway is already configured. Log in with your admin account to connect or switch gateways.'}
+                    ? `${activeGatewayName} is currently active. Log in with your admin account to update Pesapal credentials.`
+                    : 'Pesapal is already configured. Log in with your admin account to update Pesapal credentials.'}
                 </p>
               </div>
             </div>
@@ -246,37 +228,13 @@ export function InitialGatewaySetupModal({
           </div>
         ) : (
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {availableGateways.map((gateway) => {
-                const active = gateway.id === selectedGateway.id;
-                const modeLabel =
-                  gateway.checkoutMode === 'redirect' ? 'Hosted' : 'Mobile money';
-                return (
-                  <button
-                    key={gateway.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleSelectGateway(gateway)}
-                    className={`p-3 rounded-xl border text-left transition-colors min-h-[64px] ${
-                      active
-                        ? 'border-[#fb954d] bg-[#1b2436]'
-                        : 'border-[#222b3d] bg-[#0f1622] hover:border-[#34415a]'
-                    }`}
-                  >
-                    <p className="text-xs font-semibold text-white truncate">{gateway.name}</p>
-                    <p className="text-[11px] text-[#7c869a] mt-0.5 truncate">{modeLabel}</p>
-                  </button>
-                );
-              })}
-            </div>
-
             <div className="rounded-xl border border-[#222b3d] bg-[#0f1622] p-4 space-y-3.5">
               <div>
                 <h3 className="text-sm font-semibold text-white">
-                  {selectedGateway.name} API credentials
+                  Pesapal API credentials
                 </h3>
                 <p className="text-[11px] text-[#8e98ad] mt-0.5">
-                  Preset · {selectedGateway.checkoutMode === 'redirect' ? 'Hosted checkout' : 'Mobile-money prompt'} · Read-only verification before saving
+                  Hosted checkout · Read-only verification before saving
                 </p>
               </div>
 

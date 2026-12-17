@@ -1379,7 +1379,7 @@ export default function App() {
     gatewayVaultHydratedForUidRef.current = currentUser.uid;
     void fetchPaymentGatewayAdminStatus()
       .then(async (status) => {
-        if (status.activeGateway || status.configured?.mtn || status.configured?.nardopay) {
+        if (status.activeGateway === 'pesapal' || status.configured?.pesapal) {
           const [gateway] = await Promise.all([
             fetchActivePaymentGateway().catch(() => null),
             refreshGatewaySetupState(),
@@ -1997,24 +1997,11 @@ export default function App() {
     const gateway = params.get('payment_gateway');
     if (!orderToken || !gateway) return;
     const providerReference =
-      gateway === 'pesapal'
-        ? params.get('OrderTrackingId') || params.get('orderTrackingId') || undefined
-        : gateway === 'flutterwave'
-        ? params.get('transaction_id') || undefined
-        : gateway === 'nardopay'
-        ? params.get('cs') ||
-          params.get('checkout_session_id') ||
-          params.get('session_id') ||
-          params.get('payment_link_id') ||
-          params.get('link_code') ||
-          params.get('transaction_id') ||
-          params.get('reference') ||
-          params.get('providerReference') ||
-          undefined
-        : params.get('providerReference') ||
-          params.get('reference') ||
-          params.get('transaction_id') ||
-          undefined;
+      params.get('OrderTrackingId') ||
+      params.get('orderTrackingId') ||
+      params.get('providerReference') ||
+      params.get('reference') ||
+      undefined;
 
     window.parent.postMessage(
       {
@@ -2046,24 +2033,11 @@ export default function App() {
     }
 
     const providerReference =
-      gateway === 'pesapal'
-        ? params.get('OrderTrackingId') || params.get('orderTrackingId') || undefined
-        : gateway === 'flutterwave'
-        ? params.get('transaction_id') || undefined
-        : gateway === 'nardopay'
-        ? params.get('cs') ||
-          params.get('checkout_session_id') ||
-          params.get('session_id') ||
-          params.get('payment_link_id') ||
-          params.get('link_code') ||
-          params.get('transaction_id') ||
-          params.get('reference') ||
-          params.get('providerReference') ||
-          undefined
-        : params.get('providerReference') ||
-          params.get('reference') ||
-          params.get('transaction_id') ||
-          undefined;
+      params.get('OrderTrackingId') ||
+      params.get('orderTrackingId') ||
+      params.get('providerReference') ||
+      params.get('reference') ||
+      undefined;
 
     let active = true;
     const verifyCallback = async () => {
@@ -2147,12 +2121,9 @@ export default function App() {
   }, []);
 
   const embeddedReturnGatewayName = useMemo(() => {
-    if (typeof window === 'undefined') return 'Payment provider';
+    if (typeof window === 'undefined') return 'Pesapal';
     const gw = new URLSearchParams(window.location.search).get('payment_gateway') || '';
-    if (gw === 'pesapal') return 'Pesapal';
-    if (gw === 'flutterwave') return 'Flutterwave';
-    if (gw === 'nardopay') return 'NardoPay';
-    return 'Your payment provider';
+    return gw === 'pesapal' ? 'Pesapal' : 'Pesapal';
   }, []);
 
   if (isEmbeddedPaymentReturn) {

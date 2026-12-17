@@ -2,14 +2,11 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
   clearGatewayMaxAmountCache,
-  clearNardopayWebhookStatusCache,
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
-  detectNardopayKeyModeHint,
   encryptGatewaySecretEnvelope,
   GatewayAmountLimitError,
-  getLastNardopayWebhookSummary,
   hasConfiguredGatewayCredentials,
   isGatewayAmountLimitError,
   isGatewayPaymentVerified,
@@ -20,9 +17,7 @@ import {
   probeAndStartGatewayPayment,
   probeGatewayCredentials,
   queryGatewayPayment,
-  recordNardopayWebhookStatus,
   resolveGatewayDefinition,
-  sanitizeGatewayDefinitionInput,
   startGatewayPayment,
   testGatewayCredentials,
   verifySignedPaymentOrder,
@@ -30,7 +25,6 @@ import {
   type GatewayCredentialStore,
   type GatewayPaymentStatus,
 } from './paymentGatewayService.ts';
-import type { PaymentGatewayId } from './src/data/paymentGateways.ts';
 
 const originalFetch = globalThis.fetch;
 const originalSupabaseUrl = process.env.SUPABASE_URL;
@@ -52,7 +46,6 @@ after(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   clearGatewayMaxAmountCache();
-  clearNardopayWebhookStatusCache();
 });
 
 function stubFetch(responses: Response[]) {
@@ -71,23 +64,16 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-function credentials(provider: PaymentGatewayId): Record<string, string> {
-  const shared = { mode: 'sandbox' };
-  if (provider === 'nardopay') return { apiKey: 'np_test_demo_key' };
-  if (provider === 'pesapal') return { ...shared, consumerKey: 'key', consumerSecret: 'secret' };
-  if (provider === 'flutterwave') return { ...shared, secretKey: 'secret', secretHash: 'hash' };
-  if (provider === 'mtn') return { ...shared, subscriptionKey: 'subscription', apiUserId: 'user', apiKey: 'key' };
-  if (provider === 'airtel') return { ...shared, clientId: 'client', clientSecret: 'secret' };
-  if (provider === 'relworx') return { accountNo: 'account', apiKey: 'key' };
-  return { ...shared, apiToken: 'token' };
+function pesapalCredentials(mode: 'sandbox' | 'live' = 'sandbox'): Record<string, string> {
+  return { mode, consumerKey: 'key', consumerSecret: 'secret' };
 }
 
 const reference = 'c1da61d0-2c64-4d86-8d91-4ac84b69bb00';
 
-function makeOrder(provider: PaymentGatewayId) {
+function makeOrder() {
   return {
     version: 1 as const,
-    provider,
+    provider: 'pesapal',
     uid: 'user-123',
     planId: '30-mins',
     planLabel: '30 Mins Watching · 1,000 UGX',
@@ -97,86 +83,36 @@ function makeOrder(provider: PaymentGatewayId) {
   };
 }
 
-describe('payment gateway credentials', () => {
+describe('Pesapal gateway credentials', () => {
   it('rejects a Pesapal HTTP-200 error envelope with a useful credential message', async () => {
     stubFetch([json({ error: { code: 'invalid_consumer_key_or_secret_provided', message: '' }, status: '500' })]);
     await assert.rejects(
-      testGatewayCredentials('pesapal', credentials('pesapal')),
+      testGatewayCredentials('pesapal', pesapalCredentials()),
       /rejected the consumer key or secret/i
     );
   });
 
-  it('performs read-only credential checks for all supported providers', async () => {
-    const cases: Array<{ provider: PaymentGatewayId; responses: Response[] }> = [
-      {
-        provider: 'nardopay',
-        responses: [json({ error: 'NOT_FOUND', message: 'No checkout session with that id on this account.' }, 404)],
-      },
-      { provider: 'pesapal', responses: [json({ token: 'token' })] },
-      { provider: 'flutterwave', responses: [json({ status: 'success', data: { currency: 'UGX' } })] },
-      { provider: 'mtn', responses: [json({ access_token: 'token' })] },
-      { provider: 'airtel', responses: [json({ access_token: 'token' })] },
-      { provider: 'relworx', responses: [json({ success: false }, 404)] },
-      { provider: 'pawapay', responses: [json({ balances: [] })] },
-    ];
-    for (const testCase of cases) {
-      stubFetch(testCase.responses);
-      await assert.doesNotReject(testGatewayCredentials(testCase.provider, credentials(testCase.provider)));
-    }
-
-    let nardopayProbeUrl = '';
-    let nardopayProbeAuth = '';
-    globalThis.fetch = (async (input, init) => {
-      nardopayProbeUrl = String(input);
-      nardopayProbeAuth = String((init?.headers as Record<string, string> | undefined)?.Authorization || '');
-      return json({ error: 'UNAUTHORIZED', message: 'Invalid API key.' }, 401);
-    }) as typeof fetch;
-    await assert.rejects(
-      testGatewayCredentials('nardopay', { apiKey: '  "Bearer np_live_bad_key"  ' }),
-      /nardopay request failed \(HTTP 401\): UNAUTHORIZED \(Invalid API key\.\)/i
-    );
-    assert.match(nardopayProbeUrl, /\/create-checkout-session\?id=cs_credential_check_/);
-    assert.equal(nardopayProbeAuth, 'Bearer np_live_bad_key');
-
-    stubFetch([json({ error: 'Unauthorized' }, 401)]);
-    await assert.rejects(
-      testGatewayCredentials('relworx', credentials('relworx')),
-      /request failed \(HTTP 401\)/i
-    );
-
-    stubFetch([json({ code: 'NOT_FOUND', message: 'Requested function was not found' }, 404)]);
-    await assert.rejects(
-      testGatewayCredentials('nardopay', credentials('nardopay')),
-      /Requested function was not found/i
-    );
-  });
-
-  it('probes NardoPay key mode hints and measures latency', async () => {
-    assert.equal(detectNardopayKeyModeHint('np_live_abc'), 'live');
-    assert.equal(detectNardopayKeyModeHint('np_test_abc'), 'test');
-    assert.equal(detectNardopayKeyModeHint('custom_abc'), 'custom');
-    assert.equal(detectNardopayKeyModeHint(''), null);
-
-    stubFetch([json({ error: 'NOT_FOUND', message: 'No checkout session with that id on this account.' }, 404)]);
-    const probe = await probeGatewayCredentials('nardopay', { apiKey: 'np_live_sample_key' });
-    assert.equal(probe.keyModeHint, 'live');
+  it('performs read-only Pesapal token validation and rejects non-Pesapal providers', async () => {
+    stubFetch([json({ token: 'token' })]);
+    const probe = await probeGatewayCredentials('pesapal', pesapalCredentials());
     assert.ok(probe.latencyMs >= 1);
+
+    await assert.rejects(
+      testGatewayCredentials('nardopay', { apiKey: 'np_test' }),
+      /Only Pesapal payment gateway is supported/i
+    );
+    await assert.rejects(
+      testGatewayCredentials('mtn', { apiKey: 'mtn_test' }),
+      /Only Pesapal payment gateway is supported/i
+    );
   });
 
-  it('trims pasted whitespace from credentials and defaults environment mode to live', async () => {
-    const nardopayDef = resolveGatewayDefinition('nardopay');
-    assert.deepEqual(
-      normalizeGatewayCredentials(
-        { apiKey: ' "Bearer np_live_trimmed_123" ', webhookSecret: " 'whsec_abc' " },
-        nardopayDef
-      ),
-      {
-        apiKey: 'np_live_trimmed_123',
-        webhookSecret: 'whsec_abc',
-      }
-    );
-
+  it('trims pasted whitespace from Pesapal credentials and defaults environment mode to live', async () => {
     const pesapalDef = resolveGatewayDefinition('pesapal');
+    assert.ok(pesapalDef);
+    assert.equal(resolveGatewayDefinition('nardopay'), undefined);
+    assert.equal(resolveGatewayDefinition('mtn'), undefined);
+
     const normalized = normalizeGatewayCredentials(
       { consumerKey: '  demo-key \n', consumerSecret: '\tdemo-secret  ' },
       pesapalDef
@@ -210,44 +146,8 @@ describe('payment gateway credentials', () => {
   });
 });
 
-describe('gateway payment initialization', () => {
-  it('starts a hosted payment or mobile-money request for each provider', async () => {
-    const cases: Array<{ provider: PaymentGatewayId; responses: Response[]; expectedMode: 'redirect' | 'push' }> = [
-      {
-        provider: 'nardopay',
-        responses: [
-          json({ data: { link_code: 'np_code_123', url: 'https://nardopay.com/p/np_code_123?pay=1' } }),
-          json({ id: 'cs_session_123', url: 'https://nardopay.com/p/np_code_123?pay=1&cs=cs_session_123' }),
-        ],
-        expectedMode: 'redirect',
-      },
-      { provider: 'pesapal', responses: [json({ token: 'token' }), json({ ipn_id: 'ipn' }), json({ order_tracking_id: 'tracking', redirect_url: 'https://pay.pesapal.com/checkout' })], expectedMode: 'redirect' },
-      { provider: 'flutterwave', responses: [json({ status: 'success', data: { link: 'https://checkout.flutterwave.com/pay' } })], expectedMode: 'redirect' },
-      { provider: 'mtn', responses: [json({ access_token: 'token' }), new Response(null, { status: 202 })], expectedMode: 'push' },
-      { provider: 'airtel', responses: [json({ access_token: 'token' }), json({ status: { success: true } })], expectedMode: 'push' },
-      { provider: 'relworx', responses: [json({ internal_reference: 'relworx-ref' })], expectedMode: 'push' },
-      { provider: 'pawapay', responses: [json({ status: 'ACCEPTED' })], expectedMode: 'push' },
-    ];
-
-    for (const testCase of cases) {
-      stubFetch(testCase.responses);
-      const result = await startGatewayPayment({
-        provider: testCase.provider,
-        credentials: credentials(testCase.provider),
-        amountUgx: 4000,
-        email: 'member@calmaleng.net',
-        displayName: 'Member User',
-        phone: '0772 123 456',
-        network: 'mtn',
-        reference,
-        callbackUrl: 'https://app.example/?payment_order=token',
-        ipnUrl: 'https://app.example/api/pesapal/ipn',
-      });
-      assert.equal(result.mode, testCase.expectedMode);
-      assert.ok(result.providerReference.length > 0);
-      if (result.mode === 'redirect') assert.match(result.redirectUrl || '', /^https:\/\//);
-    }
-
+describe('Pesapal checkout initialization', () => {
+  it('starts a hosted Pesapal checkout and forwards optional billing phone number', async () => {
     const captured: { submitOrderBody?: { billing_address?: { phone_number?: string } } } = {};
     const responses = [
       json({ token: 'token' }),
@@ -262,9 +162,9 @@ describe('gateway payment initialization', () => {
       return responses.shift()!;
     }) as typeof fetch;
 
-    await startGatewayPayment({
+    const result = await startGatewayPayment({
       provider: 'pesapal',
-      credentials: credentials('pesapal'),
+      credentials: pesapalCredentials(),
       amountUgx: 4000,
       email: 'member@calmaleng.net',
       displayName: 'Member User',
@@ -273,190 +173,31 @@ describe('gateway payment initialization', () => {
       callbackUrl: 'https://app.example/?payment_order=token',
       ipnUrl: 'https://app.example/api/pesapal/ipn?v=2',
     });
+    assert.equal(result.mode, 'redirect');
+    assert.equal(result.providerReference, 'tracking');
+    assert.equal(result.redirectUrl, 'https://pay.pesapal.com/checkout');
     assert.equal(captured.submitOrderBody?.billing_address?.phone_number, '0772123456');
   });
 
-  it('validates MTN Uganda prefixes and forwards X-Target-Environment, Accept, and sanitized MTN MoMo notes', async () => {
+  it('rejects hosted checkout URLs outside the Pesapal domain', async () => {
+    stubFetch([
+      json({ token: 'token' }),
+      json({ ipn_id: 'ipn-unsafe' }),
+      json({ order_tracking_id: 'tracking', redirect_url: 'https://attacker.example/pay' }),
+    ]);
     await assert.rejects(
       startGatewayPayment({
-        provider: 'mtn',
-        credentials: { ...credentials('mtn'), mode: 'live', targetEnvironment: 'mtnuganda' },
-        amountUgx: 5000,
-        email: 'member@calmaleng.net',
-        displayName: 'Member User',
-        phone: '0751 234 567',
-        reference,
-        callbackUrl: 'https://app.example/?payment_order=token',
-        ipnUrl: 'https://app.example/api/pesapal/ipn',
-      }),
-      /Enter an MTN Uganda number/i
-    );
-
-    const calls: Array<{ url: string; headers: Record<string, string>; body?: Record<string, any> }> = [];
-    const responses = [
-      json({ access_token: 'mtn-live-token' }),
-      new Response(null, { status: 202 }),
-      json({ access_token: 'mtn-live-token' }),
-      json({ status: 'SUCCESSFUL', amount: '5000', currency: 'UGX', externalId: reference }),
-    ];
-    globalThis.fetch = (async (input, init) => {
-      calls.push({
-        url: String(input),
-        headers: (init?.headers as Record<string, string>) || {},
-        body: init?.body ? JSON.parse(String(init.body)) : undefined,
-      });
-      return responses.shift()!;
-    }) as typeof fetch;
-
-    const liveCreds = {
-      ...credentials('mtn'),
-      mode: 'live',
-      targetEnvironment: 'mtnuganda',
-    };
-    const started = await startGatewayPayment({
-      provider: 'mtn',
-      credentials: liveCreds,
-      amountUgx: 5000,
-      description: '!!!',
-      email: 'member@calmaleng.net',
-      displayName: 'Member User',
-      phone: '0771 234 567',
-      reference,
-      callbackUrl: 'https://app.example/?payment_order=token',
-      ipnUrl: 'https://app.example/api/pesapal/ipn',
-    });
-    assert.equal(started.mode, 'push');
-    assert.match(calls[0].url, /^https:\/\/proxy\.momoapi\.mtn\.com\/collection\/token\/$/);
-    assert.equal(calls[0].headers['X-Target-Environment'], 'mtnuganda');
-    assert.equal(calls[0].headers.Accept, 'application/json');
-    assert.match(calls[1].url, /^https:\/\/proxy\.momoapi\.mtn\.com\/collection\/v1_0\/requesttopay$/);
-    assert.equal(calls[1].headers['X-Target-Environment'], 'mtnuganda');
-    assert.equal(calls[1].headers.Accept, 'application/json');
-    assert.equal(calls[1].headers['X-Reference-Id'], started.providerReference);
-    assert.equal(calls[1].body?.payer?.partyId, '256771234567');
-    assert.equal(calls[1].body?.payerMessage, 'Wanluomovies access pass');
-    assert.equal(calls[1].body?.payeeNote, 'Wanluomovies access pass');
-
-    const queried = await queryGatewayPayment('mtn', liveCreds, started.providerReference);
-    assert.equal(queried.verified, true);
-    assert.equal(calls[3].headers['X-Target-Environment'], 'mtnuganda');
-    assert.equal(calls[3].headers.Accept, 'application/json');
-  });
-
-  it('rejects hosted checkout URLs outside the provider domain', async () => {
-    stubFetch([json({ status: 'success', data: { link: 'https://attacker.example/pay' } })]);
-    await assert.rejects(
-      startGatewayPayment({
-        provider: 'flutterwave',
-        credentials: credentials('flutterwave'),
+        provider: 'pesapal',
+        credentials: pesapalCredentials(),
         amountUgx: 4000,
         email: 'member@calmaleng.net',
         displayName: 'Member User',
         reference,
         callbackUrl: 'https://app.example/?payment_order=token',
-        ipnUrl: 'https://app.example/api/pesapal/ipn',
+        ipnUrl: 'https://app.example/api/pesapal/ipn?v=unsafe',
       }),
       /unsafe checkout URL/i
     );
-    stubFetch([json({ data: { link_code: 'np_unsafe', checkout_url: 'https://attacker.example/pay' } })]);
-    await assert.rejects(
-      startGatewayPayment({
-        provider: 'nardopay',
-        credentials: credentials('nardopay'),
-        amountUgx: 4000,
-        email: 'member@calmaleng.net',
-        displayName: 'Member User',
-        reference,
-        callbackUrl: 'https://app.example/?payment_order=token',
-        ipnUrl: 'https://app.example/api/pesapal/ipn',
-      }),
-      /unsafe checkout URL/i
-    );
-  });
-
-  it('creates fixed UGX NardoPay checkout sessions with locked customer email so checkout never prompts for email', async () => {
-    const calls: Array<{ url: string; body: Record<string, any> }> = [];
-    const responses = [
-      json({ data: { link_code: 'np_ug_123' } }),
-      json({
-        id: 'cs_locked_123',
-        url: 'https://nardopay.com/p/np_ug_123?pay=1&cs=cs_locked_123',
-        status: 'open',
-      }),
-    ];
-    globalThis.fetch = (async (input, init) => {
-      calls.push({
-        url: String(input),
-        body: JSON.parse(String(init?.body || '{}')),
-      });
-      return responses.shift()!;
-    }) as typeof fetch;
-
-    const started = await startGatewayPayment({
-      provider: 'nardopay',
-      credentials: credentials('nardopay'),
-      amountUgx: 15000,
-      currency: 'UGX',
-      email: 'member@calmaleng.net',
-      displayName: 'Member User',
-      customerId: 'user-123',
-      phone: '0772 123 456',
-      network: 'mtn',
-      reference,
-      callbackUrl: 'https://app.example/?payment_gateway=nardopay&payment_order=tok',
-      ipnUrl: 'https://app.example/api/pesapal/ipn',
-    });
-
-    assert.equal(calls.length, 2);
-    assert.match(calls[0].url, /\/create-payment-link-api$/);
-    assert.equal(calls[0].body.link_type, 'payment');
-    assert.equal(calls[0].body.amount_mode, 'fixed');
-    assert.equal(calls[0].body.product_name, 'wanluomovies 15000 UGX payment');
-    assert.equal(calls[0].body.amount, 15000);
-    assert.equal(calls[0].body.currency, 'UGX');
-    assert.equal(calls[0].body.metadata?.reference, reference);
-    assert.equal(calls[0].body.metadata?.network, 'MTN_MOMO');
-
-    assert.match(calls[1].url, /\/create-checkout-session$/);
-    assert.equal(calls[1].body.link_code, 'np_ug_123');
-    assert.equal(calls[1].body.customer?.email, 'member@calmaleng.net');
-    assert.equal(calls[1].body.customer?.name, 'Member User');
-    assert.equal(calls[1].body.customer?.phone, '+256772123456');
-    assert.equal(calls[1].body.client_reference_id, reference);
-    assert.equal(calls[1].body.customer_id, 'user-123');
-    assert.equal(calls[1].body.success_url, 'https://app.example/?payment_gateway=nardopay&payment_order=tok');
-
-    assert.equal(started.mode, 'redirect');
-    assert.equal(started.providerReference, 'cs_locked_123');
-    assert.equal(started.redirectUrl, 'https://nardopay.com/p/np_ug_123?pay=1&cs=cs_locked_123');
-
-    // Falls back to link URL if checkout session endpoint is unavailable, and synthesizes valid email if missing
-    let fallbackSessionBody: Record<string, any> = {};
-    const fallbackResponses = [
-      json({ data: { link_code: 'np_ug_fallback' } }),
-      json({ code: 'NOT_FOUND', message: 'Not found' }, 404),
-    ];
-    globalThis.fetch = (async (input, init) => {
-      if (String(input).includes('create-checkout-session')) {
-        fallbackSessionBody = JSON.parse(String(init?.body || '{}'));
-      }
-      return fallbackResponses.shift()!;
-    }) as typeof fetch;
-
-    const fallbackStarted = await startGatewayPayment({
-      provider: 'nardopay',
-      credentials: credentials('nardopay'),
-      amountUgx: 5000,
-      currency: 'UGX',
-      email: '',
-      displayName: '',
-      reference,
-      callbackUrl: 'https://app.example/?payment_gateway=nardopay&payment_order=tok',
-      ipnUrl: 'https://app.example/api/pesapal/ipn',
-    });
-    assert.equal(fallbackSessionBody.customer?.email, 'guest@wanluomovies.com');
-    assert.equal(fallbackStarted.providerReference, 'np_ug_fallback');
-    assert.equal(fallbackStarted.redirectUrl, 'https://nardopay.com/p/np_ug_fallback?pay=1');
   });
 
   it('supports Pesapal arbitrary positive amounts, decimals, large totals, and currencies', async () => {
@@ -490,7 +231,7 @@ describe('gateway payment initialization', () => {
 
       await startGatewayPayment({
         provider: 'pesapal',
-        credentials: credentials('pesapal'),
+        credentials: pesapalCredentials(),
         amountUgx: scenario.amountUgx,
         currency: scenario.currency,
         description: scenario.description,
@@ -514,9 +255,9 @@ describe('gateway payment initialization', () => {
           currency: scenario.currency,
         }),
       ]);
-      const status = await queryGatewayPayment('pesapal', credentials('pesapal'), `track-${scenario.amountUgx}`);
+      const status = await queryGatewayPayment('pesapal', pesapalCredentials(), `track-${scenario.amountUgx}`);
       const order = {
-        ...makeOrder('pesapal'),
+        ...makeOrder(),
         planId: 'custom-amount',
         planLabel: `${scenario.description} · ${scenario.amountUgx} ${scenario.currency}`,
         amountUgx: scenario.amountUgx,
@@ -578,7 +319,7 @@ describe('gateway payment initialization', () => {
 
     const first = await probeAndStartGatewayPayment({
       provider: 'pesapal',
-      credentials: credentials('pesapal'),
+      credentials: pesapalCredentials(),
       requestedAmount: 20_000_000,
       currency: 'UGX',
       buildAttempt: (trancheAmount) => {
@@ -587,7 +328,7 @@ describe('gateway payment initialization', () => {
           context: { ref, trancheAmount },
           input: {
             provider: 'pesapal',
-            credentials: credentials('pesapal'),
+            credentials: pesapalCredentials(),
             amountUgx: trancheAmount,
             currency: 'UGX',
             email: 'member@calmaleng.net',
@@ -608,18 +349,17 @@ describe('gateway payment initialization', () => {
     assert.equal(first.started.mode, 'redirect');
     assert.deepEqual(attemptedAmounts, [20_000_000, 10_000_000, 5_000_000]);
 
-    // Second request for the remaining 15,000,000 hits cached 5,000,000 directly without re-failing probes
     const prevSubmitCount = submitOrderCount;
     const second = await probeAndStartGatewayPayment({
       provider: 'pesapal',
-      credentials: credentials('pesapal'),
+      credentials: pesapalCredentials(),
       requestedAmount: 15_000_000,
       currency: 'UGX',
       buildAttempt: (trancheAmount) => ({
         context: { ref: `ref-next-${trancheAmount}`, trancheAmount },
         input: {
           provider: 'pesapal',
-          credentials: credentials('pesapal'),
+          credentials: pesapalCredentials(),
           amountUgx: trancheAmount,
           currency: 'UGX',
           email: 'member@calmaleng.net',
@@ -635,11 +375,10 @@ describe('gateway payment initialization', () => {
     assert.equal(second.trancheAmount, 5_000_000);
     assert.equal(submitOrderCount - prevSubmitCount, 1);
 
-    // Limit errors are also flagged cleanly as GatewayAmountLimitError on direct calls
     await assert.rejects(
       startGatewayPayment({
         provider: 'pesapal',
-        credentials: credentials('pesapal'),
+        credentials: pesapalCredentials(),
         amountUgx: 9_000_000,
         email: 'member@calmaleng.net',
         displayName: 'Member User',
@@ -676,123 +415,32 @@ describe('gateway payment initialization', () => {
     const [payload, sig] = splitToken.split('.');
     assert.throws(() => verifySignedSplitPaymentSession(`${payload}a.${sig}`, 'user-123'), /Invalid split payment token/i);
 
-    const regularOrderToken = createSignedPaymentOrder(makeOrder('pesapal'));
+    const regularOrderToken = createSignedPaymentOrder(makeOrder());
     assert.throws(() => verifySignedSplitPaymentSession(regularOrderToken, 'user-123'), /does not belong|Invalid split/i);
   });
 });
 
-describe('gateway payment verification', () => {
-  it('checks the provider final status for every gateway', async () => {
-    const cases: Array<{ provider: PaymentGatewayId; responses: Response[] }> = [
-      { provider: 'nardopay', responses: [json({ transaction: { status: 'COMPLETED', amount: 4000, currency: 'UGX', reference } })] },
-      { provider: 'pesapal', responses: [json({ token: 'token' }), json({ payment_status_description: 'COMPLETED', status_code: 1, merchant_reference: reference, amount: 4000, currency: 'UGX' })] },
-      { provider: 'flutterwave', responses: [json({ status: 'success', data: { status: 'successful', amount: 4000, currency: 'UGX', tx_ref: reference } })] },
-      { provider: 'mtn', responses: [json({ access_token: 'token' }), json({ status: 'SUCCESSFUL', amount: '4000', currency: 'UGX', externalId: reference })] },
-      { provider: 'airtel', responses: [json({ access_token: 'token' }), json({ data: { transaction: { status: 'TS', amount: 4000, currency: 'UGX', id: reference } } })] },
-      { provider: 'relworx', responses: [json({ success: true, request_status: 'SUCCESS', amount: 4000, currency: 'UGX', reference })] },
-      { provider: 'pawapay', responses: [json({ depositId: reference, status: 'COMPLETED', amount: '4000', currency: 'UGX' })] },
-    ];
+describe('Pesapal payment verification and vault security', () => {
+  it('checks Pesapal final transaction status and rejects mismatched amounts, currencies, or references', async () => {
+    stubFetch([
+      json({ token: 'token' }),
+      json({ payment_status_description: 'COMPLETED', status_code: 1, merchant_reference: reference, amount: 1000, currency: 'UGX' }),
+    ]);
 
-    for (const testCase of cases) {
-      stubFetch(testCase.responses);
-      const result = await queryGatewayPayment(
-        testCase.provider,
-        credentials(testCase.provider),
-        testCase.provider === 'relworx' || testCase.provider === 'pesapal' || testCase.provider === 'nardopay'
-          ? 'provider-ref'
-          : testCase.provider === 'flutterwave'
-          ? 'tx-id'
-          : testCase.provider === 'pawapay'
-          ? 'deposit-id'
-          : reference
-      );
-      assert.equal(result.verified, true, testCase.provider);
-      assert.equal(isGatewayPaymentVerified({ ...makeOrder(testCase.provider), amountUgx: 4000 }, result), true, testCase.provider);
-    }
-  });
+    const result = await queryGatewayPayment('pesapal', pesapalCredentials(), 'provider-ref');
+    assert.equal(result.verified, true);
+    assert.equal(isGatewayPaymentVerified(makeOrder(), result), true);
 
-  it('supports NardoPay cs_ polling, payment-status fallback, and webhook cache resolution', async () => {
-    let csUrl = '';
-    globalThis.fetch = (async (input) => {
-      csUrl = String(input);
-      return json({ status: 'PAID', amount: 5000, currency: 'UGX', metadata: { reference } });
-    }) as typeof fetch;
-
-    const csStatus = await queryGatewayPayment('nardopay', credentials('nardopay'), 'cs_session_99');
-    assert.match(csUrl, /\/create-checkout-session\?id=cs_session_99$/);
-    assert.equal(csStatus.verified, true);
-    assert.equal(csStatus.status, 'COMPLETED');
-
-    const csEnrichUrls: string[] = [];
-    const csEnrichResponses = [
-      json({ id: 'cs_session_tx', status: 'completed', transaction_id: 'tx_np_99', client_reference_id: reference }),
-      json({ transaction: { status: 'COMPLETED', amount: 15000, currency: 'UGX' } }),
-    ];
-    globalThis.fetch = (async (input) => {
-      csEnrichUrls.push(String(input));
-      return csEnrichResponses.shift()!;
-    }) as typeof fetch;
-    const enrichedStatus = await queryGatewayPayment('nardopay', credentials('nardopay'), 'cs_session_tx');
-    assert.equal(csEnrichUrls.length, 2);
-    assert.match(csEnrichUrls[0], /\/create-checkout-session\?id=cs_session_tx$/);
-    assert.match(csEnrichUrls[1], /\/get-transaction\?id=tx_np_99$/);
-    assert.equal(enrichedStatus.verified, true);
-    assert.equal(enrichedStatus.amount, 15000);
-    assert.equal(enrichedStatus.currency, 'UGX');
-    assert.equal(enrichedStatus.reference, reference);
-
-    const requestedUrls: string[] = [];
-    const fallbackResponses = [
-      json({ code: 'NOT_FOUND', message: 'Requested function was not found' }, 404),
-      json({ status: 'COMPLETED', amount: 5000, currency: 'UGX', link_code: 'np_link_fallback', reference }),
-    ];
-    globalThis.fetch = (async (input) => {
-      requestedUrls.push(String(input));
-      return fallbackResponses.shift()!;
-    }) as typeof fetch;
-
-    const fallbackStatus = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_link_fallback');
-    assert.equal(requestedUrls.length, 2);
-    assert.match(requestedUrls[0], /\/get-transaction\?id=np_link_fallback$/);
-    assert.match(requestedUrls[1], /\/payment-status\?payment_link_id=np_link_fallback$/);
-    assert.equal(fallbackStatus.verified, true);
-
-    recordNardopayWebhookStatus({
-      event: 'payment.completed',
-      data: {
-        link_code: 'np_cached_ref',
-        status: 'COMPLETED',
-        amount: 2500,
-        currency: 'UGX',
-        metadata: { reference },
-      },
-    });
-    const summary = getLastNardopayWebhookSummary();
-    assert.equal(summary?.status, 'COMPLETED');
-    assert.equal(summary?.reference, reference);
-
-    globalThis.fetch = (async () => {
-      throw new Error('Should not fetch when verified webhook cache matches');
-    }) as typeof fetch;
-    const cachedResult = await queryGatewayPayment('nardopay', credentials('nardopay'), 'np_cached_ref');
-    assert.equal(cachedResult.verified, true);
-    assert.equal(cachedResult.amount, 2500);
-    assert.equal(cachedResult.reference, reference);
-  });
-
-  it('rejects unverified, wrong-amount, wrong-currency, and mismatched-reference results', () => {
-    const order = makeOrder('mtn');
-    const complete: GatewayPaymentStatus = { verified: true, status: 'SUCCESSFUL', amount: 1000, currency: 'UGX', reference };
-    assert.equal(isGatewayPaymentVerified(order, complete), true);
-    assert.equal(isGatewayPaymentVerified(order, { ...complete, amount: 999 }), false);
-    assert.equal(isGatewayPaymentVerified(order, { ...complete, currency: 'KES' }), false);
-    assert.equal(isGatewayPaymentVerified(order, { ...complete, reference: 'other' }), false);
-    assert.equal(isGatewayPaymentVerified(order, { ...complete, verified: false }), false);
+    const complete: GatewayPaymentStatus = { verified: true, status: 'COMPLETED', amount: 1000, currency: 'UGX', reference };
+    assert.equal(isGatewayPaymentVerified(makeOrder(), { ...complete, amount: 999 }), false);
+    assert.equal(isGatewayPaymentVerified(makeOrder(), { ...complete, currency: 'KES' }), false);
+    assert.equal(isGatewayPaymentVerified(makeOrder(), { ...complete, reference: 'other' }), false);
+    assert.equal(isGatewayPaymentVerified(makeOrder(), { ...complete, verified: false }), false);
   });
 
   it('signs order context including per-movie metadata and rejects tampering or another user', () => {
     const token = createSignedPaymentOrder({
-      ...makeOrder('mtn'),
+      ...makeOrder(),
       planId: 'per-movie',
       planLabel: 'Per Movie (Hard Target) · 15,000 UGX',
       amountUgx: 15000,
@@ -807,154 +455,26 @@ describe('gateway payment verification', () => {
     const [payload, signature] = token.split('.');
     assert.throws(() => verifySignedPaymentOrder(`${payload}x.${signature}`, 'user-123'), /Invalid payment order token/i);
   });
-});
 
-describe('custom and additional payment gateways', () => {
-  it('blocks non-HTTPS and private network SSRF endpoint URLs', () => {
-    const badUrls = [
-      'http://payments.example.com/init',
-      'https://localhost/init',
-      'https://127.0.0.1/init',
-      'https://169.254.169.254/latest/meta-data',
-      'https://10.0.0.5/init',
-      'https://192.168.1.1/init',
-    ];
-    for (const url of badUrls) {
-      assert.throws(
-        () =>
-          sanitizeGatewayDefinitionInput({
-            name: 'Unsafe Gateway',
-            kind: 'custom',
-            customConfig: {
-              initializeUrl: url,
-              statusUrl: 'https://payments.example.com/status/{reference}',
-            },
-          }),
-        /public https:\/\/ URL/i
-      );
-    }
-  });
-
-  it('sanitizes and resolves preset aliases and custom HTTPS gateways', () => {
-    const presetAlias = sanitizeGatewayDefinitionInput({
-      name: 'Pesapal Backup',
-      kind: 'preset',
-      presetProvider: 'pesapal',
+  it('encrypts and decrypts Pesapal secret envelopes with AES-256-GCM', () => {
+    const envelope = encryptGatewaySecretEnvelope('pesapal', {
+      consumerKey: 'top-secret-key',
+      consumerSecret: 'top-secret-secret',
     });
-    assert.equal(presetAlias.id, 'pesapal-backup');
-    assert.equal(presetAlias.kind, 'preset');
-    assert.equal(presetAlias.presetProvider, 'pesapal');
-    assert.equal(resolveGatewayDefinition('pesapal-backup', [presetAlias])?.name, 'Pesapal Backup');
-
-    const customGateway = sanitizeGatewayDefinitionInput({
-      name: 'Yo Uganda API',
-      kind: 'custom',
-      checkoutMode: 'redirect',
-      phoneRequired: false,
-      fields: [{ id: 'apiKey', label: 'API Key', type: 'password' }],
-      customConfig: {
-        initializeUrl: 'https://payments.example.com/v1/checkout',
-        statusUrl: 'https://payments.example.com/v1/status/{reference}',
-        healthUrl: 'https://payments.example.com/v1/health',
-        statusMethod: 'GET',
-        authScheme: 'x-api-key',
-        credentialField: 'apiKey',
-        redirectUrlPath: 'data.checkoutUrl',
-        referencePath: 'data.ref',
-        statusPath: 'data.state',
-        successValues: 'PAID,COMPLETED',
-        amountPath: 'data.amount',
-        currencyPath: 'data.currency',
-      },
-    });
-    assert.equal(customGateway.id, 'yo-uganda-api');
-    assert.equal(customGateway.customConfig?.authScheme, 'x-api-key');
-  });
-
-  it('validates credentials, initiates redirect checkout, and verifies custom API payments', async () => {
-    const customGateway = sanitizeGatewayDefinitionInput({
-      name: 'EastPay UG',
-      kind: 'custom',
-      checkoutMode: 'redirect',
-      phoneRequired: false,
-      fields: [{ id: 'apiKey', label: 'API Key', type: 'password' }],
-      customConfig: {
-        initializeUrl: 'https://api.eastpay.example/v1/init',
-        statusUrl: 'https://api.eastpay.example/v1/status/{reference}',
-        healthUrl: 'https://api.eastpay.example/v1/ping',
-        statusMethod: 'GET',
-        authScheme: 'bearer',
-        credentialField: 'apiKey',
-        redirectUrlPath: 'data.link',
-        referencePath: 'data.reference',
-        statusPath: 'data.status',
-        successValues: 'PAID,SUCCESS',
-        amountPath: 'data.amount',
-        currencyPath: 'data.currency',
-      },
-    });
-
-    stubFetch([json({ ok: true })]);
-    await assert.doesNotReject(
-      testGatewayCredentials(customGateway.id, { apiKey: 'secret-token' }, customGateway)
-    );
-
-    stubFetch([
-      json({
-        data: {
-          link: 'https://checkout.eastpay.example/pay/123',
-          reference,
-        },
-      }),
-    ]);
-    const started = await startGatewayPayment({
-      provider: customGateway.id,
-      gateway: customGateway,
-      credentials: { apiKey: 'secret-token' },
-      amountUgx: 4000,
-      email: 'member@calmaleng.net',
-      displayName: 'Member User',
-      reference,
-      callbackUrl: 'https://app.example/?payment_gateway=eastpay-ug&payment_order=tok',
-      ipnUrl: 'https://app.example/api/pesapal/ipn',
-    });
-    assert.equal(started.mode, 'redirect');
-    assert.equal(started.redirectUrl, 'https://checkout.eastpay.example/pay/123');
-    assert.equal(started.providerReference, reference);
-
-    stubFetch([
-      json({
-        data: {
-          status: 'PAID',
-          amount: 4000,
-          currency: 'UGX',
-          reference,
-        },
-      }),
-    ]);
-    const queried = await queryGatewayPayment(
-      customGateway.id,
-      { apiKey: 'secret-token' },
-      reference,
-      customGateway
-    );
-    assert.equal(queried.verified, true);
-    assert.equal(isGatewayPaymentVerified({ ...makeOrder(customGateway.id), amountUgx: 4000 }, queried), true);
-  });
-
-  it('encrypts and decrypts gateway secret envelopes with AES-256-GCM', () => {
-    const envelope = encryptGatewaySecretEnvelope('eastpay-ug', { apiKey: 'top-secret-key' });
     assert.equal(envelope.algorithm, 'aes-256-gcm');
     assert.equal(envelope.data.includes('top-secret-key'), false);
 
     const decrypted = decryptGatewaySecretEnvelope(envelope);
-    assert.deepEqual(decrypted, { apiKey: 'top-secret-key' });
+    assert.deepEqual(decrypted, {
+      consumerKey: 'top-secret-key',
+      consumerSecret: 'top-secret-secret',
+    });
 
     const tampered = { ...envelope, tag: Buffer.from('0000000000000000').toString('base64') };
     assert.equal(decryptGatewaySecretEnvelope(tampered), null);
   });
 
-  it('keeps first-time setup unlocked until validated credentials or Firestore active gateway exist', () => {
+  it('keeps first-time Pesapal setup unlocked until validated Pesapal credentials or active gateway exist', () => {
     const emptyStore: GatewayCredentialStore = {
       activeGateway: null,
       credentials: {},
@@ -965,6 +485,8 @@ describe('custom and additional payment gateways', () => {
     assert.equal(isInitialGatewaySetupUnlocked(emptyStore, ''), true);
     assert.equal(isInitialGatewaySetupUnlocked(emptyStore, null), true);
     assert.equal(isInitialGatewaySetupUnlocked(emptyStore, 'pesapal'), false);
+    // Stale non-Pesapal IDs in Firestore no longer lock out Pesapal setup
+    assert.equal(isInitialGatewaySetupUnlocked(emptyStore, 'nardopay'), true);
 
     const unvalidatedStore: GatewayCredentialStore = {
       activeGateway: null,
@@ -983,16 +505,5 @@ describe('custom and additional payment gateways', () => {
     };
     assert.equal(hasConfiguredGatewayCredentials(configuredStore), true);
     assert.equal(isInitialGatewaySetupUnlocked(configuredStore, ''), false);
-
-    const nardopayStore: GatewayCredentialStore = {
-      activeGateway: 'nardopay',
-      credentials: { nardopay: { apiKey: 'np_live_sample' } },
-      validatedAt: { nardopay: '2026-12-05T12:00:00.000Z' },
-      gateways: [],
-    };
-    assert.equal(hasConfiguredGatewayCredentials(nardopayStore), true);
-    assert.equal(isInitialGatewaySetupUnlocked(nardopayStore, ''), false);
-    assert.equal(isInitialGatewaySetupUnlocked(emptyStore, 'nardopay'), false);
   });
 });
-

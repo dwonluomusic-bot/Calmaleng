@@ -2,21 +2,16 @@ import { auth } from '../firebase';
 import type { User } from 'firebase/auth';
 import type {
   ActivePaymentGateway,
-  CustomGatewayConfig,
-  GatewayFieldDefinition,
-  NardopayDiagnostics,
   PaymentGatewayCredentials,
   PaymentGatewayDefinition,
   PaymentGatewayId,
   PaymentGatewayStatus,
-  PresetProviderId,
 } from '../data/paymentGateways';
 import type { PlanAccessType, UgandaPlanId } from './firestoreService';
 
 export interface PaymentGatewayAdminStatus extends PaymentGatewayStatus {
   validatedAt: Partial<Record<PaymentGatewayId, string>>;
   gateways: PaymentGatewayDefinition[];
-  nardopayDiagnostics?: NardopayDiagnostics;
 }
 
 export interface GatewayTestResult {
@@ -24,7 +19,6 @@ export interface GatewayTestResult {
   initialSetup?: boolean;
   usedSaved?: boolean;
   latencyMs?: number;
-  keyModeHint?: 'live' | 'test' | 'custom' | null;
   credentialSource?: 'admin' | 'environment' | 'none';
 }
 
@@ -33,19 +27,6 @@ export interface PaymentGatewaySetupState {
   hasConfiguredGateway: boolean;
   activeGateway: PaymentGatewayId | null;
   gateways: PaymentGatewayDefinition[];
-}
-
-export interface CreateOrUpdateGatewayInput {
-  id?: string;
-  name: string;
-  description: string;
-  kind: 'preset' | 'custom';
-  presetProvider?: PresetProviderId | 'custom';
-  checkoutMode?: 'redirect' | 'push';
-  phoneRequired?: boolean;
-  networks?: 'none' | 'mtn-airtel';
-  fields?: GatewayFieldDefinition[];
-  customConfig?: CustomGatewayConfig;
 }
 
 export type CheckoutPlanId = UgandaPlanId | 'custom-amount';
@@ -174,48 +155,6 @@ export async function fetchPaymentGatewayAdminStatus(): Promise<PaymentGatewayAd
   return readJson<PaymentGatewayAdminStatus>(response, 'Unable to load gateway settings.');
 }
 
-export async function createPaymentGateway(
-  input: CreateOrUpdateGatewayInput
-): Promise<{ gateway: PaymentGatewayDefinition }> {
-  const response = await fetchWithAuthRetry(
-    '/api/admin/payment-gateways',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    },
-    'Log in as an admin to manage payment gateways.'
-  );
-  return readJson<{ gateway: PaymentGatewayDefinition }>(response, 'Unable to add payment gateway.');
-}
-
-export async function updatePaymentGateway(
-  provider: PaymentGatewayId,
-  input: CreateOrUpdateGatewayInput
-): Promise<{ gateway: PaymentGatewayDefinition }> {
-  const response = await fetchWithAuthRetry(
-    `/api/admin/payment-gateways/${encodeURIComponent(provider)}`,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    },
-    'Log in as an admin to manage payment gateways.'
-  );
-  return readJson<{ gateway: PaymentGatewayDefinition }>(response, 'Unable to update payment gateway.');
-}
-
-export async function deletePaymentGateway(provider: PaymentGatewayId): Promise<void> {
-  const response = await fetchWithAuthRetry(
-    `/api/admin/payment-gateways/${encodeURIComponent(provider)}`,
-    {
-      method: 'DELETE',
-    },
-    'Log in as an admin to manage payment gateways.'
-  );
-  await readJson(response, 'Unable to delete payment gateway.');
-}
-
 export async function fetchPaymentGatewaySetupState(): Promise<PaymentGatewaySetupState> {
   const response = await fetch('/api/payments/gateway-setup-state');
   return readJson<PaymentGatewaySetupState>(
@@ -319,7 +258,6 @@ export async function startPaymentGatewayCheckout(
   planId: CheckoutPlanId,
   details: {
     phone?: string;
-    network?: 'mtn' | 'airtel';
     movieId?: string;
     movieTitle?: string;
     customAmount?: number;

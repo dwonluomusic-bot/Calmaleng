@@ -116,19 +116,14 @@ import {
 } from '../data/paymentGateways';
 import {
   activatePaymentGateway,
-  createPaymentGateway,
-  deletePaymentGateway,
   disconnectPaymentGatewayCredentials,
   fetchPaymentGatewayAdminStatus,
   fetchPaymentGatewaySetupState,
   savePaymentGatewayCredentials,
   testPaymentGatewayCredentials,
   testSavedPaymentGatewayCredentials,
-  updatePaymentGateway,
-  type CreateOrUpdateGatewayInput,
   type PaymentGatewayAdminStatus,
 } from '../services/paymentGatewayService';
-import { PaymentGatewayModal } from './PaymentGatewayModal';
 import { SiteAppearanceSettings as NavigationSettingsPanel } from './SiteAppearanceSettings';
 import { SiteContentEditor } from './SiteContentEditor';
 import { AdsAndFeaturedManager } from './AdsAndFeaturedManager';
@@ -346,24 +341,18 @@ export function AdminDashboard({
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
-  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('mtn');
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
     mode: 'live',
   });
   const [revealedSecretFields, setRevealedSecretFields] = useState<Record<string, boolean>>({});
-  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const [gatewayDiagnosticsResult, setGatewayDiagnosticsResult] = useState<{
     provider: string;
     valid: boolean;
     usedSaved?: boolean;
     latencyMs?: number;
-    keyModeHint?: string | null;
     checkedAt: string;
     message: string;
   } | null>(null);
-  const [isGatewayModalOpen, setIsGatewayModalOpen] = useState(false);
-  const [editingGateway, setEditingGateway] = useState<PaymentGatewayDefinition | null>(null);
-  const [confirmDeleteGatewayId, setConfirmDeleteGatewayId] = useState<string | null>(null);
 
   const [r2AdminStatus, setR2AdminStatus] = useState<R2CredentialAdminStatus | null>(null);
   const [r2Draft, setR2Draft] = useState({
@@ -1263,8 +1252,8 @@ export function AdminDashboard({
   );
 
   const selectedGateway = useMemo(
-    () => gatewayList.find((gateway) => gateway.id === selectedGatewayId) || gatewayList[0],
-    [gatewayList, selectedGatewayId]
+    () => gatewayList.find((gateway) => gateway.id === 'pesapal') || BUILTIN_GATEWAY_DEFINITIONS[0],
+    [gatewayList]
   );
 
   const refreshGatewayStatus = async (options?: {
@@ -1338,74 +1327,24 @@ export function AdminDashboard({
     return normalized;
   };
 
-  const selectGatewayCard = (gateway: PaymentGatewayDefinition) => {
-    setSelectedGatewayId(gateway.id);
-    setGatewayCredentialDraft(buildInitialCredentialDraft(gateway));
-    setRevealedSecretFields({});
-    setGatewayNotice(null);
-    setGatewayError(null);
-    setConfirmDeleteGatewayId(null);
-  };
-
-  const handleSaveGatewayDefinition = async (
-    input: CreateOrUpdateGatewayInput,
-    existingId?: string
-  ) => {
-    setGatewayNotice(null);
-    setGatewayError(null);
-    const result = existingId
-      ? await updatePaymentGateway(existingId, input)
-      : await createPaymentGateway(input);
-    await refreshGatewayStatus();
-    selectGatewayCard(result.gateway);
-    setGatewayNotice(
-      existingId
-        ? `${result.gateway.name} settings updated. Validate and save credentials if endpoints changed.`
-        : `${result.gateway.name} added. Enter and validate credentials below to enable checkout activation.`
-    );
-  };
-
-  const handleDeleteGateway = async (gateway: PaymentGatewayDefinition) => {
-    setGatewayNotice(null);
-    setGatewayError(null);
-    await runAction(`Deleting ${gateway.name}...`, async () => {
-      try {
-        await deletePaymentGateway(gateway.id);
-        const nextStatus = await refreshGatewayStatus();
-        setConfirmDeleteGatewayId(null);
-        if (selectedGatewayId === gateway.id) {
-          const fallback = nextStatus.gateways?.[0] || BUILTIN_GATEWAY_DEFINITIONS[0];
-          selectGatewayCard(fallback);
-        }
-        setGatewayNotice(`${gateway.name} and its encrypted secrets have been removed.`);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : `Unable to delete ${gateway.name}.`;
-        setGatewayError(message);
-        throw err;
-      }
-    });
-  };
-
   const handleTestSavedGatewayCredentials = async () => {
     if (!selectedGateway) return;
     setGatewayNotice(null);
     setGatewayError(null);
-    await runAction(`Running live check on saved ${selectedGateway.name} credentials...`, async () => {
+    await runAction('Running live check on saved Pesapal credentials...', async () => {
       try {
         const result = await testSavedPaymentGatewayCredentials(selectedGateway.id);
         const latencyLabel = result.latencyMs ? ` (${result.latencyMs}ms)` : '';
-        const modeLabel = result.keyModeHint ? ` · ${result.keyModeHint.toUpperCase()} key` : '';
         const sourceLabel =
           result.credentialSource === 'environment'
             ? 'server environment'
             : 'encrypted Admin vault';
-        const message = `${selectedGateway.name} live check succeeded via ${sourceLabel}${modeLabel}${latencyLabel}.`;
+        const message = `Pesapal live check succeeded via ${sourceLabel}${latencyLabel}.`;
         setGatewayDiagnosticsResult({
           provider: selectedGateway.id,
           valid: true,
           usedSaved: true,
           latencyMs: result.latencyMs,
-          keyModeHint: result.keyModeHint,
           checkedAt: new Date().toLocaleTimeString(),
           message,
         });
@@ -1413,7 +1352,7 @@ export function AdminDashboard({
         await refreshGatewayStatus().catch(() => undefined);
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : 'Unable to validate saved gateway credentials.';
+          err instanceof Error ? err.message : 'Unable to validate saved Pesapal credentials.';
         setGatewayDiagnosticsResult({
           provider: selectedGateway.id,
           valid: false,
@@ -1447,24 +1386,22 @@ export function AdminDashboard({
       setGatewayError(`Enter ${missingField.label} before testing connection.`);
       return;
     }
-    await runAction(`Testing ${selectedGateway.name} credentials...`, async () => {
+    await runAction('Testing Pesapal credentials...', async () => {
       try {
         const result = await testPaymentGatewayCredentials(selectedGateway.id, normalized);
         const latencyLabel = result.latencyMs ? ` (${result.latencyMs}ms)` : '';
-        const modeLabel = result.keyModeHint ? ` · ${result.keyModeHint.toUpperCase()} key` : '';
-        const message = `${selectedGateway.name} credentials passed the read-only live API check${modeLabel}${latencyLabel}.`;
+        const message = `Pesapal credentials passed the read-only live API check${latencyLabel}.`;
         setGatewayDiagnosticsResult({
           provider: selectedGateway.id,
           valid: true,
           usedSaved: false,
           latencyMs: result.latencyMs,
-          keyModeHint: result.keyModeHint,
           checkedAt: new Date().toLocaleTimeString(),
           message,
         });
         setGatewayNotice(message);
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
+        const message = err instanceof Error ? err.message : 'Unable to validate Pesapal credentials.';
         setGatewayDiagnosticsResult({
           provider: selectedGateway.id,
           valid: false,
@@ -1478,7 +1415,7 @@ export function AdminDashboard({
     });
   };
 
-  const submitGatewayCredentials = async (activateImmediately = false) => {
+  const submitGatewayCredentials = async () => {
     if (!selectedGateway) return;
     setGatewayNotice(null);
     setGatewayError(null);
@@ -1502,12 +1439,10 @@ export function AdminDashboard({
       }
     }
 
-    await runAction(`Validating and saving ${selectedGateway.name} credentials...`, async () => {
+    await runAction('Validating and saving Pesapal credentials...', async () => {
       try {
-        const shouldActivate =
-          activateImmediately || selectedGateway.id === 'mtn' || selectedGateway.id === 'nardopay';
         const result = await savePaymentGatewayCredentials(selectedGateway.id, normalized, {
-          activate: shouldActivate,
+          activate: true,
           mergeExisting: isAlreadyConfigured,
         });
         setGatewayCredentialDraft(buildInitialCredentialDraft(selectedGateway));
@@ -1517,17 +1452,9 @@ export function AdminDashboard({
           justSavedAt: result.validatedAt,
           justSavedActiveGateway: result.activeGateway ?? selectedGateway.id,
         });
-        if (result.autoActivated || result.activeGateway === selectedGateway.id) {
-          setGatewayNotice(
-            `Credentials validated and encrypted. ${selectedGateway.name} is active for checkout.`
-          );
-        } else {
-          setGatewayNotice(
-            `Credentials validated and encrypted for ${selectedGateway.name}. Click “Make active gateway” above to use it for checkout.`
-          );
-        }
+        setGatewayNotice('Credentials validated and encrypted. Pesapal is active for checkout.');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
+        const message = err instanceof Error ? err.message : 'Unable to save Pesapal credentials.';
         setGatewayError(message);
         throw err;
       }
@@ -1536,18 +1463,7 @@ export function AdminDashboard({
 
   const handleSaveGatewayCredentials = async (e: FormEvent) => {
     e.preventDefault();
-    await submitGatewayCredentials(false);
-  };
-
-  const handleCopyWebhookUrl = async (url: string) => {
-    if (!url || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedWebhookUrl(true);
-      window.setTimeout(() => setCopiedWebhookUrl(false), 2000);
-    } catch {
-      // Ignore clipboard write errors
-    }
+    await submitGatewayCredentials();
   };
 
   const handleActivateGateway = async (provider: PaymentGatewayId) => {
@@ -3983,32 +3899,16 @@ export function AdminDashboard({
               <section className="border-t border-[#1f293b] pt-6 space-y-5" aria-labelledby="gateway-heading">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
-                    <h2 id="gateway-heading" className="text-base font-semibold text-white">Payment gateway</h2>
+                    <h2 id="gateway-heading" className="text-base font-semibold text-white">Pesapal payment gateway</h2>
                     <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                      Configure preset providers or connect custom HTTPS API gateways. One configured gateway is active for all customer checkouts, and API secrets remain encrypted on the server.
+                      All customer checkouts run through Pesapal. Consumer credentials remain encrypted on the server and are never exposed to visitors.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    title="Add a preset or custom payment gateway"
-                    onClick={() => {
-                      setEditingGateway(null);
-                      setIsGatewayModalOpen(true);
-                    }}
-                    className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca161] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add gateway</span>
-                  </button>
                 </div>
 
                 {gatewayStatus?.staleConfigured && gatewayStatus.staleConfigured.length > 0 && (
                   <div role="alert" className="rounded-xl border border-[#fb954d]/40 bg-[#231b15] p-3.5 text-xs text-[#fde68a]">
-                    Saved gateway credentials for{' '}
-                    <span className="font-semibold text-white">
-                      {gatewayStatus.staleConfigured.join(', ')}
-                    </span>{' '}
-                    need to be re-entered below on this server before checkout will process payments
+                    Saved Pesapal credentials need to be re-entered below on this server before checkout will process payments
                     {!gatewayStatus.persistentKeyConfigured
                       ? ' (set GATEWAY_SECRETS_KEY in environment to persist vault keys across server restarts).'
                       : '.'}
@@ -4035,151 +3935,67 @@ export function AdminDashboard({
                   </div>
                 )}
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {gatewayList.map((gateway) => {
-                    const configured = Boolean(gatewayStatus?.configured[gateway.id]);
-                    const isStale = Boolean(gatewayStatus?.staleConfigured?.includes(gateway.id));
-                    const active = gatewayStatus?.activeGateway === gateway.id;
-                    const isSelected = selectedGateway?.id === gateway.id;
-                    const modeLabel =
-                      gateway.checkoutMode === 'redirect' ? 'Hosted checkout' : 'Mobile-money prompt';
-                    const kindLabel = gateway.kind === 'custom' ? 'Custom API' : 'Preset';
-
-                    return (
-                      <div
-                        key={gateway.id}
-                        className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
-                          active
-                            ? 'border-[#fb954d] bg-[#1b2436]'
-                            : isSelected
-                            ? 'border-[#3a4d70] bg-[#161f30]'
-                            : 'border-[#1f293b] bg-[#131a26]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => selectGatewayCard(gateway)}
-                          className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d] rounded-lg"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <h3 className="text-sm font-semibold text-white truncate">{gateway.name}</h3>
-                              <p className="mt-0.5 text-[11px] text-[#7c869a]">
-                                {kindLabel} · {modeLabel}
-                              </p>
-                              <p className="mt-1.5 text-xs leading-relaxed text-[#8e98ad]">
-                                {gateway.description}
-                              </p>
-                            </div>
-                            <span
-                              className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-medium whitespace-nowrap ${
-                                isStale
-                                  ? 'border-[#fb954d]/60 bg-[#231b15] text-[#fde68a]'
-                                  : active
-                                  ? 'border-[#fb954d]/60 text-[#ffc18e]'
-                                  : configured
-                                  ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
-                                  : 'border-[#2a364d] text-[#8e98ad]'
-                              }`}
-                            >
-                              {isStale
-                                ? active
-                                  ? 'Active · Re-enter keys'
-                                  : 'Re-enter keys'
-                                : active
-                                ? 'Active'
-                                : configured
-                                ? 'Ready'
-                                : 'Not configured'}
-                            </span>
-                          </div>
-                        </button>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1e283b]">
-                          <div>
-                            {configured && !active && (
-                              <button
-                                type="button"
-                                disabled={Boolean(busyMessage)}
-                                onClick={() => void handleActivateGateway(gateway.id)}
-                                className="h-9 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs font-medium text-[#d4d9e4] hover:border-[#fb954d] disabled:opacity-60 whitespace-nowrap"
-                              >
-                                Make active gateway
-                              </button>
-                            )}
-                          </div>
-
-                          {!gateway.isBuiltIn && (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingGateway(gateway);
-                                  setIsGatewayModalOpen(true);
-                                }}
-                                aria-label={`Edit ${gateway.name}`}
-                                className="h-9 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-white inline-flex items-center gap-1 whitespace-nowrap"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                                <span>Edit</span>
-                              </button>
-
-                              {confirmDeleteGatewayId === gateway.id ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(busyMessage)}
-                                    onClick={() => void handleDeleteGateway(gateway)}
-                                    className="h-9 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-xs font-semibold text-white whitespace-nowrap"
-                                  >
-                                    Confirm
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteGatewayId(null)}
-                                    className="h-9 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs text-[#b7c0d1] whitespace-nowrap"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={active || Boolean(busyMessage)}
-                                  title={
-                                    active
-                                      ? 'Activate another gateway before deleting this one.'
-                                      : `Delete ${gateway.name}`
-                                  }
-                                  onClick={() => setConfirmDeleteGatewayId(gateway.id)}
-                                  aria-label={`Delete ${gateway.name}`}
-                                  className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#3a1f26] disabled:opacity-45 text-[#fca5a5] inline-flex items-center justify-center"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
+                {selectedGateway && (() => {
+                  const configured = Boolean(gatewayStatus?.configured[selectedGateway.id]);
+                  const isStale = Boolean(gatewayStatus?.staleConfigured?.includes(selectedGateway.id));
+                  const active = gatewayStatus?.activeGateway === selectedGateway.id;
+                  return (
+                    <div
+                      className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+                        active ? 'border-[#fb954d] bg-[#1b2436]' : 'border-[#1f293b] bg-[#131a26]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-white">{selectedGateway.name}</h3>
+                        <p className="mt-0.5 text-[11px] text-[#7c869a]">
+                          Hosted card and mobile-money checkout (MTN MoMo, Airtel Money &amp; cards)
+                        </p>
                       </div>
-                    );
-                  })}
-                </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {configured && !active && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyMessage)}
+                            onClick={() => void handleActivateGateway(selectedGateway.id)}
+                            className="h-9 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs font-medium text-[#d4d9e4] hover:border-[#fb954d] disabled:opacity-60 whitespace-nowrap"
+                          >
+                            Activate Pesapal
+                          </button>
+                        )}
+                        <span
+                          className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-medium whitespace-nowrap ${
+                            isStale
+                              ? 'border-[#fb954d]/60 bg-[#231b15] text-[#fde68a]'
+                              : active
+                              ? 'border-[#fb954d]/60 text-[#ffc18e]'
+                              : configured
+                              ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
+                              : 'border-[#2a364d] text-[#8e98ad]'
+                          }`}
+                        >
+                          {isStale
+                            ? active
+                              ? 'Active · Re-enter keys'
+                              : 'Re-enter keys'
+                            : active
+                            ? 'Active'
+                            : configured
+                            ? 'Ready'
+                            : 'Not configured'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {selectedGateway && (
                   <form onSubmit={handleSaveGatewayCredentials} className="rounded-xl border border-[#1f293b] bg-[#131a26] p-5 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-white">{selectedGateway.name} credentials</h3>
+                        <h3 className="text-sm font-semibold text-white">Pesapal credentials</h3>
                         <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                          Saving first makes a read-only credential check. No payment is initiated. A valid check is required before activation.
+                          Saving first makes a read-only credential check with Pesapal. No payment is initiated.
                         </p>
-                        {selectedGateway.kind === 'custom' && selectedGateway.customConfig && (
-                          <p className="mt-1.5 text-[11px] font-mono text-[#7c869a] break-all">
-                            POST {selectedGateway.customConfig.initializeUrl} · {selectedGateway.customConfig.statusMethod} {selectedGateway.customConfig.statusUrl}
-                          </p>
-                        )}
                       </div>
                       <span className="rounded-full border border-[#2a364d] bg-[#0f1622] px-2.5 py-1 text-[10px] text-[#b7c0d1] shrink-0">
                         {gatewayStatus?.validatedAt[selectedGateway.id] ? 'Validated' : 'Validation required'}
@@ -4191,13 +4007,7 @@ export function AdminDashboard({
                         const isPassword = field.type === 'password';
                         const isRevealed = Boolean(revealedSecretFields[field.id]);
                         const isConfiguredGateway = Boolean(gatewayStatus?.configured[selectedGateway.id]);
-                        const isNardopayWebhookSecret =
-                          selectedGateway.id === 'nardopay' && field.id === 'webhookSecret';
-                        const placeholderText = isNardopayWebhookSecret
-                          ? gatewayStatus?.nardopayDiagnostics?.webhookSecretConfigured
-                            ? 'Saved securely · enter a new whsec_ value to rotate'
-                            : 'Optional · paste whsec_... webhook signing secret'
-                          : isConfiguredGateway
+                        const placeholderText = isConfiguredGateway
                           ? 'Saved securely · enter a new value to rotate'
                           : '';
                         return (
@@ -4266,57 +4076,6 @@ export function AdminDashboard({
                       })}
                     </div>
 
-                    {selectedGateway.id === 'nardopay' && gatewayStatus?.nardopayDiagnostics && (
-                      <div className="rounded-xl border border-[#243047] bg-[#0f1622] p-4 space-y-3 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-white">NardoPay Diagnostics &amp; Webhook</span>
-                          <span className="text-[11px] text-[#9aa5ba] tabular-nums">
-                            Source: {gatewayStatus.nardopayDiagnostics.credentialSource}
-                            {gatewayStatus.nardopayDiagnostics.keyModeHint
-                              ? ` · ${gatewayStatus.nardopayDiagnostics.keyModeHint.toUpperCase()} key`
-                              : ''}
-                          </span>
-                        </div>
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                          <input
-                            type="text"
-                            readOnly
-                            value={gatewayStatus.nardopayDiagnostics.webhookUrl}
-                            aria-label="NardoPay webhook URL"
-                            className="flex-1 min-w-0 h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-3 text-[11px] font-mono text-[#cbd5e1]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyWebhookUrl(gatewayStatus.nardopayDiagnostics!.webhookUrl)}
-                            className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#182131] hover:border-[#fb954d] text-[11px] font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{copiedWebhookUrl ? 'Copied' : 'Copy webhook URL'}</span>
-                          </button>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#8e98ad] tabular-nums">
-                          <span>
-                            Webhook secret:{' '}
-                            <strong className="text-white">
-                              {gatewayStatus.nardopayDiagnostics.webhookSecretConfigured
-                                ? `Configured (${gatewayStatus.nardopayDiagnostics.webhookSecretSource})`
-                                : 'Not set'}
-                            </strong>
-                          </span>
-                          <span>
-                            Last webhook:{' '}
-                            <strong className="text-white">
-                              {gatewayStatus.nardopayDiagnostics.lastWebhookAt
-                                ? `${gatewayStatus.nardopayDiagnostics.lastWebhookStatus || 'RECEIVED'} (${new Date(
-                                    gatewayStatus.nardopayDiagnostics.lastWebhookAt
-                                  ).toLocaleTimeString()})`
-                                : 'None received yet'}
-                            </strong>
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
                     {gatewayDiagnosticsResult && gatewayDiagnosticsResult.provider === selectedGateway.id && (
                       <div
                         role="status"
@@ -4346,12 +4105,10 @@ export function AdminDashboard({
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f293b] pt-3">
                       <p className="max-w-xl text-[11px] leading-relaxed text-[#7c869a]">
                         {gatewayStatus?.staleConfigured?.includes(selectedGateway.id)
-                          ? 'Credentials need to be re-entered on this server to restore checkout.'
+                          ? 'Credentials need to be re-entered on this server to restore Pesapal checkout.'
                           : gatewayStatus?.activeGateway === selectedGateway.id
-                          ? 'This is the active checkout gateway. Saving valid credentials keeps it active.'
-                          : gatewayStatus?.configured[selectedGateway.id]
-                          ? 'Credentials are saved. Choose “Make active gateway” above to use this gateway for checkout.'
-                          : 'Valid credentials are encrypted and saved to Firestore.'}
+                          ? 'Pesapal is active for checkout. Saving valid credentials keeps it active.'
+                          : 'Valid Pesapal credentials are encrypted, saved, and activated for checkout.'}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {(gatewayStatus?.configured[selectedGateway.id] ||
@@ -4384,31 +4141,13 @@ export function AdminDashboard({
                         >
                           Test connection
                         </button>
-                        {gatewayStatus?.activeGateway !== selectedGateway.id &&
-                          selectedGateway.id !== 'mtn' &&
-                          selectedGateway.id !== 'nardopay' && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyMessage)}
-                            onClick={() => void submitGatewayCredentials(true)}
-                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#fb954d]/60 bg-[#231912] hover:bg-[#2f2117] px-4 text-xs font-semibold text-[#ffc18e] disabled:opacity-60 whitespace-nowrap"
-                          >
-                            Save &amp; activate
-                          </button>
-                        )}
                         <button
                           type="submit"
                           disabled={Boolean(busyMessage)}
                           className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] px-4 text-xs font-semibold text-white disabled:opacity-60 whitespace-nowrap"
                         >
                           <Check className="h-4 w-4" />
-                          {busyMessage?.includes('Validating')
-                            ? 'Validating...'
-                            : selectedGateway.id === 'mtn'
-                            ? 'Save & activate MTN MoMo'
-                            : selectedGateway.id === 'nardopay'
-                            ? 'Save & activate NardoPay'
-                            : 'Validate and save'}
+                          {busyMessage?.includes('Validating') ? 'Validating...' : 'Save & activate Pesapal'}
                         </button>
                       </div>
                     </div>
@@ -5276,15 +5015,6 @@ export function AdminDashboard({
           onRunAction={runAction}
         />
       )}
-      <PaymentGatewayModal
-        isOpen={isGatewayModalOpen}
-        editingGateway={editingGateway}
-        onSave={handleSaveGatewayDefinition}
-        onClose={() => {
-          setIsGatewayModalOpen(false);
-          setEditingGateway(null);
-        }}
-      />
 
       {assetTargetPicker && (
         <div

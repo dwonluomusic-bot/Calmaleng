@@ -26,9 +26,7 @@ import {
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
-  detectNardopayKeyModeHint,
   encryptGatewaySecretEnvelope,
-  getLastNardopayWebhookSummary,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
@@ -38,10 +36,7 @@ import {
   probeGatewayCredentials,
   queryGatewayPayment,
   readGatewayStore,
-  recordNardopayWebhookStatus,
   resolveGatewayDefinition,
-  sanitizeGatewayDefinitionInput,
-  sanitizeNardopayApiKey,
   testGatewayCredentials,
   verifySignedPaymentOrder,
   verifySignedSplitPaymentSession,
@@ -1010,158 +1005,8 @@ async function savePesapalCredentials(credentials: PesapalCredentials, updatedBy
   const store = await readGatewayStore();
   store.credentials.pesapal = { ...credentials, mode: 'live' };
   store.validatedAt.pesapal = new Date().toISOString();
-  store.activeGateway ??= 'pesapal';
+  store.activeGateway = 'pesapal';
   await writeGatewayStore(store, updatedBy);
-}
-
-interface NardopayCredentials {
-  apiKey: string;
-  webhookSecret?: string;
-}
-
-interface NardopayCredentialState {
-  credentials: NardopayCredentials | null;
-  source: 'admin' | 'environment' | 'none';
-}
-
-function getEnvNardopayCredentials(): NardopayCredentials | null {
-  const envKey = sanitizeNardopayApiKey(process.env.NARDOPAY_API_KEY || '');
-  const envWebhookSecret = (process.env.NARDOPAY_WEBHOOK_SECRET || '')
-    .trim()
-    .replace(/^["'`]+|["'`]+$/g, '')
-    .trim();
-  if (!envKey) return null;
-  return {
-    apiKey: envKey,
-    ...(envWebhookSecret ? { webhookSecret: envWebhookSecret } : {}),
-  };
-}
-
-function isGatewayUnauthorizedError(err: unknown): boolean {
-  return (
-    err instanceof Error &&
-    /(?:HTTP\s*401|\bUNAUTHORIZED\b|Invalid API key)/i.test(err.message)
-  );
-}
-
-function buildNardopayEnvFallbackCredentials(
-  failedCredentials?: PaymentGatewayCredentials | null
-): PaymentGatewayCredentials | null {
-  const envCreds = getEnvNardopayCredentials();
-  if (!envCreds) return null;
-  const failedKey = sanitizeNardopayApiKey(failedCredentials?.apiKey || '');
-  if (envCreds.apiKey === failedKey) return null;
-  const fallbackSecret =
-    envCreds.webhookSecret ||
-    (failedCredentials?.webhookSecret ? failedCredentials.webhookSecret.trim() : '');
-  return {
-    apiKey: envCreds.apiKey,
-    ...(fallbackSecret ? { webhookSecret: fallbackSecret } : {}),
-  };
-}
-
-async function getNardopayCredentialState(): Promise<NardopayCredentialState> {
-  const envCredentials = getEnvNardopayCredentials();
-  const envWebhookSecret = envCredentials?.webhookSecret || '';
-  try {
-    const store = await readGatewayStore();
-    const adminCredentials = store.credentials.nardopay;
-    const cleanAdminKey = sanitizeNardopayApiKey(adminCredentials?.apiKey || '');
-    if (cleanAdminKey) {
-      const cleanAdminSecret = (adminCredentials?.webhookSecret || '').trim();
-      return {
-        credentials: {
-          apiKey: cleanAdminKey,
-          ...(cleanAdminSecret
-            ? { webhookSecret: cleanAdminSecret }
-            : envWebhookSecret
-            ? { webhookSecret: envWebhookSecret }
-            : {}),
-        },
-        source: 'admin',
-      };
-    }
-  } catch {
-    // Environment credentials remain available when secure admin storage is unavailable.
-  }
-  return { credentials: envCredentials, source: envCredentials ? 'environment' : 'none' };
-}
-
-async function getNardopayWebhookSecretState(): Promise<{
-  secret: string | null;
-  source: 'admin' | 'environment' | 'none';
-}> {
-  try {
-    const store = await readGatewayStore();
-    const adminSecret = store.credentials.nardopay?.webhookSecret?.trim();
-    if (adminSecret) {
-      return { secret: adminSecret, source: 'admin' };
-    }
-  } catch {
-    // Environment webhook secret remains available when secure admin storage is unavailable.
-  }
-  const envSecret = (process.env.NARDOPAY_WEBHOOK_SECRET || '').trim();
-  if (envSecret) {
-    return { secret: envSecret, source: 'environment' };
-  }
-  return { secret: null, source: 'none' };
-}
-
-interface MtnCredentials {
-  subscriptionKey: string;
-  apiUserId: string;
-  apiKey: string;
-  mode: 'live' | 'sandbox';
-  targetEnvironment?: string;
-}
-
-interface MtnCredentialState {
-  credentials: MtnCredentials | null;
-  source: 'admin' | 'environment' | 'none';
-}
-
-function getEnvMtnCredentials(): MtnCredentials | null {
-  const subscriptionKey = (process.env.MTN_SUBSCRIPTION_KEY || '').trim();
-  const apiUserId = (process.env.MTN_API_USER_ID || '').trim();
-  const apiKey = (process.env.MTN_API_KEY || '').trim();
-  if (!subscriptionKey || !apiUserId || !apiKey) return null;
-  const mode = (process.env.MTN_ENV || 'live').trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'live';
-  const targetEnvironment = (process.env.MTN_TARGET_ENVIRONMENT || '').trim();
-  return {
-    subscriptionKey,
-    apiUserId,
-    apiKey,
-    mode,
-    ...(targetEnvironment ? { targetEnvironment } : {}),
-  };
-}
-
-async function getMtnCredentialState(): Promise<MtnCredentialState> {
-  const envCredentials = getEnvMtnCredentials();
-  try {
-    const store = await readGatewayStore();
-    const adminCredentials = store.credentials.mtn;
-    const subscriptionKey = (adminCredentials?.subscriptionKey || '').trim();
-    const apiUserId = (adminCredentials?.apiUserId || '').trim();
-    const apiKey = (adminCredentials?.apiKey || '').trim();
-    if (subscriptionKey && apiUserId && apiKey) {
-      const mode = adminCredentials?.mode === 'sandbox' ? 'sandbox' : 'live';
-      const targetEnvironment = (adminCredentials?.targetEnvironment || '').trim();
-      return {
-        credentials: {
-          subscriptionKey,
-          apiUserId,
-          apiKey,
-          mode,
-          ...(targetEnvironment ? { targetEnvironment } : {}),
-        },
-        source: 'admin',
-      };
-    }
-  } catch {
-    // Environment credentials remain available when secure admin storage is unavailable.
-  }
-  return { credentials: envCredentials, source: envCredentials ? 'environment' : 'none' };
 }
 
 interface R2Config {
@@ -4731,57 +4576,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     await handleR2RawUpload(req, res, { allowMusicUser: true });
   });
 
-  app.post(
-    '/api/nardopay/webhook',
-    express.raw({ type: 'application/json', limit: '256kb' }),
-    async (req: Request, res: Response) => {
-      try {
-        const rawBody = Buffer.isBuffer(req.body)
-          ? req.body
-          : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}), 'utf8');
-        const webhookSecretState = await getNardopayWebhookSecretState();
-        if (webhookSecretState.secret) {
-          const signatureHeader = String(req.headers['x-nardopay-signature'] || '').trim();
-          const provided = signatureHeader.replace(/^sha256=/i, '').trim();
-          if (!provided) {
-            res.status(401).json({ error: 'Missing NardoPay webhook signature.' });
-            return;
-          }
-          const expectedHex = crypto
-            .createHmac('sha256', webhookSecretState.secret)
-            .update(rawBody)
-            .digest('hex');
-          const expectedB64 = crypto
-            .createHmac('sha256', webhookSecretState.secret)
-            .update(rawBody)
-            .digest('base64');
-          const matches = (a: string, b: string) => {
-            const bufA = Buffer.from(a, 'utf8');
-            const bufB = Buffer.from(b, 'utf8');
-            return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
-          };
-          if (
-            !matches(provided.toLowerCase(), expectedHex.toLowerCase()) &&
-            !matches(provided, expectedB64)
-          ) {
-            res.status(401).json({ error: 'Invalid NardoPay webhook signature.' });
-            return;
-          }
-        }
-        const payload = JSON.parse(rawBody.toString('utf8') || '{}') as Record<string, unknown>;
-        const statusSummary = recordNardopayWebhookStatus(payload);
-        res.json({
-          received: true,
-          verified: statusSummary.verified,
-          status: statusSummary.status,
-          reference: statusSummary.reference,
-        });
-      } catch {
-        res.status(400).json({ error: 'Invalid NardoPay webhook payload.' });
-      }
-    }
-  );
-
   app.use(express.json());
 
   app.get('/api/admin/r2/credentials', async (req: Request, res: Response) => {
@@ -5465,8 +5259,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       validatedAt: params.validatedAt,
       updatedBy: params.adminUid,
     };
-    if (params.gateway.kind === 'custom' && params.gateway.customConfig) {
-      mutableFields.customConfig = params.gateway.customConfig;
+    if (params.gateway.kind === 'preset') {
+      mutableFields.presetProvider = params.gateway.presetProvider;
     }
 
     if (existingDoc) {
@@ -5542,33 +5336,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     });
   }
 
-  function mergeGatewayDefinitions(
-    storeGateways: PaymentGatewayDefinition[],
-    firestoreDocs: Array<Record<string, unknown>>
-  ): PaymentGatewayDefinition[] {
-    const map = new Map<string, PaymentGatewayDefinition>();
-    for (const item of BUILTIN_GATEWAY_DEFINITIONS) {
-      map.set(item.id, item);
-    }
-    for (const item of storeGateways) {
-      map.set(item.id, item);
-    }
-    for (const raw of firestoreDocs) {
-      try {
-        const id = typeof raw.id === 'string' ? raw.id : '';
-        if (!id) continue;
-        const parsed = sanitizeGatewayDefinitionInput(raw, id);
-        map.set(parsed.id, {
-          ...parsed,
-          isBuiltIn: BUILTIN_GATEWAY_DEFINITIONS.some((item) => item.id === parsed.id),
-        });
-      } catch {
-        // Ignore malformed Firestore gateway docs
-      }
-    }
-    return Array.from(map.values());
-  }
-
   async function hydrateGatewayStoreFromFirestore(idToken: string) {
     const store = await readGatewayStore();
     const [fsGateways, fsSecrets, fsPaymentSettings] = await Promise.all([
@@ -5577,28 +5344,23 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       firestoreGetDoc('settings', 'payment', idToken),
     ]);
 
-    const mergedGateways = mergeGatewayDefinitions(store.gateways, fsGateways);
-    const nextExtraGateways = mergedGateways.filter(
-      (item) => !BUILTIN_GATEWAY_DEFINITIONS.some((builtIn) => builtIn.id === item.id) || item.name !== getPaymentGateway(item.id)?.name
-    );
-    let dirty =
-      nextExtraGateways.length !== store.gateways.length ||
-      nextExtraGateways.some((item, idx) => item.id !== store.gateways[idx]?.id);
-    store.gateways = nextExtraGateways;
+    const mergedGateways = [...BUILTIN_GATEWAY_DEFINITIONS];
+    let dirty = store.gateways.length > 0;
+    store.gateways = [];
 
     for (const rawDoc of fsGateways) {
       const id = typeof rawDoc.id === 'string' ? rawDoc.id : '';
-      if (!id) continue;
+      if (id !== 'pesapal') continue;
       const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
-      if (validatedAt && !store.validatedAt[id]) {
-        store.validatedAt[id] = validatedAt;
+      if (validatedAt && !store.validatedAt.pesapal) {
+        store.validatedAt.pesapal = validatedAt;
         dirty = true;
       }
     }
 
     for (const secretDoc of fsSecrets) {
       const id = typeof secretDoc.id === 'string' ? secretDoc.id : '';
-      if (!id || store.credentials[id]) continue;
+      if (id !== 'pesapal' || store.credentials.pesapal) continue;
       if (
         secretDoc.algorithm === 'aes-256-gcm' &&
         typeof secretDoc.iv === 'string' &&
@@ -5607,28 +5369,19 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       ) {
         const decrypted = decryptGatewaySecretEnvelope(secretDoc as unknown as EncryptedSecretEnvelope);
         if (decrypted) {
-          store.credentials[id] = decrypted;
-          store.validatedAt[id] ||= new Date().toISOString();
+          store.credentials.pesapal = decrypted;
+          store.validatedAt.pesapal ||= new Date().toISOString();
           dirty = true;
         }
       }
     }
 
-    const rawFsActiveId =
-      typeof fsPaymentSettings?.activeGatewayId === 'string'
-        ? fsPaymentSettings.activeGatewayId
-        : '';
-    const fsActiveId =
-      rawFsActiveId &&
-      resolveGatewayDefinition(rawFsActiveId, mergedGateways)
-        ? rawFsActiveId
-        : '';
-    if (!store.activeGateway && fsActiveId && store.credentials[fsActiveId]) {
-      store.activeGateway = fsActiveId;
+    if (store.activeGateway && store.activeGateway !== 'pesapal') {
+      store.activeGateway = null;
       dirty = true;
     }
-    if (!store.activeGateway && store.credentials.nardopay && store.validatedAt.nardopay) {
-      store.activeGateway = 'nardopay';
+    if (!store.activeGateway && store.credentials.pesapal && store.validatedAt.pesapal) {
+      store.activeGateway = 'pesapal';
       dirty = true;
     }
 
@@ -5643,37 +5396,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       fsSecrets,
       fsPaymentSettings,
     };
-  }
-
-  async function healNardopayStoreCredentials(params: {
-    provider: string;
-    credentials: PaymentGatewayCredentials;
-    updatedBy: string;
-    idToken?: string;
-    gatewayDef?: PaymentGatewayDefinition;
-  }): Promise<void> {
-    const validatedAt = new Date().toISOString();
-    const store = await readGatewayStore();
-    store.credentials[params.provider] = params.credentials;
-    store.validatedAt[params.provider] = validatedAt;
-    await writeGatewayStore(store, params.updatedBy);
-    if (params.idToken && params.gatewayDef) {
-      await Promise.all([
-        syncGatewayDocToFirestore({
-          gateway: params.gatewayDef,
-          configured: true,
-          validatedAt,
-          adminUid: params.updatedBy,
-          idToken: params.idToken,
-        }),
-        syncEncryptedSecretToFirestore({
-          gatewayId: params.provider,
-          credentials: params.credentials,
-          adminUid: params.updatedBy,
-          idToken: params.idToken,
-        }),
-      ]).catch(() => undefined);
-    }
   }
 
   async function reconcileVaultGatewaysToFirestore(params: {
@@ -5758,31 +5480,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       name: details.name,
       checkoutMode: details.checkoutMode,
       phoneRequired: details.phoneRequired,
-      networks:
-        details.networks === 'mtn-airtel'
-          ? [
-              { id: 'mtn' as const, label: 'MTN MoMo' },
-              { id: 'airtel' as const, label: 'Airtel Money' },
-            ]
-          : [],
+      networks: [],
     };
   }
 
   app.get('/api/payments/config', async (_req: Request, res: Response) => {
     try {
       let activeGateway: PaymentGatewayId | null = null;
-      let extraGateways: PaymentGatewayDefinition[] = [];
       let hasStoreCreds = false;
       try {
         const store = await readGatewayStore();
-        extraGateways = store.gateways;
         if (
-          store.activeGateway &&
-          store.credentials[store.activeGateway] &&
-          store.validatedAt[store.activeGateway] &&
-          resolveGatewayDefinition(store.activeGateway, extraGateways)
+          store.activeGateway === 'pesapal' &&
+          store.credentials.pesapal &&
+          store.validatedAt.pesapal
         ) {
-          activeGateway = store.activeGateway;
+          activeGateway = 'pesapal';
           hasStoreCreds = true;
         }
       } catch {
@@ -5790,41 +5503,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!hasStoreCreds) {
-        const [mtnState, nardopayState, pesapalState] = await Promise.all([
-          getMtnCredentialState().catch(() => ({ credentials: null })),
-          getNardopayCredentialState().catch(() => ({ credentials: null })),
-          getPesapalCredentialState().catch(() => ({ credentials: null })),
-        ]);
-        if (mtnState.credentials) {
-          activeGateway = 'mtn';
-        } else if (nardopayState.credentials) {
-          activeGateway = 'nardopay';
-        } else if (pesapalState.credentials) {
+        const pesapalState = await getPesapalCredentialState().catch(() => ({ credentials: null }));
+        if (pesapalState.credentials) {
           activeGateway = 'pesapal';
         }
       }
 
-      const details = activeGateway ? resolveGatewayDefinition(activeGateway, extraGateways) : undefined;
+      const details = activeGateway ? resolveGatewayDefinition(activeGateway) : undefined;
       res.json({
         gateway: details ? toPublicActiveGateway(details) : null,
       });
     } catch {
-      const mtnState = await getMtnCredentialState().catch(() => ({ credentials: null }));
-      if (mtnState.credentials) {
-        const details = getPaymentGateway('mtn');
-        res.json({
-          gateway: details ? toPublicActiveGateway(details) : null,
-        });
-        return;
-      }
-      const nardopayState = await getNardopayCredentialState().catch(() => ({ credentials: null }));
-      if (nardopayState.credentials) {
-        const details = getPaymentGateway('nardopay');
-        res.json({
-          gateway: details ? toPublicActiveGateway(details) : null,
-        });
-        return;
-      }
       const pesapalState = await getPesapalCredentialState().catch(() => ({ credentials: null }));
       if (pesapalState.credentials) {
         const details = getPaymentGateway('pesapal');
@@ -5853,25 +5542,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   }
 
   async function getFirstTimeGatewaySetupState() {
-    const [store, fsSettings, mtnState, nardopayState] = await Promise.all([
+    const [store, fsSettings, pesapalState] = await Promise.all([
       readGatewayStore(),
       firestoreGetDoc('settings', 'payment').catch(() => null),
-      getMtnCredentialState().catch(() => ({ credentials: null, source: 'none' as const })),
-      getNardopayCredentialState().catch(() => ({ credentials: null, source: 'none' as const })),
+      getPesapalCredentialState().catch(() => ({ credentials: null, source: 'none' as const })),
     ]);
     const rawFsActiveId =
       typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId : '';
-    const fsActiveId =
-      rawFsActiveId &&
-      resolveGatewayDefinition(rawFsActiveId, store.gateways)
-        ? rawFsActiveId
-        : '';
-    const storeActiveId = store.activeGateway || null;
-    const envActiveFallback = mtnState.credentials
-      ? 'mtn'
-      : nardopayState.credentials
-      ? 'nardopay'
-      : '';
+    const fsActiveId = rawFsActiveId === 'pesapal' ? 'pesapal' : '';
+    const storeActiveId = store.activeGateway === 'pesapal' ? 'pesapal' : null;
+    const envActiveFallback = pesapalState.credentials ? 'pesapal' : '';
     const unlocked = isInitialGatewaySetupUnlocked(store, fsActiveId || envActiveFallback);
     return {
       unlocked,
@@ -5966,108 +5646,43 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         typeof fsPaymentSettings?.activeGatewayId === 'string'
           ? fsPaymentSettings.activeGatewayId
           : '';
-      const fsActiveId =
-        rawFsActiveId &&
-        resolveGatewayDefinition(rawFsActiveId, allGateways)
-          ? rawFsActiveId
-          : '';
+      const fsActiveId = rawFsActiveId === 'pesapal' ? 'pesapal' : '';
       const fsConfiguredIds = new Set(
         fsGateways
-          .filter((docItem) => docItem.configured === true && typeof docItem.id === 'string')
+          .filter((docItem) => docItem.configured === true && docItem.id === 'pesapal')
           .map((docItem) => String(docItem.id))
       );
       const fsSecretIds = new Set(
         fsSecrets
-          .map((docItem) => (typeof docItem.id === 'string' ? docItem.id : ''))
-          .filter(Boolean)
+          .filter((docItem) => docItem.id === 'pesapal')
+          .map((docItem) => String(docItem.id))
       );
-      const [mtnState, nardopayState, nardopayWebhookSecret] = await Promise.all([
-        getMtnCredentialState(),
-        getNardopayCredentialState(),
-        getNardopayWebhookSecretState(),
-      ]);
-      const configured = Object.fromEntries(
-        allGateways.map(({ id }) => [
-          id,
-          Boolean(
-            (store.credentials[id] && store.validatedAt[id]) ||
-              (id === 'mtn' && mtnState.credentials) ||
-              (id === 'nardopay' && nardopayState.credentials)
-          ),
-        ])
+      const pesapalState = await getPesapalCredentialState();
+      const pesapalConfigured = Boolean(
+        (store.credentials.pesapal && store.validatedAt.pesapal) || pesapalState.credentials
       );
-      const staleConfigured = allGateways
-        .filter(
-          ({ id }) =>
-            !configured[id] &&
-            (fsConfiguredIds.has(id) || fsSecretIds.has(id) || fsActiveId === id)
-        )
-        .map(({ id }) => id);
+      const configured = { pesapal: pesapalConfigured };
+      const staleConfigured =
+        !pesapalConfigured && (fsConfiguredIds.has('pesapal') || fsSecretIds.has('pesapal') || fsActiveId === 'pesapal')
+          ? ['pesapal']
+          : [];
       const persistentKeyConfigured = Boolean(
         (process.env.GATEWAY_SECRETS_KEY || '').trim() ||
           ((process.env.SUPABASE_URL || '').trim() &&
             (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim())
       );
-      const lastWebhook = getLastNardopayWebhookSummary();
-      const nardopayDiagnostics = {
-        configured: Boolean(nardopayState.credentials),
-        credentialSource: nardopayState.source,
-        keyModeHint: detectNardopayKeyModeHint(nardopayState.credentials?.apiKey),
-        webhookUrl: `${resolvePublicOrigin(req)}/api/nardopay/webhook`,
-        webhookSecretConfigured: Boolean(nardopayWebhookSecret.secret),
-        webhookSecretSource: nardopayWebhookSecret.source,
-        lastWebhookAt: lastWebhook?.receivedAt ?? null,
-        lastWebhookStatus: lastWebhook?.status ?? null,
-        lastWebhookReference: lastWebhook?.reference ?? null,
-      };
 
       res.json({
-        activeGateway:
-          store.activeGateway ||
-          (fsActiveId && configured[fsActiveId]
-            ? fsActiveId
-            : mtnState.credentials
-            ? 'mtn'
-            : nardopayState.credentials
-            ? 'nardopay'
-            : null),
+        activeGateway: pesapalConfigured ? 'pesapal' : null,
         configured,
         staleConfigured,
         persistentKeyConfigured,
-        validatedAt: store.validatedAt,
+        validatedAt: store.validatedAt.pesapal ? { pesapal: store.validatedAt.pesapal } : {},
         gateways: allGateways,
-        nardopayDiagnostics,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to load payment gateway settings.';
       res.status(503).json({ error: message });
-    }
-  });
-
-  app.post('/api/admin/payment-gateways', async (req: Request, res: Response) => {
-    try {
-      const authResult = await requireVerifiedGatewayAdmin(req, res);
-      if (!authResult) return;
-      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-      const definition = sanitizeGatewayDefinitionInput(req.body);
-      if (allGateways.some((item) => item.id === definition.id)) {
-        res.status(409).json({ error: `A payment gateway with ID "${definition.id}" already exists.` });
-        return;
-      }
-      const nextDef: PaymentGatewayDefinition = { ...definition, isBuiltIn: false };
-      store.gateways = [...store.gateways, nextDef];
-      await writeGatewayStore(store, authResult.user.uid);
-      await syncGatewayDocToFirestore({
-        gateway: nextDef,
-        configured: false,
-        validatedAt: '',
-        adminUid: authResult.user.uid,
-        idToken: authResult.idToken,
-      });
-      res.status(201).json({ gateway: nextDef });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to add payment gateway.';
-      res.status(400).json({ error: message });
     }
   });
 
@@ -6079,67 +5694,35 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
       if (!gatewayDef) {
-        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        res.status(400).json({ error: 'Only Pesapal payment gateway is supported.' });
         return;
       }
       let credentials =
         store.credentials[provider] && store.validatedAt[provider]
           ? store.credentials[provider]
           : undefined;
-      if (!credentials && provider === 'mtn') {
-        const mtnState = await getMtnCredentialState();
-        if (mtnState.credentials) {
+      if (!credentials) {
+        const pesapalState = await getPesapalCredentialState();
+        if (pesapalState.credentials) {
           credentials = {
-            subscriptionKey: mtnState.credentials.subscriptionKey,
-            apiUserId: mtnState.credentials.apiUserId,
-            apiKey: mtnState.credentials.apiKey,
-            mode: mtnState.credentials.mode,
-            ...(mtnState.credentials.targetEnvironment
-              ? { targetEnvironment: mtnState.credentials.targetEnvironment }
-              : {}),
-          };
-        }
-      }
-      if (!credentials && provider === 'nardopay') {
-        const nardoState = await getNardopayCredentialState();
-        if (nardoState.credentials) {
-          credentials = {
-            apiKey: nardoState.credentials.apiKey,
-            ...(nardoState.credentials.webhookSecret
-              ? { webhookSecret: nardoState.credentials.webhookSecret }
-              : {}),
+            consumerKey: pesapalState.credentials.consumerKey,
+            consumerSecret: pesapalState.credentials.consumerSecret,
+            mode: (process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live',
           };
         }
       }
       if (!credentials) {
-        res.status(400).json({ error: 'Save and validate this gateway’s credentials before activating it.' });
+        res.status(400).json({ error: 'Save and validate Pesapal credentials before activating.' });
         return;
       }
-      const isNardopayAdapter =
-        gatewayDef.kind === 'preset' && gatewayDef.presetProvider === 'nardopay';
-      let activeCredentials = credentials;
-      let usedEnvFallback = false;
-      try {
-        await testGatewayCredentials(provider, activeCredentials, gatewayDef);
-      } catch (err) {
-        const envFallback = isNardopayAdapter
-          ? buildNardopayEnvFallbackCredentials(activeCredentials)
-          : null;
-        if (!envFallback || !isGatewayUnauthorizedError(err)) {
-          throw err;
-        }
-        await testGatewayCredentials(provider, envFallback, gatewayDef);
-        activeCredentials = envFallback;
-        usedEnvFallback = true;
-      }
+      await testGatewayCredentials(provider, credentials, gatewayDef);
       const validatedAt = new Date().toISOString();
       store.activeGateway = provider;
-      if (store.credentials[provider] || usedEnvFallback) {
-        store.credentials[provider] = activeCredentials;
+      if (store.credentials[provider]) {
         store.validatedAt[provider] = validatedAt;
       }
       await writeGatewayStore(store, authResult.user.uid);
-      const syncTasks: Array<Promise<void>> = [
+      await Promise.all([
         syncGatewayDocToFirestore({
           gateway: gatewayDef,
           configured: true,
@@ -6152,96 +5735,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           adminUid: authResult.user.uid,
           idToken: authResult.idToken,
         }),
-      ];
-      if (usedEnvFallback) {
-        syncTasks.push(
-          syncEncryptedSecretToFirestore({
-            gatewayId: provider,
-            credentials: activeCredentials,
-            adminUid: authResult.user.uid,
-            idToken: authResult.idToken,
-          })
-        );
-      }
-      await Promise.all(syncTasks);
+      ]);
       res.json({ activeGateway: provider });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to activate payment gateway.';
-      res.status(400).json({ error: message });
-    }
-  });
-
-  app.put('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
-    try {
-      const authResult = await requireVerifiedGatewayAdmin(req, res);
-      if (!authResult) return;
-      const provider = String(req.params.provider || '').trim();
-      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-      const existing = allGateways.find((item) => item.id === provider);
-      if (!existing) {
-        res.status(404).json({ error: 'Payment gateway not found.' });
-        return;
-      }
-      if (existing.isBuiltIn) {
-        res.status(400).json({ error: 'Built-in preset definitions cannot be altered. Add a new gateway instead.' });
-        return;
-      }
-      const updated = sanitizeGatewayDefinitionInput(req.body, provider);
-      updated.isBuiltIn = false;
-      store.gateways = [...store.gateways.filter((item) => item.id !== provider), updated];
-      const configured = Boolean(store.credentials[provider] && store.validatedAt[provider]);
-      await writeGatewayStore(store, authResult.user.uid);
-      await syncGatewayDocToFirestore({
-        gateway: updated,
-        configured,
-        validatedAt: store.validatedAt[provider] || '',
-        adminUid: authResult.user.uid,
-        idToken: authResult.idToken,
-      });
-      if (store.activeGateway === provider) {
-        await syncActiveGatewaySummaryToFirestore({
-          gateway: updated,
-          adminUid: authResult.user.uid,
-          idToken: authResult.idToken,
-        });
-      }
-      res.json({ gateway: updated });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to update payment gateway.';
-      res.status(400).json({ error: message });
-    }
-  });
-
-  app.delete('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
-    try {
-      const authResult = await requireVerifiedGatewayAdmin(req, res);
-      if (!authResult) return;
-      const provider = String(req.params.provider || '').trim();
-      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-      const existing = allGateways.find((item) => item.id === provider);
-      if (!existing) {
-        res.status(404).json({ error: 'Payment gateway not found.' });
-        return;
-      }
-      if (existing.isBuiltIn) {
-        res.status(400).json({ error: 'Built-in preset gateways cannot be deleted.' });
-        return;
-      }
-      if (store.activeGateway === provider) {
-        res.status(400).json({ error: 'Activate another payment gateway before deleting this one.' });
-        return;
-      }
-      store.gateways = store.gateways.filter((item) => item.id !== provider);
-      delete store.credentials[provider];
-      delete store.validatedAt[provider];
-      await writeGatewayStore(store, authResult.user.uid);
-      await Promise.all([
-        firestoreDeleteDoc('payment_gateways', provider, authResult.idToken),
-        firestoreDeleteDoc('payment_gateway_secrets', provider, authResult.idToken),
-      ]);
-      res.json({ deleted: true, id: provider });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to delete payment gateway.';
+      const message = err instanceof Error ? err.message : 'Unable to activate Pesapal.';
       res.status(400).json({ error: message });
     }
   });
@@ -6319,7 +5816,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     try {
       const { authResult, verifiedAdmin } = await resolveGatewayCallerAccess(req);
       const body = req.body as { provider?: unknown; credentials?: unknown; useSaved?: unknown };
-      const provider = String(body.provider || '').trim();
+      const provider = String(body.provider || '').trim() || 'pesapal';
       const useSaved = body.useSaved === true;
 
       if (!verifiedAdmin) {
@@ -6332,12 +5829,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           res.status(403).json({ error: 'Verified admin access is required to test saved credentials.' });
           return;
         }
-        if (!isPresetProviderId(provider)) {
-          res.status(403).json({
-            error: 'First-time setup without login only supports built-in preset payment providers.',
-          });
-          return;
-        }
+      }
+
+      if (!isPresetProviderId(provider)) {
+        res.status(400).json({ error: 'Only Pesapal payment gateway is supported.' });
+        return;
       }
 
       const hydrated = verifiedAdmin
@@ -6346,41 +5842,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const allGateways = hydrated ? hydrated.allGateways : BUILTIN_GATEWAY_DEFINITIONS;
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
       if (!gatewayDef) {
-        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        res.status(400).json({ error: 'Pesapal gateway configuration is unavailable.' });
         return;
       }
 
       if (useSaved && hydrated) {
-        let savedCredentials = hydrated.store.credentials[provider];
+        let savedCredentials = hydrated.store.credentials.pesapal;
         let credentialSource: 'admin' | 'environment' | 'none' = savedCredentials ? 'admin' : 'none';
-        if (!savedCredentials && provider === 'mtn') {
-          const mtnState = await getMtnCredentialState();
-          if (mtnState.credentials) {
-            savedCredentials = {
-              subscriptionKey: mtnState.credentials.subscriptionKey,
-              apiUserId: mtnState.credentials.apiUserId,
-              apiKey: mtnState.credentials.apiKey,
-              mode: mtnState.credentials.mode,
-              ...(mtnState.credentials.targetEnvironment
-                ? { targetEnvironment: mtnState.credentials.targetEnvironment }
-                : {}),
-            };
-            credentialSource = mtnState.source;
-          }
-        }
-        if (!savedCredentials && provider === 'nardopay') {
-          const nardoState = await getNardopayCredentialState();
-          if (nardoState.credentials) {
-            savedCredentials = {
-              apiKey: nardoState.credentials.apiKey,
-              ...(nardoState.credentials.webhookSecret
-                ? { webhookSecret: nardoState.credentials.webhookSecret }
-                : {}),
-            };
-            credentialSource = nardoState.source;
-          }
-        }
-        if (!savedCredentials && provider === 'pesapal') {
+        if (!savedCredentials) {
           const pesapalState = await getPesapalCredentialState();
           if (pesapalState.credentials) {
             savedCredentials = {
@@ -6392,60 +5861,37 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           }
         }
         if (!savedCredentials) {
-          res.status(400).json({ error: `No saved credentials found for ${gatewayDef.name}. Enter your key first.` });
+          res.status(400).json({ error: 'No saved credentials found for Pesapal. Enter your keys first.' });
           return;
         }
-        const isNardopayAdapter =
-          gatewayDef.kind === 'preset' && gatewayDef.presetProvider === 'nardopay';
-        let probe;
-        try {
-          probe = await probeGatewayCredentials(provider, savedCredentials, gatewayDef);
-        } catch (err) {
-          const envFallback = isNardopayAdapter
-            ? buildNardopayEnvFallbackCredentials(savedCredentials)
-            : null;
-          if (!envFallback || !isGatewayUnauthorizedError(err)) {
-            throw err;
-          }
-          probe = await probeGatewayCredentials(provider, envFallback, gatewayDef);
-          credentialSource = 'environment';
-          await healNardopayStoreCredentials({
-            provider,
-            credentials: envFallback,
-            updatedBy: authResult!.user.uid,
-            idToken: authResult!.idToken,
-            gatewayDef,
-          }).catch(() => undefined);
-        }
+        const probe = await probeGatewayCredentials('pesapal', savedCredentials, gatewayDef);
         res.json({
           valid: true,
           initialSetup: false,
           usedSaved: true,
           latencyMs: probe.latencyMs,
-          keyModeHint: probe.keyModeHint,
           credentialSource,
         });
         return;
       }
 
       if (!body.credentials || typeof body.credentials !== 'object' || Array.isArray(body.credentials)) {
-        res.status(400).json({ error: 'Enter the gateway credentials to validate.' });
+        res.status(400).json({ error: 'Enter your Pesapal credentials to validate.' });
         return;
       }
       const cleanCredentials = normalizeGatewayCredentials(
         body.credentials as Record<string, string>,
         gatewayDef
       );
-      const probe = await probeGatewayCredentials(provider, cleanCredentials, gatewayDef);
+      const probe = await probeGatewayCredentials('pesapal', cleanCredentials, gatewayDef);
       res.json({
         valid: true,
         initialSetup: !verifiedAdmin,
         usedSaved: false,
         latencyMs: probe.latencyMs,
-        keyModeHint: probe.keyModeHint,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
+      const message = err instanceof Error ? err.message : 'Unable to validate Pesapal credentials.';
       res.status(400).json({ error: message });
     }
   }
@@ -6453,25 +5899,36 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   async function handleGatewaySaveCredentials(req: Request, res: Response) {
     try {
       const { authResult, verifiedAdmin } = await resolveGatewayCallerAccess(req);
-      const provider = String(req.params.provider || '').trim();
+      const provider = String(req.params.provider || '').trim() || 'pesapal';
       const bodyPayload = req.body as {
         credentials?: unknown;
         activate?: unknown;
         mergeExisting?: unknown;
       };
       const rawCredentials = bodyPayload?.credentials;
-      const activateRequested = bodyPayload?.activate === true;
       const mergeExistingRequested = bodyPayload?.mergeExisting === true;
       if (!rawCredentials || typeof rawCredentials !== 'object' || Array.isArray(rawCredentials)) {
-        res.status(400).json({ error: 'Gateway credentials are required.' });
+        res.status(400).json({ error: 'Pesapal credentials are required.' });
+        return;
+      }
+
+      if (!isPresetProviderId(provider)) {
+        if (!verifiedAdmin) {
+          const setupState = await getFirstTimeGatewaySetupState();
+          if (!setupState.unlocked) {
+            sendLockedSetupRejection(res, authResult);
+            return;
+          }
+        }
+        res.status(400).json({ error: 'Only Pesapal payment gateway is supported.' });
         return;
       }
 
       if (verifiedAdmin && authResult) {
         const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-        const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+        const gatewayDef = resolveGatewayDefinition('pesapal', allGateways);
         if (!gatewayDef) {
-          res.status(400).json({ error: 'Choose a supported payment gateway.' });
+          res.status(400).json({ error: 'Pesapal gateway configuration is unavailable.' });
           return;
         }
         const incomingNormalized = normalizeGatewayCredentials(
@@ -6481,12 +5938,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         let credentials = incomingNormalized;
         if (mergeExistingRequested) {
           const existingBase: PaymentGatewayCredentials = {
-            ...(store.credentials[provider] || {}),
+            ...(store.credentials.pesapal || {}),
           };
-          if (!existingBase.apiKey && provider === 'nardopay') {
-            const nardoState = await getNardopayCredentialState();
-            if (nardoState.credentials?.apiKey) {
-              existingBase.apiKey = nardoState.credentials.apiKey;
+          if (!existingBase.consumerKey || !existingBase.consumerSecret) {
+            const pesapalState = await getPesapalCredentialState();
+            if (pesapalState.credentials) {
+              existingBase.consumerKey = existingBase.consumerKey || pesapalState.credentials.consumerKey;
+              existingBase.consumerSecret = existingBase.consumerSecret || pesapalState.credentials.consumerSecret;
+              existingBase.mode =
+                existingBase.mode ||
+                ((process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live');
             }
           }
           const merged: PaymentGatewayCredentials = { ...existingBase };
@@ -6496,28 +5957,21 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             }
           }
           credentials = normalizeGatewayCredentials(merged, gatewayDef);
-        } else if (store.credentials[provider]) {
-          // Preserve optional fields if omitted when rotating the primary credential
+        } else if (store.credentials.pesapal) {
           for (const field of gatewayDef.fields) {
-            if (field.optional && !credentials[field.id] && store.credentials[provider]?.[field.id]) {
-              credentials[field.id] = store.credentials[provider][field.id];
+            if (field.optional && !credentials[field.id] && store.credentials.pesapal?.[field.id]) {
+              credentials[field.id] = store.credentials.pesapal[field.id];
             }
           }
         }
-        await testGatewayCredentials(provider, credentials, gatewayDef);
+        await testGatewayCredentials('pesapal', credentials, gatewayDef);
         const validatedAt = new Date().toISOString();
-        store.credentials[provider] = credentials;
-        store.validatedAt[provider] = validatedAt;
-        const isNardopaySave =
-          gatewayDef.kind === 'preset' && gatewayDef.presetProvider === 'nardopay';
-        const autoActivated =
-          !store.activeGateway ||
-          ((activateRequested || isNardopaySave) && store.activeGateway !== provider);
-        if (autoActivated) {
-          store.activeGateway = provider;
-        }
+        store.credentials.pesapal = credentials;
+        store.validatedAt.pesapal = validatedAt;
+        const autoActivated = store.activeGateway !== 'pesapal';
+        store.activeGateway = 'pesapal';
         await writeGatewayStore(store, authResult.user.uid);
-        const syncTasks: Array<Promise<void>> = [
+        await Promise.all([
           syncGatewayDocToFirestore({
             gateway: gatewayDef,
             configured: true,
@@ -6526,48 +5980,31 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             idToken: authResult.idToken,
           }),
           syncEncryptedSecretToFirestore({
-            gatewayId: provider,
+            gatewayId: 'pesapal',
             credentials,
             adminUid: authResult.user.uid,
             idToken: authResult.idToken,
           }),
-        ];
-        if (store.activeGateway === provider) {
-          syncTasks.push(
-            syncActiveGatewaySummaryToFirestore({
-              gateway: gatewayDef,
-              adminUid: authResult.user.uid,
-              idToken: authResult.idToken,
-            })
-          );
-        }
-        await Promise.all(syncTasks);
+          syncActiveGatewaySummaryToFirestore({
+            gateway: gatewayDef,
+            adminUid: authResult.user.uid,
+            idToken: authResult.idToken,
+          }),
+        ]);
         res.json({
           saved: true,
           configured: true,
           validatedAt,
-          activeGateway: store.activeGateway,
+          activeGateway: 'pesapal',
           autoActivated,
           unlocked: false,
         });
         return;
       }
 
-      if (!isPresetProviderId(provider)) {
-        const setupState = await getFirstTimeGatewaySetupState();
-        if (!setupState.unlocked) {
-          sendLockedSetupRejection(res, authResult);
-          return;
-        }
-        res.status(403).json({
-          error: 'First-time setup without login only supports built-in preset payment gateway API keys.',
-        });
-        return;
-      }
-
-      const gatewayDef = resolveGatewayDefinition(provider, BUILTIN_GATEWAY_DEFINITIONS);
+      const gatewayDef = resolveGatewayDefinition('pesapal', BUILTIN_GATEWAY_DEFINITIONS);
       if (!gatewayDef) {
-        res.status(400).json({ error: 'Choose a supported payment gateway.' });
+        res.status(400).json({ error: 'Pesapal gateway configuration is unavailable.' });
         return;
       }
 
@@ -6587,11 +6024,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         if (!currentState.unlocked) {
           return { locked: true as const };
         }
-        await testGatewayCredentials(provider, credentials, gatewayDef);
+        await testGatewayCredentials('pesapal', credentials, gatewayDef);
         const validatedAt = new Date().toISOString();
-        currentState.store.credentials[provider] = credentials;
-        currentState.store.validatedAt[provider] = validatedAt;
-        currentState.store.activeGateway = provider;
+        currentState.store.credentials.pesapal = credentials;
+        currentState.store.validatedAt.pesapal = validatedAt;
+        currentState.store.activeGateway = 'pesapal';
         await writeGatewayStore(
           currentState.store,
           authResult?.user.uid || 'initial-setup'
@@ -6599,7 +6036,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return {
           locked: false as const,
           validatedAt,
-          activeGateway: provider,
+          activeGateway: 'pesapal' as const,
         };
       });
 
@@ -6617,7 +6054,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         unlocked: false,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
+      const message = err instanceof Error ? err.message : 'Unable to save Pesapal credentials.';
       res.status(400).json({ error: message });
     }
   }
@@ -6638,45 +6075,24 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const displayName = authResult?.user.displayName || 'Guest User';
       let provider: PaymentGatewayId | null = null;
       let credentials: PaymentGatewayCredentials | null = null;
-      let extraGateways: PaymentGatewayDefinition[] = [];
 
       try {
         const store = await readGatewayStore();
-        extraGateways = store.gateways;
-        provider = store.activeGateway;
-        if (provider && store.credentials[provider] && store.validatedAt[provider]) {
-          credentials = store.credentials[provider] || null;
+        if (
+          store.activeGateway === 'pesapal' &&
+          store.credentials.pesapal &&
+          store.validatedAt.pesapal
+        ) {
+          provider = 'pesapal';
+          credentials = store.credentials.pesapal;
         }
       } catch {
         // Fallback to environment credentials
       }
 
       if (!provider || !credentials) {
-        const [mtnState, nardopayState, pesapalState] = await Promise.all([
-          getMtnCredentialState(),
-          getNardopayCredentialState(),
-          getPesapalCredentialState(),
-        ]);
-        if (mtnState.credentials) {
-          provider = 'mtn';
-          credentials = {
-            subscriptionKey: mtnState.credentials.subscriptionKey,
-            apiUserId: mtnState.credentials.apiUserId,
-            apiKey: mtnState.credentials.apiKey,
-            mode: mtnState.credentials.mode,
-            ...(mtnState.credentials.targetEnvironment
-              ? { targetEnvironment: mtnState.credentials.targetEnvironment }
-              : {}),
-          };
-        } else if (nardopayState.credentials) {
-          provider = 'nardopay';
-          credentials = {
-            apiKey: nardopayState.credentials.apiKey,
-            ...(nardopayState.credentials.webhookSecret
-              ? { webhookSecret: nardopayState.credentials.webhookSecret }
-              : {}),
-          };
-        } else if (pesapalState.credentials) {
+        const pesapalState = await getPesapalCredentialState();
+        if (pesapalState.credentials) {
           provider = 'pesapal';
           credentials = {
             consumerKey: pesapalState.credentials.consumerKey,
@@ -6690,7 +6106,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!provider || !credentials) {
-        res.status(503).json({ error: 'No payment gateway is active. Ask an admin to configure one.' });
+        res.status(503).json({ error: 'Pesapal payment gateway is not configured. Ask an admin to add Pesapal keys.' });
         return;
       }
       const body = req.body as {
@@ -6705,13 +6121,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         movieId?: unknown;
         movieTitle?: unknown;
       };
-      const details = resolveGatewayDefinition(provider, extraGateways);
+      const details = resolveGatewayDefinition(provider);
       if (!details) {
-        res.status(503).json({ error: 'The active payment gateway is unavailable.' });
+        res.status(503).json({ error: 'Pesapal payment gateway is unavailable.' });
         return;
       }
-      const isPesapalAdapter =
-        details.kind === 'preset' && details.presetProvider === 'pesapal';
       const origin = resolvePublicOrigin(req);
 
       const rawSplitToken = typeof body.splitToken === 'string' ? body.splitToken.trim() : '';
@@ -6805,82 +6219,58 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           : selectedPlan!.label;
       }
 
-      const isNardopayAdapter =
-        details.kind === 'preset' && details.presetProvider === 'nardopay';
-      const runInitializeAttempt = (activeCredentials: PaymentGatewayCredentials) =>
-        probeAndStartGatewayPayment({
-          provider,
-          credentials: activeCredentials,
-          requestedAmount: requestedTrancheTarget,
-          currency,
-          buildAttempt: (trancheAmount) => {
-            const reference = isPesapalAdapter
-              ? createPesapalMerchantReference(uid, planId, trancheAmount, currency)
-              : crypto.randomUUID();
-            const orderClaims = {
-              version: 1 as const,
+      const probeResult = await probeAndStartGatewayPayment({
+        provider,
+        credentials,
+        requestedAmount: requestedTrancheTarget,
+        currency,
+        buildAttempt: (trancheAmount) => {
+          const reference = createPesapalMerchantReference(uid, planId, trancheAmount, currency);
+          const orderClaims = {
+            version: 1 as const,
+            provider,
+            uid,
+            planId,
+            planLabel: resolvedPlanLabel,
+            ...(accessType ? { accessType } : {}),
+            ...(durationMinutes ? { durationMinutes } : {}),
+            amountUgx: trancheAmount,
+            currency,
+            ...(movieId ? { movieId } : {}),
+            ...(movieTitle ? { movieTitle } : {}),
+            reference,
+            issuedAt: Date.now(),
+          };
+          const callbackToken = createSignedPaymentOrder(orderClaims);
+          const callbackUrl = `${origin}/?payment_gateway=${encodeURIComponent(provider)}&payment_order=${encodeURIComponent(callbackToken)}`;
+          const isPartial = existingSplit !== null || trancheAmount < totalAmount;
+          const partPrefix = isPartial ? `Part ${existingSplit ? existingSplit.completedPaymentIds.length + 1 : 1}: ` : '';
+          const gatewayDescription =
+            planId === 'custom-amount'
+              ? cleanNote
+                ? `${partPrefix}wanluomovies: ${cleanNote}`
+                : `${partPrefix}wanluomovies payment (${formatDisplayAmount(trancheAmount)} ${currency})`
+              : `${partPrefix}${resolvedPlanLabel}`;
+          return {
+            context: { orderClaims },
+            input: {
               provider,
-              uid,
-              planId,
-              planLabel: resolvedPlanLabel,
-              ...(accessType ? { accessType } : {}),
-              ...(durationMinutes ? { durationMinutes } : {}),
+              gateway: details,
+              credentials,
               amountUgx: trancheAmount,
               currency,
-              ...(movieId ? { movieId } : {}),
-              ...(movieTitle ? { movieTitle } : {}),
+              description: gatewayDescription.slice(0, 100),
+              email,
+              displayName,
+              customerId: uid,
+              phone: typeof body.phone === 'string' ? body.phone : undefined,
               reference,
-              issuedAt: Date.now(),
-            };
-            const callbackToken = createSignedPaymentOrder(orderClaims);
-            const callbackUrl = `${origin}/?payment_gateway=${encodeURIComponent(provider)}&payment_order=${encodeURIComponent(callbackToken)}`;
-            const isPartial = existingSplit !== null || trancheAmount < totalAmount;
-            const partPrefix = isPartial ? `Part ${existingSplit ? existingSplit.completedPaymentIds.length + 1 : 1}: ` : '';
-            const gatewayDescription =
-              planId === 'custom-amount'
-                ? cleanNote
-                  ? `${partPrefix}wanluomovies: ${cleanNote}`
-                  : `${partPrefix}wanluomovies payment (${formatDisplayAmount(trancheAmount)} ${currency})`
-                : `${partPrefix}${resolvedPlanLabel}`;
-            return {
-              context: { orderClaims },
-              input: {
-                provider,
-                gateway: details,
-                credentials: activeCredentials,
-                amountUgx: trancheAmount,
-                currency,
-                description: gatewayDescription.slice(0, 100),
-                email,
-                displayName,
-                customerId: uid,
-                phone: typeof body.phone === 'string' ? body.phone : undefined,
-                network: body.network === 'mtn' || body.network === 'airtel' ? body.network : undefined,
-                reference,
-                callbackUrl,
-                ipnUrl: `${origin}/api/pesapal/ipn`,
-              },
-            };
-          },
-        });
-
-      let probeResult;
-      try {
-        probeResult = await runInitializeAttempt(credentials);
-      } catch (err) {
-        const envFallback = isNardopayAdapter
-          ? buildNardopayEnvFallbackCredentials(credentials)
-          : null;
-        if (!envFallback || !isGatewayUnauthorizedError(err)) {
-          throw err;
-        }
-        probeResult = await runInitializeAttempt(envFallback);
-        void healNardopayStoreCredentials({
-          provider,
-          credentials: envFallback,
-          updatedBy: authResult?.user.uid || 'env-fallback',
-        }).catch(() => undefined);
-      }
+              callbackUrl,
+              ipnUrl: `${origin}/api/pesapal/ipn`,
+            },
+          };
+        },
+      });
 
       const orderToken = createSignedPaymentOrder({
         ...probeResult.context.orderClaims,
@@ -7000,10 +6390,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         typeof body.providerReference === 'string' && body.providerReference.trim()
           ? body.providerReference.trim()
           : '';
-      const providerReference =
-        rawProviderRef ||
-        order.providerReference ||
-        (gatewayDef?.kind === 'custom' ? order.reference : '');
+      const providerReference = rawProviderRef || order.providerReference || '';
       if (
         !providerReference ||
         providerReference.length > 256 ||
@@ -7013,16 +6400,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.status(400).json({ error: 'A valid payment reference is required.' });
         return;
       }
-      const isFlutterwaveAdapter =
-        gatewayDef?.kind === 'preset' && gatewayDef.presetProvider === 'flutterwave';
-      const isNardopayAdapter =
-        gatewayDef?.kind === 'preset' && gatewayDef.presetProvider === 'nardopay';
-      if (
-        order.providerReference &&
-        !isFlutterwaveAdapter &&
-        !isNardopayAdapter &&
-        providerReference !== order.providerReference
-      ) {
+      if (order.providerReference && providerReference !== order.providerReference) {
         res.status(403).json({ error: 'Payment reference does not match this order.' });
         return;
       }
@@ -7030,31 +6408,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         store.credentials[order.provider] && store.validatedAt[order.provider]
           ? store.credentials[order.provider]
           : undefined;
-      if (!credentials && order.provider === 'mtn') {
-        const mtnState = await getMtnCredentialState();
-        if (mtnState.credentials) {
-          credentials = {
-            subscriptionKey: mtnState.credentials.subscriptionKey,
-            apiUserId: mtnState.credentials.apiUserId,
-            apiKey: mtnState.credentials.apiKey,
-            mode: mtnState.credentials.mode,
-            ...(mtnState.credentials.targetEnvironment
-              ? { targetEnvironment: mtnState.credentials.targetEnvironment }
-              : {}),
-          };
-        }
-      }
-      if (!credentials && order.provider === 'nardopay') {
-        const nardopayState = await getNardopayCredentialState();
-        if (nardopayState.credentials) {
-          credentials = {
-            apiKey: nardopayState.credentials.apiKey,
-            ...(nardopayState.credentials.webhookSecret
-              ? { webhookSecret: nardopayState.credentials.webhookSecret }
-              : {}),
-          };
-        }
-      }
       if (!credentials && order.provider === 'pesapal') {
         const pesapalState = await getPesapalCredentialState();
         if (pesapalState.credentials) {
@@ -7066,38 +6419,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
       }
       if (!credentials) {
-        res.status(503).json({ error: 'Payment gateway credentials are unavailable.' });
+        res.status(503).json({ error: 'Pesapal credentials are unavailable.' });
         return;
       }
-      let status;
-      try {
-        status = await queryGatewayPayment(
-          order.provider,
-          credentials,
-          providerReference,
-          gatewayDef
-        );
-      } catch (err) {
-        const envFallback = isNardopayAdapter
-          ? buildNardopayEnvFallbackCredentials(credentials)
-          : null;
-        if (!envFallback || !isGatewayUnauthorizedError(err)) {
-          throw err;
-        }
-        status = await queryGatewayPayment(
-          order.provider,
-          envFallback,
-          providerReference,
-          gatewayDef
-        );
-        void healNardopayStoreCredentials({
-          provider: order.provider,
-          credentials: envFallback,
-          updatedBy: authResult.user.uid,
-          idToken: authResult.idToken,
-          gatewayDef,
-        }).catch(() => undefined);
-      }
+      const status = await queryGatewayPayment(
+        order.provider,
+        credentials,
+        providerReference,
+        gatewayDef
+      );
       const verified = isGatewayPaymentVerified(order, status);
       const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
 
