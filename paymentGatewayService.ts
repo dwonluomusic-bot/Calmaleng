@@ -833,12 +833,16 @@ async function airtelAccessToken(credentials: PaymentGatewayCredentials): Promis
 async function mtnAccessToken(credentials: PaymentGatewayCredentials): Promise<string> {
   const base = gatewayBase('mtn', credentials.mode);
   const basic = Buffer.from(`${credentials.apiUserId}:${credentials.apiKey}`).toString('base64');
+  const targetEnv =
+    credentials.targetEnvironment?.trim() ||
+    (credentials.mode === 'sandbox' ? 'sandbox' : 'mtnuganda');
   const { response, data } = await jsonRequest(`${base}/collection/token/`, {
     method: 'POST',
     headers: {
       Authorization: `Basic ${basic}`,
+      Accept: 'application/json',
       'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
-      'X-Target-Environment': credentials.mode === 'sandbox' ? 'sandbox' : 'mtnuganda',
+      'X-Target-Environment': targetEnv,
     },
   });
   if (!response.ok || !data.access_token) throw providerError('mtn', response.status, data);
@@ -1277,15 +1281,29 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
 
   const msisdn = mobileMsisdn(phone);
   if (preset === 'mtn') {
+    const localPrefix = msisdn.slice(3, 5);
+    if (['70', '75', '74', '20'].includes(localPrefix)) {
+      throw new Error('Enter an MTN Uganda number (077, 078, 076, or 039) for MTN MoMo.');
+    }
     const base = gatewayBase(preset, mode);
     const accessToken = await mtnAccessToken(credentials);
     const referenceId = crypto.randomUUID();
+    const targetEnv =
+      credentials.targetEnvironment?.trim() ||
+      (mode === 'sandbox' ? 'sandbox' : 'mtnuganda');
+    const cleanMtnNote =
+      description
+        .replace(/[^\w\s.,:-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 160) || 'Wanluomovies access pass';
     const { response, data } = await jsonRequest(`${base}/collection/v1_0/requesttopay`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
         'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
-        'X-Target-Environment': mode === 'sandbox' ? 'sandbox' : 'mtnuganda',
+        'X-Target-Environment': targetEnv,
         'X-Reference-Id': referenceId,
         'Content-Type': 'application/json',
       },
@@ -1294,8 +1312,8 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
         currency,
         externalId: reference,
         payer: { partyIdType: 'MSISDN', partyId: msisdn },
-        payerMessage: 'Calmaleng access pass',
-        payeeNote: 'Calmaleng access pass',
+        payerMessage: cleanMtnNote,
+        payeeNote: cleanMtnNote,
       }),
     });
     if (response.status !== 202 && !response.ok) throw providerError(preset, response.status, data);
@@ -1809,13 +1827,17 @@ export async function queryGatewayPayment(
   } else if (preset === 'mtn') {
     const base = gatewayBase(preset, credentials.mode);
     const token = await mtnAccessToken(credentials);
+    const targetEnv =
+      credentials.targetEnvironment?.trim() ||
+      (credentials.mode === 'sandbox' ? 'sandbox' : 'mtnuganda');
     ({ response, data } = await jsonRequest(
       `${base}/collection/v1_0/requesttopay/${encodeURIComponent(providerReference)}`,
       {
         headers: {
           Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
           'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
-          'X-Target-Environment': credentials.mode === 'sandbox' ? 'sandbox' : 'mtnuganda',
+          'X-Target-Environment': targetEnv,
         },
       }
     ));

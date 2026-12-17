@@ -57,9 +57,13 @@ export function InitialGatewaySetupModal({
     [gateways]
   );
 
-  const [selectedId, setSelectedId] = useState<PaymentGatewayId>('nardopay');
+  const [selectedId, setSelectedId] = useState<PaymentGatewayId>(() =>
+    availableGateways.find((item) => item.id === 'mtn')?.id || availableGateways[0].id
+  );
   const [draft, setDraft] = useState<PaymentGatewayCredentials>(() =>
-    buildInitialDraft(BUILTIN_GATEWAY_DEFINITIONS[0])
+    buildInitialDraft(
+      availableGateways.find((item) => item.id === 'mtn') || BUILTIN_GATEWAY_DEFINITIONS[0]
+    )
   );
   const [revealedFields, setRevealedFields] = useState<Record<string, boolean>>({});
   const [busyAction, setBusyAction] = useState<'test' | 'save' | null>(null);
@@ -169,12 +173,12 @@ export function InitialGatewaySetupModal({
               id="initial-gateway-setup-title"
               className="font-display text-xl font-bold text-white mt-1"
             >
-              Connect NardoPay / Payment Gateway API
+              Connect MTN MoMo / Payment Gateway API
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
               {isAdmin && !isUnlocked
-                ? 'Validate and automatically activate NardoPay or another built-in payment gateway for live checkout.'
-                : 'Add your NardoPay or payment provider API key without logging in. Once verified and saved, it activates automatically and locks public setup.'}
+                ? 'Validate and automatically activate MTN MoMo or another built-in payment gateway for live checkout.'
+                : 'Add your MTN MoMo or payment provider API keys without logging in. Once verified and saved, it activates automatically and locks public setup.'}
             </p>
           </div>
           <button

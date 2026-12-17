@@ -1379,7 +1379,7 @@ export default function App() {
     gatewayVaultHydratedForUidRef.current = currentUser.uid;
     void fetchPaymentGatewayAdminStatus()
       .then(async (status) => {
-        if (status.activeGateway || status.configured?.nardopay) {
+        if (status.activeGateway || status.configured?.mtn || status.configured?.nardopay) {
           const [gateway] = await Promise.all([
             fetchActivePaymentGateway().catch(() => null),
             refreshGatewaySetupState(),

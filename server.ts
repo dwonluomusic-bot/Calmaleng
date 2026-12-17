@@ -1107,6 +1107,63 @@ async function getNardopayWebhookSecretState(): Promise<{
   return { secret: null, source: 'none' };
 }
 
+interface MtnCredentials {
+  subscriptionKey: string;
+  apiUserId: string;
+  apiKey: string;
+  mode: 'live' | 'sandbox';
+  targetEnvironment?: string;
+}
+
+interface MtnCredentialState {
+  credentials: MtnCredentials | null;
+  source: 'admin' | 'environment' | 'none';
+}
+
+function getEnvMtnCredentials(): MtnCredentials | null {
+  const subscriptionKey = (process.env.MTN_SUBSCRIPTION_KEY || '').trim();
+  const apiUserId = (process.env.MTN_API_USER_ID || '').trim();
+  const apiKey = (process.env.MTN_API_KEY || '').trim();
+  if (!subscriptionKey || !apiUserId || !apiKey) return null;
+  const mode = (process.env.MTN_ENV || 'live').trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'live';
+  const targetEnvironment = (process.env.MTN_TARGET_ENVIRONMENT || '').trim();
+  return {
+    subscriptionKey,
+    apiUserId,
+    apiKey,
+    mode,
+    ...(targetEnvironment ? { targetEnvironment } : {}),
+  };
+}
+
+async function getMtnCredentialState(): Promise<MtnCredentialState> {
+  const envCredentials = getEnvMtnCredentials();
+  try {
+    const store = await readGatewayStore();
+    const adminCredentials = store.credentials.mtn;
+    const subscriptionKey = (adminCredentials?.subscriptionKey || '').trim();
+    const apiUserId = (adminCredentials?.apiUserId || '').trim();
+    const apiKey = (adminCredentials?.apiKey || '').trim();
+    if (subscriptionKey && apiUserId && apiKey) {
+      const mode = adminCredentials?.mode === 'sandbox' ? 'sandbox' : 'live';
+      const targetEnvironment = (adminCredentials?.targetEnvironment || '').trim();
+      return {
+        credentials: {
+          subscriptionKey,
+          apiUserId,
+          apiKey,
+          mode,
+          ...(targetEnvironment ? { targetEnvironment } : {}),
+        },
+        source: 'admin',
+      };
+    }
+  } catch {
+    // Environment credentials remain available when secure admin storage is unavailable.
+  }
+  return { credentials: envCredentials, source: envCredentials ? 'environment' : 'none' };
+}
+
 interface R2Config {
   accountId: string;
   accessKeyId: string;
@@ -5733,14 +5790,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!hasStoreCreds) {
-        const nardopayState = await getNardopayCredentialState();
-        if (nardopayState.credentials) {
+        const [mtnState, nardopayState, pesapalState] = await Promise.all([
+          getMtnCredentialState().catch(() => ({ credentials: null })),
+          getNardopayCredentialState().catch(() => ({ credentials: null })),
+          getPesapalCredentialState().catch(() => ({ credentials: null })),
+        ]);
+        if (mtnState.credentials) {
+          activeGateway = 'mtn';
+        } else if (nardopayState.credentials) {
           activeGateway = 'nardopay';
-        } else {
-          const pesapalState = await getPesapalCredentialState();
-          if (pesapalState.credentials) {
-            activeGateway = 'pesapal';
-          }
+        } else if (pesapalState.credentials) {
+          activeGateway = 'pesapal';
         }
       }
 
@@ -5749,6 +5809,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         gateway: details ? toPublicActiveGateway(details) : null,
       });
     } catch {
+      const mtnState = await getMtnCredentialState().catch(() => ({ credentials: null }));
+      if (mtnState.credentials) {
+        const details = getPaymentGateway('mtn');
+        res.json({
+          gateway: details ? toPublicActiveGateway(details) : null,
+        });
+        return;
+      }
       const nardopayState = await getNardopayCredentialState().catch(() => ({ credentials: null }));
       if (nardopayState.credentials) {
         const details = getPaymentGateway('nardopay');
@@ -5785,9 +5853,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   }
 
   async function getFirstTimeGatewaySetupState() {
-    const [store, fsSettings, nardopayState] = await Promise.all([
+    const [store, fsSettings, mtnState, nardopayState] = await Promise.all([
       readGatewayStore(),
       firestoreGetDoc('settings', 'payment').catch(() => null),
+      getMtnCredentialState().catch(() => ({ credentials: null, source: 'none' as const })),
       getNardopayCredentialState().catch(() => ({ credentials: null, source: 'none' as const })),
     ]);
     const rawFsActiveId =
@@ -5798,7 +5867,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         ? rawFsActiveId
         : '';
     const storeActiveId = store.activeGateway || null;
-    const envActiveFallback = nardopayState.credentials ? 'nardopay' : '';
+    const envActiveFallback = mtnState.credentials
+      ? 'mtn'
+      : nardopayState.credentials
+      ? 'nardopay'
+      : '';
     const unlocked = isInitialGatewaySetupUnlocked(store, fsActiveId || envActiveFallback);
     return {
       unlocked,
@@ -5908,7 +5981,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           .map((docItem) => (typeof docItem.id === 'string' ? docItem.id : ''))
           .filter(Boolean)
       );
-      const [nardopayState, nardopayWebhookSecret] = await Promise.all([
+      const [mtnState, nardopayState, nardopayWebhookSecret] = await Promise.all([
+        getMtnCredentialState(),
         getNardopayCredentialState(),
         getNardopayWebhookSecretState(),
       ]);
@@ -5917,6 +5991,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           id,
           Boolean(
             (store.credentials[id] && store.validatedAt[id]) ||
+              (id === 'mtn' && mtnState.credentials) ||
               (id === 'nardopay' && nardopayState.credentials)
           ),
         ])
@@ -5951,6 +6026,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           store.activeGateway ||
           (fsActiveId && configured[fsActiveId]
             ? fsActiveId
+            : mtnState.credentials
+            ? 'mtn'
             : nardopayState.credentials
             ? 'nardopay'
             : null),
@@ -6009,6 +6086,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         store.credentials[provider] && store.validatedAt[provider]
           ? store.credentials[provider]
           : undefined;
+      if (!credentials && provider === 'mtn') {
+        const mtnState = await getMtnCredentialState();
+        if (mtnState.credentials) {
+          credentials = {
+            subscriptionKey: mtnState.credentials.subscriptionKey,
+            apiUserId: mtnState.credentials.apiUserId,
+            apiKey: mtnState.credentials.apiKey,
+            mode: mtnState.credentials.mode,
+            ...(mtnState.credentials.targetEnvironment
+              ? { targetEnvironment: mtnState.credentials.targetEnvironment }
+              : {}),
+          };
+        }
+      }
       if (!credentials && provider === 'nardopay') {
         const nardoState = await getNardopayCredentialState();
         if (nardoState.credentials) {
@@ -6262,6 +6353,21 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       if (useSaved && hydrated) {
         let savedCredentials = hydrated.store.credentials[provider];
         let credentialSource: 'admin' | 'environment' | 'none' = savedCredentials ? 'admin' : 'none';
+        if (!savedCredentials && provider === 'mtn') {
+          const mtnState = await getMtnCredentialState();
+          if (mtnState.credentials) {
+            savedCredentials = {
+              subscriptionKey: mtnState.credentials.subscriptionKey,
+              apiUserId: mtnState.credentials.apiUserId,
+              apiKey: mtnState.credentials.apiKey,
+              mode: mtnState.credentials.mode,
+              ...(mtnState.credentials.targetEnvironment
+                ? { targetEnvironment: mtnState.credentials.targetEnvironment }
+                : {}),
+            };
+            credentialSource = mtnState.source;
+          }
+        }
         if (!savedCredentials && provider === 'nardopay') {
           const nardoState = await getNardopayCredentialState();
           if (nardoState.credentials) {
@@ -6546,8 +6652,23 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!provider || !credentials) {
-        const nardopayState = await getNardopayCredentialState();
-        if (nardopayState.credentials) {
+        const [mtnState, nardopayState, pesapalState] = await Promise.all([
+          getMtnCredentialState(),
+          getNardopayCredentialState(),
+          getPesapalCredentialState(),
+        ]);
+        if (mtnState.credentials) {
+          provider = 'mtn';
+          credentials = {
+            subscriptionKey: mtnState.credentials.subscriptionKey,
+            apiUserId: mtnState.credentials.apiUserId,
+            apiKey: mtnState.credentials.apiKey,
+            mode: mtnState.credentials.mode,
+            ...(mtnState.credentials.targetEnvironment
+              ? { targetEnvironment: mtnState.credentials.targetEnvironment }
+              : {}),
+          };
+        } else if (nardopayState.credentials) {
           provider = 'nardopay';
           credentials = {
             apiKey: nardopayState.credentials.apiKey,
@@ -6555,19 +6676,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               ? { webhookSecret: nardopayState.credentials.webhookSecret }
               : {}),
           };
+        } else if (pesapalState.credentials) {
+          provider = 'pesapal';
+          credentials = {
+            consumerKey: pesapalState.credentials.consumerKey,
+            consumerSecret: pesapalState.credentials.consumerSecret,
+            mode: ((process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live'),
+          };
         } else {
-          const pesapalState = await getPesapalCredentialState();
-          if (pesapalState.credentials) {
-            provider = 'pesapal';
-            credentials = {
-              consumerKey: pesapalState.credentials.consumerKey,
-              consumerSecret: pesapalState.credentials.consumerSecret,
-              mode: ((process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live'),
-            };
-          } else {
-            provider = null;
-            credentials = null;
-          }
+          provider = null;
+          credentials = null;
         }
       }
 
@@ -6912,6 +7030,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         store.credentials[order.provider] && store.validatedAt[order.provider]
           ? store.credentials[order.provider]
           : undefined;
+      if (!credentials && order.provider === 'mtn') {
+        const mtnState = await getMtnCredentialState();
+        if (mtnState.credentials) {
+          credentials = {
+            subscriptionKey: mtnState.credentials.subscriptionKey,
+            apiUserId: mtnState.credentials.apiUserId,
+            apiKey: mtnState.credentials.apiKey,
+            mode: mtnState.credentials.mode,
+            ...(mtnState.credentials.targetEnvironment
+              ? { targetEnvironment: mtnState.credentials.targetEnvironment }
+              : {}),
+          };
+        }
+      }
       if (!credentials && order.provider === 'nardopay') {
         const nardopayState = await getNardopayCredentialState();
         if (nardopayState.credentials) {

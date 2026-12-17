@@ -346,7 +346,7 @@ export function AdminDashboard({
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
-  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('nardopay');
+  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('mtn');
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
     mode: 'live',
   });
@@ -1504,7 +1504,8 @@ export function AdminDashboard({
 
     await runAction(`Validating and saving ${selectedGateway.name} credentials...`, async () => {
       try {
-        const shouldActivate = activateImmediately || selectedGateway.id === 'nardopay';
+        const shouldActivate =
+          activateImmediately || selectedGateway.id === 'mtn' || selectedGateway.id === 'nardopay';
         const result = await savePaymentGatewayCredentials(selectedGateway.id, normalized, {
           activate: shouldActivate,
           mergeExisting: isAlreadyConfigured,
@@ -4383,7 +4384,9 @@ export function AdminDashboard({
                         >
                           Test connection
                         </button>
-                        {gatewayStatus?.activeGateway !== selectedGateway.id && selectedGateway.id !== 'nardopay' && (
+                        {gatewayStatus?.activeGateway !== selectedGateway.id &&
+                          selectedGateway.id !== 'mtn' &&
+                          selectedGateway.id !== 'nardopay' && (
                           <button
                             type="button"
                             disabled={Boolean(busyMessage)}
@@ -4401,6 +4404,8 @@ export function AdminDashboard({
                           <Check className="h-4 w-4" />
                           {busyMessage?.includes('Validating')
                             ? 'Validating...'
+                            : selectedGateway.id === 'mtn'
+                            ? 'Save & activate MTN MoMo'
                             : selectedGateway.id === 'nardopay'
                             ? 'Save & activate NardoPay'
                             : 'Validate and save'}

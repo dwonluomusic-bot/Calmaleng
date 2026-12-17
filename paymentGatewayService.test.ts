@@ -276,6 +276,73 @@ describe('gateway payment initialization', () => {
     assert.equal(captured.submitOrderBody?.billing_address?.phone_number, '0772123456');
   });
 
+  it('validates MTN Uganda prefixes and forwards X-Target-Environment, Accept, and sanitized MTN MoMo notes', async () => {
+    await assert.rejects(
+      startGatewayPayment({
+        provider: 'mtn',
+        credentials: { ...credentials('mtn'), mode: 'live', targetEnvironment: 'mtnuganda' },
+        amountUgx: 5000,
+        email: 'member@calmaleng.net',
+        displayName: 'Member User',
+        phone: '0751 234 567',
+        reference,
+        callbackUrl: 'https://app.example/?payment_order=token',
+        ipnUrl: 'https://app.example/api/pesapal/ipn',
+      }),
+      /Enter an MTN Uganda number/i
+    );
+
+    const calls: Array<{ url: string; headers: Record<string, string>; body?: Record<string, any> }> = [];
+    const responses = [
+      json({ access_token: 'mtn-live-token' }),
+      new Response(null, { status: 202 }),
+      json({ access_token: 'mtn-live-token' }),
+      json({ status: 'SUCCESSFUL', amount: '5000', currency: 'UGX', externalId: reference }),
+    ];
+    globalThis.fetch = (async (input, init) => {
+      calls.push({
+        url: String(input),
+        headers: (init?.headers as Record<string, string>) || {},
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      return responses.shift()!;
+    }) as typeof fetch;
+
+    const liveCreds = {
+      ...credentials('mtn'),
+      mode: 'live',
+      targetEnvironment: 'mtnuganda',
+    };
+    const started = await startGatewayPayment({
+      provider: 'mtn',
+      credentials: liveCreds,
+      amountUgx: 5000,
+      description: '!!!',
+      email: 'member@calmaleng.net',
+      displayName: 'Member User',
+      phone: '0771 234 567',
+      reference,
+      callbackUrl: 'https://app.example/?payment_order=token',
+      ipnUrl: 'https://app.example/api/pesapal/ipn',
+    });
+    assert.equal(started.mode, 'push');
+    assert.match(calls[0].url, /^https:\/\/proxy\.momoapi\.mtn\.com\/collection\/token\/$/);
+    assert.equal(calls[0].headers['X-Target-Environment'], 'mtnuganda');
+    assert.equal(calls[0].headers.Accept, 'application/json');
+    assert.match(calls[1].url, /^https:\/\/proxy\.momoapi\.mtn\.com\/collection\/v1_0\/requesttopay$/);
+    assert.equal(calls[1].headers['X-Target-Environment'], 'mtnuganda');
+    assert.equal(calls[1].headers.Accept, 'application/json');
+    assert.equal(calls[1].headers['X-Reference-Id'], started.providerReference);
+    assert.equal(calls[1].body?.payer?.partyId, '256771234567');
+    assert.equal(calls[1].body?.payerMessage, 'Wanluomovies access pass');
+    assert.equal(calls[1].body?.payeeNote, 'Wanluomovies access pass');
+
+    const queried = await queryGatewayPayment('mtn', liveCreds, started.providerReference);
+    assert.equal(queried.verified, true);
+    assert.equal(calls[3].headers['X-Target-Environment'], 'mtnuganda');
+    assert.equal(calls[3].headers.Accept, 'application/json');
+  });
+
   it('rejects hosted checkout URLs outside the provider domain', async () => {
     stubFetch([json({ status: 'success', data: { link: 'https://attacker.example/pay' } })]);
     await assert.rejects(
