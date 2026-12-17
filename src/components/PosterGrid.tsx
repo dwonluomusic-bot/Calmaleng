@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, Download, Film, Radio, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
 import { CatalogItem, DSTV_LIVE_TV_CATEGORIES } from '../data/catalog';
 import {
@@ -34,6 +34,7 @@ interface PosterGridProps {
   onRemoveDownload?: (id: string) => void;
   hasFooter?: boolean;
   activeLabel?: string;
+  afterFeaturedSlot?: ReactNode;
 }
 
 export function PosterGrid({
@@ -56,6 +57,7 @@ export function PosterGrid({
   onRemoveDownload,
   hasFooter = false,
   activeLabel,
+  afterFeaturedSlot,
 }: PosterGridProps) {
   const [selectedLiveCategory, setSelectedLiveCategory] = useState<string>('All');
   const [selectedLiveNetwork, setSelectedLiveNetwork] = useState<'All' | 'StarTimes' | 'DStv'>('All');
@@ -342,6 +344,8 @@ export function PosterGrid({
           showProducerMarquee={isHomeTab && !isEmptyCatalog && homeSections.showProducerStrip}
         />
       )}
+
+      {afterFeaturedSlot}
 
       {isHomeTab && !activeLabel && !isEmptyCatalog && homeBannerAds.length > 0 && (
         <PromoAdSlot

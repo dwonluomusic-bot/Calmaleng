@@ -186,7 +186,6 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
   { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
-  { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
@@ -463,7 +462,6 @@ export function buildNavigationItemsFromLabels(
     { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
     { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
     { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
-    { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
     { id: 'live-tv', label: labels.liveTv || 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
     { id: 'agent', label: agentLabel, icon: 'music', actionType: 'agent' },
     { id: 'login', label: profileLabel, icon: 'login', actionType: 'login' },
@@ -955,30 +953,19 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       navigationItems[0],
       { ...navigationItems[1], label: 'Nigerian' },
       { ...navigationItems[2], label: 'Action' },
-      { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
       navigationItems[3],
       { ...navigationItems[4], id: 'agent', label: 'Agent', actionType: 'agent' },
       { ...navigationItems[5], label: normalizeProfileLabel(navigationItems[5]?.label) },
     ];
-  } else {
-    const isLegacyFiveDefaults =
-      navigationItems.length === 5 &&
-      navigationItems[0]?.id === 'home' &&
-      navigationItems[1]?.id === 'movies' &&
-      navigationItems[2]?.id === 'series' &&
-      navigationItems[3]?.id === 'agent' &&
-      navigationItems[4]?.id === 'login';
-    if (isLegacyFiveDefaults) {
-      navigationItems = [
-        navigationItems[0],
-        navigationItems[1],
-        navigationItems[2],
-        { id: 'shorts', label: 'Short', icon: 'shorts', actionType: 'shorts' },
-        navigationItems[3],
-        navigationItems[4],
-      ];
-    }
   }
+
+  const filteredNavigationItems = navigationItems.filter(
+    (item) => !(item.id === 'shorts' && item.actionType === 'shorts')
+  );
+  navigationItems =
+    filteredNavigationItems.length > 0
+      ? filteredNavigationItems
+      : buildNavigationItemsFromLabels(navigationLabels);
 
   const syncedLabels = Array.isArray(input.navigationItems) && input.navigationItems.length > 0
     ? syncNavigationLabelsFromItems(navigationItems, navigationLabels)

@@ -36,16 +36,21 @@ export function BottomNav({
     ? 'mt-0.5 w-full truncate px-0.5 text-center text-[9.5px] min-[390px]:text-[10.5px] sm:text-xs font-medium tracking-[-0.02em] sm:tracking-normal leading-none'
     : 'mt-0.5 w-full truncate px-0.5 text-center text-[11px] sm:text-xs font-medium leading-none';
 
+  const headerMatchedBgStyle = {
+    backgroundColor: 'color-mix(in srgb, var(--header-bg, #09090b) 95%, transparent)',
+  };
+
   return (
     <nav
       aria-label="Primary navigation"
-      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl backdrop-blur-md lg:hidden ${
+      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl text-white lg:hidden ${
         navigationStyle === 'floating'
           ? isDenseGrid
             ? 'bg-transparent px-1.5 sm:px-3 pb-[env(safe-area-inset-bottom)]'
             : 'bg-transparent px-3 pb-[env(safe-area-inset-bottom)]'
-          : 'border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)]'
+          : 'border-t border-white/10 backdrop-blur-md pb-[env(safe-area-inset-bottom)]'
       }`}
+      style={navigationStyle === 'floating' ? undefined : headerMatchedBgStyle}
     >
       <div
         className={`mx-auto ${
@@ -53,15 +58,16 @@ export function BottomNav({
         } ${
           navigationStyle === 'floating'
             ? isDenseGrid
-              ? 'mb-2 h-[58px] max-w-2xl rounded-full border border-slate-200 bg-white/95 px-1 sm:px-2 shadow-xl shadow-slate-900/10'
-              : 'mb-2 h-[58px] max-w-xl rounded-full border border-slate-200 bg-white/95 px-2 shadow-xl shadow-slate-900/10'
+              ? 'mb-2 h-[58px] max-w-2xl rounded-full border border-white/15 backdrop-blur-md px-1 sm:px-2 shadow-xl shadow-black/40'
+              : 'mb-2 h-[58px] max-w-xl rounded-full border border-white/15 backdrop-blur-md px-2 shadow-xl shadow-black/40'
             : 'h-[54px] w-full max-w-4xl'
         }`}
-        style={
-          !isScrollable && safeItems.length > 0
+        style={{
+          ...(!isScrollable && safeItems.length > 0
             ? { gridTemplateColumns: `repeat(${safeItems.length}, minmax(0, 1fr))` }
-            : undefined
-        }
+            : {}),
+          ...(navigationStyle === 'floating' ? headerMatchedBgStyle : {}),
+        }}
       >
         {safeItems.map((item) => {
           const isActive =
@@ -78,9 +84,9 @@ export function BottomNav({
           } ${
             isActive
               ? navigationStyle === 'floating'
-                ? 'bg-brand/10 text-brand'
+                ? 'bg-brand/15 text-brand'
                 : 'text-brand'
-              : 'text-slate-500 hover:text-slate-900'
+              : 'text-zinc-300 hover:text-white'
           }`;
 
           if (item.actionType === 'external-url' && item.url) {

@@ -152,7 +152,7 @@
 @keyframes pwa-install-slide-up {
   from {
     opacity: 0;
-    transform: translate3d(0, 24px, 0) scale(0.96);
+    transform: translate3d(0, -16px, 0) scale(0.96);
   }
   to {
     opacity: 1;
@@ -167,7 +167,7 @@
   }
   to {
     opacity: 0;
-    transform: translate3d(0, 24px, 0) scale(0.96);
+    transform: translate3d(0, -16px, 0) scale(0.96);
   }
 }
 

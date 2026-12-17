@@ -2310,6 +2310,21 @@ export default function App() {
               onRemoveDownload={handleRemoveDownload}
               hasFooter={false}
               activeLabel={activeLabel}
+              afterFeaturedSlot={
+                <PWAInstallPrompt
+                  inline
+                  siteName={siteAppearance.branding.siteName}
+                  suppressed={
+                    isCheckoutRelayFrame ||
+                    showOpeningAd ||
+                    Boolean(activeSelectedItem && watchMode === 'full') ||
+                    isSubscribeOpen ||
+                    isAuthOpen ||
+                    isAdminOpen ||
+                    isGatewaySetupOpen
+                  }
+                />
+              }
             />
           )}
         </div>
@@ -2615,18 +2630,6 @@ export default function App() {
           }}
         />
       )}
-      <PWAInstallPrompt
-        siteName={siteAppearance.branding.siteName}
-        suppressed={
-          isCheckoutRelayFrame ||
-          showOpeningAd ||
-          Boolean(activeSelectedItem && watchMode === 'full') ||
-          isSubscribeOpen ||
-          isAuthOpen ||
-          isAdminOpen ||
-          isGatewaySetupOpen
-        }
-      />
       <OfflineIndicator />
     </div>
   );

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Share, Smartphone, Tablet, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-const GET_APP_VISIBLE_MS = 6000;
-const GET_APP_HIDDEN_MS = 10000;
+const GET_APP_VISIBLE_MS = 9000;
+const GET_APP_HIDDEN_MS = 20000;
 const INSTALL_PROMPT_DISMISSED_KEY = 'wanluomovies_install_prompt_closed_v1';
-const INSTALL_PROMPT_COUNTDOWN_SECONDS = 10;
+const INSTALL_PROMPT_COUNTDOWN_SECONDS = 9;
+const INSTALL_PROMPT_REAPPEAR_MS = 20000;
 const COUNTDOWN_RING_CIRCUMFERENCE = 94.25;
 
 interface InstallGuideModalProps {
@@ -352,11 +353,13 @@ export function PWAInstallButton({
 interface PWAInstallPromptProps {
   siteName?: string;
   suppressed?: boolean;
+  inline?: boolean;
 }
 
 export function PWAInstallPrompt({
   siteName = 'Wanluomovies',
   suppressed = false,
+  inline = false,
 }: PWAInstallPromptProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [isVisible, setIsVisible] = useState(false);
@@ -364,15 +367,33 @@ export function PWAInstallPrompt({
   const [ringOffset, setRingOffset] = useState(0);
   const [iconFailed, setIconFailed] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
-  const hasTriggeredOnceRef = useRef(false);
+  const [hasDismissed, setHasDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return Boolean(window.localStorage.getItem(INSTALL_PROMPT_DISMISSED_KEY));
+    } catch {
+      return false;
+    }
+  });
+  const hasShownOnceRef = useRef(false);
+  const isVisibleRef = useRef(false);
+  const isClosingRef = useRef(false);
+  const showTimeoutRef = useRef<number | null>(null);
   const closeTimeoutRef = useRef<number | null>(null);
   const countdownIntervalRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
+
+  isVisibleRef.current = isVisible;
+  isClosingRef.current = isClosing;
 
   const clearTimers = useCallback(() => {
     if (rafIdRef.current !== null) {
       window.cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
+    }
+    if (showTimeoutRef.current !== null) {
+      window.clearTimeout(showTimeoutRef.current);
+      showTimeoutRef.current = null;
     }
     if (closeTimeoutRef.current !== null) {
       window.clearTimeout(closeTimeoutRef.current);
@@ -384,78 +405,97 @@ export function PWAInstallPrompt({
     }
   }, []);
 
+  const startVisibleCycleRef = useRef<() => void>(() => {});
+
   const closePrompt = useCallback(
-    (persistDismissal: boolean) => {
-      if (persistDismissal && typeof window !== 'undefined') {
-        try {
-          window.localStorage.setItem(INSTALL_PROMPT_DISMISSED_KEY, '1');
-        } catch {
-          // Ignore storage write errors
+    (persistDismissal: boolean, scheduleReappear = false) => {
+      if (persistDismissal) {
+        setHasDismissed(true);
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(INSTALL_PROMPT_DISMISSED_KEY, '1');
+          } catch {
+            // Ignore storage write errors
+          }
         }
       }
       clearTimers();
+      isClosingRef.current = true;
       setIsClosing(true);
       closeTimeoutRef.current = window.setTimeout(() => {
+        closeTimeoutRef.current = null;
+        isVisibleRef.current = false;
+        isClosingRef.current = false;
         setIsVisible(false);
         setIsClosing(false);
       }, 250);
+
+      if (!persistDismissal && scheduleReappear) {
+        showTimeoutRef.current = window.setTimeout(() => {
+          showTimeoutRef.current = null;
+          startVisibleCycleRef.current();
+        }, INSTALL_PROMPT_REAPPEAR_MS);
+      }
     },
     [clearTimers]
   );
 
+  const startVisibleCycle = useCallback(() => {
+    clearTimers();
+    hasShownOnceRef.current = true;
+    isClosingRef.current = false;
+    isVisibleRef.current = true;
+    setIsClosing(false);
+    setRingOffset(0);
+    setIsVisible(true);
+
+    let elapsedSeconds = 0;
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      setRingOffset(COUNTDOWN_RING_CIRCUMFERENCE * (1 / INSTALL_PROMPT_COUNTDOWN_SECONDS));
+    });
+
+    countdownIntervalRef.current = window.setInterval(() => {
+      elapsedSeconds += 1;
+      if (elapsedSeconds >= INSTALL_PROMPT_COUNTDOWN_SECONDS) {
+        setRingOffset(COUNTDOWN_RING_CIRCUMFERENCE);
+        closePrompt(false, true);
+        return;
+      }
+      setRingOffset(
+        COUNTDOWN_RING_CIRCUMFERENCE *
+          (Math.min(INSTALL_PROMPT_COUNTDOWN_SECONDS, elapsedSeconds + 1) /
+            INSTALL_PROMPT_COUNTDOWN_SECONDS)
+      );
+    }, 1000);
+  }, [clearTimers, closePrompt]);
+
+  startVisibleCycleRef.current = startVisibleCycle;
+
   useEffect(() => {
-    if (typeof window === 'undefined' || isInstalled || suppressed || hasTriggeredOnceRef.current) {
+    if (typeof window === 'undefined') return;
+
+    if (isInstalled || suppressed || hasDismissed) {
+      if (showTimeoutRef.current !== null) {
+        window.clearTimeout(showTimeoutRef.current);
+        showTimeoutRef.current = null;
+      }
+      if (suppressed && isVisibleRef.current && !isClosingRef.current) {
+        closePrompt(false, false);
+      }
       return;
     }
 
-    let wasDismissed = false;
-    try {
-      wasDismissed = Boolean(window.localStorage.getItem(INSTALL_PROMPT_DISMISSED_KEY));
-    } catch {
-      wasDismissed = false;
-    }
-    if (wasDismissed) {
-      hasTriggeredOnceRef.current = true;
+    if (isVisible || showTimeoutRef.current !== null) {
       return;
     }
 
-    const showTimer = window.setTimeout(() => {
-      hasTriggeredOnceRef.current = true;
-      setIsClosing(false);
-      setRingOffset(0);
-      setIsVisible(true);
-
-      let elapsedSeconds = 0;
-      rafIdRef.current = window.requestAnimationFrame(() => {
-        rafIdRef.current = null;
-        setRingOffset(COUNTDOWN_RING_CIRCUMFERENCE * (1 / INSTALL_PROMPT_COUNTDOWN_SECONDS));
-      });
-
-      countdownIntervalRef.current = window.setInterval(() => {
-        elapsedSeconds += 1;
-        if (elapsedSeconds >= INSTALL_PROMPT_COUNTDOWN_SECONDS) {
-          setRingOffset(COUNTDOWN_RING_CIRCUMFERENCE);
-          closePrompt(false);
-          return;
-        }
-        setRingOffset(
-          COUNTDOWN_RING_CIRCUMFERENCE *
-            (Math.min(INSTALL_PROMPT_COUNTDOWN_SECONDS, elapsedSeconds + 1) /
-              INSTALL_PROMPT_COUNTDOWN_SECONDS)
-        );
-      }, 1000);
-    }, 800);
-
-    return () => {
-      window.clearTimeout(showTimer);
-    };
-  }, [isInstalled, suppressed, closePrompt]);
-
-  useEffect(() => {
-    if (suppressed && isVisible && !isClosing) {
-      closePrompt(false);
-    }
-  }, [suppressed, isVisible, isClosing, closePrompt]);
+    const delayMs = hasShownOnceRef.current ? INSTALL_PROMPT_REAPPEAR_MS : 800;
+    showTimeoutRef.current = window.setTimeout(() => {
+      showTimeoutRef.current = null;
+      startVisibleCycle();
+    }, delayMs);
+  }, [isInstalled, suppressed, hasDismissed, isVisible, startVisibleCycle, closePrompt]);
 
   useEffect(() => {
     return () => {
@@ -475,7 +515,7 @@ export function PWAInstallPrompt({
         return;
       }
       if (outcome === 'dismissed') {
-        closePrompt(false);
+        closePrompt(false, true);
         return;
       }
     }
@@ -487,7 +527,11 @@ export function PWAInstallPrompt({
     <>
       {isVisible && (
         <div
-          className="fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-[45] flex justify-center px-3 pointer-events-none"
+          className={
+            inline
+              ? 'mx-auto flex w-full max-w-7xl justify-center px-4 pt-3 sm:px-6'
+              : 'fixed inset-x-0 top-[calc(61px+env(safe-area-inset-top))] min-[380px]:top-[calc(65px+env(safe-area-inset-top))] sm:top-[calc(85px+env(safe-area-inset-top))] z-[45] flex justify-center px-3 pointer-events-none'
+          }
         >
           <div
             role="region"
@@ -495,10 +539,13 @@ export function PWAInstallPrompt({
             style={{
               backgroundColor: 'rgba(10, 13, 20, 0.96)',
               borderColor: 'color-mix(in srgb, var(--brand, #ea580c) 36%, transparent)',
-              boxShadow:
-                '0 8px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
+              boxShadow: inline
+                ? '0 8px 24px rgba(9, 9, 11, 0.18), 0 0 0 1px color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)'
+                : '0 8px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
             }}
-            className={`pointer-events-auto flex w-full max-w-[380px] items-center gap-2.5 rounded-2xl border p-3 pr-3.5 backdrop-blur-xl ${
+            className={`pointer-events-auto flex w-full ${
+              inline ? 'max-w-[420px]' : 'max-w-[380px]'
+            } items-center gap-2.5 rounded-2xl border p-3 pr-3.5 backdrop-blur-xl ${
               isClosing ? 'animate-pwa-install-exit' : 'animate-pwa-install-enter'
             }`}
           >
