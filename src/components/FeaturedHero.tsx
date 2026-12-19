@@ -122,10 +122,10 @@ export function FeaturedHero({
         hasBottomMarquee
           ? 'min-h-[224px] min-[480px]:min-h-[280px] md:min-h-[340px] lg:min-h-[400px]'
           : 'min-h-[200px] min-[480px]:min-h-[260px] md:min-h-[340px] lg:min-h-[400px]'
-      } flex-col overflow-hidden bg-navy text-white lg:rounded-br-2xl`}
+      } flex-col overflow-hidden bg-[#0b192c] text-white lg:rounded-br-2xl`}
     >
       {/* Cross-fading sharp full-bleed backdrop */}
-      <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-navy-hover via-navy-surface to-navy">
+      <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-[#112240] via-[#0f1f38] to-[#0b192c]">
         {previousSlide && (
           <div
             key={`prev-${previousSlide.id}`}
@@ -166,8 +166,8 @@ export function FeaturedHero({
           style={{
             background:
               slide.kind === 'custom'
-                ? 'linear-gradient(to bottom, transparent 35%, color-mix(in srgb, var(--header-bg, #0b192c) 58%, transparent) 72%, var(--header-bg, #0b192c) 100%)'
-                : 'linear-gradient(to bottom, transparent 50%, color-mix(in srgb, var(--header-bg, #0b192c) 30%, transparent) 76%, var(--header-bg, #0b192c) 100%)',
+                ? 'linear-gradient(to bottom, transparent 30%, rgba(12, 18, 26, 0.56) 70%, rgba(12, 18, 26, 0.88) 100%)'
+                : 'linear-gradient(to bottom, transparent 48%, rgba(12, 18, 26, 0.34) 76%, rgba(12, 18, 26, 0.8) 100%)',
           }}
         />
       </div>
@@ -275,7 +275,7 @@ export function FeaturedHero({
             onClick={() => goTo(-1)}
             className={`absolute left-2.5 md:left-5 ${
               hasBottomMarquee ? 'top-[56%] md:top-[62%]' : 'top-[75%] md:top-[72%]'
-            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-navy/60 text-white backdrop-blur-md transition-colors hover:bg-brand hover:text-brand-foreground hover:border-brand active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-[#0b192c]/60 text-white backdrop-blur-md transition-colors hover:bg-brand hover:text-brand-foreground hover:border-brand active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <ChevronLeft className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
@@ -285,7 +285,7 @@ export function FeaturedHero({
             onClick={() => goTo(1)}
             className={`absolute right-2.5 md:right-5 ${
               hasBottomMarquee ? 'top-[56%] md:top-[62%]' : 'top-[75%] md:top-[72%]'
-            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-navy/60 text-white backdrop-blur-md transition-colors hover:bg-brand hover:text-brand-foreground hover:border-brand active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-[#0b192c]/60 text-white backdrop-blur-md transition-colors hover:bg-brand hover:text-brand-foreground hover:border-brand active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <ChevronRight className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>

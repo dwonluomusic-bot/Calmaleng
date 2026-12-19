@@ -204,7 +204,7 @@ export function AdminDiagnosticsPanel({
           <div
             className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
               totalIssueCount > 0
-                ? 'bg-[#eab308]/15 border-[#facc15]/40 text-[#facc15]'
+                ? 'bg-[#f97316]/15 border-[#fb923c]/40 text-[#fb923c]'
                 : 'bg-[#162721] border-[#2a5440] text-[#34d399]'
             }`}
           >
@@ -231,7 +231,7 @@ export function AdminDiagnosticsPanel({
             <button
               type="button"
               onClick={() => void handleFixAllAutomated()}
-              className="h-9 px-4 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
+              className="h-9 px-4 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Fix All Auto Issues ({autoFixCount})</span>
@@ -273,7 +273,7 @@ export function AdminDiagnosticsPanel({
           <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#2b4770] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-[#facc15] shrink-0" />
+                <AlertTriangle className="w-3.5 h-3.5 text-[#fb923c] shrink-0" />
                 <span>{diagnostics.orphanedHeroIds.length} Orphaned Hero Pin(s)</span>
               </p>
               <p className="text-[11px] text-[#8e98ad] mt-0.5">
@@ -298,7 +298,7 @@ export function AdminDiagnosticsPanel({
                   setNotice('Removed orphaned Hero carousel pins.');
                 })
               }
-              className="h-8 px-3 rounded-lg bg-[#eab308] text-[#0b192c] text-xs font-semibold shrink-0"
+              className="h-8 px-3 rounded-lg bg-[#f97316] text-[#0b192c] text-xs font-semibold shrink-0"
             >
               Clean Pins
             </button>
@@ -309,7 +309,7 @@ export function AdminDiagnosticsPanel({
           <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#2b4770] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-[#facc15] shrink-0" />
+                <AlertTriangle className="w-3.5 h-3.5 text-[#fb923c] shrink-0" />
                 <span>{diagnostics.expiredAgentItems.length} Expired Agent Window(s)</span>
               </p>
               <p className="text-[11px] text-[#8e98ad] mt-0.5">
@@ -325,7 +325,7 @@ export function AdminDiagnosticsPanel({
                   setNotice(`Released ${count} expired agent title(s) to public shelves.`);
                 })
               }
-              className="h-8 px-3 rounded-lg bg-[#eab308] text-[#0b192c] text-xs font-semibold shrink-0"
+              className="h-8 px-3 rounded-lg bg-[#f97316] text-[#0b192c] text-xs font-semibold shrink-0"
             >
               Release Now
             </button>
@@ -373,7 +373,7 @@ export function AdminDiagnosticsPanel({
                     setNotice(`Indexed ${count} storage file(s) into Firestore.`);
                   })
                 }
-                className="h-8 px-3 rounded-lg bg-[#eab308] text-[#0b192c] text-xs font-semibold"
+                className="h-8 px-3 rounded-lg bg-[#f97316] text-[#0b192c] text-xs font-semibold"
               >
                 Index All
               </button>
@@ -420,7 +420,7 @@ export function AdminDiagnosticsPanel({
           <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#2b4770] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <RotateCcw className="w-3.5 h-3.5 text-[#facc15] shrink-0" />
+                <RotateCcw className="w-3.5 h-3.5 text-[#fb923c] shrink-0" />
                 <span>{diagnostics.dismissedDefaultsCount} Hidden Built-in Song(s)</span>
               </p>
               <p className="text-[11px] text-[#8e98ad] mt-0.5">

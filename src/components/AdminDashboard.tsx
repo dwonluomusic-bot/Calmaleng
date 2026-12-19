@@ -1742,11 +1742,11 @@ export function AdminDashboard({
       >
         <div className="w-full max-w-md rounded-3xl bg-navy-surface border border-white/15 shadow-2xl p-6 sm:p-7 space-y-5">
           <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#eab308]/15 border border-[#facc15]/40 text-[#facc15] flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#f97316]/15 border border-[#fb923c]/40 text-[#fb923c] flex items-center justify-center shrink-0">
               <Lock className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#facc15]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#fb923c]">
                 Admin Security Lock
               </p>
               <h2 id="admin-lock-title" className="font-display text-xl font-bold text-white mt-0.5">
@@ -1765,7 +1765,7 @@ export function AdminDashboard({
               <p className="text-[11px] text-[#6d778a]">Protected session</p>
               <p className="text-xs font-medium text-white truncate">{adminEmail || 'Administrator'}</p>
             </div>
-            <Shield className="w-4 h-4 text-[#facc15] shrink-0" />
+            <Shield className="w-4 h-4 text-[#fb923c] shrink-0" />
           </div>
 
           {unlockError && (
@@ -1790,14 +1790,14 @@ export function AdminDashboard({
                     value={unlockPassword}
                     onChange={(e) => setUnlockPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-[#0b1018] border border-[#243047] text-sm text-white placeholder-[#64748b] focus:outline-none focus:border-[#facc15]"
+                    className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-[#0b1018] border border-[#243047] text-sm text-white placeholder-[#64748b] focus:outline-none focus:border-[#fb923c]"
                   />
                 </div>
               </div>
               <button
                 type="submit"
                 disabled={isUnlocking}
-                className="w-full h-11 rounded-full bg-[#eab308] hover:opacity-95 disabled:opacity-60 text-[#0b192c] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all"
+                className="w-full h-11 rounded-full bg-[#f97316] hover:opacity-95 disabled:opacity-60 text-[#0b192c] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all"
               >
                 <Unlock className="w-4 h-4" />
                 <span>{isUnlocking ? 'Verifying...' : 'Unlock Admin Tools'}</span>
@@ -1813,7 +1813,7 @@ export function AdminDashboard({
               className={`w-full h-11 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all disabled:opacity-60 ${
                 hasPasswordProvider
                   ? 'bg-[#182131] hover:bg-[#212c40] border border-[#2b4770] text-white'
-                  : 'bg-[#eab308] hover:opacity-95 text-[#0b192c]'
+                  : 'bg-[#f97316] hover:opacity-95 text-[#0b192c]'
               }`}
             >
               <Unlock className="w-4 h-4" />
@@ -1867,13 +1867,13 @@ export function AdminDashboard({
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => selectSection(id)}
-                  className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] ${
+                  className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb923c] ${
                     active
                       ? 'bg-[#1c2538] text-white border border-[#2d3b59]'
                       : 'text-[#8e98ad] hover:text-white hover:bg-[#161f2f]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${active ? 'text-[#facc15]' : ''}`} />
+                  <Icon className={`w-4 h-4 ${active ? 'text-[#fb923c]' : ''}`} />
                   <span>{label}</span>
                 </button>
               );
@@ -1889,7 +1889,7 @@ export function AdminDashboard({
           <button
             type="button"
             onClick={() => lockAdminTools('manual')}
-            className="w-full h-10 px-3 rounded-xl bg-[#201914] hover:bg-[#2a2018] border border-[#facc15]/35 text-xs font-medium text-[#facc15] flex items-center justify-center gap-2 transition-colors"
+            className="w-full h-10 px-3 rounded-xl bg-[#201914] hover:bg-[#2a2018] border border-[#fb923c]/35 text-xs font-medium text-[#fb923c] flex items-center justify-center gap-2 transition-colors"
           >
             <Lock className="w-3.5 h-3.5" />
             <span>Lock Admin Tools</span>
@@ -1922,14 +1922,14 @@ export function AdminDashboard({
 
           <div className="flex items-center gap-2 shrink-0">
             {busyMessage && (
-              <span className="text-xs text-[#facc15] font-medium hidden sm:inline">
+              <span className="text-xs text-[#fb923c] font-medium hidden sm:inline">
                 {busyMessage}
               </span>
             )}
             <button
               type="button"
               onClick={openCreateForm}
-              className="h-9 px-3.5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="h-9 px-3.5 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Title</span>
@@ -1938,7 +1938,7 @@ export function AdminDashboard({
               type="button"
               onClick={() => lockAdminTools('manual')}
               aria-label="Lock admin tools"
-              className="lg:hidden h-9 px-3 rounded-full bg-[#201914] border border-[#facc15]/35 text-xs font-medium text-[#facc15] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="lg:hidden h-9 px-3 rounded-full bg-[#201914] border border-[#fb923c]/35 text-xs font-medium text-[#fb923c] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>Lock</span>
@@ -1964,9 +1964,9 @@ export function AdminDashboard({
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => selectSection(id)}
-                className={`flex-none min-w-[76px] px-3 min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#facc15] ${
+                className={`flex-none min-w-[76px] px-3 min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#fb923c] ${
                   active
-                    ? 'border-[#facc15] text-white bg-[#172030]'
+                    ? 'border-[#fb923c] text-white bg-[#172030]'
                     : 'border-transparent text-[#7c869a]'
                 }`}
               >
@@ -1981,7 +1981,7 @@ export function AdminDashboard({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           <div className="flex flex-col gap-1 border-b border-[#1e2738] pb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
             <div>
-              <p className="text-[11px] font-semibold tracking-[0.08em] text-[#facc15]">
+              <p className="text-[11px] font-semibold tracking-[0.08em] text-[#fb923c]">
                 {brandSiteName} · Admin
               </p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight text-white capitalize sm:text-3xl">
@@ -1998,9 +1998,9 @@ export function AdminDashboard({
           </div>
 
           {idleCountdownSec !== null && (
-            <div className="p-3.5 rounded-xl bg-[#241b12] border border-[#facc15]/45 text-xs text-[#fed7aa] flex flex-wrap items-center justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-[#241b12] border border-[#fb923c]/45 text-xs text-[#fed7aa] flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#facc15] shrink-0" />
+                <Clock className="w-4 h-4 text-[#fb923c] shrink-0" />
                 <span>
                   Admin tools will auto-lock in <strong className="tabular-nums text-white">{idleCountdownSec}s</strong> due to inactivity.
                 </span>
@@ -2011,7 +2011,7 @@ export function AdminDashboard({
                   lastAdminActivityRef.current = Date.now();
                   setIdleCountdownSec(null);
                 }}
-                className="h-8 px-3 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold whitespace-nowrap shrink-0"
+                className="h-8 px-3 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 Keep Unlocked
               </button>
@@ -2035,7 +2035,7 @@ export function AdminDashboard({
           )}
 
           {!isCatalogSeeded && (
-            <div className="p-4 rounded-xl bg-[#182131] border border-[#facc15]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-4 rounded-xl bg-[#182131] border border-[#fb923c]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-white">
                   Your catalog is ready for its first title
@@ -2047,7 +2047,7 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={openCreateForm}
-                className="h-10 px-4 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="h-10 px-4 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add first title</span>
@@ -2091,7 +2091,7 @@ export function AdminDashboard({
 
                 <div className="p-4 rounded-xl bg-[#112240] border border-[#1d3557]">
                   <p className="text-xs text-[#8e98ad]">Total UGX Revenue</p>
-                  <p className="text-2xl font-bold text-[#facc15] tabular-nums mt-1">
+                  <p className="text-2xl font-bold text-[#fb923c] tabular-nums mt-1">
                     {stats.totalRevenueUgx.toLocaleString()} UGX
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1">Uganda pass ledger</p>
@@ -2104,7 +2104,7 @@ export function AdminDashboard({
                     <p className="text-xs text-[#8e98ad]">Saved Agent Registrations</p>
                     <p className="text-xl font-bold text-white tabular-nums mt-0.5">
                       {agentRegistrations.length}{' '}
-                      <span className="text-xs font-medium text-[#facc15]">
+                      <span className="text-xs font-medium text-[#fb923c]">
                         ({pendingAgentsCount} pending)
                       </span>
                     </p>
@@ -2114,7 +2114,7 @@ export function AdminDashboard({
                     onClick={() => selectSection('agents')}
                     className="h-9 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2b4770] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
                   >
-                    <UserCheck className="w-3.5 h-3.5 text-[#facc15]" />
+                    <UserCheck className="w-3.5 h-3.5 text-[#fb923c]" />
                     <span>View Agents</span>
                   </button>
                 </div>
@@ -2124,7 +2124,7 @@ export function AdminDashboard({
                     <p className="text-xs text-[#8e98ad]">Ads &amp; Featured Hero</p>
                     <p className="text-xl font-bold text-white tabular-nums mt-0.5">
                       {(siteAppearance.promoAds ?? []).filter((a) => a.active).length} active ads ·{' '}
-                      <span className="text-xs font-medium text-[#facc15]">
+                      <span className="text-xs font-medium text-[#fb923c]">
                         {(siteAppearance.featuredSlides ?? []).filter((s) => s.active).length +
                           (siteAppearance.homeSections?.featuredCatalogIds?.length ?? 0)}{' '}
                         featured
@@ -2136,7 +2136,7 @@ export function AdminDashboard({
                     onClick={() => selectSection('ads-featured')}
                     className="h-9 px-4 rounded-full bg-[#182131] hover:bg-[#212c40] border border-[#2b4770] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
                   >
-                    <Megaphone className="w-3.5 h-3.5 text-[#facc15]" />
+                    <Megaphone className="w-3.5 h-3.5 text-[#fb923c]" />
                     <span>Manage Ads &amp; Featured</span>
                   </button>
                 </div>
@@ -2161,7 +2161,7 @@ export function AdminDashboard({
                     <div key={tier.id} className="p-4 rounded-xl bg-[#112240] border border-[#1d3557] space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-white uppercase tracking-wider">{tier.label}</span>
-                        <span className="text-sm font-extrabold text-[#facc15] tabular-nums">
+                        <span className="text-sm font-extrabold text-[#fb923c] tabular-nums">
                           {tier.price > 0 ? `${tier.price.toLocaleString()} UGX` : 'Variable'}
                         </span>
                       </div>
@@ -2217,7 +2217,7 @@ export function AdminDashboard({
                     value={catalogSearch}
                     onChange={(e) => setCatalogSearch(e.target.value)}
                     placeholder="Filter titles or genres..."
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                   />
                 </div>
 
@@ -2233,7 +2233,7 @@ export function AdminDashboard({
                           })
                         )
                       }
-                      className="h-9 px-3 rounded-xl border border-[#2b4770] bg-[#182131] hover:bg-[#212c40] text-xs font-medium text-[#facc15] inline-flex items-center gap-1.5 transition-colors"
+                      className="h-9 px-3 rounded-xl border border-[#2b4770] bg-[#182131] hover:bg-[#212c40] text-xs font-medium text-[#fb923c] inline-flex items-center gap-1.5 transition-colors"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>
@@ -2327,7 +2327,7 @@ export function AdminDashboard({
                                   <span>{getDisplayDuration(item, resolvedDurations) || item.year}</span>
                                   {typeof item.agentExclusiveUntilMs === 'number' &&
                                   item.agentExclusiveUntilMs > Date.now() && (
-                                    <span className="text-[#facc15] font-medium">
+                                    <span className="text-[#fb923c] font-medium">
                                       · Agent 3d Exclusive
                                     </span>
                                   )}
@@ -2367,7 +2367,7 @@ export function AdminDashboard({
                                       })
                                     }
                                     title="Release from Agent Exclusive to Home immediately"
-                                    className="h-9 px-2.5 rounded-lg bg-[#eab308]/15 hover:bg-[#3b281b] border border-[#facc15]/40 text-[#facc15] text-[11px] font-semibold whitespace-nowrap"
+                                    className="h-9 px-2.5 rounded-lg bg-[#f97316]/15 hover:bg-[#3b281b] border border-[#fb923c]/40 text-[#fb923c] text-[11px] font-semibold whitespace-nowrap"
                                   >
                                     Release
                                   </button>
@@ -2398,11 +2398,11 @@ export function AdminDashboard({
                                     aria-label={isPinned ? `Unpin ${item.title} from Hero` : `Pin ${item.title} to Hero`}
                                     className={`h-9 px-2.5 rounded-lg inline-flex items-center gap-1 transition-colors ${
                                       isPinned
-                                        ? 'bg-[#eab308]/15 border border-[#facc15]/50 text-[#facc15]'
+                                        ? 'bg-[#f97316]/15 border border-[#fb923c]/50 text-[#fb923c]'
                                         : 'bg-[#1a2436] hover:bg-[#233048] text-[#8e98ad] hover:text-white'
                                     }`}
                                   >
-                                    <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-[#facc15]' : ''}`} />
+                                    <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-[#fb923c]' : ''}`} />
                                   </button>
                                 );
                               })()}
@@ -2483,7 +2483,7 @@ export function AdminDashboard({
 
                 <div className="p-4 rounded-xl bg-[#112240] border border-[#1d3557]">
                   <p className="text-xs text-[#8e98ad]">Total Storage Used</p>
-                  <p className="text-2xl font-bold text-[#facc15] tabular-nums mt-1">
+                  <p className="text-2xl font-bold text-[#fb923c] tabular-nums mt-1">
                     {formatFileSize(storageSummary.totalBytes)}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1">R2 & Firebase buckets</p>
@@ -2570,14 +2570,14 @@ export function AdminDashboard({
               </div>
 
               {storageFallbackNotice && (
-                <div className="p-3.5 rounded-xl bg-[#241c13] border border-[#facc15]/40 text-xs text-[#fde68a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="p-3.5 rounded-xl bg-[#241c13] border border-[#fb923c]/40 text-xs text-[#fde68a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <span>{storageFallbackNotice}</span>
                   <div className="flex items-center gap-2 shrink-0">
                     <a
                       href={`https://console.firebase.google.com/project/${import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId}/storage`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="h-8 px-3 rounded-lg bg-[#eab308] text-[#0b192c] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                      className="h-8 px-3 rounded-lg bg-[#f97316] text-[#0b192c] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                     >
                       <span>Open Storage Console</span>
                       <ExternalLink className="w-3 h-3" />
@@ -2597,7 +2597,7 @@ export function AdminDashboard({
               {/* Upload & Filter Controls */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="h-10 px-4 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                  <label className="h-10 px-4 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
                     <Upload className="w-3.5 h-3.5" />
                     <span>
                       {uploadStatus?.target === 'storage-video'
@@ -2616,7 +2616,7 @@ export function AdminDashboard({
                   </label>
 
                   <label className="h-10 px-4 rounded-full bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <ImageIcon className="w-3.5 h-3.5 text-[#facc15]" />
+                    <ImageIcon className="w-3.5 h-3.5 text-[#fb923c]" />
                     <span>
                       {uploadStatus?.target === 'storage-poster'
                         ? `Uploading Poster ${uploadStatus.percent}%`
@@ -2658,7 +2658,7 @@ export function AdminDashboard({
                     className="h-10 px-3.5 rounded-full bg-[#112240] hover:bg-[#1a2436] border border-[#242f42] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <RefreshCw
-                      className={`w-3.5 h-3.5 ${isRefreshingStorage ? 'animate-spin text-[#facc15]' : ''}`}
+                      className={`w-3.5 h-3.5 ${isRefreshingStorage ? 'animate-spin text-[#fb923c]' : ''}`}
                     />
                     <span>Refresh</span>
                   </button>
@@ -2689,7 +2689,7 @@ export function AdminDashboard({
                       value={storageSearch}
                       onChange={(e) => setStorageSearch(e.target.value)}
                       placeholder="Search stored files..."
-                      className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                      className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                     />
                   </div>
 
@@ -2729,13 +2729,13 @@ export function AdminDashboard({
                         ? 'Uploading media to Firebase Cloud Storage...'
                         : 'Uploading media (Auto storage)...'}
                     </span>
-                    <span className="tabular-nums font-semibold text-[#facc15]">
+                    <span className="tabular-nums font-semibold text-[#fb923c]">
                       {uploadStatus.percent}%
                     </span>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-[#0d131d] overflow-hidden">
                     <div
-                      className="h-full bg-[#eab308] transition-all duration-150"
+                      className="h-full bg-[#f97316] transition-all duration-150"
                       style={{ width: `${uploadStatus.percent}%` }}
                     />
                   </div>
@@ -2771,7 +2771,7 @@ export function AdminDashboard({
                           </div>
                         ) : (
                           <div className="w-11 h-14 rounded-lg bg-[#0d131d] border border-[#222d40] flex items-center justify-center shrink-0">
-                            <Film className="w-5 h-5 text-[#facc15]" />
+                            <Film className="w-5 h-5 text-[#fb923c]" />
                           </div>
                         )}
 
@@ -2786,7 +2786,7 @@ export function AdminDashboard({
                                 asset.provider === 'r2'
                                   ? 'text-[#38bdf8]'
                                   : asset.provider === 'firebase'
-                                  ? 'text-[#facc15]'
+                                  ? 'text-[#fb923c]'
                                   : 'text-[#8b93f8]'
                               }
                             >
@@ -2840,7 +2840,7 @@ export function AdminDashboard({
                         <button
                           type="button"
                           onClick={() => handleUseAssetInTitle(asset)}
-                          className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#29364f] text-xs font-medium text-[#facc15] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#29364f] text-xs font-medium text-[#fb923c] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
                           <Link2 className="w-3.5 h-3.5" />
                           <span>Use in Title</span>
@@ -2914,7 +2914,7 @@ export function AdminDashboard({
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
                   placeholder="Search users by name or email..."
-                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                 />
               </div>
 
@@ -2946,7 +2946,7 @@ export function AdminDashboard({
                                     aria-label={`Display name for ${u.email}`}
                                     value={editingUserNameDraft}
                                     onChange={(e) => setEditingUserNameDraft(e.target.value)}
-                                    className="h-8 w-40 rounded-lg border border-[#facc15] bg-[#0d1e34] px-2 text-xs text-white outline-none"
+                                    className="h-8 w-40 rounded-lg border border-[#fb923c] bg-[#0d1e34] px-2 text-xs text-white outline-none"
                                   />
                                   <button
                                     type="button"
@@ -2992,7 +2992,7 @@ export function AdminDashboard({
                             <td className="py-3 px-4">
                               <span
                                 className={`font-medium ${
-                                  u.role === 'admin' ? 'text-[#facc15]' : 'text-[#b7c0d1]'
+                                  u.role === 'admin' ? 'text-[#fb923c]' : 'text-[#b7c0d1]'
                                 }`}
                               >
                                 {u.role === 'admin' ? 'Admin' : 'Member'}
@@ -3108,7 +3108,7 @@ export function AdminDashboard({
                                           )
                                         );
                                       }}
-                                      className="h-9 px-2.5 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white tabular-nums focus:outline-none focus:border-[#facc15]"
+                                      className="h-9 px-2.5 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white tabular-nums focus:outline-none focus:border-[#fb923c]"
                                     >
                                       <option value="none">No Pass (Locked)</option>
                                       {hasUnlistedActivePlan && (
@@ -3134,7 +3134,7 @@ export function AdminDashboard({
                                   className="h-9 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
                                   title="Edit full user profile, pass expiry, unlocked movies, or role"
                                 >
-                                  <Pencil className="w-3.5 h-3.5 text-[#facc15]" />
+                                  <Pencil className="w-3.5 h-3.5 text-[#fb923c]" />
                                   <span>Edit / Fix</span>
                                 </button>
                                 {isRootAdmin ? (
@@ -3164,7 +3164,7 @@ export function AdminDashboard({
                                       </>
                                     ) : (
                                       <>
-                                        <Shield className="w-3.5 h-3.5 text-[#facc15]" />
+                                        <Shield className="w-3.5 h-3.5 text-[#fb923c]" />
                                         <span>Make Admin</span>
                                       </>
                                     )}
@@ -3200,7 +3200,7 @@ export function AdminDashboard({
                     value={agentSearch}
                     onChange={(e) => setAgentSearch(e.target.value)}
                     placeholder="Search agents by name, phone, town, or shop..."
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                   />
                 </div>
 
@@ -3208,7 +3208,7 @@ export function AdminDashboard({
                   <button
                     type="button"
                     onClick={() => setAgentModalState({ open: true, agent: null })}
-                    className="h-9 px-3.5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="h-9 px-3.5 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Agent</span>
@@ -3312,12 +3312,12 @@ export function AdminDashboard({
                                     await onRefreshAgentRegistrations?.();
                                   });
                                 }}
-                                className={`h-8 px-2.5 rounded-lg bg-[#0d1e34] border text-xs font-medium focus:outline-none focus:border-[#facc15] ${
+                                className={`h-8 px-2.5 rounded-lg bg-[#0d1e34] border text-xs font-medium focus:outline-none focus:border-[#fb923c] ${
                                   reg.status === 'approved'
                                     ? 'border-[#34d399]/50 text-[#a7f3d0]'
                                     : reg.status === 'rejected'
                                     ? 'border-[#ef4444]/50 text-[#fca5a5]'
-                                    : 'border-[#facc15]/50 text-[#fed7aa]'
+                                    : 'border-[#fb923c]/50 text-[#fed7aa]'
                                 }`}
                               >
                                 <option value="pending">Pending</option>
@@ -3402,7 +3402,7 @@ export function AdminDashboard({
                     value={paymentSearch}
                     onChange={(e) => setPaymentSearch(e.target.value)}
                     placeholder="Search payments by user email, plan, movie, or ID..."
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                   />
                 </div>
 
@@ -3410,7 +3410,7 @@ export function AdminDashboard({
                   <button
                     type="button"
                     onClick={() => setSubscriptionModalState({ open: true, subscription: null })}
-                    className="h-9 px-3.5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="h-9 px-3.5 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Log Payment</span>
@@ -3517,7 +3517,7 @@ export function AdminDashboard({
                                         adminUpdateSubscriptionStatus(sub, 'revoked')
                                       )
                                     }
-                                    className="h-8 px-2.5 rounded-lg bg-[#eab308]/15 text-[#fbbf24] hover:bg-[#3b281b]"
+                                    className="h-8 px-2.5 rounded-lg bg-[#f97316]/15 text-[#fbbf24] hover:bg-[#3b281b]"
                                   >
                                     Revoke
                                   </button>
@@ -3593,7 +3593,7 @@ export function AdminDashboard({
                     setPricingNotice(null);
                     setIsAddPriceOpen((v) => !v);
                   }}
-                  className="h-10 px-4 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="h-10 px-4 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{isAddPriceOpen ? 'Close Add Price' : 'Add Price'}</span>
@@ -3609,7 +3609,7 @@ export function AdminDashboard({
               {isAddPriceOpen && (
                 <form
                   onSubmit={handleAddPricingPlan}
-                  className="rounded-xl bg-[#112240] border border-[#facc15]/50 p-5 space-y-4"
+                  className="rounded-xl bg-[#112240] border border-[#fb923c]/50 p-5 space-y-4"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-white">Add New Price Plan</h3>
@@ -3637,7 +3637,7 @@ export function AdminDashboard({
                           setNewPlanDraft((p) => ({ ...p, label: e.target.value }))
                         }
                         placeholder="e.g. Weekly Unlimited"
-                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
 
@@ -3657,7 +3657,7 @@ export function AdminDashboard({
                           setNewPlanDraft((p) => ({ ...p, priceUgx: e.target.value }))
                         }
                         placeholder="e.g. 10000"
-                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-sm text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-sm text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
 
@@ -3679,7 +3679,7 @@ export function AdminDashboard({
                                 : p.durationValue,
                           }));
                         }}
-                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white focus:outline-none focus:border-[#facc15]"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white focus:outline-none focus:border-[#fb923c]"
                       >
                         <option value="timed">Timed Pass (Full Access)</option>
                         <option value="all-movies">All Movies &amp; Series</option>
@@ -3710,7 +3710,7 @@ export function AdminDashboard({
                               setNewPlanDraft((p) => ({ ...p, durationValue: e.target.value }))
                             }
                             placeholder={newPlanDraft.accessType === 'music-upload' ? '2' : '1'}
-                            className="w-24 h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-sm text-white tabular-nums focus:outline-none focus:border-[#facc15]"
+                            className="w-24 h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-sm text-white tabular-nums focus:outline-none focus:border-[#fb923c]"
                           />
                           <select
                             aria-label="New plan duration unit"
@@ -3721,7 +3721,7 @@ export function AdminDashboard({
                                 durationUnit: e.target.value as 'minutes' | 'hours' | 'days',
                               }))
                             }
-                            className="flex-1 h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white focus:outline-none focus:border-[#facc15]"
+                            className="flex-1 h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white focus:outline-none focus:border-[#fb923c]"
                           >
                             <option value="minutes">Minutes</option>
                             <option value="hours">Hours</option>
@@ -3744,7 +3744,7 @@ export function AdminDashboard({
                           setNewPlanDraft((p) => ({ ...p, subtitle: e.target.value }))
                         }
                         placeholder="e.g. Unlimited HD watching & downloads for 7 days"
-                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
 
@@ -3760,7 +3760,7 @@ export function AdminDashboard({
                           setNewPlanDraft((p) => ({ ...p, tag: e.target.value }))
                         }
                         placeholder="e.g. Best value, Popular"
-                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0d1e34] border border-[#2b4770] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
                   </div>
@@ -3775,7 +3775,7 @@ export function AdminDashboard({
                     </button>
                     <button
                       type="submit"
-                      className="h-10 px-5 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
+                      className="h-10 px-5 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Save New Price</span>
@@ -3816,7 +3816,7 @@ export function AdminDashboard({
                                   prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
                                 );
                               }}
-                              className="w-full h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-xs font-semibold text-white focus:outline-none focus:border-[#facc15]"
+                              className="w-full h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-xs font-semibold text-white focus:outline-none focus:border-[#fb923c]"
                             />
                           </div>
 
@@ -3888,7 +3888,7 @@ export function AdminDashboard({
                                 prev.map((item, i) => (i === idx ? { ...item, priceUgx: val } : item))
                               );
                             }}
-                            className="w-full h-11 pl-3 pr-14 rounded-lg bg-[#112240] border border-[#2b4770] text-sm font-semibold text-white tabular-nums focus:outline-none focus:border-[#facc15]"
+                            className="w-full h-11 pl-3 pr-14 rounded-lg bg-[#112240] border border-[#2b4770] text-sm font-semibold text-white tabular-nums focus:outline-none focus:border-[#fb923c]"
                           />
                           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-[#8e98ad]">
                             UGX
@@ -3918,7 +3918,7 @@ export function AdminDashboard({
                                 )
                               );
                             }}
-                            className="h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-white focus:outline-none focus:border-[#facc15]"
+                            className="h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-white focus:outline-none focus:border-[#fb923c]"
                           >
                             <option value="timed">Timed Pass (Full Access)</option>
                             <option value="all-movies">All Movies &amp; Series</option>
@@ -3939,7 +3939,7 @@ export function AdminDashboard({
                               );
                             }}
                             placeholder="Tag (optional)"
-                            className="h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                            className="h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                           />
                         </div>
 
@@ -3971,7 +3971,7 @@ export function AdminDashboard({
                                   ? 'No expiry'
                                   : '1'
                               }
-                              className="w-24 h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-xs text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                              className="w-24 h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-xs text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                             />
                             <select
                               aria-label={`Duration unit for ${draft.label}`}
@@ -3986,7 +3986,7 @@ export function AdminDashboard({
                                   )
                                 );
                               }}
-                              className="flex-1 h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-white focus:outline-none focus:border-[#facc15]"
+                              className="flex-1 h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-white focus:outline-none focus:border-[#fb923c]"
                             >
                               <option value="minutes">Minutes</option>
                               <option value="hours">Hours</option>
@@ -4009,7 +4009,7 @@ export function AdminDashboard({
                             );
                           }}
                           placeholder="Short description"
-                          className="w-full h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-[#cbd5e1] placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#112240] border border-[#2b4770] text-[11px] text-[#cbd5e1] placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                         />
                       </div>
                     ))}
@@ -4043,7 +4043,7 @@ export function AdminDashboard({
                       )}
                       <button
                         type="submit"
-                        className="h-11 px-5 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        className="h-11 px-5 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         <Check className="w-4 h-4" />
                         <span>Save UGX Prices</span>
@@ -4141,7 +4141,7 @@ export function AdminDashboard({
                         value={r2Draft.accountId}
                         onChange={(e) => setR2Draft((curr) => ({ ...curr, accountId: e.target.value }))}
                         placeholder="e.g. 123456789abcdef..."
-                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
 
@@ -4154,7 +4154,7 @@ export function AdminDashboard({
                         value={r2Draft.bucket}
                         onChange={(e) => setR2Draft((curr) => ({ ...curr, bucket: e.target.value }))}
                         placeholder="e.g. wanluo-media"
-                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
 
@@ -4171,7 +4171,7 @@ export function AdminDashboard({
                             ? 'Saved on server (leave blank to keep)'
                             : 'R2 Access Key ID'
                         }
-                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
 
@@ -4188,7 +4188,7 @@ export function AdminDashboard({
                             ? 'Saved on server (leave blank to keep)'
                             : 'R2 Secret Access Key'
                         }
-                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
 
@@ -4200,7 +4200,7 @@ export function AdminDashboard({
                         value={r2Draft.publicUrl}
                         onChange={(e) => setR2Draft((curr) => ({ ...curr, publicUrl: e.target.value }))}
                         placeholder="e.g. https://cdn.wanluomovies.com"
-                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]"
+                        className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]"
                       />
                     </div>
                   </div>
@@ -4220,7 +4220,7 @@ export function AdminDashboard({
                     <button
                       type="submit"
                       disabled={Boolean(busyMessage)}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-yellow-400 to-[#facc15] hover:from-yellow-300 hover:to-[#fde047] px-4 text-xs font-semibold text-gray-950 disabled:opacity-60"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-orange-400 to-[#fb923c] hover:from-orange-300 hover:to-[#fdba74] px-4 text-xs font-semibold text-gray-950 disabled:opacity-60"
                     >
                       <Check className="h-4 w-4" />
                       Test and Save R2 Storage
@@ -4240,7 +4240,7 @@ export function AdminDashboard({
                 </div>
 
                 {gatewayStatus?.staleConfigured && gatewayStatus.staleConfigured.length > 0 && (
-                  <div role="alert" className="rounded-xl border border-[#facc15]/40 bg-[#231b15] p-3.5 text-xs text-[#fde68a]">
+                  <div role="alert" className="rounded-xl border border-[#fb923c]/40 bg-[#231b15] p-3.5 text-xs text-[#fde68a]">
                     Saved Pesapal credentials need to be re-entered below on this server before checkout will process payments
                     {!gatewayStatus.persistentKeyConfigured
                       ? ' (set GATEWAY_SECRETS_KEY in environment to persist vault keys across server restarts).'
@@ -4275,7 +4275,7 @@ export function AdminDashboard({
                   return (
                     <div
                       className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
-                        active ? 'border-[#facc15] bg-[#1b2436]' : 'border-[#1d3557] bg-[#112240]'
+                        active ? 'border-[#fb923c] bg-[#1b2436]' : 'border-[#1d3557] bg-[#112240]'
                       }`}
                     >
                       <div className="min-w-0">
@@ -4290,7 +4290,7 @@ export function AdminDashboard({
                             type="button"
                             disabled={Boolean(busyMessage)}
                             onClick={() => void handleActivateGateway(selectedGateway.id)}
-                            className="h-9 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs font-medium text-[#d4d9e4] hover:border-[#facc15] disabled:opacity-60 whitespace-nowrap"
+                            className="h-9 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs font-medium text-[#d4d9e4] hover:border-[#fb923c] disabled:opacity-60 whitespace-nowrap"
                           >
                             Activate Pesapal
                           </button>
@@ -4298,9 +4298,9 @@ export function AdminDashboard({
                         <span
                           className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-medium whitespace-nowrap ${
                             isStale
-                              ? 'border-[#facc15]/60 bg-[#231b15] text-[#fde68a]'
+                              ? 'border-[#fb923c]/60 bg-[#231b15] text-[#fde68a]'
                               : active
-                              ? 'border-[#facc15]/60 text-[#ffc18e]'
+                              ? 'border-[#fb923c]/60 text-[#ffc18e]'
                               : configured
                               ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
                               : 'border-[#2b4770] text-[#8e98ad]'
@@ -4360,7 +4360,7 @@ export function AdminDashboard({
                                     [field.id]: event.target.value,
                                   }));
                                 }}
-                                className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white focus:outline-none focus:border-[#facc15]"
+                                className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white focus:outline-none focus:border-[#fb923c]"
                               >
                                 <option value="live">Live</option>
                                 <option value="sandbox">Sandbox</option>
@@ -4385,7 +4385,7 @@ export function AdminDashboard({
                                   placeholder={placeholderText}
                                   className={`h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 ${
                                     isPassword ? 'pr-10' : ''
-                                  } text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#facc15]`}
+                                  } text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fb923c]`}
                                 />
                                 {isPassword && (
                                   <button
@@ -4470,14 +4470,14 @@ export function AdminDashboard({
                           type="button"
                           disabled={Boolean(busyMessage)}
                           onClick={() => void handleTestGatewayCredentials()}
-                          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#2b4770] bg-[#0d1e34] hover:border-[#facc15] px-4 text-xs font-medium text-[#d4d9e4] disabled:opacity-60 whitespace-nowrap"
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#2b4770] bg-[#0d1e34] hover:border-[#fb923c] px-4 text-xs font-medium text-[#d4d9e4] disabled:opacity-60 whitespace-nowrap"
                         >
                           Test connection
                         </button>
                         <button
                           type="submit"
                           disabled={Boolean(busyMessage)}
-                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#eab308] px-4 text-xs font-semibold text-[#0b192c] disabled:opacity-60 whitespace-nowrap"
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#f97316] px-4 text-xs font-semibold text-[#0b192c] disabled:opacity-60 whitespace-nowrap"
                         >
                           <Check className="h-4 w-4" />
                           {busyMessage?.includes('Validating') ? 'Validating...' : 'Save & activate Pesapal'}
@@ -4630,7 +4630,7 @@ export function AdminDashboard({
                       onClick={() => setFormGenre(preset)}
                       className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                         formGenre.trim().toLowerCase() === preset.toLowerCase()
-                          ? 'bg-[#eab308] border-[#eab308] text-[#0b192c]'
+                          ? 'bg-[#f97316] border-[#f97316] text-[#0b192c]'
                           : 'bg-[#0e151f] border-[#242d3e] text-[#9aa5ba] hover:text-white'
                       }`}
                     >
@@ -4707,7 +4707,7 @@ export function AdminDashboard({
               <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1d3557]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
-                    <ImageIcon className="w-3.5 h-3.5 text-[#facc15]" />
+                    <ImageIcon className="w-3.5 h-3.5 text-[#fb923c]" />
                     <span>Poster (External URL or Upload)</span>
                   </label>
                   <div className="inline-flex rounded-lg bg-[#0e151f] border border-[#242d3e] p-0.5 text-[11px]">
@@ -4716,7 +4716,7 @@ export function AdminDashboard({
                       onClick={() => setPosterInputMode('url')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
                         posterInputMode === 'url'
-                          ? 'bg-[#1a2436] text-[#facc15]'
+                          ? 'bg-[#1a2436] text-[#fb923c]'
                           : 'text-[#8e98ad] hover:text-white'
                       }`}
                     >
@@ -4728,7 +4728,7 @@ export function AdminDashboard({
                       onClick={() => setPosterInputMode('upload')}
                       className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1 transition-colors ${
                         posterInputMode === 'upload'
-                          ? 'bg-[#1a2436] text-[#facc15]'
+                          ? 'bg-[#1a2436] text-[#fb923c]'
                           : 'text-[#8e98ad] hover:text-white'
                       }`}
                     >
@@ -4866,10 +4866,10 @@ export function AdminDashboard({
                       className={`flex-1 h-11 px-3 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
                         uploadStatus
                           ? 'border-[#234068] bg-[#0e151f] text-[#6d778a] opacity-60 cursor-not-allowed'
-                          : 'border-[#2f3d59] bg-[#0e151f] hover:border-[#facc15] text-white cursor-pointer'
+                          : 'border-[#2f3d59] bg-[#0e151f] hover:border-[#fb923c] text-white cursor-pointer'
                       }`}
                     >
-                      <Upload className="w-4 h-4 text-[#facc15]" />
+                      <Upload className="w-4 h-4 text-[#fb923c]" />
                       <span className="truncate">
                         {uploadStatus?.target === 'poster'
                           ? `Uploading poster ${uploadStatus.percent}%`
@@ -4902,7 +4902,7 @@ export function AdminDashboard({
                   </p>
                 )}
                 {formPoster.trim() === '/images/wanluo-movies-logo.png' && !posterLocalPreview && (
-                  <p className="text-[11px] text-[#facc15]">
+                  <p className="text-[11px] text-[#fb923c]">
                     Currently using the site logo — upload a real poster image above.
                   </p>
                 )}
@@ -4928,7 +4928,7 @@ export function AdminDashboard({
                             title={asset.name}
                             className={`w-9 h-13 rounded overflow-hidden shrink-0 border-2 bg-[#0e151f] ${
                               formPoster.trim() === asset.url
-                                ? 'border-[#facc15]'
+                                ? 'border-[#fb923c]'
                                 : 'border-transparent opacity-75 hover:opacity-100'
                             }`}
                           >
@@ -4947,7 +4947,7 @@ export function AdminDashboard({
               <div className="sm:col-span-2 space-y-2 pt-2 border-t border-[#1d3557]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs text-[#9aa5ba] inline-flex items-center gap-1.5">
-                    <Link2 className="w-3.5 h-3.5 text-[#facc15]" />
+                    <Link2 className="w-3.5 h-3.5 text-[#fb923c]" />
                     <span>
                       {formType === 'music'
                         ? 'Song Audio Link or Upload (Audio Only)'
@@ -4955,7 +4955,7 @@ export function AdminDashboard({
                     </span>
                   </label>
                   <label className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-[11px] font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
-                    <Upload className="w-3.5 h-3.5 text-[#facc15]" />
+                    <Upload className="w-3.5 h-3.5 text-[#fb923c]" />
                     <span>
                       {uploadStatus?.target === 'stream'
                         ? `Uploading ${uploadStatus.percent}%`
@@ -5069,7 +5069,7 @@ export function AdminDashboard({
                           },
                         ])
                       }
-                      className="text-xs font-medium text-[#facc15] hover:text-[#fca86b]"
+                      className="text-xs font-medium text-[#fb923c] hover:text-[#fca86b]"
                     >
                       + Add Episode
                     </button>
@@ -5148,7 +5148,7 @@ export function AdminDashboard({
                             className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#112240] border border-[#242d3e] text-[11px] text-white"
                           />
                           <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
-                            <Upload className="w-3 h-3 text-[#facc15]" />
+                            <Upload className="w-3 h-3 text-[#fb923c]" />
                             <span>
                               {uploadStatus?.target === `ep-stream-${idx}`
                                 ? `${uploadStatus.percent}%`
@@ -5196,7 +5196,7 @@ export function AdminDashboard({
                             className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#112240] border border-[#242d3e] text-[11px] text-white"
                           />
                           <label className="h-8 px-2.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-[11px] text-white inline-flex items-center gap-1 cursor-pointer shrink-0">
-                            <Upload className="w-3 h-3 text-[#facc15]" />
+                            <Upload className="w-3 h-3 text-[#fb923c]" />
                             <span>
                               {uploadStatus?.target === `ep-dl-${idx}`
                                 ? `${uploadStatus.percent}%`
@@ -5232,9 +5232,9 @@ export function AdminDashboard({
                     type="checkbox"
                     checked={formFeatured}
                     onChange={(e) => setFormFeatured(e.target.checked)}
-                    className="h-4 w-4 accent-[#facc15]"
+                    className="h-4 w-4 accent-[#fb923c]"
                   />
-                  <Sparkles className="w-3.5 h-3.5 text-[#facc15] shrink-0" />
+                  <Sparkles className="w-3.5 h-3.5 text-[#fb923c] shrink-0" />
                   <span>Feature this title on the Home Hero carousel</span>
                 </label>
 
@@ -5264,7 +5264,7 @@ export function AdminDashboard({
                           }}
                           className={`h-9 px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${
                             formAgentMode === opt.id
-                              ? 'bg-[#eab308]/15 border-[#facc15] text-[#facc15]'
+                              ? 'bg-[#f97316]/15 border-[#fb923c] text-[#fb923c]'
                               : 'bg-[#112240] border-[#242d3e] text-[#9aa5ba] hover:text-white'
                           }`}
                         >
@@ -5307,7 +5307,7 @@ export function AdminDashboard({
                                         : [...prev, target]
                                     )
                                   }
-                                  className="h-3.5 w-3.5 accent-[#facc15]"
+                                  className="h-3.5 w-3.5 accent-[#fb923c]"
                                 />
                                 <span>{target}</span>
                               </label>
@@ -5324,7 +5324,7 @@ export function AdminDashboard({
             <button
               type="submit"
               disabled={Boolean(uploadStatus)}
-              className="w-full h-11 rounded-full bg-[#eab308] disabled:opacity-60 text-[#0b192c] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+              className="w-full h-11 rounded-full bg-[#f97316] disabled:opacity-60 text-[#0b192c] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
             >
               <Check className="w-4 h-4" />
               <span>{editingItem ? 'Save Changes' : 'Create Title'}</span>
@@ -5401,7 +5401,7 @@ export function AdminDashboard({
                   id="asset-target-title"
                   value={assetTargetCatalogId}
                   onChange={(e) => setAssetTargetCatalogId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#facc15]"
+                  className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#fb923c]"
                 >
                   {catalog.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -5422,7 +5422,7 @@ export function AdminDashboard({
                     onChange={(e) =>
                       setAssetTargetField(e.target.value as 'both' | 'stream' | 'download')
                     }
-                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#facc15]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#fb923c]"
                   >
                     <option value="both">Stream &amp; Download URL</option>
                     <option value="stream">Stream URL only</option>
@@ -5436,7 +5436,7 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() => applyAssetToTitleTarget('existing')}
-                className="flex-1 h-10 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold"
+                className="flex-1 h-10 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold"
               >
                 Attach &amp; Edit Title
               </button>
@@ -5491,7 +5491,7 @@ export function AdminDashboard({
                 id="per-movie-grant-select"
                 value={perMovieSelectedId}
                 onChange={(e) => setPerMovieSelectedId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#facc15]"
+                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white focus:outline-none focus:border-[#fb923c]"
               >
                 {catalog
                   .filter((c) => c.type !== 'music' && c.type !== 'live-tv')
@@ -5533,7 +5533,7 @@ export function AdminDashboard({
                     })
                   );
                 }}
-                className="h-10 px-5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold"
+                className="h-10 px-5 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold"
               >
                 Grant Movie Pass
               </button>

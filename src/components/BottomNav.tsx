@@ -37,18 +37,18 @@ export function BottomNav({
     : 'mt-0.5 w-full truncate px-0.5 text-center text-[11px] sm:text-xs font-medium leading-none';
 
   const headerMatchedBgStyle = {
-    backgroundColor: 'color-mix(in srgb, var(--header-bg, #0b192c) 95%, transparent)',
+    backgroundColor: 'var(--header-bg)',
   };
 
   return (
     <nav
       aria-label="Primary navigation"
-      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl text-white lg:hidden ${
+      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl text-[var(--header-fg)] lg:hidden ${
         navigationStyle === 'floating'
           ? isDenseGrid
             ? 'bg-transparent px-1.5 sm:px-3 pb-[env(safe-area-inset-bottom)]'
             : 'bg-transparent px-3 pb-[env(safe-area-inset-bottom)]'
-          : 'border-t border-white/10 backdrop-blur-md pb-[env(safe-area-inset-bottom)]'
+          : 'border-t border-[var(--header-border)] shadow-lg pb-[env(safe-area-inset-bottom)]'
       }`}
       style={navigationStyle === 'floating' ? undefined : headerMatchedBgStyle}
     >
@@ -58,8 +58,8 @@ export function BottomNav({
         } ${
           navigationStyle === 'floating'
             ? isDenseGrid
-              ? 'mb-2 h-[58px] max-w-2xl rounded-full border border-white/15 backdrop-blur-md px-1 sm:px-2 shadow-xl shadow-black/40'
-              : 'mb-2 h-[58px] max-w-xl rounded-full border border-white/15 backdrop-blur-md px-2 shadow-xl shadow-black/40'
+              ? 'mb-2 h-[58px] max-w-2xl rounded-full border border-[var(--header-border)] backdrop-blur-xl px-1 sm:px-2 shadow-xl shadow-black/25'
+              : 'mb-2 h-[58px] max-w-xl rounded-full border border-[var(--header-border)] backdrop-blur-xl px-2 shadow-xl shadow-black/25'
             : 'h-[54px] w-full max-w-4xl'
         }`}
         style={{
@@ -84,9 +84,9 @@ export function BottomNav({
           } ${
             isActive
               ? navigationStyle === 'floating'
-                ? 'bg-brand/15 text-brand'
-                : 'text-brand'
-              : 'text-slate-300 hover:text-white'
+                ? 'bg-brand/20 text-[var(--header-accent-ink)] font-semibold'
+                : 'text-[var(--header-accent-ink)] font-semibold'
+              : 'text-[var(--header-muted)] hover:text-[var(--header-fg)]'
           }`;
 
           if (item.actionType === 'external-url' && item.url) {

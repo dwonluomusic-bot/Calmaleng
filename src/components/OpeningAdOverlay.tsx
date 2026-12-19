@@ -128,21 +128,18 @@ export function OpeningAdOverlay({
       role="status"
       aria-live="polite"
       aria-label={`${topLabelText} ${resolvedSiteName}`}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-navy px-6 transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background px-6 transition-opacity duration-300 ease-out ${
         isClosing ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Subtle radial glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(234,179,8,0.18)_0%,rgba(59,130,246,0.08)_36%,transparent_70%)]"
-      />
+      {/* Ambient soft pastel backdrop */}
+      <div aria-hidden="true" className="luo-ambient-backdrop !absolute" />
 
       {showSkipButton && (
         <button
           type="button"
           onClick={dismiss}
-          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/15 bg-navy-surface/80 px-4 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:border-[#facc15] hover:bg-navy-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
+          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-subtle glass-panel px-4 text-xs font-semibold text-foreground transition-colors hover:border-brand hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <span>{skipLabel}</span>
           <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -162,12 +159,12 @@ export function OpeningAdOverlay({
               alt=""
               className="h-6 w-6 rounded-md object-contain"
             />
-            <span className="font-display text-sm sm:text-base font-bold tracking-wide text-white">
+            <span className="font-display text-sm sm:text-base font-bold tracking-wide text-foreground">
               {resolvedSiteName}
             </span>
           </div>
 
-          <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-navy-surface shadow-2xl">
+          <div className="relative w-full overflow-hidden rounded-2xl border border-glass-edge glass-panel-strong shadow-2xl">
             <ResilientPosterImage
               src={customBannerUrl}
               alt={
@@ -175,18 +172,18 @@ export function OpeningAdOverlay({
                 welcomeAd?.imageAlt ||
                 `${resolvedSiteName} welcome banner`
               }
-              className="max-h-[62dvh] w-full object-contain bg-navy"
+              className="max-h-[62dvh] w-full object-contain bg-[#0b192c]"
             />
             {(activeWelcomePromo?.title || activeWelcomePromo?.subtitle || linkedCatalogItem || activeWelcomePromo?.linkUrl) && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/10 bg-navy/85 px-4 py-3.5 text-left backdrop-blur-md">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-subtle bg-surface-strong px-4 py-3.5 text-left backdrop-blur-md">
                 <div className="min-w-0">
                   {activeWelcomePromo?.title && (
-                    <p className="font-display text-sm sm:text-base font-bold text-white truncate">
+                    <p className="font-display text-sm sm:text-base font-bold text-foreground truncate">
                       {activeWelcomePromo.title}
                     </p>
                   )}
                   {activeWelcomePromo?.subtitle && (
-                    <p className="text-xs text-white/80 line-clamp-2 mt-0.5">
+                    <p className="text-xs text-muted line-clamp-2 mt-0.5">
                       {activeWelcomePromo.subtitle}
                     </p>
                   )}
@@ -216,16 +213,16 @@ export function OpeningAdOverlay({
           </div>
 
           <div className="w-full max-w-sm space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#facc15]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-brand-ink">
               {topLabelText}
               {progress < 100 ? '...' : ''}
             </p>
             <div
               aria-hidden="true"
-              className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-subtle"
             >
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#ca8a04] via-[#eab308] to-[#fde047] transition-[width] duration-150 ease-out"
+                className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#f97316] to-[#fdba74] transition-[width] duration-150 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -242,9 +239,9 @@ export function OpeningAdOverlay({
             >
               <defs>
                 <linearGradient id="wanluo-loading-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#ca8a04" />
-                  <stop offset="55%" stopColor="#eab308" />
-                  <stop offset="100%" stopColor="#fde047" />
+                  <stop offset="0%" stopColor="#ea580c" />
+                  <stop offset="55%" stopColor="#f97316" />
+                  <stop offset="100%" stopColor="#fdba74" />
                 </linearGradient>
               </defs>
               {/* Outer background track */}
@@ -253,7 +250,7 @@ export function OpeningAdOverlay({
                 cy="60"
                 r={radius}
                 fill="none"
-                stroke="rgba(255,255,255,0.08)"
+                stroke="var(--border-subtle)"
                 strokeWidth="6"
               />
               {/* Progress arc */}
@@ -283,7 +280,7 @@ export function OpeningAdOverlay({
                 cy="60"
                 r="57"
                 fill="none"
-                stroke="rgba(250,204,21,0.38)"
+                stroke="color-mix(in srgb, var(--brand, #f97316) 52%, transparent)"
                 strokeWidth="1.5"
                 strokeDasharray="24 72 10 72"
                 strokeLinecap="round"
@@ -302,7 +299,7 @@ export function OpeningAdOverlay({
                 cy="50"
                 r="42"
                 fill="none"
-                stroke="rgba(255,255,255,0.16)"
+                stroke="var(--border-subtle)"
                 strokeWidth="1.75"
                 strokeDasharray="4 6"
               />
@@ -310,7 +307,7 @@ export function OpeningAdOverlay({
 
             {/* Center percentage readout */}
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white tabular-nums">
+              <span className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-foreground tabular-nums">
                 {progress}%
               </span>
             </div>
@@ -328,12 +325,12 @@ export function OpeningAdOverlay({
               alt=""
               className="h-6 w-6 rounded-md object-contain"
             />
-            <span className="font-display text-base sm:text-lg font-bold tracking-wide text-white">
+            <span className="font-display text-base sm:text-lg font-bold tracking-wide text-foreground">
               {resolvedSiteName}
             </span>
           </div>
 
-          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-[#facc15]">
+          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-brand-ink">
             {topLabelText}
             {progress < 100 ? '...' : ''}
           </p>
@@ -341,10 +338,10 @@ export function OpeningAdOverlay({
           {/* Horizontal progress bar */}
           <div
             aria-hidden="true"
-            className="mt-4 h-1.5 w-56 sm:w-64 overflow-hidden rounded-full bg-white/10"
+            className="mt-4 h-1.5 w-56 sm:w-64 overflow-hidden rounded-full bg-subtle"
           >
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#ca8a04] via-[#eab308] to-[#fde047] transition-[width] duration-150 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#f97316] to-[#fdba74] transition-[width] duration-150 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>

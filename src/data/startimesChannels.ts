@@ -29,11 +29,11 @@ const CATEGORY_THEME: Record<
   Exclude<StarTimesCategory, 'All'>,
   { accent: string; bgFrom: string; bgTo: string }
 > = {
-  'Local & East Africa': { accent: '#eab308', bgFrom: '#1a3154', bgTo: '#0b192c' },
+  'Local & East Africa': { accent: '#f97316', bgFrom: '#1a3154', bgTo: '#0b192c' },
   Entertainment: { accent: '#a855f7', bgFrom: '#1e1b4b', bgTo: '#0b192c' },
   Sports: { accent: '#22c55e', bgFrom: '#0f2f2b', bgTo: '#0b192c' },
   'News & Business': { accent: '#38bdf8', bgFrom: '#0e2d4a', bgTo: '#0b192c' },
-  'Docs & Lifestyle': { accent: '#facc15', bgFrom: '#232946', bgTo: '#0b192c' },
+  'Docs & Lifestyle': { accent: '#fb923c', bgFrom: '#232946', bgTo: '#0b192c' },
   'Kids & Family': { accent: '#fb7185', bgFrom: '#2c1e3a', bgTo: '#0b192c' },
   'Drama & Novelas': { accent: '#ec4899', bgFrom: '#2a1a3d', bgTo: '#0b192c' },
   Faith: { accent: '#60a5fa', bgFrom: '#11294d', bgTo: '#0b192c' },

@@ -40,20 +40,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       }
 
       return (
-        <div className="min-h-screen bg-navy text-foreground flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-2xl bg-navy-surface border border-white/10 p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-[#2a161b] border border-[#ef4444]/40 text-[#fca5a5] flex items-center justify-center mx-auto">
+        <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-2xl glass-panel-strong border border-glass-edge p-6 text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-rose-500/12 border border-rose-500/35 text-rose-600 dark:text-rose-300 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h1 className="font-display text-lg font-bold">Something went wrong</h1>
-            <p className="text-xs text-slate-300 break-words">{friendly}</p>
+            <h1 className="font-display text-lg font-bold text-foreground">Something went wrong</h1>
+            <p className="text-xs text-muted break-words">{friendly}</p>
             <button
               type="button"
               onClick={() => {
                 this.setState({ hasError: false, message: '' });
                 window.location.reload();
               }}
-              className="h-10 px-5 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-bold inline-flex items-center gap-2 transition-colors"
+              className="h-10 px-5 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-bold inline-flex items-center gap-2 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reload App</span>

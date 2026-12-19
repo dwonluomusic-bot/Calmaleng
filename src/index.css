@@ -1,20 +1,55 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, [data-theme-mode="dark"], [data-theme-mode="dark"] *));
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --header-bg: #0b192c;
-  --footer-bg: var(--header-bg);
-  --background: var(--header-bg);
-  --foreground: #f8fafc;
-  --muted: #cbd5e1;
-  --brand: #eab308;
+  --footer-bg: #0b192c;
+  --header-fg: #f8fafc;
+  --header-muted: #cbd5e1;
+  --header-surface: rgba(255, 255, 255, 0.08);
+  --header-surface-hover: rgba(255, 255, 255, 0.14);
+  --header-border: rgba(255, 255, 255, 0.12);
+  --header-accent-ink: #fb923c;
+  --background: #eef4fb;
+  --foreground: #171f2e;
+  --muted: #596475;
+  --brand: #f97316;
   --brand-foreground: #0b192c;
-  --brand-bright: #facc15;
-  --brand-ink: #facc15;
-  --panel: color-mix(in srgb, var(--header-bg) 88%, #ffffff);
-  --navy-surface: color-mix(in srgb, var(--header-bg) 88%, #ffffff);
-  --navy-hover: color-mix(in srgb, var(--header-bg) 78%, #ffffff);
+  --brand-bright: #fb923c;
+  --brand-ink: #c2410c;
+  --surface: rgba(255, 255, 255, 0.62);
+  --surface-strong: rgba(255, 255, 255, 0.84);
+  --surface-hover: rgba(255, 255, 255, 0.92);
+  --border-subtle: rgba(23, 31, 46, 0.11);
+  --glass: rgba(255, 255, 255, 0.56);
+  --glass-strong: rgba(255, 255, 255, 0.8);
+  --glass-edge: rgba(255, 255, 255, 0.9);
+  --blob-1: #67d5f5;
+  --blob-2: #f3bced;
+  --blob-3: #a2f3c7;
+  --blob-4: #ffcd93;
+  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.9) inset, 0 14px 34px -20px rgba(45, 71, 114, 0.28);
+  --panel: var(--surface);
+  --navy-surface: var(--surface);
+  --navy-hover: var(--surface-hover);
+  --hero-scrim-soft: rgba(12, 18, 26, 0.34);
+  --hero-scrim-strong: rgba(12, 18, 26, 0.82);
+}
+
+:root[data-theme-mode="dark"] {
+  color-scheme: dark;
+  --surface: color-mix(in srgb, var(--background) 88%, #ffffff);
+  --surface-strong: color-mix(in srgb, var(--background) 82%, #ffffff);
+  --surface-hover: color-mix(in srgb, var(--background) 76%, #ffffff);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --glass: color-mix(in srgb, var(--background) 88%, transparent);
+  --glass-strong: color-mix(in srgb, var(--background) 94%, transparent);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --shadow-glass: 0 16px 36px -22px rgba(0, 0, 0, 0.65);
+  --panel: var(--surface);
+  --navy-surface: var(--surface);
+  --navy-hover: var(--surface-hover);
 }
 
 @theme inline {
@@ -25,6 +60,13 @@
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-bright: var(--brand-bright);
   --color-brand-ink: var(--brand-ink);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-strong);
+  --color-surface-hover: var(--surface-hover);
+  --color-subtle: var(--border-subtle);
+  --color-glass: var(--glass);
+  --color-glass-strong: var(--glass-strong);
+  --color-glass-edge: var(--glass-edge);
   --color-panel: var(--panel);
   --color-navy: var(--header-bg);
   --color-navy-surface: var(--navy-surface);
@@ -48,8 +90,43 @@
   #root {
     width: 100%;
     min-height: 100dvh;
-    background-color: var(--background);
+    background-color: transparent;
   }
+}
+
+/* Soft ambient frosted-glass pastel blobs copied from luoancientmovies.com */
+.luo-ambient-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background-color: var(--background);
+  background-image:
+    radial-gradient(ellipse 68% 58% at 8% 4%, color-mix(in srgb, var(--blob-1) 46%, transparent) 0%, transparent 66%),
+    radial-gradient(ellipse 62% 52% at 94% 12%, color-mix(in srgb, var(--blob-2) 44%, transparent) 0%, transparent 66%),
+    radial-gradient(ellipse 58% 54% at 14% 92%, color-mix(in srgb, var(--blob-3) 42%, transparent) 0%, transparent 68%),
+    radial-gradient(ellipse 64% 56% at 90% 88%, color-mix(in srgb, var(--blob-4) 44%, transparent) 0%, transparent 68%);
+}
+
+:root[data-theme-mode="dark"] .luo-ambient-backdrop {
+  background-image: none;
+}
+
+.glass-panel {
+  background-color: var(--glass);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-glass);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+.glass-panel-strong {
+  background-color: var(--glass-strong);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--shadow-glass);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
 }
 
 .font-display {
@@ -62,11 +139,11 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--header-bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--header-bg) 65%, #ffffff);
+  background: color-mix(in srgb, var(--foreground) 22%, transparent);
   border-radius: 9999px;
 }
 

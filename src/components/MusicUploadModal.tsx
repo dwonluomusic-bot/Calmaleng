@@ -151,19 +151,19 @@ export function MusicUploadModal({
       aria-labelledby="music-upload-modal-title"
     >
       <div
-        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-navy text-slate-100 border border-white/15 p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
+        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] glass-panel-strong bg-background/90 text-foreground p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2
               id="music-upload-modal-title"
-              className="font-display text-lg sm:text-xl font-bold text-white flex items-center gap-2"
+              className="font-display text-lg sm:text-xl font-bold text-foreground flex items-center gap-2"
             >
-              <Music className="w-5 h-5 text-brand-bright" aria-hidden="true" />
+              <Music className="w-5 h-5 text-brand-ink" aria-hidden="true" />
               <span>Upload Music Video</span>
             </h2>
-            <p className="mt-1 text-xs text-slate-300">
+            <p className="mt-1 text-xs text-muted">
               Admin-only upload for music videos with direct file upload or Google Drive video links. No poster needed.
             </p>
           </div>
@@ -171,20 +171,20 @@ export function MusicUploadModal({
             type="button"
             onClick={onClose}
             aria-label="Close music video upload modal"
-            className="w-10 h-10 rounded-full bg-navy-surface hover:bg-navy-hover border border-white/15 text-slate-300 hover:text-white shadow-sm flex items-center justify-center shrink-0 transition-colors"
+            className="w-10 h-10 rounded-full bg-surface hover:bg-surface-hover border border-subtle text-muted hover:text-foreground shadow-sm flex items-center justify-center shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {!user ? (
-          <div className="rounded-2xl border border-white/15 bg-navy-surface p-5 text-center shadow-sm space-y-3">
-            <div className="mx-auto w-11 h-11 rounded-full bg-navy border border-[#eab308]/40 text-[#facc15] flex items-center justify-center">
+          <div className="rounded-2xl glass-panel p-5 text-center space-y-3">
+            <div className="mx-auto w-11 h-11 rounded-full bg-surface border border-[#f97316]/40 text-brand-ink flex items-center justify-center">
               <Lock className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-white">Log in as admin to upload music videos</p>
-              <p className="text-xs leading-relaxed text-slate-300">
+              <p className="text-sm font-semibold text-foreground">Log in as admin to upload music videos</p>
+              <p className="text-xs leading-relaxed text-muted">
                 You must log in to your admin account before uploading music videos.
               </p>
             </div>
@@ -198,27 +198,27 @@ export function MusicUploadModal({
             </button>
           </div>
         ) : !isAdmin ? (
-          <div className="p-4 rounded-2xl bg-brand/10 border border-brand/35 space-y-2 text-center">
-            <p className="text-xs font-semibold text-brand-bright">
+          <div className="p-4 rounded-2xl bg-brand/12 border border-brand/35 space-y-2 text-center">
+            <p className="text-xs font-semibold text-brand-ink">
               Admin Access Required
             </p>
-            <p className="text-[11px] leading-relaxed text-slate-300">
+            <p className="text-[11px] leading-relaxed text-muted">
               Only site administrators are permitted to upload music videos.
             </p>
           </div>
         ) : (
           <>
-            <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-emerald-300">
+            <div className="p-3.5 rounded-2xl bg-emerald-500/12 border border-emerald-600/30 dark:border-emerald-400/35 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-emerald-800 dark:text-emerald-300">
                 Admin Account · Music Video Upload Active
               </span>
-              <Check className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+              <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" aria-hidden="true" />
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="music-artist" className="block text-xs font-medium text-slate-200 mb-1">
+                  <label htmlFor="music-artist" className="block text-xs font-medium text-foreground mb-1">
                     Artist name
                   </label>
                   <input
@@ -229,12 +229,12 @@ export function MusicUploadModal({
                     value={artist}
                     onChange={(e) => setArtist(e.target.value)}
                     placeholder="e.g. Eddy Kenzo"
-                    className="w-full h-10 px-3 rounded-xl bg-navy-surface border border-white/15 text-sm text-white placeholder-slate-400 shadow-sm disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
+                    className="w-full h-10 px-3 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="music-year" className="block text-xs font-medium text-slate-200 mb-1">
+                  <label htmlFor="music-year" className="block text-xs font-medium text-foreground mb-1">
                     Year
                   </label>
                   <input
@@ -246,13 +246,13 @@ export function MusicUploadModal({
                     disabled={!canUpload}
                     value={year}
                     onChange={(e) => setYear(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl bg-navy-surface border border-white/15 text-sm text-white tabular-nums shadow-sm disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
+                    className="w-full h-10 px-3 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground tabular-nums shadow-sm disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="music-title" className="block text-xs font-medium text-slate-200 mb-1">
+                <label htmlFor="music-title" className="block text-xs font-medium text-foreground mb-1">
                   Music video title
                 </label>
                 <input
@@ -263,21 +263,21 @@ export function MusicUploadModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Exact music video name"
-                  className="w-full h-10 px-3 rounded-xl bg-navy-surface border border-white/15 text-sm text-white placeholder-slate-400 shadow-sm disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
+                  className="w-full h-10 px-3 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
                 />
               </div>
 
               {/* Video File Source (Direct Upload or Google Drive Link) */}
-              <div className="p-3.5 rounded-2xl bg-navy-surface border border-white/15 shadow-sm space-y-2.5">
+              <div className="p-3.5 rounded-2xl glass-panel space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-white">Music Video Source (Direct Upload or Google Drive)</span>
-                  <div className="inline-flex rounded-lg bg-navy border border-white/15 p-0.5 text-[11px]">
+                  <span className="text-xs font-semibold text-foreground">Music Video Source (Direct Upload or Google Drive)</span>
+                  <div className="inline-flex rounded-lg bg-surface border border-subtle p-0.5 text-[11px]">
                     <button
                       type="button"
                       disabled={!canUpload}
                       onClick={() => setVideoMode('direct')}
                       className={`px-2.5 py-1 rounded-md font-semibold inline-flex items-center gap-1 transition-colors ${
-                        videoMode === 'direct' ? 'bg-brand text-brand-foreground shadow-sm' : 'text-slate-300'
+                        videoMode === 'direct' ? 'bg-brand text-brand-foreground shadow-sm' : 'text-muted'
                       }`}
                     >
                       <Upload className="w-3 h-3" aria-hidden="true" />
@@ -288,7 +288,7 @@ export function MusicUploadModal({
                       disabled={!canUpload}
                       onClick={() => setVideoMode('link')}
                       className={`px-2.5 py-1 rounded-md font-semibold inline-flex items-center gap-1 transition-colors ${
-                        videoMode === 'link' ? 'bg-brand text-brand-foreground shadow-sm' : 'text-slate-300'
+                        videoMode === 'link' ? 'bg-brand text-brand-foreground shadow-sm' : 'text-muted'
                       }`}
                     >
                       <Link2 className="w-3 h-3" aria-hidden="true" />
@@ -302,11 +302,11 @@ export function MusicUploadModal({
                     <label
                       className={`w-full h-11 px-3 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
                         canUpload
-                          ? 'border-white/25 bg-navy hover:border-brand hover:bg-brand/10 text-slate-100 cursor-pointer'
-                          : 'border-white/10 bg-navy text-slate-400 opacity-50 cursor-not-allowed'
+                          ? 'border-subtle bg-surface hover:border-brand hover:bg-brand/10 text-foreground cursor-pointer'
+                          : 'border-subtle bg-surface text-muted opacity-50 cursor-not-allowed'
                       }`}
                     >
-                      <Upload className="w-4 h-4 text-brand-bright" aria-hidden="true" />
+                      <Upload className="w-4 h-4 text-brand-ink" aria-hidden="true" />
                       <span className="truncate">
                         {uploadProgress !== null
                           ? `Uploading music video ${uploadProgress}%`
@@ -323,7 +323,7 @@ export function MusicUploadModal({
                       />
                     </label>
                     {videoUrl && (
-                      <p className="text-[11px] font-medium text-brand-bright truncate">Video ready: {videoFileName || videoUrl}</p>
+                      <p className="text-[11px] font-medium text-brand-ink truncate">Video ready: {videoFileName || videoUrl}</p>
                     )}
                   </div>
                 ) : (
@@ -334,13 +334,13 @@ export function MusicUploadModal({
                     value={videoUrl}
                     onChange={(e) => setVideoUrl(e.target.value)}
                     placeholder="https://drive.google.com/file/d/... or video link"
-                    className="w-full h-10 px-3 rounded-xl bg-navy border border-white/15 text-xs text-white placeholder-slate-400 disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
+                    className="w-full h-10 px-3 rounded-xl bg-surface-strong border border-subtle text-xs text-foreground placeholder:text-muted disabled:opacity-50 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
                   />
                 )}
               </div>
 
               {error && (
-                <p className="text-xs text-rose-400 font-medium" role="alert">
+                <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">
                   {error}
                 </p>
               )}
@@ -348,7 +348,7 @@ export function MusicUploadModal({
               <button
                 type="submit"
                 disabled={!canUpload || uploadProgress !== null || isSubmitting}
-                className="w-full h-11 rounded-full bg-brand hover:bg-brand-bright disabled:opacity-50 text-brand-foreground text-sm font-bold shadow-lg shadow-black/25 inline-flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-11 rounded-full bg-brand hover:bg-brand-bright disabled:opacity-50 text-brand-foreground text-sm font-bold shadow-lg shadow-black/15 inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <Check className="w-4 h-4" aria-hidden="true" />
                 <span>{isSubmitting ? 'Publishing Music Video…' : 'Publish Music Video'}</span>

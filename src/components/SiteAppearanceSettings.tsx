@@ -343,7 +343,7 @@ export function SiteAppearanceSettings({
             setIsAddOpen((open) => !open);
           }}
           disabled={!canAddMore && !isAddOpen}
-          className="h-10 px-4 rounded-full bg-[#eab308] disabled:opacity-50 text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity"
+          className="h-10 px-4 rounded-full bg-[#f97316] disabled:opacity-50 text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>{isAddOpen ? 'Close new button' : `Add navigation (${items.length}/${MAX_NAVIGATION_ITEMS})`}</span>
@@ -458,7 +458,7 @@ export function SiteAppearanceSettings({
 
       {/* Add Navigation Button Drawer */}
       {isAddOpen && (
-        <section className="rounded-xl border border-[#facc15]/40 bg-[#112240] p-4 sm:p-5 space-y-4">
+        <section className="rounded-xl border border-[#fb923c]/40 bg-[#112240] p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white">Add navigation button</h3>
@@ -483,7 +483,7 @@ export function SiteAppearanceSettings({
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
                 placeholder="e.g. Uganda, Trending, Saved"
-                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
               />
             </label>
 
@@ -496,7 +496,7 @@ export function SiteAppearanceSettings({
                   setNewActionType(nextAction);
                   setNewIcon(DEFAULT_ICON_FOR_ACTION[nextAction]);
                 }}
-                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#facc15]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
               >
                 {ACTION_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -525,7 +525,7 @@ export function SiteAppearanceSettings({
                 value={newGenreFilter}
                 onChange={(e) => setNewGenreFilter(e.target.value)}
                 placeholder="e.g. Action, Nigeria, Uganda, Comedy"
-                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
               />
             </label>
           )}
@@ -539,7 +539,7 @@ export function SiteAppearanceSettings({
                 value={newUrl}
                 onChange={(e) => setNewUrl(e.target.value)}
                 placeholder="https://example.com"
-                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
               />
             </label>
           )}
@@ -556,7 +556,7 @@ export function SiteAppearanceSettings({
                     onClick={() => setNewIcon(opt.id)}
                     className={`h-11 px-2 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
                       selected
-                        ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                        ? 'border-[#fb923c] bg-[#f97316]/15 text-[#fb923c]'
                         : 'border-[#243047] bg-[#0d1e34] text-[#9aa5ba] hover:text-white'
                     }`}
                   >
@@ -626,7 +626,7 @@ export function SiteAppearanceSettings({
                     aria-expanded={isIconOpen}
                     className={`h-10 w-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
                       isIconOpen
-                        ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                        ? 'border-[#fb923c] bg-[#f97316]/15 text-[#fb923c]'
                         : 'border-[#2b4770] bg-[#0d1e34] text-white hover:border-[#4b5c7d]'
                     }`}
                   >
@@ -641,7 +641,7 @@ export function SiteAppearanceSettings({
                       aria-label={`Button name ${index + 1}`}
                       value={item.label}
                       onChange={(e) => handleRenameItem(item.id, e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none transition-colors focus:border-[#facc15]"
+                      className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none transition-colors focus:border-[#fb923c]"
                     />
                   </div>
 
@@ -652,7 +652,7 @@ export function SiteAppearanceSettings({
                     }
                     className={`h-10 px-3 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                       isDetailsOpen
-                        ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                        ? 'border-[#fb923c] bg-[#f97316]/15 text-[#fb923c]'
                         : 'border-[#2b4770] bg-[#0d1e34] text-[#9aa5ba] hover:text-white'
                     }`}
                   >
@@ -707,7 +707,7 @@ export function SiteAppearanceSettings({
                             onClick={() => handleChangeIcon(item.id, opt.id)}
                             className={`h-10 px-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
                               item.icon === opt.id
-                                ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                                ? 'border-[#fb923c] bg-[#f97316]/15 text-[#fb923c]'
                                 : 'border-[#1d3557] bg-[#112240] text-[#9aa5ba] hover:text-white'
                             }`}
                           >
@@ -730,7 +730,7 @@ export function SiteAppearanceSettings({
                           onChange={(e) =>
                             handleChangeItemAction(item.id, e.target.value as NavigationActionType)
                           }
-                          className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white outline-none focus:border-[#facc15]"
+                          className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white outline-none focus:border-[#fb923c]"
                         >
                           {ACTION_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -756,7 +756,7 @@ export function SiteAppearanceSettings({
                             value={item.genreFilter || ''}
                             onChange={(e) => handleChangeItemGenre(item.id, e.target.value)}
                             placeholder="All genres"
-                            className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
+                            className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
                           />
                         </label>
                       )}
@@ -770,7 +770,7 @@ export function SiteAppearanceSettings({
                             value={item.url || ''}
                             onChange={(e) => handleChangeItemUrl(item.id, e.target.value)}
                             placeholder="https://example.com"
-                            className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
+                            className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
                           />
                         </label>
                       )}
@@ -803,7 +803,7 @@ export function SiteAppearanceSettings({
                 }}
                 className={`rounded-lg border p-3 text-left transition-colors ${
                   active
-                    ? 'border-[#facc15] bg-[#eab308]/15 text-white'
+                    ? 'border-[#fb923c] bg-[#f97316]/15 text-white'
                     : 'border-[#243047] bg-[#0d1e34] text-[#9aa5ba] hover:text-white'
                 }`}
               >

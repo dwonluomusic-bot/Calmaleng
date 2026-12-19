@@ -535,7 +535,7 @@ function ShortSlide({
             className="relative w-11 h-11 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center transition-colors"
           >
             {isMuted ? (
-              <VolumeX className="w-5 h-5 text-amber-300" aria-hidden="true" />
+              <VolumeX className="w-5 h-5 text-orange-300" aria-hidden="true" />
             ) : (
               <Volume2 className="w-5 h-5" aria-hidden="true" />
             )}
@@ -545,7 +545,7 @@ function ShortSlide({
             <button
               type="button"
               onClick={onToggleMute}
-              className="rounded-md bg-black/75 px-2 py-1 text-[10px] font-semibold text-amber-300 whitespace-nowrap"
+              className="rounded-md bg-black/75 px-2 py-1 text-[10px] font-semibold text-orange-300 whitespace-nowrap"
             >
               Tap to unmute
             </button>

@@ -210,7 +210,7 @@ export function AdminUserEditModal({
                     setActivePlanLabel(defPlan?.label || 'All Movies Pass');
                   }
                 }}
-                className="h-4 w-4 accent-[#facc15]"
+                className="h-4 w-4 accent-[#fb923c]"
               />
               <span>Active Watch Pass Enabled</span>
             </label>
@@ -299,7 +299,7 @@ export function AdminUserEditModal({
                     key={preset.label}
                     type="button"
                     onClick={() => applyPassPresetHours(preset.hours)}
-                    className="px-2 py-0.5 rounded bg-[#1a2436] hover:bg-[#233048] text-[10px] font-medium text-[#facc15]"
+                    className="px-2 py-0.5 rounded bg-[#1a2436] hover:bg-[#233048] text-[10px] font-medium text-[#fb923c]"
                   >
                     {preset.label}
                   </button>
@@ -405,7 +405,7 @@ export function AdminUserEditModal({
                   key={item.id}
                   className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center gap-2 cursor-pointer transition-colors ${
                     checked
-                      ? 'bg-[#eab308]/15 border-[#facc15]/60 text-white'
+                      ? 'bg-[#f97316]/15 border-[#fb923c]/60 text-white'
                       : 'bg-[#112240] border-[#1d3557] text-[#9aa5ba] hover:text-white'
                   }`}
                 >
@@ -413,7 +413,7 @@ export function AdminUserEditModal({
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleUnlockedMovie(item.id)}
-                    className="h-3.5 w-3.5 accent-[#facc15]"
+                    className="h-3.5 w-3.5 accent-[#fb923c]"
                   />
                   <span className="truncate">{item.title}</span>
                 </label>
@@ -430,7 +430,7 @@ export function AdminUserEditModal({
                 type="checkbox"
                 checked={clearWatchlist}
                 onChange={(e) => setClearWatchlist(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#facc15]"
+                className="h-3.5 w-3.5 accent-[#fb923c]"
               />
               <span>Clear Watchlist ({user.watchlist?.length ?? 0})</span>
             </label>
@@ -439,7 +439,7 @@ export function AdminUserEditModal({
                 type="checkbox"
                 checked={clearDownloads}
                 onChange={(e) => setClearDownloads(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#facc15]"
+                className="h-3.5 w-3.5 accent-[#fb923c]"
               />
               <span>Clear Downloads ({user.downloads?.length ?? 0})</span>
             </label>
@@ -491,7 +491,7 @@ export function AdminUserEditModal({
           </button>
           <button
             type="submit"
-            className="h-10 px-5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
+            className="h-10 px-5 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <Check className="w-4 h-4" />
             <span>Save User Fixes</span>
@@ -692,7 +692,7 @@ export function AdminAgentModal({
           </button>
           <button
             type="submit"
-            className="h-10 px-5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
+            className="h-10 px-5 rounded-full bg-[#f97316] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <Check className="w-4 h-4" />
             <span>{agent ? 'Save Agent' : 'Create Agent'}</span>
@@ -977,7 +977,7 @@ export function AdminSubscriptionModal({
           <button
             type="submit"
             disabled={!subscription && users.length === 0}
-            className="h-10 px-5 rounded-full bg-[#eab308] disabled:opacity-50 text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
+            className="h-10 px-5 rounded-full bg-[#f97316] disabled:opacity-50 text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <Check className="w-4 h-4" />
             <span>{subscription ? 'Save Payment' : 'Create Payment'}</span>

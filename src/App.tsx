@@ -299,37 +299,107 @@ export default function App() {
     const b = parseInt(hex.slice(4, 6), 16) || 8;
     const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     const brandFg = lum > 0.55 ? '#0b192c' : '#ffffff';
+    const pageBg = theme.backgroundColor || '#eef4fb';
+    const pageHex = pageBg.replace('#', '');
+    const pr = parseInt(pageHex.slice(0, 2), 16);
+    const pg = parseInt(pageHex.slice(2, 4), 16);
+    const pb = parseInt(pageHex.slice(4, 6), 16);
+    const pageLum =
+      Number.isNaN(pr) || Number.isNaN(pg) || Number.isNaN(pb)
+        ? 0.9
+        : (0.299 * pr + 0.587 * pg + 0.114 * pb) / 255;
+    const isLightBg = pageLum > 0.6;
+
     const navBg = theme.headerBackgroundColor || '#0b192c';
     const navHex = navBg.replace('#', '');
-    const nr = parseInt(navHex.slice(0, 2), 16) || 11;
-    const ng = parseInt(navHex.slice(2, 4), 16) || 25;
-    const nb = parseInt(navHex.slice(4, 6), 16) || 44;
-    const navLum = (0.299 * nr + 0.587 * ng + 0.114 * nb) / 255;
+    const nr = parseInt(navHex.slice(0, 2), 16);
+    const ng = parseInt(navHex.slice(2, 4), 16);
+    const nb = parseInt(navHex.slice(4, 6), 16);
+    const navLum =
+      Number.isNaN(nr) || Number.isNaN(ng) || Number.isNaN(nb)
+        ? 0.1
+        : (0.299 * nr + 0.587 * ng + 0.114 * nb) / 255;
     const isLightNav = navLum > 0.6;
-    const resolvedFg = isLightNav ? '#0f172a' : '#f8fafc';
-    const resolvedMuted = isLightNav ? '#475569' : '#cbd5e1';
-    const brandInk = isLightNav ? (lum > 0.55 ? '#b45309' : theme.brandColor) : (lum > 0.55 ? '#facc15' : theme.brandColor);
+
+    const resolvedFg = isLightBg
+      ? theme.foregroundColor && theme.foregroundColor !== '#f8fafc'
+        ? theme.foregroundColor
+        : '#171f2e'
+      : '#f8fafc';
+    const resolvedMuted = isLightBg
+      ? theme.mutedColor && theme.mutedColor !== '#cbd5e1'
+        ? theme.mutedColor
+        : '#596475'
+      : '#cbd5e1';
+    const brandInk = isLightBg
+      ? lum > 0.55
+        ? '#c2410c'
+        : theme.brandColor
+      : lum > 0.55
+      ? '#fb923c'
+      : theme.brandColor;
+    const headerAccentInk = isLightNav
+      ? lum > 0.55
+        ? '#c2410c'
+        : theme.brandColor
+      : lum > 0.55
+      ? '#fb923c'
+      : theme.brandColor;
+
+    document.documentElement.setAttribute('data-theme-mode', isLightBg ? 'light' : 'dark');
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', navBg);
+    }
+
     rootStyle.setProperty('--brand', theme.brandColor);
     rootStyle.setProperty('--brand-foreground', brandFg);
     rootStyle.setProperty('--brand-ink', brandInk);
-    rootStyle.setProperty('--brand-bright', lum > 0.55 ? '#facc15' : theme.brandColor);
+    rootStyle.setProperty('--brand-bright', lum > 0.55 ? '#fb923c' : theme.brandColor);
     rootStyle.setProperty('--header-bg', navBg);
-    rootStyle.setProperty('--footer-bg', navBg);
-    rootStyle.setProperty('--background', navBg);
+    rootStyle.setProperty('--footer-bg', theme.footerBackgroundColor || navBg);
+    rootStyle.setProperty('--header-fg', isLightNav ? '#171f2e' : '#f8fafc');
+    rootStyle.setProperty('--header-muted', isLightNav ? '#596475' : '#cbd5e1');
+    rootStyle.setProperty(
+      '--header-surface',
+      isLightNav ? 'rgba(23, 31, 46, 0.06)' : 'rgba(255, 255, 255, 0.08)'
+    );
+    rootStyle.setProperty(
+      '--header-surface-hover',
+      isLightNav ? 'rgba(23, 31, 46, 0.11)' : 'rgba(255, 255, 255, 0.14)'
+    );
+    rootStyle.setProperty(
+      '--header-border',
+      isLightNav ? 'rgba(23, 31, 46, 0.12)' : 'rgba(255, 255, 255, 0.12)'
+    );
+    rootStyle.setProperty('--header-accent-ink', headerAccentInk);
+    rootStyle.setProperty('--background', pageBg);
     rootStyle.setProperty('--foreground', resolvedFg);
     rootStyle.setProperty('--muted', resolvedMuted);
-    rootStyle.setProperty(
-      '--panel',
-      `color-mix(in srgb, ${navBg} 88%, ${isLightNav ? '#000000' : '#ffffff'})`
-    );
-    rootStyle.setProperty(
-      '--navy-surface',
-      `color-mix(in srgb, ${navBg} 88%, ${isLightNav ? '#000000' : '#ffffff'})`
-    );
-    rootStyle.setProperty(
-      '--navy-hover',
-      `color-mix(in srgb, ${navBg} 78%, ${isLightNav ? '#000000' : '#ffffff'})`
-    );
+
+    if (isLightBg) {
+      rootStyle.setProperty('--surface', 'rgba(255, 255, 255, 0.62)');
+      rootStyle.setProperty('--surface-strong', 'rgba(255, 255, 255, 0.84)');
+      rootStyle.setProperty('--surface-hover', 'rgba(255, 255, 255, 0.92)');
+      rootStyle.setProperty('--border-subtle', 'rgba(23, 31, 46, 0.11)');
+      rootStyle.setProperty('--glass', 'rgba(255, 255, 255, 0.56)');
+      rootStyle.setProperty('--glass-strong', 'rgba(255, 255, 255, 0.8)');
+      rootStyle.setProperty('--glass-edge', 'rgba(255, 255, 255, 0.9)');
+      rootStyle.setProperty('--panel', 'rgba(255, 255, 255, 0.62)');
+      rootStyle.setProperty('--navy-surface', 'rgba(255, 255, 255, 0.62)');
+      rootStyle.setProperty('--navy-hover', 'rgba(255, 255, 255, 0.92)');
+    } else {
+      rootStyle.setProperty('--surface', `color-mix(in srgb, ${pageBg} 88%, #ffffff)`);
+      rootStyle.setProperty('--surface-strong', `color-mix(in srgb, ${pageBg} 82%, #ffffff)`);
+      rootStyle.setProperty('--surface-hover', `color-mix(in srgb, ${pageBg} 76%, #ffffff)`);
+      rootStyle.setProperty('--border-subtle', 'rgba(255, 255, 255, 0.14)');
+      rootStyle.setProperty('--glass', `color-mix(in srgb, ${pageBg} 88%, transparent)`);
+      rootStyle.setProperty('--glass-strong', `color-mix(in srgb, ${pageBg} 94%, transparent)`);
+      rootStyle.setProperty('--glass-edge', 'rgba(255, 255, 255, 0.14)');
+      rootStyle.setProperty('--panel', `color-mix(in srgb, ${pageBg} 88%, #ffffff)`);
+      rootStyle.setProperty('--navy-surface', `color-mix(in srgb, ${pageBg} 88%, #ffffff)`);
+      rootStyle.setProperty('--navy-hover', `color-mix(in srgb, ${pageBg} 76%, #ffffff)`);
+    }
   }, [siteAppearance.branding, siteAppearance.theme]);
 
   const persistPricingCache = (plans: PricingPlan[]) => {
@@ -2217,16 +2287,14 @@ export default function App() {
   if (isEmbeddedPaymentReturn) {
     return (
       <div
-        className="min-h-dvh w-full text-slate-100 flex items-center justify-center p-6 font-sans"
-        style={{ backgroundColor: 'var(--header-bg, #0b192c)' }}
+        className="relative min-h-dvh w-full text-foreground flex items-center justify-center p-6 font-sans"
+        style={{ backgroundColor: 'var(--background, #eef4fb)' }}
       >
-        <div
-          className="max-w-sm w-full rounded-2xl border border-white/15 p-6 text-center space-y-3 shadow-xl"
-          style={{ backgroundColor: 'var(--navy-surface, #112240)' }}
-        >
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/25 border-t-[#eab308]" />
-          <h1 className="font-display text-lg font-bold text-white">Confirming your payment</h1>
-          <p className="text-xs text-slate-300">
+        <div className="luo-ambient-backdrop" aria-hidden="true" />
+        <div className="relative z-10 glass-panel-strong max-w-sm w-full rounded-2xl p-6 text-center space-y-3">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-subtle border-t-brand" />
+          <h1 className="font-display text-lg font-bold text-foreground">Confirming your payment</h1>
+          <p className="text-xs text-muted">
             {embeddedReturnGatewayName} returned your transaction. Your Wanluomovies pass will unlock automatically in a moment.
           </p>
         </div>
@@ -2236,16 +2304,18 @@ export default function App() {
 
   return (
     <div
-      className="min-h-dvh w-full bg-background text-foreground flex flex-col font-sans"
+      className="relative min-h-dvh w-full text-foreground flex flex-col font-sans"
       style={{
         '--app-font-sans': SITE_FONT_PRESETS[siteAppearance.fontStyle].body,
         '--app-font-display': SITE_FONT_PRESETS[siteAppearance.fontStyle].display,
         '--brand': siteAppearance.theme.brandColor,
-        '--background': siteAppearance.theme.headerBackgroundColor,
+        '--background': siteAppearance.theme.backgroundColor,
         '--header-bg': siteAppearance.theme.headerBackgroundColor,
-        '--footer-bg': siteAppearance.theme.headerBackgroundColor,
+        '--footer-bg': siteAppearance.theme.footerBackgroundColor || siteAppearance.theme.headerBackgroundColor,
       } as CSSProperties}
     >
+      <div className="luo-ambient-backdrop" aria-hidden="true" />
+      <div className="relative z-10 flex-1 flex flex-col min-h-dvh w-full">
       <Header
         branding={siteAppearance.branding}
         onLogoClick={handleResetFilters}
@@ -2672,6 +2742,7 @@ export default function App() {
         />
       )}
       <OfflineIndicator />
+      </div>
     </div>
   );
 }

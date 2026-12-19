@@ -203,10 +203,10 @@ export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
 };
 
 export const DEFAULT_SITE_THEME: SiteThemeSettings = {
-  brandColor: '#eab308',
-  backgroundColor: '#0b192c',
-  foregroundColor: '#f8fafc',
-  mutedColor: '#cbd5e1',
+  brandColor: '#f97316',
+  backgroundColor: '#eef4fb',
+  foregroundColor: '#171f2e',
+  mutedColor: '#596475',
   headerBackgroundColor: '#0b192c',
   footerBackgroundColor: '#0b192c',
 };
@@ -313,8 +313,19 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
 
 export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
   {
-    name: 'Navy & Gold (Default)',
+    name: 'Luo Glass Light & Orange (Default)',
     theme: { ...DEFAULT_SITE_THEME },
+  },
+  {
+    name: 'Navy & Gold',
+    theme: {
+      brandColor: '#eab308',
+      backgroundColor: '#0b192c',
+      foregroundColor: '#f8fafc',
+      mutedColor: '#cbd5e1',
+      headerBackgroundColor: '#0b192c',
+      footerBackgroundColor: '#0b192c',
+    },
   },
   {
     name: 'Royal Sapphire & Sun',
@@ -609,6 +620,15 @@ function sanitizeBranding(raw: unknown): SiteBrandingSettings {
   };
 }
 
+function getHexLuminance(hexColor: string): number {
+  const clean = hexColor.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return 0.9;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
 function sanitizeTheme(raw: unknown): SiteThemeSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SITE_THEME };
   const input = raw as Partial<SiteThemeSettings>;
@@ -622,19 +642,30 @@ function sanitizeTheme(raw: unknown): SiteThemeSettings {
   );
   const footerBackgroundColor = sanitizeHexColor(
     input.footerBackgroundColor,
-    DEFAULT_SITE_THEME.footerBackgroundColor
+    headerBackgroundColor
   );
 
-  const resolvedBackground = headerBackgroundColor;
-  const resolvedFooter = headerBackgroundColor;
-  const resolvedForeground =
-    foregroundColor === '#0f172a' || backgroundColor === '#ffffff' || backgroundColor === '#f8fafc'
-      ? '#f8fafc'
-      : foregroundColor;
-  const resolvedMuted =
-    mutedColor === '#64748b' || backgroundColor === '#ffffff' || backgroundColor === '#f8fafc'
-      ? '#cbd5e1'
-      : mutedColor;
+  const resolvedBackground = backgroundColor;
+  const resolvedFooter = footerBackgroundColor || headerBackgroundColor;
+  const bgLum = getHexLuminance(resolvedBackground);
+  const isLightTheme = bgLum > 0.6;
+  const fgLum = getHexLuminance(foregroundColor);
+  const mutedLum = getHexLuminance(mutedColor);
+
+  const resolvedForeground = isLightTheme
+    ? fgLum > 0.55
+      ? '#171f2e'
+      : foregroundColor
+    : fgLum < 0.45
+    ? '#f8fafc'
+    : foregroundColor;
+  const resolvedMuted = isLightTheme
+    ? mutedLum > 0.65
+      ? '#596475'
+      : mutedColor
+    : mutedLum < 0.4
+    ? '#cbd5e1'
+    : mutedColor;
 
   return {
     brandColor,

@@ -21,8 +21,8 @@ export function DesktopSidebar({
   return (
     <aside
       aria-label="Desktop sidebar navigation"
-      className="hidden lg:block w-[210px] shrink-0 border-r border-white/10 text-white"
-      style={{ backgroundColor: 'var(--header-bg, #0b192c)' }}
+      className="hidden lg:block w-[210px] shrink-0 border-r border-[var(--header-border)] text-[var(--header-fg)]"
+      style={{ backgroundColor: 'var(--header-bg)' }}
     >
       <nav
         aria-label="Primary navigation"
@@ -38,12 +38,12 @@ export function DesktopSidebar({
 
           const rowClassName = `group flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
             isActive
-              ? 'bg-brand/15 text-brand-bright ring-1 ring-brand/40 font-semibold'
-              : 'text-slate-300 hover:bg-white/[0.08] hover:text-white font-medium'
+              ? 'bg-brand/20 text-[var(--header-accent-ink)] ring-1 ring-brand/45 font-semibold'
+              : 'text-[var(--header-muted)] hover:bg-[var(--header-surface-hover)] hover:text-[var(--header-fg)] font-medium'
           }`;
 
           const iconClassName = `w-5 h-5 shrink-0 transition-colors ${
-            isActive ? 'text-brand' : 'text-slate-300 group-hover:text-white'
+            isActive ? 'text-[var(--header-accent-ink)]' : 'text-[var(--header-muted)] group-hover:text-[var(--header-fg)]'
           }`;
 
           if (item.actionType === 'external-url' && item.url) {
