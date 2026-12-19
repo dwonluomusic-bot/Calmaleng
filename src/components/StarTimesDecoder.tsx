@@ -111,13 +111,13 @@ export function StarTimesDecoder({
       {/* StarTimes Decoder Receiver Console */}
       <section
         aria-label="StarTimes Live TV Decoder"
-        className="rounded-2xl bg-[#0b192c] text-white border border-white/10 shadow-xl overflow-hidden"
+        className="rounded-2xl bg-navy-surface text-white border border-white/10 shadow-xl overflow-hidden"
       >
         <div className="h-1 w-full bg-gradient-to-r from-[#eab308] via-[#facc15] to-[#eab308]" />
         <div className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           {/* Brand + Tuned Readout */}
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-[#112240] border border-[#facc15]/25 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-black/30">
+            <div className="w-12 h-12 rounded-xl bg-navy border border-[#facc15]/25 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-black/30">
               <img
                 src="/images/startimes-icon.png"
                 alt="StarTimes"
@@ -150,12 +150,12 @@ export function StarTimesDecoder({
 
           {/* Remote Controls & Dialer */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-xl bg-[#112240] border border-white/10 p-1">
+            <div className="inline-flex items-center rounded-xl bg-navy border border-white/10 p-1">
               <button
                 type="button"
                 onClick={() => handleStepChannel(-1)}
                 aria-label="Previous channel"
-                className="h-9 px-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-[#1a3154] transition-colors inline-flex items-center gap-1 text-xs font-semibold"
+                className="h-9 px-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-navy-hover transition-colors inline-flex items-center gap-1 text-xs font-semibold"
               >
                 <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                 <span>CH-</span>
@@ -167,14 +167,14 @@ export function StarTimesDecoder({
                 type="button"
                 onClick={() => handleStepChannel(1)}
                 aria-label="Next channel"
-                className="h-9 px-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-[#1a3154] transition-colors inline-flex items-center gap-1 text-xs font-semibold"
+                className="h-9 px-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-navy-hover transition-colors inline-flex items-center gap-1 text-xs font-semibold"
               >
                 <span>CH+</span>
                 <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={handleDialSubmit} className="inline-flex items-center rounded-xl bg-[#112240] border border-white/10 p-1">
+            <form onSubmit={handleDialSubmit} className="inline-flex items-center rounded-xl bg-navy border border-white/10 p-1">
               <label htmlFor="startimes-dial" className="sr-only">
                 Jump to channel number
               </label>
@@ -193,7 +193,7 @@ export function StarTimesDecoder({
               />
               <button
                 type="submit"
-                className="h-9 px-3 rounded-lg bg-white/10 hover:bg-[#1a3154] text-xs font-semibold text-white transition-colors"
+                className="h-9 px-3 rounded-lg bg-white/10 hover:bg-navy-hover text-xs font-semibold text-white transition-colors"
               >
                 Go
               </button>
@@ -224,7 +224,7 @@ export function StarTimesDecoder({
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               placeholder="Search StarTimes channel, number, or genre..."
-              className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-white/10 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#facc15]/60"
+              className="w-full h-10 pl-9 pr-3 rounded-xl bg-navy border border-white/10 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#facc15]/60"
             />
           </div>
           {dialNotice ? (
@@ -252,15 +252,15 @@ export function StarTimesDecoder({
               onClick={() => setSelectedCategory(category)}
               className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
                 active
-                  ? 'border-[#0b192c] bg-[#0b192c] text-[#facc15] shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#0b192c]/40 hover:text-[#0b192c]'
+                  ? 'border-brand bg-brand/20 text-brand-bright shadow-sm'
+                  : 'border-white/15 bg-white/[0.06] text-slate-200 hover:border-brand/50 hover:text-white'
               }`}
             >
               {category === 'All' && (
-                <Radio className={`w-3.5 h-3.5 ${active ? 'text-[#facc15]' : 'text-[#b45309]'}`} aria-hidden="true" />
+                <Radio className={`w-3.5 h-3.5 ${active ? 'text-brand-bright' : 'text-brand'}`} aria-hidden="true" />
               )}
               <span>{category === 'All' ? 'All Channels' : category}</span>
-              <span className={`tabular-nums text-[10px] ${active ? 'text-white/80' : 'text-slate-400'}`}>
+              <span className={`tabular-nums text-[10px] ${active ? 'text-white/90' : 'text-slate-400'}`}>
                 {count}
               </span>
             </button>
@@ -270,8 +270,8 @@ export function StarTimesDecoder({
 
       {/* Channel Grid */}
       {visibleChannels.length === 0 ? (
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 px-6 py-12 text-center">
-          <p className="text-sm font-semibold text-slate-800">No StarTimes channels match your filter.</p>
+        <div className="mt-6 rounded-2xl border border-white/15 bg-navy-surface px-6 py-12 text-center">
+          <p className="text-sm font-semibold text-white">No StarTimes channels match your filter.</p>
           <button
             type="button"
             onClick={() => {
@@ -279,7 +279,7 @@ export function StarTimesDecoder({
               setLocalSearch('');
               setDialNotice(null);
             }}
-            className="mt-3 h-10 px-4 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition-colors"
+            className="mt-3 h-10 px-4 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Reset channel filters</span>
@@ -306,10 +306,10 @@ export function StarTimesDecoder({
                   onSelectChannel(channel);
                 }}
                 aria-label={`Watch StarTimes Channel ${chNum} ${channel.title} live`}
-                className={`group text-left rounded-xl border bg-white p-2 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#eab308] ${
+                className={`group text-left rounded-xl border bg-navy-surface p-2 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#eab308] ${
                   isTuned
                     ? 'border-[#eab308] ring-1 ring-[#eab308]/40'
-                    : 'border-slate-200/90 hover:border-[#0b192c]/30'
+                    : 'border-white/10 hover:border-brand/50'
                 }`}
               >
                 <div
@@ -322,7 +322,7 @@ export function StarTimesDecoder({
                     className="absolute inset-x-0 top-0 h-1"
                     style={{ backgroundColor: accent }}
                   />
-                  <div className="absolute left-2 top-2 inline-flex items-center rounded bg-[#0b192c]/80 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                  <div className="absolute left-2 top-2 inline-flex items-center rounded bg-navy/80 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
                     CH {chNum}
                   </div>
                   <div className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#eab308] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#0b192c] shadow">
@@ -337,7 +337,7 @@ export function StarTimesDecoder({
                       {meta.region}
                     </span>
                   )}
-                  <div className="absolute inset-0 bg-[#0b192c]/0 group-hover:bg-[#0b192c]/25 transition-colors flex items-center justify-center">
+                  <div className="absolute inset-0 bg-navy/0 group-hover:bg-navy/25 transition-colors flex items-center justify-center">
                     <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-[#eab308] text-[#0b192c] flex items-center justify-center shadow-lg">
                       <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
                     </span>
@@ -345,10 +345,10 @@ export function StarTimesDecoder({
                 </div>
 
                 <div className="mt-2 px-0.5 pb-0.5">
-                  <h2 className="text-xs sm:text-[13px] font-bold text-slate-900 truncate group-hover:text-[#0b192c] transition-colors">
+                  <h2 className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-brand-bright transition-colors">
                     {channel.title}
                   </h2>
-                  <p className="mt-0.5 text-[10.5px] text-slate-500 truncate tabular-nums">
+                  <p className="mt-0.5 text-[10.5px] text-slate-300 truncate tabular-nums">
                     {channel.genre} · Free Live
                   </p>
                 </div>

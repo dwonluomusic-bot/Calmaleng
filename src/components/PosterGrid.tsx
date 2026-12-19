@@ -132,8 +132,8 @@ export function PosterGrid({
           onClick={() => onToggleDownloadedOnly(false)}
           className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
             !showDownloadedOnly
-              ? 'border-[#0b192c] bg-[#0b192c] text-[#facc15] shadow-sm'
-              : 'border-slate-200 bg-white text-slate-600 hover:border-[#0b192c]/40 hover:text-[#0b192c]'
+              ? 'border-brand bg-brand/15 text-brand-bright shadow-sm'
+              : 'border-white/15 bg-white/[0.06] text-slate-200 hover:border-brand/50 hover:text-white'
           }`}
         >
           <span>{homeSections.allMoviesTabLabel || DEFAULT_HOME_SECTIONS.allMoviesTabLabel}</span>
@@ -146,11 +146,11 @@ export function PosterGrid({
           className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
             showDownloadedOnly
               ? 'border-brand bg-brand text-brand-foreground shadow-sm'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-brand/60 hover:text-[#0b192c]'
+              : 'border-white/15 bg-white/[0.06] text-slate-200 hover:border-brand/50 hover:text-white'
           }`}
         >
           <Download
-            className={`w-3.5 h-3.5 ${showDownloadedOnly ? 'text-brand-foreground' : 'text-brand-ink'}`}
+            className={`w-3.5 h-3.5 ${showDownloadedOnly ? 'text-brand-foreground' : 'text-brand-bright'}`}
             aria-hidden="true"
           />
           <span>{homeSections.downloadedTabLabel || DEFAULT_HOME_SECTIONS.downloadedTabLabel}</span>
@@ -158,7 +158,7 @@ export function PosterGrid({
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
               showDownloadedOnly
                 ? 'bg-[#0b192c]/15 text-brand-foreground'
-                : 'bg-brand/15 text-brand-ink border border-brand/35'
+                : 'bg-brand/20 text-brand-bright border border-brand/40'
             }`}
           >
             {resolvedDownloadedBadgeCount}
@@ -196,7 +196,7 @@ export function PosterGrid({
           isClone ? 'latest-marquee-clone' : ''
         }`}
       >
-        <div className="relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-slate-100 ring-1 ring-slate-200/90 shadow-sm">
+        <div className="relative w-full aspect-[2/3] overflow-hidden rounded-[6px] bg-navy-surface ring-1 ring-white/15 shadow-sm">
           <ResilientPosterImage
             src={item.poster}
             alt={isClone ? '' : posterLabel}
@@ -204,9 +204,9 @@ export function PosterGrid({
             loading="eager"
             className="w-full h-full object-cover transition-transform duration-150 ease-out group-hover:scale-[1.03]"
             fallback={
-              <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
+              <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-navy-surface to-navy">
                 <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
-                <span className="text-[10px] font-semibold text-slate-700 line-clamp-2 uppercase tabular-nums">
+                <span className="text-[10px] font-semibold text-slate-200 line-clamp-2 uppercase tabular-nums">
                   {isVideoTitle ? partCode || item.genre : item.title}
                 </span>
               </div>
@@ -216,24 +216,24 @@ export function PosterGrid({
         {isVideoTitle ? (
           <>
             {partCode && (
-              <p className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 tabular-nums truncate group-hover:text-brand-ink transition-colors">
+              <p className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-foreground tabular-nums truncate group-hover:text-brand-bright transition-colors">
                 {partCode}
               </p>
             )}
             <p
               className={`${
                 partCode ? 'mt-0.5' : 'mt-1.5'
-              } px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums`}
+              } px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-muted truncate tabular-nums`}
             >
               {durationText || `${item.year} · ${item.genre}`}
             </p>
           </>
         ) : (
           <>
-            <h3 className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-slate-900 truncate group-hover:text-brand-ink transition-colors uppercase">
+            <h3 className="mt-1.5 px-0.5 text-[12px] md:text-[14px] font-semibold leading-[1.4] text-foreground truncate group-hover:text-brand-bright transition-colors uppercase">
               {item.title}
             </h3>
-            <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-slate-500 truncate tabular-nums">
+            <p className="mt-0.5 px-0.5 text-[10px] md:text-[12px] leading-[1.4] text-muted truncate tabular-nums">
               {durationText ? `${item.year} · ${durationText}` : `${item.year} · ${item.genre}`}
             </p>
           </>
@@ -289,12 +289,12 @@ export function PosterGrid({
         <>
           {activeLabel && (
             <div className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 pb-3 sm:px-6">
-              <p className="text-xs sm:text-sm font-medium text-slate-600">{activeLabel}</p>
+              <p className="text-xs sm:text-sm font-medium text-muted">{activeLabel}</p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={onResetFilters}
-                  className="min-h-[44px] px-2 text-xs font-semibold text-brand-ink hover:text-[#0b192c] transition-colors"
+                  className="min-h-[44px] px-2 text-xs font-semibold text-brand-bright hover:text-white transition-colors"
                 >
                   Clear filter
                 </button>
@@ -309,17 +309,17 @@ export function PosterGrid({
           )}
 
           <div className="w-full px-4 sm:px-6 lg:px-8 pt-12 sm:pt-20 pb-12 flex flex-col items-center justify-center text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[#f4f6fa] border border-slate-200 flex items-center justify-center text-brand-ink mb-4">
+            <div className="w-12 h-12 rounded-2xl bg-navy-surface border border-white/15 flex items-center justify-center text-brand-bright mb-4">
               {showDownloadedOnly ? (
-                <Download className="w-6 h-6 text-brand-ink" />
+                <Download className="w-6 h-6 text-brand-bright" />
               ) : (
-                <Film className="w-6 h-6 text-slate-400" />
+                <Film className="w-6 h-6 text-slate-300" />
               )}
             </div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-foreground">
               {showDownloadedOnly ? 'No downloaded movies yet' : 'No titles found'}
             </h2>
-            <p className="text-xs text-slate-600 mt-1 max-w-xs">
+            <p className="text-xs text-muted mt-1 max-w-xs">
               {showDownloadedOnly
                 ? 'Open any unlocked movie and tap Download to save the video file to your device.'
                 : 'Try a different title, actor, or genre filter to browse the catalog.'}
@@ -329,7 +329,7 @@ export function PosterGrid({
                 <button
                   type="button"
                   onClick={() => onToggleDownloadedOnly(false)}
-                  className="h-11 px-4 rounded-full bg-[#0b192c] hover:bg-[#1a3154] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                  className="h-11 px-4 rounded-full bg-brand hover:bg-brand-bright text-xs font-bold text-brand-foreground inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Film className="w-3.5 h-3.5" />
                   <span>Browse all movies</span>
@@ -338,7 +338,7 @@ export function PosterGrid({
                 <button
                   type="button"
                   onClick={onResetFilters}
-                  className="h-11 px-4 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                  className="h-11 px-4 rounded-full bg-navy-surface hover:bg-navy-hover border border-white/15 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Show all titles</span>
@@ -409,7 +409,7 @@ export function PosterGrid({
                     </div>
                   </section>
 
-                  <div className="mx-4 border-t border-slate-200 sm:mx-6" />
+                  <div className="mx-4 border-t border-white/10 sm:mx-6" />
                 </>
               )}
               {isHomeTab && betweenSectionAds.length > 0 && (
@@ -439,12 +439,12 @@ export function PosterGrid({
       {activeLabel && (
         <div className="mx-auto max-w-7xl px-4 pt-4 pb-3 sm:px-6 space-y-2.5">
           <div className="flex items-center justify-between">
-            <p className="text-xs sm:text-sm font-medium text-slate-600">{activeLabel}</p>
+            <p className="text-xs sm:text-sm font-medium text-muted">{activeLabel}</p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onResetFilters}
-                className="min-h-[44px] px-2 text-xs font-semibold text-brand-ink hover:text-[#0b192c] transition-colors"
+                className="min-h-[44px] px-2 text-xs font-semibold text-brand-bright hover:text-white transition-colors"
               >
                 Clear filter
               </button>
@@ -472,16 +472,16 @@ export function PosterGrid({
                 aria-label={`${item.title} · ${durationText || `${item.year} · ${item.genre}`}`}
                 className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
               >
-                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
+                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-navy-surface border border-white/10 transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
                   <ResilientPosterImage
                     src={item.poster}
                     alt={posterLabel}
                     loading="lazy"
                     className="w-full h-full object-cover"
                     fallback={
-                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
+                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-navy-surface to-navy">
                         <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
-                        <span className="text-[10px] font-semibold text-slate-700 break-words tabular-nums">
+                        <span className="text-[10px] font-semibold text-slate-200 break-words tabular-nums">
                           {item.title}
                         </span>
                       </div>
@@ -526,7 +526,7 @@ export function PosterGrid({
                   type="button"
                   onClick={() => onRemoveDownload(item.id)}
                   aria-label={`Remove ${item.title} from downloads`}
-                  className="mt-1.5 mx-auto h-7 px-2.5 rounded-full border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-[10px] font-medium text-slate-600 inline-flex items-center gap-1 transition-colors"
+                  className="mt-1.5 mx-auto h-7 px-2.5 rounded-full border border-white/15 bg-navy-surface hover:bg-rose-500/20 hover:border-rose-400/50 hover:text-rose-200 text-[10px] font-medium text-slate-200 inline-flex items-center gap-1 transition-colors"
                 >
                   <Trash2 className="w-3 h-3" aria-hidden="true" />
                   <span>Remove</span>

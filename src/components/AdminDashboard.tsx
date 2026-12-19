@@ -1735,12 +1735,12 @@ export function AdminDashboard({
   if (isAdminLocked) {
     return (
       <div
-        className="fixed inset-0 z-50 h-dvh w-full bg-[#090d14]/95 backdrop-blur-md text-white flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 h-dvh w-full bg-navy/95 backdrop-blur-md text-white flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-lock-title"
       >
-        <div className="w-full max-w-md rounded-3xl bg-[#111824] border border-[#243047] shadow-2xl p-6 sm:p-7 space-y-5">
+        <div className="w-full max-w-md rounded-3xl bg-navy-surface border border-white/15 shadow-2xl p-6 sm:p-7 space-y-5">
           <div className="flex items-start gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#eab308]/15 border border-[#facc15]/40 text-[#facc15] flex items-center justify-center shrink-0">
               <Lock className="w-6 h-6" />
@@ -1835,9 +1835,9 @@ export function AdminDashboard({
   }
 
   return (
-    <div className="fixed inset-0 z-50 h-dvh w-full bg-[#0d131d] text-white flex flex-col lg:flex-row overflow-hidden">
+    <div className="fixed inset-0 z-50 h-dvh w-full bg-navy text-white flex flex-col lg:flex-row overflow-hidden">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-[#111824] border-r border-[#1e2738] p-4 justify-between">
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-navy-surface border-r border-white/10 p-4 justify-between">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <img
@@ -1908,7 +1908,7 @@ export function AdminDashboard({
       {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Bar */}
-        <header className="h-[56px] shrink-0 bg-[#111824] border-b border-[#1e2738] px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="h-[56px] shrink-0 bg-navy-surface border-b border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4">
             <div className="flex items-center gap-2 min-w-0 text-sm">
               <span className="text-[#6d778a] hidden sm:inline">{brandSiteName}</span>
               <span className="text-[#3a465e] hidden sm:inline">/</span>
@@ -1955,7 +1955,7 @@ export function AdminDashboard({
         </header>
 
         {/* Mobile Section Switcher */}
-        <nav className="lg:hidden flex overflow-x-auto bg-[#111824] border-b border-[#1e2738] shrink-0" aria-label="Admin sections">
+        <nav className="lg:hidden flex overflow-x-auto bg-navy-surface border-b border-white/10 shrink-0" aria-label="Admin sections">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active = section === id;
             return (

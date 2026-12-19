@@ -45,7 +45,7 @@ function InstallGuideModal({
       aria-labelledby="pwa-install-guide-title"
     >
       <div
-        className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] bg-[#f4f5f8] text-slate-900 border border-white/80 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
+        className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] bg-navy text-slate-100 border border-white/15 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -53,16 +53,16 @@ function InstallGuideModal({
             <img
               src="/pwa-192x192.png"
               alt={`${siteName} icon`}
-              className="w-11 h-11 rounded-xl border border-slate-200 shrink-0 object-cover"
+              className="w-11 h-11 rounded-xl border border-white/15 shrink-0 object-cover"
             />
             <div>
               <h3
                 id="pwa-install-guide-title"
-                className="font-display text-lg font-bold text-slate-900"
+                className="font-display text-lg font-bold text-white"
               >
                 Download {siteName} App
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-300">
                 Runs full-screen on Android, Tablet &amp; iPhone
               </p>
             </div>
@@ -71,7 +71,7 @@ function InstallGuideModal({
             type="button"
             onClick={onClose}
             aria-label="Close download instructions"
-            className="w-9 h-9 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center shrink-0 transition-colors"
+            className="w-9 h-9 rounded-full bg-navy-surface hover:bg-navy-hover border border-white/15 text-slate-300 hover:text-white shadow-sm flex items-center justify-center shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -88,14 +88,14 @@ function InstallGuideModal({
           </button>
         )}
 
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 border border-slate-200">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-navy-surface border border-white/15">
           <button
             type="button"
             onClick={() => setGuideTab('android')}
             className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
               guideTab === 'android'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-brand text-brand-foreground shadow-sm'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
             <Tablet className="w-3.5 h-3.5" aria-hidden="true" />
@@ -106,8 +106,8 @@ function InstallGuideModal({
             onClick={() => setGuideTab('ios')}
             className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
               guideTab === 'ios'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-brand text-brand-foreground shadow-sm'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
@@ -116,56 +116,56 @@ function InstallGuideModal({
         </div>
 
         {guideTab === 'ios' ? (
-          <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
+          <ol className="space-y-2.5 rounded-2xl bg-navy-surface border border-white/15 p-4 text-xs text-slate-300 shadow-sm">
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-navy border border-brand/40 text-[11px] font-bold text-brand-bright">
                 1
               </span>
               <span>
-                Open <strong className="text-slate-900">{siteName}</strong> in <strong className="text-slate-900">Safari</strong> on your iPhone or iPad.
+                Open <strong className="text-white">{siteName}</strong> in <strong className="text-white">Safari</strong> on your iPhone or iPad.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-navy border border-brand/40 text-[11px] font-bold text-brand-bright">
                 2
               </span>
               <span className="inline-flex flex-wrap items-center gap-1">
-                Tap the <strong className="text-slate-900 inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-brand-ink" /> Share</strong> button in the Safari toolbar.
+                Tap the <strong className="text-white inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-brand-bright" /> Share</strong> button in the Safari toolbar.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-navy border border-brand/40 text-[11px] font-bold text-brand-bright">
                 3
               </span>
               <span>
-                Scroll down, tap <strong className="text-slate-900">Add to Home Screen</strong>, then tap <strong className="text-slate-900">Add</strong>.
+                Scroll down, tap <strong className="text-white">Add to Home Screen</strong>, then tap <strong className="text-white">Add</strong>.
               </span>
             </li>
           </ol>
         ) : (
-          <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
+          <ol className="space-y-2.5 rounded-2xl bg-navy-surface border border-white/15 p-4 text-xs text-slate-300 shadow-sm">
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-navy border border-brand/40 text-[11px] font-bold text-brand-bright">
                 1
               </span>
               <span>
-                Open <strong className="text-slate-900">{siteName}</strong> in <strong className="text-slate-900">Chrome</strong>, <strong className="text-slate-900">Edge</strong>, or <strong className="text-slate-900">Samsung Internet</strong>.
+                Open <strong className="text-white">{siteName}</strong> in <strong className="text-white">Chrome</strong>, <strong className="text-white">Edge</strong>, or <strong className="text-white">Samsung Internet</strong>.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-navy border border-brand/40 text-[11px] font-bold text-brand-bright">
                 2
               </span>
               <span>
-                Tap the browser menu (<strong className="text-slate-900">&#8942;</strong> or <strong className="text-slate-900">&#8801;</strong>) in the corner.
+                Tap the browser menu (<strong className="text-white">&#8942;</strong> or <strong className="text-white">&#8801;</strong>) in the corner.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-navy border border-brand/40 text-[11px] font-bold text-brand-bright">
                 3
               </span>
               <span>
-                Tap <strong className="text-slate-900">Install app</strong> or <strong className="text-slate-900">Add to Home screen</strong>, then tap <strong className="text-slate-900">Install</strong>.
+                Tap <strong className="text-white">Install app</strong> or <strong className="text-white">Add to Home screen</strong>, then tap <strong className="text-white">Install</strong>.
               </span>
             </li>
           </ol>
@@ -174,7 +174,7 @@ function InstallGuideModal({
         <button
           type="button"
           onClick={onClose}
-          className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 shadow-sm transition-colors"
+          className="w-full h-11 rounded-full bg-navy-surface hover:bg-navy-hover border border-white/15 text-sm font-semibold text-white shadow-sm transition-colors"
         >
           Got it
         </button>
@@ -261,15 +261,15 @@ export function PWAInstallButton({
           onClick={() => void handleInstallAction()}
           aria-label="Install App"
           title="Install App for Android, Tablet & iPhone"
-          className={`h-9 min-w-[130px] shrink-0 rounded-full border border-slate-200 bg-white hover:border-[#0b192c]/40 text-slate-700 hover:text-[#0b192c] px-3.5 text-xs font-semibold transition-colors items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
+          className={`h-9 min-w-[130px] shrink-0 rounded-full border border-white/15 bg-navy-surface hover:border-brand/50 hover:bg-navy-hover text-slate-100 hover:text-white px-3.5 text-xs font-semibold transition-colors items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
-          <Download className="w-3.5 h-3.5 text-brand-ink" aria-hidden="true" />
+          <Download className="w-3.5 h-3.5 text-brand-bright" aria-hidden="true" />
           <span>Install App</span>
         </button>
       )}
 
       {isTriggerVisible && variant === 'banner' && (
-        <div className="border-b border-white/10 bg-[#112240] px-3 py-2 sm:px-6">
+        <div className="border-b border-white/10 bg-navy-surface px-3 py-2 sm:px-6">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <img
@@ -311,18 +311,18 @@ export function PWAInstallButton({
       )}
 
       {isTriggerVisible && variant === 'card' && (
-        <div className="p-3.5 rounded-2xl bg-white border border-amber-200 shadow-sm flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-navy-surface border border-brand/35 shadow-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/pwa-192x192.png"
               alt={`${siteName} app icon`}
-              className="w-10 h-10 rounded-xl border border-slate-200 shrink-0 object-cover"
+              className="w-10 h-10 rounded-xl border border-white/15 shrink-0 object-cover"
             />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 truncate">
+              <p className="text-xs font-semibold text-white truncate">
                 Download {siteName} App
               </p>
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-[11px] text-slate-300 truncate">
                 Install on Android phone, tablet, or iPhone
               </p>
             </div>
@@ -537,11 +537,11 @@ export function PWAInstallPrompt({
             role="region"
             aria-label={`Install ${siteName}`}
             style={{
-              backgroundColor: 'rgba(11, 25, 44, 0.96)',
+              backgroundColor: 'color-mix(in srgb, var(--header-bg, #0b192c) 96%, transparent)',
               borderColor: 'color-mix(in srgb, var(--brand, #eab308) 40%, transparent)',
               boxShadow: inline
-                ? '0 8px 24px rgba(11, 25, 44, 0.22), 0 0 0 1px color-mix(in srgb, var(--brand, #eab308) 18%, transparent)'
-                : '0 8px 40px rgba(11, 25, 44, 0.55), 0 0 0 1px color-mix(in srgb, var(--brand, #eab308) 18%, transparent)',
+                ? '0 8px 24px rgba(0, 0, 0, 0.25), 0 0 0 1px color-mix(in srgb, var(--brand, #eab308) 18%, transparent)'
+                : '0 8px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--brand, #eab308) 18%, transparent)',
             }}
             className={`pointer-events-auto flex w-full ${
               inline ? 'max-w-[420px]' : 'max-w-[380px]'

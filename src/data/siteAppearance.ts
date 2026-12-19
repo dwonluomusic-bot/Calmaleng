@@ -204,9 +204,9 @@ export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
 
 export const DEFAULT_SITE_THEME: SiteThemeSettings = {
   brandColor: '#eab308',
-  backgroundColor: '#ffffff',
-  foregroundColor: '#0f172a',
-  mutedColor: '#64748b',
+  backgroundColor: '#0b192c',
+  foregroundColor: '#f8fafc',
+  mutedColor: '#cbd5e1',
   headerBackgroundColor: '#0b192c',
   footerBackgroundColor: '#0b192c',
 };
@@ -320,9 +320,9 @@ export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings
     name: 'Royal Sapphire & Sun',
     theme: {
       brandColor: '#facc15',
-      backgroundColor: '#ffffff',
-      foregroundColor: '#0f172a',
-      mutedColor: '#64748b',
+      backgroundColor: '#102a43',
+      foregroundColor: '#f8fafc',
+      mutedColor: '#cbd5e1',
       headerBackgroundColor: '#102a43',
       footerBackgroundColor: '#102a43',
     },
@@ -331,9 +331,9 @@ export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings
     name: 'Midnight Cobalt',
     theme: {
       brandColor: '#f59e0b',
-      backgroundColor: '#f8fafc',
-      foregroundColor: '#0f172a',
-      mutedColor: '#64748b',
+      backgroundColor: '#0a192f',
+      foregroundColor: '#f8fafc',
+      mutedColor: '#cbd5e1',
       headerBackgroundColor: '#0a192f',
       footerBackgroundColor: '#0a192f',
     },
@@ -342,9 +342,9 @@ export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings
     name: 'Emerald Studio',
     theme: {
       brandColor: '#059669',
-      backgroundColor: '#ffffff',
-      foregroundColor: '#0f172a',
-      mutedColor: '#64748b',
+      backgroundColor: '#062019',
+      foregroundColor: '#f8fafc',
+      mutedColor: '#cbd5e1',
       headerBackgroundColor: '#062019',
       footerBackgroundColor: '#062019',
     },
@@ -353,9 +353,9 @@ export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings
     name: 'Electric Indigo',
     theme: {
       brandColor: '#4f46e5',
-      backgroundColor: '#f8fafc',
-      foregroundColor: '#0f172a',
-      mutedColor: '#64748b',
+      backgroundColor: '#0b1021',
+      foregroundColor: '#f8fafc',
+      mutedColor: '#cbd5e1',
       headerBackgroundColor: '#0b1021',
       footerBackgroundColor: '#0b1021',
     },
@@ -625,27 +625,24 @@ function sanitizeTheme(raw: unknown): SiteThemeSettings {
     DEFAULT_SITE_THEME.footerBackgroundColor
   );
 
-  // Auto-upgrade only the exact legacy orange-on-black default theme tuple.
-  const isLegacyDefault =
-    brandColor === '#ea580c' &&
-    headerBackgroundColor === '#09090b' &&
-    footerBackgroundColor === '#09090b';
-  if (isLegacyDefault) {
-    return {
-      ...DEFAULT_SITE_THEME,
-      backgroundColor,
-      foregroundColor,
-      mutedColor,
-    };
-  }
+  const resolvedBackground = headerBackgroundColor;
+  const resolvedFooter = headerBackgroundColor;
+  const resolvedForeground =
+    foregroundColor === '#0f172a' || backgroundColor === '#ffffff' || backgroundColor === '#f8fafc'
+      ? '#f8fafc'
+      : foregroundColor;
+  const resolvedMuted =
+    mutedColor === '#64748b' || backgroundColor === '#ffffff' || backgroundColor === '#f8fafc'
+      ? '#cbd5e1'
+      : mutedColor;
 
   return {
     brandColor,
-    backgroundColor,
-    foregroundColor,
-    mutedColor,
+    backgroundColor: resolvedBackground,
+    foregroundColor: resolvedForeground,
+    mutedColor: resolvedMuted,
     headerBackgroundColor,
-    footerBackgroundColor,
+    footerBackgroundColor: resolvedFooter,
   };
 }
 

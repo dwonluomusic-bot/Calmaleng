@@ -351,16 +351,16 @@ function ShortSlide({
     .join(' · ');
 
   return (
-    <div className="relative w-full h-full bg-[#0b192c] overflow-hidden select-none flex items-center justify-center">
+    <div className="relative w-full h-full bg-navy overflow-hidden select-none flex items-center justify-center">
       {/* Video / Embed / Poster Layer */}
       {isLimitReached ? (
-        <div className="relative w-full h-full bg-[#0b192c]">
+        <div className="relative w-full h-full bg-navy">
           <ResilientPosterImage
             src={item.poster}
             alt={item.title}
             className="w-full h-full object-cover opacity-35 blur-md scale-105"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0b192c]/95 via-[#0b192c]/80 to-[#0b192c]/65 flex flex-col items-center justify-center text-center px-6">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6" style={{ background: 'linear-gradient(to top, color-mix(in srgb, var(--header-bg, #0b192c) 95%, transparent), color-mix(in srgb, var(--header-bg, #0b192c) 80%, transparent), color-mix(in srgb, var(--header-bg, #0b192c) 65%, transparent))' }}>
             <div className="w-14 h-14 rounded-full bg-brand/20 border border-brand/40 flex items-center justify-center text-brand mb-4">
               <Lock className="w-6 h-6" aria-hidden="true" />
             </div>
@@ -444,7 +444,7 @@ function ShortSlide({
       ) : (
         <div
           onClick={handleTogglePlayPause}
-          className="relative w-full h-full bg-[#0b192c] cursor-pointer"
+          className="relative w-full h-full bg-navy cursor-pointer"
         >
           <ResilientPosterImage
             src={item.poster}
@@ -491,7 +491,7 @@ function ShortSlide({
                 ? 'bg-red-600/85 text-white'
                 : remainingSec <= 20
                 ? 'bg-brand text-brand-foreground'
-                : 'bg-[#0b192c]/70 text-white'
+                : 'bg-navy/70 text-white'
             }`}
           >
             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -781,9 +781,9 @@ export function ShortsFeed({
     return (
       <section
         aria-label="Shorts feed"
-        className="flex-1 flex flex-col items-center justify-center bg-[#0b192c] text-white px-6 py-12 min-h-[calc(100dvh-132px)] lg:min-h-[calc(100dvh-77px)] pb-24 lg:pb-12 text-center"
+        className="flex-1 flex flex-col items-center justify-center bg-navy text-white px-6 py-12 min-h-[calc(100dvh-132px)] lg:min-h-[calc(100dvh-77px)] pb-24 lg:pb-12 text-center"
       >
-        <div className="w-16 h-16 rounded-2xl bg-[#112240] border border-white/10 flex items-center justify-center text-brand mb-4">
+        <div className="w-16 h-16 rounded-2xl bg-navy-surface border border-white/10 flex items-center justify-center text-brand mb-4">
           <Film className="w-7 h-7" aria-hidden="true" />
         </div>
         <h2 className="font-display text-xl font-bold text-white">
@@ -829,7 +829,7 @@ export function ShortsFeed({
   return (
     <section
       aria-label="Shorts feed"
-      className="relative flex-1 bg-[#0b192c] flex items-center justify-center h-[calc(100dvh-114px)] lg:h-[calc(100dvh-77px)] overflow-hidden"
+      className="relative flex-1 bg-navy flex items-center justify-center h-[calc(100dvh-114px)] lg:h-[calc(100dvh-77px)] overflow-hidden"
     >
       {/* Centered 9:16 Stage on Desktop / Edge-to-Edge Vertical Snap Feed on Mobile */}
       <div className="relative w-full h-full lg:w-auto lg:h-[min(780px,calc(100dvh-105px))] lg:aspect-[9/16] lg:max-w-[440px] lg:rounded-2xl lg:overflow-hidden lg:border lg:border-white/10 lg:shadow-2xl">

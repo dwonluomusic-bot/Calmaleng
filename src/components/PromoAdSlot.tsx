@@ -36,7 +36,7 @@ export function PromoAdSlot({
   const ctaText = ad.ctaLabel || (linkedItem ? 'Watch Now' : ad.linkUrl ? 'Learn More' : '');
 
   const cardInner = (
-    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-slate-200/80 bg-[#0b192c] text-white shadow-sm">
+    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-white/15 bg-navy-surface text-white shadow-sm">
       <ResilientPosterImage
         src={ad.imageUrl}
         alt={ad.title}
@@ -123,7 +123,7 @@ export function PromoAdSlot({
                 type="button"
                 aria-label="Previous promotion"
                 onClick={() => setActiveIndex((normalizedIndex - 1 + count) % count)}
-                className="h-7 w-7 rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center"
+                className="h-7 w-7 rounded-full border border-white/15 bg-navy-surface text-slate-200 hover:bg-navy-hover hover:text-white flex items-center justify-center"
               >
                 <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -131,7 +131,7 @@ export function PromoAdSlot({
                 type="button"
                 aria-label="Next promotion"
                 onClick={() => setActiveIndex((normalizedIndex + 1) % count)}
-                className="h-7 w-7 rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center"
+                className="h-7 w-7 rounded-full border border-white/15 bg-navy-surface text-slate-200 hover:bg-navy-hover hover:text-white flex items-center justify-center"
               >
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

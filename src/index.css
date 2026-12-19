@@ -2,19 +2,19 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  color-scheme: light;
-  --background: #ffffff;
-  --foreground: #0f172a;
-  --muted: #64748b;
+  color-scheme: dark;
+  --header-bg: #0b192c;
+  --footer-bg: var(--header-bg);
+  --background: var(--header-bg);
+  --foreground: #f8fafc;
+  --muted: #cbd5e1;
   --brand: #eab308;
   --brand-foreground: #0b192c;
   --brand-bright: #facc15;
-  --brand-ink: #b45309;
-  --panel: #f4f6fa;
-  --header-bg: #0b192c;
-  --footer-bg: #0b192c;
-  --navy-surface: #112240;
-  --navy-hover: #1a3154;
+  --brand-ink: #facc15;
+  --panel: color-mix(in srgb, var(--header-bg) 88%, #ffffff);
+  --navy-surface: color-mix(in srgb, var(--header-bg) 88%, #ffffff);
+  --navy-hover: color-mix(in srgb, var(--header-bg) 78%, #ffffff);
 }
 
 @theme inline {
@@ -48,6 +48,7 @@
   #root {
     width: 100%;
     min-height: 100dvh;
+    background-color: var(--background);
   }
 }
 
@@ -61,11 +62,11 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #f4f6fa;
+  background: var(--header-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: color-mix(in srgb, var(--header-bg) 65%, #ffffff);
   border-radius: 9999px;
 }
 

@@ -299,16 +299,37 @@ export default function App() {
     const b = parseInt(hex.slice(4, 6), 16) || 8;
     const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     const brandFg = lum > 0.55 ? '#0b192c' : '#ffffff';
-    const brandInk = lum > 0.55 ? '#b45309' : theme.brandColor;
+    const navBg = theme.headerBackgroundColor || '#0b192c';
+    const navHex = navBg.replace('#', '');
+    const nr = parseInt(navHex.slice(0, 2), 16) || 11;
+    const ng = parseInt(navHex.slice(2, 4), 16) || 25;
+    const nb = parseInt(navHex.slice(4, 6), 16) || 44;
+    const navLum = (0.299 * nr + 0.587 * ng + 0.114 * nb) / 255;
+    const isLightNav = navLum > 0.6;
+    const resolvedFg = isLightNav ? '#0f172a' : '#f8fafc';
+    const resolvedMuted = isLightNav ? '#475569' : '#cbd5e1';
+    const brandInk = isLightNav ? (lum > 0.55 ? '#b45309' : theme.brandColor) : (lum > 0.55 ? '#facc15' : theme.brandColor);
     rootStyle.setProperty('--brand', theme.brandColor);
     rootStyle.setProperty('--brand-foreground', brandFg);
     rootStyle.setProperty('--brand-ink', brandInk);
     rootStyle.setProperty('--brand-bright', lum > 0.55 ? '#facc15' : theme.brandColor);
-    rootStyle.setProperty('--background', theme.backgroundColor);
-    rootStyle.setProperty('--foreground', theme.foregroundColor);
-    rootStyle.setProperty('--muted', theme.mutedColor);
-    rootStyle.setProperty('--header-bg', theme.headerBackgroundColor);
-    rootStyle.setProperty('--footer-bg', theme.footerBackgroundColor);
+    rootStyle.setProperty('--header-bg', navBg);
+    rootStyle.setProperty('--footer-bg', navBg);
+    rootStyle.setProperty('--background', navBg);
+    rootStyle.setProperty('--foreground', resolvedFg);
+    rootStyle.setProperty('--muted', resolvedMuted);
+    rootStyle.setProperty(
+      '--panel',
+      `color-mix(in srgb, ${navBg} 88%, ${isLightNav ? '#000000' : '#ffffff'})`
+    );
+    rootStyle.setProperty(
+      '--navy-surface',
+      `color-mix(in srgb, ${navBg} 88%, ${isLightNav ? '#000000' : '#ffffff'})`
+    );
+    rootStyle.setProperty(
+      '--navy-hover',
+      `color-mix(in srgb, ${navBg} 78%, ${isLightNav ? '#000000' : '#ffffff'})`
+    );
   }, [siteAppearance.branding, siteAppearance.theme]);
 
   const persistPricingCache = (plans: PricingPlan[]) => {
@@ -2195,11 +2216,17 @@ export default function App() {
 
   if (isEmbeddedPaymentReturn) {
     return (
-      <div className="min-h-dvh w-full bg-[#f4f6fa] text-slate-900 flex items-center justify-center p-6 font-sans">
-        <div className="max-w-sm w-full rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-3 shadow-xl">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#0b192c] border-t-[#eab308]" />
-          <h1 className="font-display text-lg font-bold text-slate-900">Confirming your payment</h1>
-          <p className="text-xs text-slate-600">
+      <div
+        className="min-h-dvh w-full text-slate-100 flex items-center justify-center p-6 font-sans"
+        style={{ backgroundColor: 'var(--header-bg, #0b192c)' }}
+      >
+        <div
+          className="max-w-sm w-full rounded-2xl border border-white/15 p-6 text-center space-y-3 shadow-xl"
+          style={{ backgroundColor: 'var(--navy-surface, #112240)' }}
+        >
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/25 border-t-[#eab308]" />
+          <h1 className="font-display text-lg font-bold text-white">Confirming your payment</h1>
+          <p className="text-xs text-slate-300">
             {embeddedReturnGatewayName} returned your transaction. Your Wanluomovies pass will unlock automatically in a moment.
           </p>
         </div>
@@ -2214,11 +2241,9 @@ export default function App() {
         '--app-font-sans': SITE_FONT_PRESETS[siteAppearance.fontStyle].body,
         '--app-font-display': SITE_FONT_PRESETS[siteAppearance.fontStyle].display,
         '--brand': siteAppearance.theme.brandColor,
-        '--background': siteAppearance.theme.backgroundColor,
-        '--foreground': siteAppearance.theme.foregroundColor,
-        '--muted': siteAppearance.theme.mutedColor,
+        '--background': siteAppearance.theme.headerBackgroundColor,
         '--header-bg': siteAppearance.theme.headerBackgroundColor,
-        '--footer-bg': siteAppearance.theme.footerBackgroundColor,
+        '--footer-bg': siteAppearance.theme.headerBackgroundColor,
       } as CSSProperties}
     >
       <Header

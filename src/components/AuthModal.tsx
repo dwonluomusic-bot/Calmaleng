@@ -341,14 +341,14 @@ export function AuthModal({
       aria-labelledby="auth-modal-title"
     >
       <div
-        className="w-full max-w-sm sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[#f4f6fa] text-slate-900 border border-white/80 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
+        className="w-full max-w-sm sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-navy text-slate-100 border border-white/15 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
               id="auth-modal-title"
-              className="font-display text-xl font-bold text-slate-900"
+              className="font-display text-xl font-bold text-white"
             >
               {user
                 ? 'Profile'
@@ -357,7 +357,7 @@ export function AuthModal({
                 : 'Create Profile'}
             </h2>
             {!user && (
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-300 mt-1">
                 Log in with Google or email to view your profile, watchlist, and active pass.
               </p>
             )}
@@ -366,7 +366,7 @@ export function AuthModal({
             type="button"
             onClick={onClose}
             aria-label="Close profile modal"
-            className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-slate-900 shadow-sm flex items-center justify-center transition-colors shrink-0"
+            className="w-10 h-10 rounded-full bg-navy-surface hover:bg-navy-hover border border-white/15 text-slate-300 hover:text-white shadow-sm flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -374,33 +374,33 @@ export function AuthModal({
 
         {user ? (
           <div className="space-y-3.5">
-            {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
-            {notice && <p className="text-xs text-[#b45309] font-medium">{notice}</p>}
+            {error && <p className="text-xs text-rose-400 font-medium">{error}</p>}
+            {notice && <p className="text-xs text-brand-bright font-medium">{notice}</p>}
 
             {/* Identity Card */}
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-3">
+            <div className="p-4 rounded-2xl bg-navy-surface border border-white/15 shadow-sm space-y-3">
               <div className="flex items-center gap-3.5">
                 {user.photoURL && !avatarLoadError ? (
                   <img
                     src={user.photoURL}
                     alt={resolvedProfileName}
                     onError={() => setAvatarLoadError(true)}
-                    className="w-12 h-12 rounded-full object-cover border border-slate-200 shrink-0"
+                    className="w-12 h-12 rounded-full object-cover border border-white/15 shrink-0"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-full bg-amber-50 border border-[#eab308]/40 text-[#b45309] flex items-center justify-center font-display text-lg font-bold uppercase shrink-0">
+                  <div className="w-12 h-12 rounded-full bg-brand/15 border border-brand/40 text-brand-bright flex items-center justify-center font-display text-lg font-bold uppercase shrink-0">
                     {resolvedProfileName.charAt(0) || <UserIcon className="w-5 h-5" />}
                   </div>
                 )}
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 truncate">
+                  <p className="text-sm font-bold text-white truncate">
                     {resolvedProfileName}
                   </p>
                   {user.email && (
-                    <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                    <p className="text-xs text-slate-300 truncate">{user.email}</p>
                   )}
-                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                  <p className="text-[11px] font-medium text-slate-300 mt-0.5">
                     {isAdmin
                       ? 'Administrator'
                       : user.emailVerified
@@ -419,7 +419,7 @@ export function AuthModal({
                       setNotice('');
                     }}
                     aria-label="Edit display name"
-                    className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 shrink-0 transition-colors"
+                    className="h-8 px-2.5 rounded-lg border border-white/15 bg-navy hover:bg-navy-hover text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 shrink-0 transition-colors"
                   >
                     <Pencil className="w-3 h-3" />
                     <span>Edit</span>
@@ -428,7 +428,7 @@ export function AuthModal({
               </div>
 
               {isEditingName && (
-                <form onSubmit={handleSaveProfileName} className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                <form onSubmit={handleSaveProfileName} className="flex items-center gap-2 pt-2 border-t border-white/10">
                   <input
                     type="text"
                     maxLength={100}
@@ -436,7 +436,7 @@ export function AuthModal({
                     onChange={(e) => setEditedName(e.target.value)}
                     placeholder="Enter your name"
                     aria-label="Display name"
-                    className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#eab308]"
+                    className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-navy border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#eab308]"
                   />
                   <button
                     type="submit"
@@ -449,7 +449,7 @@ export function AuthModal({
                   <button
                     type="button"
                     onClick={() => setIsEditingName(false)}
-                    className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:text-slate-900 shrink-0"
+                    className="h-9 px-2.5 rounded-lg border border-white/15 bg-navy text-xs font-medium text-slate-200 hover:text-white shrink-0"
                   >
                     Cancel
                   </button>
@@ -458,20 +458,20 @@ export function AuthModal({
             </div>
 
             {/* Pass & Plan Card */}
-            <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-2.5">
+            <div className="p-3.5 rounded-2xl bg-navy-surface border border-white/15 shadow-sm space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-amber-50 border border-[#eab308]/30 text-[#b45309] flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-8 h-8 rounded-xl bg-brand/15 border border-brand/35 text-brand-bright flex items-center justify-center shrink-0 mt-0.5">
                     <Crown className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
                       Current Plan
                     </p>
-                    <p className="text-sm font-bold text-slate-900 truncate">{planHeadline}</p>
-                    <p className="text-xs text-slate-500 mt-0.5 leading-snug">{planSubtext}</p>
+                    <p className="text-sm font-bold text-white truncate">{planHeadline}</p>
+                    <p className="text-xs text-slate-300 mt-0.5 leading-snug">{planSubtext}</p>
                     {hasMusicUploadPass && !isAdmin && musicUploadExpiresAtMs > nowMs && (
-                      <p className="text-[11px] font-medium text-[#b45309] mt-1">
+                      <p className="text-[11px] font-medium text-brand-bright mt-1">
                         Music Upload Pass · {formatPassRemaining(musicUploadExpiresAtMs - nowMs)}
                       </p>
                     )}
@@ -495,47 +495,47 @@ export function AuthModal({
                 type="button"
                 onClick={() => onOpenWatchlist?.()}
                 disabled={!onOpenWatchlist}
-                className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-left hover:border-[#eab308]/50 transition-colors disabled:hover:border-slate-200/80"
+                className="p-3 rounded-2xl bg-navy-surface border border-white/15 shadow-sm text-left hover:border-[#eab308]/60 transition-colors disabled:hover:border-white/15"
               >
-                <div className="flex items-center justify-between text-slate-400">
-                  <Bookmark className="w-3.5 h-3.5 text-[#b45309]" />
+                <div className="flex items-center justify-between text-slate-300">
+                  <Bookmark className="w-3.5 h-3.5 text-brand-bright" />
                   {onOpenWatchlist && <ChevronRight className="w-3.5 h-3.5" />}
                 </div>
-                <p className="mt-1.5 text-base font-bold tabular-nums text-slate-900">
+                <p className="mt-1.5 text-base font-bold tabular-nums text-white">
                   {watchlistCount}
                 </p>
-                <p className="text-[11px] font-medium text-slate-500">Saved</p>
+                <p className="text-[11px] font-medium text-slate-300">Saved</p>
               </button>
 
-              <div className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-                <Film className="w-3.5 h-3.5 text-[#b45309]" />
-                <p className="mt-1.5 text-base font-bold tabular-nums text-slate-900">
+              <div className="p-3 rounded-2xl bg-navy-surface border border-white/15 shadow-sm">
+                <Film className="w-3.5 h-3.5 text-brand-bright" />
+                <p className="mt-1.5 text-base font-bold tabular-nums text-white">
                   {unlockedMoviesCount}
                 </p>
-                <p className="text-[11px] font-medium text-slate-500">Unlocked</p>
+                <p className="text-[11px] font-medium text-slate-300">Unlocked</p>
               </div>
 
               <button
                 type="button"
                 onClick={() => onOpenDownloads?.()}
                 disabled={!onOpenDownloads}
-                className="p-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-left hover:border-[#eab308]/50 transition-colors disabled:hover:border-slate-200/80"
+                className="p-3 rounded-2xl bg-navy-surface border border-white/15 shadow-sm text-left hover:border-[#eab308]/60 transition-colors disabled:hover:border-white/15"
               >
-                <div className="flex items-center justify-between text-slate-400">
-                  <Download className="w-3.5 h-3.5 text-[#b45309]" />
+                <div className="flex items-center justify-between text-slate-300">
+                  <Download className="w-3.5 h-3.5 text-brand-bright" />
                   {onOpenDownloads && <ChevronRight className="w-3.5 h-3.5" />}
                 </div>
-                <p className="mt-1.5 text-base font-bold tabular-nums text-slate-900">
+                <p className="mt-1.5 text-base font-bold tabular-nums text-white">
                   {downloadsCount}
                 </p>
-                <p className="text-[11px] font-medium text-slate-500">Downloads</p>
+                <p className="text-[11px] font-medium text-slate-300">Downloads</p>
               </button>
             </div>
 
             {!user.emailVerified && user.email && (
-              <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-2">
-                <p className="text-xs text-slate-600">
-                  Verify <span className="text-slate-900 font-semibold">{user.email}</span> via the link in your inbox
+              <div className="p-3.5 rounded-2xl bg-navy-surface border border-white/15 shadow-sm space-y-2">
+                <p className="text-xs text-slate-300">
+                  Verify <span className="text-white font-semibold">{user.email}</span> via the link in your inbox
                   {isBootstrappedAdminEmail(user.email)
                     ? ' (or log in with Google) to unlock Admin Console access.'
                     : '.'}
@@ -545,7 +545,7 @@ export function AuthModal({
                     type="button"
                     disabled={isLoading}
                     onClick={handleResendVerification}
-                    className="text-xs font-semibold text-[#b45309] hover:text-[#0b192c] inline-flex items-center gap-1.5"
+                    className="text-xs font-semibold text-brand-bright hover:text-white inline-flex items-center gap-1.5"
                   >
                     <Mail className="w-3.5 h-3.5" />
                     <span>Resend verification email</span>
@@ -554,7 +554,7 @@ export function AuthModal({
                     type="button"
                     disabled={isLoading}
                     onClick={handleRefreshVerification}
-                    className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-2"
+                    className="text-xs font-semibold text-slate-200 hover:text-white underline underline-offset-2"
                   >
                     I&apos;ve verified — Refresh
                   </button>
@@ -582,7 +582,7 @@ export function AuthModal({
                       onClose();
                       onOpenGatewaySetup();
                     }}
-                    className="w-full h-10 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
+                    className="w-full h-10 rounded-full bg-navy-surface hover:bg-navy-hover border border-white/15 text-slate-100 text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <span>Connect Pesapal Gateway</span>
                   </button>
@@ -591,17 +591,17 @@ export function AuthModal({
             )}
 
             {!user.emailVerified && isGatewaySetupUnlocked && onOpenGatewaySetup && (
-              <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-between gap-3">
+              <div className="p-3.5 rounded-2xl bg-navy-surface border border-white/15 shadow-sm flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-900">First-time payment setup</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs font-semibold text-white">First-time payment setup</p>
+                  <p className="text-[11px] text-slate-300">
                     Unlocked until the first gateway key is saved.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-9 px-3 rounded-xl border border-[#eab308]/40 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-[#b45309] whitespace-nowrap shrink-0 transition-colors"
+                  className="h-9 px-3 rounded-xl border border-[#eab308]/40 bg-brand/15 hover:bg-brand/25 text-xs font-semibold text-brand-bright whitespace-nowrap shrink-0 transition-colors"
                 >
                   Set up gateway
                 </button>
@@ -613,7 +613,7 @@ export function AuthModal({
             <button
               type="button"
               onClick={handleSignOut}
-              className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full h-11 rounded-full bg-navy-surface hover:bg-navy-hover border border-white/15 text-slate-100 text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
             >
               <LogOut className="w-4 h-4" />
               <span>Log out</span>
@@ -622,7 +622,7 @@ export function AuthModal({
         ) : (
           <div className="space-y-4">
             {/* Login / Create Account Mode Switcher */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 border border-slate-200">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-navy-surface border border-white/15">
               <button
                 type="button"
                 onClick={() => {
@@ -632,8 +632,8 @@ export function AuthModal({
                 }}
                 className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
                   authMode === 'login'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-brand text-brand-foreground shadow-sm'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Login
@@ -647,8 +647,8 @@ export function AuthModal({
                 }}
                 className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
                   authMode === 'signup'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-brand text-brand-foreground shadow-sm'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Create Account
@@ -663,17 +663,17 @@ export function AuthModal({
             />
 
             <div className="flex items-center gap-3" aria-hidden="true">
-              <span className="h-px flex-1 bg-slate-200" />
-              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              <span className="h-px flex-1 bg-white/15" />
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-300">
                 or use email
               </span>
-              <span className="h-px flex-1 bg-slate-200" />
+              <span className="h-px flex-1 bg-white/15" />
             </div>
 
             <form onSubmit={handleEmailAuth} className="space-y-3">
               {authMode === 'signup' && (
                 <div>
-                  <label htmlFor="auth-name" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="auth-name" className="block text-xs font-medium text-slate-200 mb-1">
                     Full Name
                   </label>
                   <input
@@ -683,13 +683,13 @@ export function AuthModal({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#eab308] focus:ring-2 focus:ring-[#eab308]/30"
+                    className="w-full h-11 px-3.5 rounded-xl bg-navy-surface border border-white/15 text-sm text-white placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#eab308] focus:ring-2 focus:ring-[#eab308]/30"
                   />
                 </div>
               )}
 
               <div>
-                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-200 mb-1">
                   Email Address
                 </label>
                 <input
@@ -700,13 +700,13 @@ export function AuthModal({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#eab308] focus:ring-2 focus:ring-[#eab308]/30"
+                  className="w-full h-11 px-3.5 rounded-xl bg-navy-surface border border-white/15 text-sm text-white placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#eab308] focus:ring-2 focus:ring-[#eab308]/30"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-slate-200">
                     Password
                   </label>
                   {authMode === 'login' && (
@@ -714,7 +714,7 @@ export function AuthModal({
                       type="button"
                       disabled={isLoading}
                       onClick={handlePasswordReset}
-                      className="text-[11px] font-semibold text-[#b45309] hover:text-[#0b192c]"
+                      className="text-[11px] font-semibold text-brand-bright hover:text-white"
                     >
                       Forgot password?
                     </button>
@@ -730,26 +730,26 @@ export function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={authMode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
-                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#eab308] focus:ring-2 focus:ring-[#eab308]/30"
+                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-navy-surface border border-white/15 text-sm text-white placeholder-slate-400 shadow-sm focus:outline-none focus:border-[#eab308] focus:ring-2 focus:ring-[#eab308]/30"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-slate-300 hover:text-white flex items-center justify-center"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
-              {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
-              {notice && <p className="text-xs text-[#b45309] font-medium">{notice}</p>}
+              {error && <p className="text-xs text-rose-400 font-medium">{error}</p>}
+              {notice && <p className="text-xs text-brand-bright font-medium">{notice}</p>}
 
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full h-11 rounded-full bg-[#eab308] hover:bg-[#facc15] disabled:opacity-70 text-[#0b192c] text-sm font-bold shadow-lg shadow-black/15 transition-all active:scale-[0.98]"
+                className="w-full h-11 rounded-full bg-[#eab308] hover:bg-[#facc15] disabled:opacity-70 text-[#0b192c] text-sm font-bold shadow-lg shadow-black/25 transition-all active:scale-[0.98]"
               >
                 {isLoading
                   ? authMode === 'login'
@@ -762,17 +762,17 @@ export function AuthModal({
             </form>
 
             {isGatewaySetupUnlocked && onOpenGatewaySetup && (
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-white/15 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-900">First-time payment setup</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs font-semibold text-white">First-time payment setup</p>
+                  <p className="text-[11px] text-slate-300">
                     Add your first gateway API key without logging in.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-10 px-3.5 rounded-xl border border-[#eab308]/40 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-[#b45309] whitespace-nowrap shrink-0 transition-colors"
+                  className="h-10 px-3.5 rounded-xl border border-[#eab308]/40 bg-brand/15 hover:bg-brand/25 text-xs font-semibold text-brand-bright whitespace-nowrap shrink-0 transition-colors"
                 >
                   Set up payment gateway
                 </button>

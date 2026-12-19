@@ -64,7 +64,7 @@ export function Header({
             onSubmit={(e) => e.preventDefault()}
             className="flex-1 min-w-0 max-w-md mx-0.5 sm:mx-2"
           >
-            <label className="relative flex items-center rounded-full bg-white/10 hover:bg-white/[0.14] focus-within:bg-[#112240] border border-white/15 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 transition-colors">
+            <label className="relative flex items-center rounded-full bg-white/10 hover:bg-white/[0.14] focus-within:bg-navy-surface border border-white/15 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 transition-colors">
               <input
                 type="search"
                 value={searchQuery}
@@ -108,7 +108,7 @@ export function Header({
               onClick={onAdminClick}
               aria-label="Open Admin Dashboard"
               title="Admin Dashboard"
-              className="h-10 min-[380px]:h-11 px-2.5 min-[380px]:px-3.5 sm:px-4 rounded-full bg-[#112240] hover:bg-[#1a3154] border border-brand/60 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="h-10 min-[380px]:h-11 px-2.5 min-[380px]:px-3.5 sm:px-4 rounded-full bg-navy-surface hover:bg-navy-hover border border-brand/60 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               <Shield className="w-4 h-4 text-brand" aria-hidden="true" />
               <span>Admin</span>
@@ -140,7 +140,7 @@ export function Header({
             className={`w-10 h-10 min-[380px]:w-11 min-[380px]:h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
               userEmail
                 ? 'bg-brand/20 border border-brand text-brand text-sm font-bold uppercase'
-                : 'bg-[#112240] hover:bg-[#1a3154] border border-white/15 text-white'
+                : 'bg-navy-surface hover:bg-navy-hover border border-white/15 text-white'
             }`}
           >
             {userEmail ? (

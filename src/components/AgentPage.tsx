@@ -547,7 +547,7 @@ export function AgentPage({
 
   return (
     <main className="flex-1 min-w-0 w-full px-4 sm:px-6 pt-6 sm:pt-8 pb-[calc(92px+env(safe-area-inset-bottom))] lg:pb-12 space-y-10">
-      <section className="border-b border-slate-200 pb-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <section className="border-b border-white/10 pb-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           {agentPage.eyebrow && (
             <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand-ink">
@@ -579,20 +579,20 @@ export function AgentPage({
         <section aria-labelledby="admin-agent-upload-heading">
           <form
             onSubmit={(e) => void handleAdminUploadSubmit(e)}
-            className="max-w-4xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm"
+            className="max-w-4xl rounded-2xl border border-white/15 bg-navy-surface p-5 sm:p-6 space-y-5 shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-brand-ink">
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-brand-bright">
                   Admin Early Release
                 </p>
                 <h2
                   id="admin-agent-upload-heading"
-                  className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-0.5"
+                  className="font-display text-lg sm:text-xl font-bold text-white mt-0.5"
                 >
                   Upload Movie on Agent Page
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-300 mt-0.5">
                   Stays on the Agent page for 3 days, then automatically routes Nigerian to Nigerian, Action to Action, and both to Home.
                 </p>
               </div>
@@ -600,7 +600,7 @@ export function AgentPage({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <label className="block space-y-1.5 sm:col-span-2 lg:col-span-2">
-                <span className="text-xs font-semibold text-slate-700">Movie / Series Title</span>
+                <span className="text-xs font-semibold text-slate-200">Movie / Series Title</span>
                 <input
                   type="text"
                   maxLength={120}
@@ -610,18 +610,18 @@ export function AgentPage({
                     if (uploadError) setUploadError('');
                   }}
                   placeholder="Enter movie title"
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                  className="w-full h-11 px-3.5 rounded-xl border border-white/15 bg-navy text-sm text-white placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
                 />
               </label>
 
               <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-slate-700">Type</span>
+                <span className="text-xs font-semibold text-slate-200">Type</span>
                 <select
                   value={uploadType}
                   onChange={(e) =>
                     setUploadType(e.target.value === 'series' ? 'series' : 'movie')
                   }
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                  className="w-full h-11 px-3.5 rounded-xl border border-white/15 bg-navy text-sm text-white focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
                 >
                   <option value="movie">Movie</option>
                   <option value="series">Series</option>
@@ -629,7 +629,7 @@ export function AgentPage({
               </label>
 
               <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
-                <span className="block text-xs font-semibold text-slate-700">Genre</span>
+                <span className="block text-xs font-semibold text-slate-200">Genre</span>
                 <div className="flex flex-wrap items-center gap-2">
                   {QUICK_GENRE_OPTIONS.map((g) => (
                     <button
@@ -638,8 +638,8 @@ export function AgentPage({
                       onClick={() => setUploadGenre(g)}
                       className={`h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
                         uploadGenre.toLowerCase() === g.toLowerCase()
-                          ? 'bg-[#0b192c] border-[#0b192c] text-[#facc15]'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-[#0b192c]/40'
+                          ? 'bg-brand border-brand text-brand-foreground'
+                          : 'bg-white/[0.06] border-white/15 text-slate-200 hover:border-brand/50'
                       }`}
                     >
                       {g}
@@ -651,42 +651,42 @@ export function AgentPage({
                     value={uploadGenre}
                     onChange={(e) => setUploadGenre(e.target.value)}
                     placeholder="Nigerian / Action"
-                    className="flex-1 min-w-[130px] h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-brand"
+                    className="flex-1 min-w-[130px] h-9 px-3 rounded-xl border border-white/15 bg-navy text-xs text-white focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-slate-700">Year</span>
+                  <span className="text-xs font-semibold text-slate-200">Year</span>
                   <input
                     type="number"
                     min={1900}
                     max={2100}
                     value={uploadYear}
                     onChange={(e) => setUploadYear(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:border-brand"
+                    className="w-full h-11 px-3 rounded-xl border border-white/15 bg-navy text-sm text-white tabular-nums focus:outline-none focus:border-brand"
                   />
                 </label>
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-slate-700">Duration</span>
+                  <span className="text-xs font-semibold text-slate-200">Duration</span>
                   <input
                     type="text"
                     maxLength={40}
                     value={uploadDuration}
                     onChange={(e) => setUploadDuration(e.target.value)}
                     placeholder="Auto or 1h 45m"
-                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                    className="w-full h-11 px-3 rounded-xl border border-white/15 bg-navy text-sm text-white placeholder-slate-400 focus:outline-none focus:border-brand"
                   />
                 </label>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="rounded-xl border border-white/15 bg-navy/70 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-800">Movie Video File or URL</span>
-                  <label className="min-h-[34px] px-3 rounded-full bg-[#0b192c] hover:bg-[#1a3154] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                  <span className="text-xs font-semibold text-slate-200">Movie Video File or URL</span>
+                  <label className="min-h-[34px] px-3 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
                       {videoUploadPct !== null ? `Uploading ${videoUploadPct}%` : 'Upload Video'}
@@ -701,7 +701,7 @@ export function AgentPage({
                   </label>
                 </div>
                 {videoUploadPct !== null && (
-                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
                     <div
                       className="h-full bg-brand transition-all duration-200"
                       style={{ width: `${Math.min(100, Math.max(4, videoUploadPct))}%` }}
@@ -714,7 +714,7 @@ export function AgentPage({
                   value={uploadStreamUrl}
                   onChange={(e) => setUploadStreamUrl(e.target.value)}
                   placeholder="Stream URL (https:// or uploaded path)"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                  className="w-full h-10 px-3 rounded-xl border border-white/15 bg-navy text-xs text-white placeholder-slate-400 focus:outline-none focus:border-brand"
                 />
                 <input
                   type="url"
@@ -722,14 +722,14 @@ export function AgentPage({
                   value={uploadDownloadUrl}
                   onChange={(e) => setUploadDownloadUrl(e.target.value)}
                   placeholder="Download URL (optional, defaults to Stream URL)"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                  className="w-full h-10 px-3 rounded-xl border border-white/15 bg-navy text-xs text-white placeholder-slate-400 focus:outline-none focus:border-brand"
                 />
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="rounded-xl border border-white/15 bg-navy/70 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-800">Poster Image File or URL</span>
-                  <label className="min-h-[34px] px-3 rounded-full bg-[#0b192c] hover:bg-[#1a3154] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                  <span className="text-xs font-semibold text-slate-200">Poster Image File or URL</span>
+                  <label className="min-h-[34px] px-3 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
                     <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
                       {posterUploadPct !== null ? `Uploading ${posterUploadPct}%` : 'Upload Poster'}
@@ -744,7 +744,7 @@ export function AgentPage({
                   </label>
                 </div>
                 {posterUploadPct !== null && (
-                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
                     <div
                       className="h-full bg-brand transition-all duration-200"
                       style={{ width: `${Math.min(100, Math.max(4, posterUploadPct))}%` }}
@@ -758,24 +758,24 @@ export function AgentPage({
                     value={uploadPosterUrl}
                     onChange={(e) => setUploadPosterUrl(e.target.value)}
                     placeholder="Poster image URL (https:// or uploaded)"
-                    className="flex-1 h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                    className="flex-1 h-10 px-3 rounded-xl border border-white/15 bg-navy text-xs text-white placeholder-slate-400 focus:outline-none focus:border-brand"
                   />
                   {uploadPosterUrl.trim() && (
                     <img
                       src={sanitizePosterUrl(uploadPosterUrl) || uploadPosterUrl}
                       alt="Poster preview"
-                      className="w-10 h-14 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                      className="w-10 h-14 rounded-lg object-cover border border-white/15 bg-navy shrink-0"
                     />
                   )}
                 </div>
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[11px] font-semibold text-slate-300">
                     Auto-Release Schedule
                   </span>
                   <select
                     value={uploadSchedule}
                     onChange={(e) => setUploadSchedule(e.target.value as AgentScheduleWindow)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-brand"
+                    className="w-full h-10 px-3 rounded-xl border border-white/15 bg-navy text-xs font-medium text-white focus:outline-none focus:border-brand"
                   >
                     {(() => {
                       const dest = formatTargetsSummary(inferAgentAutoTargetsFromGenre(uploadGenre));
@@ -794,31 +794,31 @@ export function AgentPage({
             </div>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">Synopsis (optional)</span>
+              <span className="text-xs font-semibold text-slate-200">Synopsis (optional)</span>
               <textarea
                 rows={2}
                 maxLength={1000}
                 value={uploadSynopsis}
                 onChange={(e) => setUploadSynopsis(e.target.value)}
                 placeholder="Short story description for agents and viewers..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-navy text-sm text-white placeholder-slate-400 focus:outline-none focus:border-brand"
               />
             </label>
 
             {uploadError && (
-              <p role="alert" className="text-xs font-medium text-red-600">
+              <p role="alert" className="text-xs font-medium text-rose-400">
                 {uploadError}
               </p>
             )}
             {uploadSuccess && (
-              <p role="status" className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1.5">
+              <p role="status" className="text-xs font-medium text-emerald-300 inline-flex items-center gap-1.5">
                 <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{uploadSuccess}</span>
               </p>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-300">
                 Automatically routes {formatTargetsSummary(inferAgentAutoTargetsFromGenre(uploadGenre))} once the Agent window ends.
               </p>
               <button
@@ -874,16 +874,16 @@ export function AgentPage({
                     onClick={() => onSelectItem(item)}
                     className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
                   >
-                    <div className="relative w-full aspect-[2/3] overflow-hidden rounded-xl bg-slate-100 border border-slate-200/80 transition-all duration-200 group-hover:scale-[1.03] group-hover:border-brand group-focus-visible:border-brand">
+                    <div className="relative w-full aspect-[2/3] overflow-hidden rounded-xl bg-navy-surface border border-white/10 transition-all duration-200 group-hover:scale-[1.03] group-hover:border-brand group-focus-visible:border-brand">
                       <ResilientPosterImage
                         src={item.poster}
                         alt={item.title}
                         loading="lazy"
                         className="w-full h-full object-cover"
                         fallback={
-                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-100 to-slate-200">
+                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-navy-surface to-navy">
                             <Film className="w-5 h-5 text-slate-400 mb-1.5" aria-hidden="true" />
-                            <span className="text-[10px] font-semibold text-slate-700 line-clamp-2">
+                            <span className="text-[10px] font-semibold text-slate-200 line-clamp-2">
                               {item.title}
                             </span>
                           </div>
@@ -908,7 +908,7 @@ export function AgentPage({
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleReleaseNow(item)}
-                        className="h-7 px-2.5 rounded-full border border-slate-200 bg-white hover:border-[#0b192c] hover:text-[#0b192c] text-[10px] font-semibold text-slate-700 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                        className="h-7 px-2.5 rounded-full border border-white/15 bg-navy-surface hover:border-brand hover:text-brand-bright text-[10px] font-semibold text-slate-200 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
                         title="Move to Home and genre tab immediately"
                       >
                         <Send className="w-3 h-3" aria-hidden="true" />
@@ -918,7 +918,7 @@ export function AgentPage({
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleDeleteExclusive(item)}
-                        className="h-7 w-7 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                        className="h-7 w-7 rounded-full border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 inline-flex items-center justify-center transition-colors disabled:opacity-50"
                         aria-label={`Delete ${item.title}`}
                         title="Delete movie"
                       >
@@ -934,13 +934,13 @@ export function AgentPage({
       ) : (
         <section
           aria-labelledby="agent-empty-heading"
-          className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center space-y-2"
+          className="rounded-2xl border border-dashed border-white/20 bg-navy-surface p-8 text-center space-y-2"
         >
-          <Film className="w-7 h-7 text-slate-400 mx-auto" aria-hidden="true" />
-          <h2 id="agent-empty-heading" className="font-display text-base font-bold text-slate-900">
+          <Film className="w-7 h-7 text-slate-300 mx-auto" aria-hidden="true" />
+          <h2 id="agent-empty-heading" className="font-display text-base font-bold text-white">
             No Agent movies added yet
           </h2>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
+          <p className="text-xs text-slate-300 max-w-md mx-auto">
             {isAdmin
               ? 'Use the upload form above to add movies for agents. They will appear here for 3 days before moving automatically.'
               : 'Movies uploaded by admin for early agent access will appear here.'}
@@ -951,18 +951,18 @@ export function AgentPage({
       <section aria-labelledby="agent-registration-heading">
         <form
           onSubmit={(e) => void handleSaveSubmit(e)}
-          className="max-w-3xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
+          className="max-w-3xl rounded-2xl border border-white/15 bg-navy-surface p-5 sm:p-6 space-y-4"
         >
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="agent-registration-heading"
-                className="font-display text-lg sm:text-xl font-bold text-slate-900"
+                className="font-display text-lg sm:text-xl font-bold text-white"
               >
                 {agentPage.formHeading}
               </h2>
               {!isAdmin && hasActiveAgentSubscription && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-400/35 px-3 py-1 rounded-full">
                   <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{activePlanLabel || agentPlan.label} Active</span>
                 </span>
@@ -970,12 +970,12 @@ export function AgentPage({
             </div>
 
             {!canSaveAgentRegistration && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="rounded-xl border border-brand/35 bg-brand/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5">
-                  <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="text-xs text-amber-950 space-y-0.5">
+                  <Lock className="w-4 h-4 text-brand-bright shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="text-xs text-slate-100 space-y-0.5">
                     <p className="font-bold">Agent subscription required before saving</p>
-                    <p className="text-amber-800">
+                    <p className="text-slate-300">
                       Subscribe to {agentPlan.label} ({agentPlan.priceUgx.toLocaleString()} UGX) to save your registration details.
                     </p>
                   </div>
@@ -989,9 +989,9 @@ export function AgentPage({
                     setFormError('');
                     onOpenSubscribe(agentPlan.id);
                   }}
-                  className="min-h-[38px] px-4 rounded-full bg-[#0b192c] hover:bg-[#1a3154] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+                  className="min-h-[38px] px-4 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
                 >
-                  <Crown className="w-3.5 h-3.5 text-[#facc15]" aria-hidden="true" />
+                  <Crown className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Subscribe ({agentPlan.priceUgx.toLocaleString()} UGX)</span>
                 </button>
               </div>
@@ -1000,7 +1000,7 @@ export function AgentPage({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">
+              <span className="text-xs font-semibold text-slate-200">
                 {agentPage.fullNameLabel}
               </span>
               <input
@@ -1013,12 +1013,12 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="Okello Patrick"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-white/15 bg-navy text-sm text-white placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">{agentPage.phoneLabel}</span>
+              <span className="text-xs font-semibold text-slate-200">{agentPage.phoneLabel}</span>
               <input
                 type="tel"
                 maxLength={32}
@@ -1029,12 +1029,12 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="0783018655"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 tabular-nums focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-white/15 bg-navy text-sm text-white placeholder-slate-400 tabular-nums focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">
+              <span className="text-xs font-semibold text-slate-200">
                 {agentPage.locationLabel}
               </span>
               <input
@@ -1047,12 +1047,12 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="Kampala / Lira / Gulu"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-white/15 bg-navy text-sm text-white placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">
+              <span className="text-xs font-semibold text-slate-200">
                 {agentPage.businessNameLabel}
               </span>
               <input
@@ -1065,18 +1065,18 @@ export function AgentPage({
                   if (formSuccess) setFormSuccess('');
                 }}
                 placeholder="Optional shop or hall name"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
+                className="w-full h-11 px-3.5 rounded-xl border border-white/15 bg-navy text-sm text-white placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30"
               />
             </label>
           </div>
 
           {formError && (
-            <p role="alert" className="text-xs font-medium text-red-600">
+            <p role="alert" className="text-xs font-medium text-rose-400">
               {formError}
             </p>
           )}
           {formSuccess && (
-            <p role="status" className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1.5">
+            <p role="status" className="text-xs font-medium text-emerald-300 inline-flex items-center gap-1.5">
               <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{formSuccess}</span>
             </p>
@@ -1106,7 +1106,7 @@ export function AgentPage({
               )}
             </button>
             {!canSaveAgentRegistration && (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-300">
                 Your details stay filled in and save automatically after your {agentPlan.label} subscription completes.
               </p>
             )}

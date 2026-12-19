@@ -128,7 +128,7 @@ export function OpeningAdOverlay({
       role="status"
       aria-live="polite"
       aria-label={`${topLabelText} ${resolvedSiteName}`}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#0b192c] px-6 transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-navy px-6 transition-opacity duration-300 ease-out ${
         isClosing ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -142,7 +142,7 @@ export function OpeningAdOverlay({
         <button
           type="button"
           onClick={dismiss}
-          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/15 bg-[#112240]/80 px-4 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:border-[#facc15] hover:bg-[#1a3154] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
+          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/15 bg-navy-surface/80 px-4 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:border-[#facc15] hover:bg-navy-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
         >
           <span>{skipLabel}</span>
           <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -167,7 +167,7 @@ export function OpeningAdOverlay({
             </span>
           </div>
 
-          <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-[#112240] shadow-2xl">
+          <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-navy-surface shadow-2xl">
             <ResilientPosterImage
               src={customBannerUrl}
               alt={
@@ -175,10 +175,10 @@ export function OpeningAdOverlay({
                 welcomeAd?.imageAlt ||
                 `${resolvedSiteName} welcome banner`
               }
-              className="max-h-[62dvh] w-full object-contain bg-[#0b192c]"
+              className="max-h-[62dvh] w-full object-contain bg-navy"
             />
             {(activeWelcomePromo?.title || activeWelcomePromo?.subtitle || linkedCatalogItem || activeWelcomePromo?.linkUrl) && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/10 bg-[#0b192c]/85 px-4 py-3.5 text-left backdrop-blur-md">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/10 bg-navy/85 px-4 py-3.5 text-left backdrop-blur-md">
                 <div className="min-w-0">
                   {activeWelcomePromo?.title && (
                     <p className="font-display text-sm sm:text-base font-bold text-white truncate">
