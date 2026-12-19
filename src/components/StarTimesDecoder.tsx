@@ -117,10 +117,10 @@ export function StarTimesDecoder({
         <div className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           {/* Brand + Tuned Readout */}
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-white/95 border border-amber-400/30 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-orange-950/50">
+            <div className="w-12 h-12 rounded-xl bg-zinc-900/90 border border-white/10 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-orange-950/40">
               <img
-                src="/images/startimes-decoder-kit.png"
-                alt="StarTimes Digital HD Dish Kit"
+                src="/images/startimes-icon.png"
+                alt="StarTimes"
                 className="w-full h-full object-contain"
               />
             </div>

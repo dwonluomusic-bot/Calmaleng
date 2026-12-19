@@ -7449,10 +7449,34 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     { embedUrl: string; videoId: string | null; channelId: string | null; expiresAt: number }
   >();
 
-  const LIVE_TV_FALLBACKS: Record<string, { videoId: string; channelId: string }> = {
-    '@ntvuganda': { videoId: 'v_BwtAA7bAQ', channelId: 'UCwga1dPCqBddbtq5KYRii2g' },
+  const LIVE_TV_FALLBACKS: Record<string, { videoId?: string; channelId: string }> = {
     '@ubctvuganda': { videoId: 'cps8q5tq8n8', channelId: 'UCvTflPL_YBQdrHcKFI5xdYg' },
+    '@ntvuganda': { videoId: 'v_BwtAA7bAQ', channelId: 'UCwga1dPCqBddbtq5KYRii2g' },
+    '@nbstvuganda': { channelId: 'UCMSOrdwslAbPmN4w-Z74iyA' },
+    '@babatvuganda': { channelId: 'UCilQ77_bUV7m9fFAmyfB9hQ' },
+    '@fortportaltv': { channelId: 'UCQGRawWMS8jno18GFeQ_LgQ' },
+    '@bstvuganda': { channelId: 'UCLow3n2YYNrPur6NXfPNlKw' },
+    '@urbantvug': { channelId: 'UCqJSBnqDztfYU_Jr2Kh3MZg' },
+    '@kktvuganda': { channelId: 'UC2iJDWidGc4emPOpxY8J1LA' },
+    '@dreamtvuganda': { channelId: 'UCdYqHXY6ukU5ynQqNfwGnrA' },
+    '@alphatvuganda': { channelId: 'UCLY-Dm6G8G1C7N2QheFIumA' },
+    '@doxatvuganda': { channelId: 'UCMdRHgEusVNAyo_1hvSvNWQ' },
+    '@channel44tvug': { channelId: 'UCkBo_jlEnNb_rNem4MoDCtg' },
+    '@salttv': { channelId: 'UCcBQ3sD2vzi61eZNTSUMmtQ' },
     '@bukeddetv': { videoId: 'yoU_fRqEJxo', channelId: '' },
+    '@zeeworldofficial': { channelId: 'UC2rGgmxTWI5R1_cgmnyt6rQ' },
+    '@starlifeafrica': { channelId: 'UCagD2RaFbRSOrnChJzdIO3w' },
+    '@espn': { channelId: 'UCiWLfSweyRNmLpgEHekhoAg' },
+    '@espnfc': { channelId: 'UC6c1z7bA__85CIWZ_jpCK-Q' },
+    '@natgeo': { channelId: 'UCpVm7bg6pXKo1Pr6k5kxG9A' },
+    '@natgeoanimals': { channelId: 'UCDPk9MG2RexnOMGTD-YnSnA' },
+    '@discovery': { channelId: 'UCqOoboPm3uhY_YXhvhmL-WA' },
+    '@channelstelevision': { channelId: 'UCEXGDNclvmg6RW0vipJYsTQ' },
+    '@nickelodeon': { channelId: 'UC5M_h2S8Ldoc9M6f7B-_m6A' },
+    '@cbeebies': { channelId: 'UC0fXNmjDoC7ckPyT6qM8Urw' },
+    '@channelo': { channelId: 'UC84g8KMFQQH-_SgYz31duIg' },
+    '@tbn': { channelId: 'UCq1BLq3MpYj0-77WKQPu5Cg' },
+    '@emmanueltv': { channelId: 'UC-YEJTkeSsHXSYEuKcbJLGQ' },
   };
 
   app.get('/api/live-tv/resolve', async (req: Request, res: Response) => {
@@ -7495,33 +7519,69 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     let videoId: string | null = null;
     let channelId: string | null = channelMatch ? channelMatch[1] : fallback?.channelId || null;
 
+    const ytHeaders = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9',
+    };
+
     try {
       const upstream = await fetch(`https://www.youtube.com${parsed.pathname}`, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
+        headers: ytHeaders,
         signal: AbortSignal.timeout(5500),
       });
       if (upstream.ok) {
         const html = await upstream.text();
-        const vidMatch = /"videoId":"([a-zA-Z0-9_-]{11})"/.exec(html);
-        if (vidMatch?.[1]) {
-          videoId = vidMatch[1];
+        // Prefer canonical watch URL or active live player videoDetails rather than arbitrary page JSON IDs
+        const canonicalWatchMatch =
+          /<link[^>]+rel="canonical"[^>]+href="https:\/\/www\.youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})"/i.exec(
+            html
+          );
+        const liveDetailsMatch =
+          /"videoDetails":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]{0,600}?"isLive":true/.exec(html);
+        const liveRendererMatch =
+          /"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]{0,400}?"isLiveNow":true/.exec(html);
+        if (canonicalWatchMatch?.[1]) {
+          videoId = canonicalWatchMatch[1];
+        } else if (liveDetailsMatch?.[1]) {
+          videoId = liveDetailsMatch[1];
+        } else if (liveRendererMatch?.[1]) {
+          videoId = liveRendererMatch[1];
         }
         const cidMatch =
           /channel_id=(UC[a-zA-Z0-9_-]+)/.exec(html) ||
           /"externalId":"(UC[a-zA-Z0-9_-]+)"/.exec(html) ||
           /<link[^>]+rel="canonical"[^>]+href="https:\/\/www\.youtube\.com\/channel\/(UC[a-zA-Z0-9_-]+)"/.exec(
             html
-          );
+          ) ||
+          /"browseId":"(UC[a-zA-Z0-9_-]+)"/.exec(html);
         if (cidMatch?.[1]) {
           channelId = cidMatch[1];
         }
       }
     } catch {
       // Use verified fallback below
+    }
+
+    if (!channelId && handleMatch?.[1]) {
+      try {
+        const chPage = await fetch(`https://www.youtube.com/${handleMatch[1]}`, {
+          headers: ytHeaders,
+          signal: AbortSignal.timeout(4000),
+        });
+        if (chPage.ok) {
+          const chHtml = await chPage.text();
+          const chCid =
+            /"externalId":"(UC[a-zA-Z0-9_-]+)"/.exec(chHtml) ||
+            /channel_id=(UC[a-zA-Z0-9_-]+)/.exec(chHtml) ||
+            /"browseId":"(UC[a-zA-Z0-9_-]+)"/.exec(chHtml);
+          if (chCid?.[1]) {
+            channelId = chCid[1];
+          }
+        }
+      } catch {
+        // Ignore lookup error
+      }
     }
 
     if (!videoId && channelId) {

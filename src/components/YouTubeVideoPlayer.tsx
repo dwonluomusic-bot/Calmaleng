@@ -520,26 +520,66 @@ export function YouTubeVideoPlayer({
     }
   }, [canWatch, onPlayingChange]);
 
+  const onStreamErrorRef = useRef(onStreamError);
+  useEffect(() => {
+    onStreamErrorRef.current = onStreamError;
+  }, [onStreamError]);
+
   // Attach hls.js or native HLS playback when stream is an .m3u8 live feed
   useEffect(() => {
     if (!canWatch || !hasHlsStream) return;
     const video = videoRef.current;
     if (!video) return;
 
-    onStreamError(null);
+    onStreamErrorRef.current(null);
     let hls: Hls | null = null;
+    let networkRetries = 0;
+    let mediaRetries = 0;
+    let cancelled = false;
     hlsRef.current = null;
+
+    const tryPlay = () => {
+      if (cancelled) return;
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        void playPromise.catch((err: unknown) => {
+          if (cancelled) return;
+          const name = err instanceof Error ? err.name : '';
+          if (name === 'NotAllowedError' && !video.muted) {
+            video.muted = true;
+            setIsMuted(true);
+            void video.play().catch(() => undefined);
+          }
+        });
+      }
+    };
+
+    const handleNativeError = () => {
+      if (cancelled) return;
+      setIsBuffering(false);
+      onStreamErrorRef.current('Live stream signal is currently unavailable.');
+    };
 
     if (Hls.isSupported()) {
       hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: true,
+        lowLatencyMode: false,
+        liveSyncDurationCount: 3,
+        liveMaxLatencyDurationCount: 10,
+        maxBufferLength: 30,
         backBufferLength: 30,
+        manifestLoadingTimeOut: 15000,
+        manifestLoadingMaxRetry: 4,
+        levelLoadingTimeOut: 15000,
+        fragLoadingTimeOut: 15000,
+        fragLoadingMaxRetry: 4,
       });
       hlsRef.current = hls;
       hls.loadSource(resolvedStreamUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        networkRetries = 0;
+        mediaRetries = 0;
         const mapped = data.levels
           .map((lvl, idx) => ({
             index: idx,
@@ -548,31 +588,38 @@ export function YouTubeVideoPlayer({
           .sort((a, b) => parseInt(b.label, 10) - parseInt(a.label, 10));
         setHlsLevels(mapped);
         setSelectedHlsLevel(-1);
-        void video.play().catch(() => undefined);
+        tryPlay();
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        if (!data.fatal || cancelled) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 4) {
+          networkRetries += 1;
           hls?.startLoad();
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 4) {
+          mediaRetries += 1;
           hls?.recoverMediaError();
         } else {
           hls?.destroy();
-          onStreamError('Live stream signal is currently unavailable.');
+          hlsRef.current = null;
+          setIsBuffering(false);
+          onStreamErrorRef.current('Live stream signal is currently unavailable.');
         }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.addEventListener('error', handleNativeError);
       video.src = resolvedStreamUrl;
-      void video.play().catch(() => undefined);
+      tryPlay();
     } else {
-      onStreamError('Your browser does not support HLS live playback.');
+      onStreamErrorRef.current('Your browser does not support HLS live playback.');
     }
 
     return () => {
+      cancelled = true;
+      video.removeEventListener('error', handleNativeError);
       hls?.destroy();
       hlsRef.current = null;
     };
-  }, [canWatch, hasHlsStream, resolvedStreamUrl, streamRetryNonce, onStreamError]);
+  }, [canWatch, hasHlsStream, resolvedStreamUrl, streamRetryNonce]);
 
   // Fallback preview timer when no video URL is attached (movies/series preview only)
   useEffect(() => {

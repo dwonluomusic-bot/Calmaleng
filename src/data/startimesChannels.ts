@@ -238,7 +238,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     genre: 'Local & East Africa',
     region: 'Uganda',
     synopsis: 'StarTimes Ch 112 · Wan Luo TV live 24/7 featuring Northern Uganda news, culture, films, and family entertainment.',
-    streamUrl: 'https://stream.hydeinnovations.com/luotv-flussonic/index.m3u8',
+    streamUrl: 'https://stream.hydeinnovations.com/luotv-flussonic/tracks-v1a1/mono.m3u8',
     tags: ['Uganda', 'Luo'],
   }),
   stChannel({
@@ -337,7 +337,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     genre: 'Entertainment',
     region: 'Uganda',
     synopsis: 'StarTimes Ch 125 · Live Ugandan entertainment, music videos, youth talk shows, and regional broadcasts.',
-    streamUrl: 'https://fort.co-works.org/memfs/87017643-274a-4bc0-a786-7767a0d159c2.m3u8',
+    streamUrl: 'https://www.youtube.com/@fortportaltv/live',
     tags: ['Uganda'],
   }),
   stChannel({
@@ -348,7 +348,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     genre: 'Entertainment',
     region: 'Uganda',
     synopsis: 'StarTimes Ch 127 · Live Ugandan entertainment, urban music, lifestyle features, and local drama.',
-    streamUrl: 'https://streamfi-alphadgtl1.zettawiseroutes.com:8181/hls/stream.m3u8',
+    streamUrl: 'https://www.youtube.com/@Bstvuganda/live',
     tags: ['Uganda'],
   }),
   stChannel({
@@ -392,7 +392,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     genre: 'Local & East Africa',
     region: 'Uganda',
     synopsis: 'StarTimes Ch 142 · Live Ugandan community programming, news, cultural shows, and family broadcasts.',
-    streamUrl: 'https://stream.kingdommediaug.com/ktv/video.m3u8',
+    streamUrl: 'https://www.youtube.com/@KKTvUganda/live',
     tags: ['Uganda'],
   }),
 
@@ -436,7 +436,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'RBT',
     genre: 'Sports',
     synopsis: 'StarTimes Ch 216 · Motorsport rallies, championship competitions, extreme sports, and athlete docs.',
-    streamUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
+    streamUrl: 'https://3ea22335.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWdiX1JlZEJ1bGxUVl9ITFM/playlist.m3u8',
     tags: ['Motorsport', 'Sports'],
   }),
   stChannel({
@@ -466,7 +466,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'RMTV',
     genre: 'Sports',
     synopsis: 'StarTimes Ch 244 · Official football coverage, training sessions, match previews, and club specials.',
-    streamUrl: 'https://www.youtube.com/@RealMadrid/live',
+    streamUrl: 'https://rmtv.akamaized.net/hls/live/2043154/rmtv-en-web/master.m3u8',
     tags: ['Football', 'Sports'],
   }),
   stChannel({
@@ -590,7 +590,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'BBC',
     genre: 'News & Business',
     synopsis: 'StarTimes Ch 400 · Trusted 24-hour global breaking news, Focus on Africa, and current affairs.',
-    streamUrl: 'https://www.youtube.com/@BBCNews/live',
+    streamUrl: 'https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_news_channel_hd/iptv_hd_abr_v1.m3u8',
     tags: ['News'],
   }),
   stChannel({
@@ -600,7 +600,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'SKY',
     genre: 'News & Business',
     synopsis: 'StarTimes Ch 402 · Live UK and international breaking news coverage around the clock.',
-    streamUrl: 'https://www.youtube.com/@SkyNews/live',
+    streamUrl: 'https://dash4.antik.sk/live/test_skynews/playlist.m3u8',
     tags: ['News'],
   }),
   stChannel({
@@ -640,7 +640,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'F24',
     genre: 'News & Business',
     synopsis: 'StarTimes Ch 414 · International news channel with in-depth African and European current affairs.',
-    streamUrl: 'https://www.youtube.com/@France24_en/live',
+    streamUrl: 'https://amg00106-france24-france24-samsunguk-qvpp8.amagi.tv/playlist/amg00106-france24-france24-samsunguk/playlist.m3u8',
     tags: ['News'],
   }),
   stChannel({
@@ -670,7 +670,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'TRT',
     genre: 'News & Business',
     synopsis: 'StarTimes Ch 444 · International news, humanitarian stories, and global documentaries.',
-    streamUrl: 'https://www.youtube.com/@trtworld/live',
+    streamUrl: 'https://tv-trtworld.medya.trt.com.tr/master.m3u8',
     tags: ['News'],
   }),
   stChannel({
@@ -749,7 +749,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     genre: 'Faith',
     region: 'Uganda',
     synopsis: 'StarTimes Ch 139 · Live Ugandan inspirational teaching, gospel worship, and family programming.',
-    streamUrl: 'https://streamfi-dreamtv1.zettawiseroutes.com:8181/hls/stream.m3u8',
+    streamUrl: 'https://www.youtube.com/@dreamtvuganda/live',
     tags: ['Uganda', 'Faith'],
   }),
   stChannel({
@@ -782,7 +782,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     genre: 'Faith',
     region: 'Uganda',
     synopsis: 'StarTimes Ch 144 · Live Ugandan faith programming, gospel music, and inspirational talk.',
-    streamUrl: 'https://streamfi-alphatvdgtl1.zettawiseroutes.com:8181/hls/stream.m3u8',
+    streamUrl: 'https://www.youtube.com/@AlphaTVUganda/live',
     tags: ['Uganda', 'Faith'],
   }),
   stChannel({
@@ -793,7 +793,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     genre: 'Faith',
     region: 'Uganda',
     synopsis: 'StarTimes Ch 145 · Live Ugandan Christian worship, Bible teaching, and family ministry.',
-    streamUrl: 'https://streamfi-alphadgtl1.zettawiseroutes.com:8181/hls/stream_hd720.m3u8',
+    streamUrl: 'https://www.youtube.com/@DOXATVUGANDA/live',
     tags: ['Uganda', 'Faith'],
   }),
   stChannel({
@@ -803,7 +803,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'DAY',
     genre: 'Faith',
     synopsis: 'StarTimes Ch 342 · Faith-based programming, live worship services, and inspirational teaching.',
-    streamUrl: 'https://www.youtube.com/@Daystar/live',
+    streamUrl: 'https://live-mcl.cdn01.net/smarttv/48vy43564/playlist.m3u8',
     tags: ['Faith'],
   }),
   stChannel({
@@ -823,7 +823,7 @@ export const STARTIMES_DECODER_CHANNELS: CatalogItem[] = [
     monogram: 'EWTN',
     genre: 'Faith',
     synopsis: 'StarTimes Ch 348 · Global Catholic television network broadcasting live Mass, devotions, and teaching.',
-    streamUrl: 'https://www.youtube.com/@EWTN/live',
+    streamUrl: 'https://cdn3.wowza.com/1/ZVBYYXFLLzE0c3NC/Qk1FMURC/hls/live/playlist.m3u8',
     tags: ['Faith'],
   }),
   stChannel({
