@@ -203,12 +203,12 @@ export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
 };
 
 export const DEFAULT_SITE_THEME: SiteThemeSettings = {
-  brandColor: '#ea580c',
+  brandColor: '#eab308',
   backgroundColor: '#ffffff',
   foregroundColor: '#0f172a',
   mutedColor: '#64748b',
-  headerBackgroundColor: '#09090b',
-  footerBackgroundColor: '#09090b',
+  headerBackgroundColor: '#0b192c',
+  footerBackgroundColor: '#0b192c',
 };
 
 export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
@@ -313,29 +313,29 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
 
 export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
   {
-    name: 'Wanluo Sunset (Default)',
+    name: 'Navy & Gold (Default)',
     theme: { ...DEFAULT_SITE_THEME },
   },
   {
-    name: 'Royal Gold',
+    name: 'Royal Sapphire & Sun',
     theme: {
-      brandColor: '#d97706',
-      backgroundColor: '#ffffff',
-      foregroundColor: '#111827',
-      mutedColor: '#6b7280',
-      headerBackgroundColor: '#09090b',
-      footerBackgroundColor: '#09090b',
-    },
-  },
-  {
-    name: 'Crimson Cinema',
-    theme: {
-      brandColor: '#dc2626',
+      brandColor: '#facc15',
       backgroundColor: '#ffffff',
       foregroundColor: '#0f172a',
       mutedColor: '#64748b',
-      headerBackgroundColor: '#09090b',
-      footerBackgroundColor: '#09090b',
+      headerBackgroundColor: '#102a43',
+      footerBackgroundColor: '#102a43',
+    },
+  },
+  {
+    name: 'Midnight Cobalt',
+    theme: {
+      brandColor: '#f59e0b',
+      backgroundColor: '#f8fafc',
+      foregroundColor: '#0f172a',
+      mutedColor: '#64748b',
+      headerBackgroundColor: '#0a192f',
+      footerBackgroundColor: '#0a192f',
     },
   },
   {
@@ -612,19 +612,40 @@ function sanitizeBranding(raw: unknown): SiteBrandingSettings {
 function sanitizeTheme(raw: unknown): SiteThemeSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SITE_THEME };
   const input = raw as Partial<SiteThemeSettings>;
+  const brandColor = sanitizeHexColor(input.brandColor, DEFAULT_SITE_THEME.brandColor);
+  const backgroundColor = sanitizeHexColor(input.backgroundColor, DEFAULT_SITE_THEME.backgroundColor);
+  const foregroundColor = sanitizeHexColor(input.foregroundColor, DEFAULT_SITE_THEME.foregroundColor);
+  const mutedColor = sanitizeHexColor(input.mutedColor, DEFAULT_SITE_THEME.mutedColor);
+  const headerBackgroundColor = sanitizeHexColor(
+    input.headerBackgroundColor,
+    DEFAULT_SITE_THEME.headerBackgroundColor
+  );
+  const footerBackgroundColor = sanitizeHexColor(
+    input.footerBackgroundColor,
+    DEFAULT_SITE_THEME.footerBackgroundColor
+  );
+
+  // Auto-upgrade only the exact legacy orange-on-black default theme tuple.
+  const isLegacyDefault =
+    brandColor === '#ea580c' &&
+    headerBackgroundColor === '#09090b' &&
+    footerBackgroundColor === '#09090b';
+  if (isLegacyDefault) {
+    return {
+      ...DEFAULT_SITE_THEME,
+      backgroundColor,
+      foregroundColor,
+      mutedColor,
+    };
+  }
+
   return {
-    brandColor: sanitizeHexColor(input.brandColor, DEFAULT_SITE_THEME.brandColor),
-    backgroundColor: sanitizeHexColor(input.backgroundColor, DEFAULT_SITE_THEME.backgroundColor),
-    foregroundColor: sanitizeHexColor(input.foregroundColor, DEFAULT_SITE_THEME.foregroundColor),
-    mutedColor: sanitizeHexColor(input.mutedColor, DEFAULT_SITE_THEME.mutedColor),
-    headerBackgroundColor: sanitizeHexColor(
-      input.headerBackgroundColor,
-      DEFAULT_SITE_THEME.headerBackgroundColor
-    ),
-    footerBackgroundColor: sanitizeHexColor(
-      input.footerBackgroundColor,
-      DEFAULT_SITE_THEME.footerBackgroundColor
-    ),
+    brandColor,
+    backgroundColor,
+    foregroundColor,
+    mutedColor,
+    headerBackgroundColor,
+    footerBackgroundColor,
   };
 }
 

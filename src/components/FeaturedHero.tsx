@@ -122,10 +122,10 @@ export function FeaturedHero({
         hasBottomMarquee
           ? 'min-h-[224px] min-[480px]:min-h-[280px] md:min-h-[340px] lg:min-h-[400px]'
           : 'min-h-[200px] min-[480px]:min-h-[260px] md:min-h-[340px] lg:min-h-[400px]'
-      } flex-col overflow-hidden bg-[#09090b] text-white lg:rounded-br-2xl`}
+      } flex-col overflow-hidden bg-[#0b192c] text-white lg:rounded-br-2xl`}
     >
       {/* Cross-fading sharp full-bleed backdrop */}
-      <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-[#1b120c] via-[#101014] to-[#09090b]">
+      <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-[#1a3154] via-[#112240] to-[#0b192c]">
         {previousSlide && (
           <div
             key={`prev-${previousSlide.id}`}
@@ -137,7 +137,7 @@ export function FeaturedHero({
               ariaHidden
               className="h-full w-full object-cover object-top"
               fallback={
-                <div className="h-full w-full bg-gradient-to-br from-[#1b120c] via-[#101014] to-[#09090b]" />
+                <div className="h-full w-full bg-gradient-to-br from-[#1a3154] via-[#112240] to-[#0b192c]" />
               }
             />
           </div>
@@ -155,7 +155,7 @@ export function FeaturedHero({
             ariaHidden
             className="h-full w-full object-cover object-top"
             fallback={
-              <div className="h-full w-full bg-gradient-to-br from-[#1b120c] via-[#101014] to-[#09090b]" />
+              <div className="h-full w-full bg-gradient-to-br from-[#1a3154] via-[#112240] to-[#0b192c]" />
             }
           />
         </div>
@@ -166,8 +166,8 @@ export function FeaturedHero({
           style={{
             background:
               slide.kind === 'custom'
-                ? 'linear-gradient(to bottom, transparent 35%, rgba(9, 9, 11, 0.55) 72%, #09090b 100%)'
-                : 'linear-gradient(to bottom, transparent 50%, rgba(9, 9, 11, 0.28) 76%, #09090b 100%)',
+                ? 'linear-gradient(to bottom, transparent 35%, rgba(11, 25, 44, 0.58) 72%, #0b192c 100%)'
+                : 'linear-gradient(to bottom, transparent 50%, rgba(11, 25, 44, 0.30) 76%, #0b192c 100%)',
           }}
         />
       </div>
@@ -205,7 +205,7 @@ export function FeaturedHero({
               : 'pb-5'
           }`}
         >
-          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-[#fb954d]">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-brand-bright">
             Featured
           </p>
           <h2 className="mt-0.5 font-display text-base sm:text-xl md:text-2xl font-extrabold text-white drop-shadow line-clamp-1">
@@ -275,7 +275,7 @@ export function FeaturedHero({
             onClick={() => goTo(-1)}
             className={`absolute left-2.5 md:left-5 ${
               hasBottomMarquee ? 'top-[56%] md:top-[62%]' : 'top-[75%] md:top-[72%]'
-            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-[#0b192c]/60 text-white backdrop-blur-md transition-colors hover:bg-brand hover:text-brand-foreground hover:border-brand active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <ChevronLeft className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
@@ -285,7 +285,7 @@ export function FeaturedHero({
             onClick={() => goTo(1)}
             className={`absolute right-2.5 md:right-5 ${
               hasBottomMarquee ? 'top-[56%] md:top-[62%]' : 'top-[75%] md:top-[72%]'
-            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-brand/25 hover:border-brand/60 active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+            } -translate-y-1/2 z-20 flex h-[34px] w-[34px] md:h-[42px] md:w-[42px] items-center justify-center rounded-full border border-white/15 bg-[#0b192c]/60 text-white backdrop-blur-md transition-colors hover:bg-brand hover:text-brand-foreground hover:border-brand active:scale-95 after:absolute after:-inset-1.5 md:after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <ChevronRight className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>

@@ -351,29 +351,29 @@ function ShortSlide({
     .join(' · ');
 
   return (
-    <div className="relative w-full h-full bg-[#09090b] overflow-hidden select-none flex items-center justify-center">
+    <div className="relative w-full h-full bg-[#0b192c] overflow-hidden select-none flex items-center justify-center">
       {/* Video / Embed / Poster Layer */}
       {isLimitReached ? (
-        <div className="relative w-full h-full bg-[#09090b]">
+        <div className="relative w-full h-full bg-[#0b192c]">
           <ResilientPosterImage
             src={item.poster}
             alt={item.title}
             className="w-full h-full object-cover opacity-35 blur-md scale-105"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/75 to-black/60 flex flex-col items-center justify-center text-center px-6">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0b192c]/95 via-[#0b192c]/80 to-[#0b192c]/65 flex flex-col items-center justify-center text-center px-6">
             <div className="w-14 h-14 rounded-full bg-brand/20 border border-brand/40 flex items-center justify-center text-brand mb-4">
               <Lock className="w-6 h-6" aria-hidden="true" />
             </div>
             <h3 className="font-display text-lg sm:text-xl font-bold text-white leading-snug">
               2-minute free preview ended
             </h3>
-            <p className="mt-2 text-xs sm:text-sm text-zinc-300 max-w-xs leading-relaxed">
+            <p className="mt-2 text-xs sm:text-sm text-slate-300 max-w-xs leading-relaxed">
               Subscribe to keep watching <span className="font-semibold text-white">{item.title}</span> and all Wanluomovies shorts without limits.
             </p>
             <button
               type="button"
               onClick={() => onRequireSubscribe(item)}
-              className="mt-5 min-h-[48px] px-6 rounded-full bg-brand hover:bg-[#c2410c] text-white text-sm font-semibold shadow-lg shadow-brand/30 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="mt-5 min-h-[48px] px-6 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-sm font-bold shadow-lg shadow-black/30 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Subscribe to Continue</span>
@@ -444,7 +444,7 @@ function ShortSlide({
       ) : (
         <div
           onClick={handleTogglePlayPause}
-          className="relative w-full h-full bg-[#09090b] cursor-pointer"
+          className="relative w-full h-full bg-[#0b192c] cursor-pointer"
         >
           <ResilientPosterImage
             src={item.poster}
@@ -490,8 +490,8 @@ function ShortSlide({
               isLimitReached
                 ? 'bg-red-600/85 text-white'
                 : remainingSec <= 20
-                ? 'bg-brand/90 text-white'
-                : 'bg-black/55 text-white'
+                ? 'bg-brand text-brand-foreground'
+                : 'bg-[#0b192c]/70 text-white'
             }`}
           >
             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -557,11 +557,11 @@ function ShortSlide({
             aria-label={isInWatchlist ? 'Remove from saved list' : 'Save short'}
             className={`w-11 h-11 rounded-full backdrop-blur-sm flex items-center justify-center transition-colors ${
               isInWatchlist
-                ? 'bg-brand text-white'
+                ? 'bg-brand text-brand-foreground'
                 : 'bg-black/55 hover:bg-black/75 text-white'
             }`}
           >
-            <Bookmark className={`w-5 h-5 ${isInWatchlist ? 'fill-white' : ''}`} aria-hidden="true" />
+            <Bookmark className={`w-5 h-5 ${isInWatchlist ? 'fill-current' : ''}`} aria-hidden="true" />
           </button>
 
           <button
@@ -781,15 +781,15 @@ export function ShortsFeed({
     return (
       <section
         aria-label="Shorts feed"
-        className="flex-1 flex flex-col items-center justify-center bg-[#09090b] text-white px-6 py-12 min-h-[calc(100dvh-132px)] lg:min-h-[calc(100dvh-77px)] pb-24 lg:pb-12 text-center"
+        className="flex-1 flex flex-col items-center justify-center bg-[#0b192c] text-white px-6 py-12 min-h-[calc(100dvh-132px)] lg:min-h-[calc(100dvh-77px)] pb-24 lg:pb-12 text-center"
       >
-        <div className="w-16 h-16 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-brand mb-4">
+        <div className="w-16 h-16 rounded-2xl bg-[#112240] border border-white/10 flex items-center justify-center text-brand mb-4">
           <Film className="w-7 h-7" aria-hidden="true" />
         </div>
         <h2 className="font-display text-xl font-bold text-white">
           {isSearchFiltered ? 'No matching shorts' : 'No Shorts uploaded yet'}
         </h2>
-        <p className="mt-2 max-w-sm text-sm text-zinc-400 leading-relaxed">
+        <p className="mt-2 max-w-sm text-sm text-slate-300 leading-relaxed">
           {isSearchFiltered
             ? `No short videos matched "${searchQuery.trim()}".`
             : 'Short videos uploaded in Admin appear here so visitors can watch up to 2 minutes free per video.'}
@@ -799,7 +799,7 @@ export function ShortsFeed({
             <button
               type="button"
               onClick={onClearSearch}
-              className="min-h-[44px] px-5 rounded-full bg-brand hover:bg-[#c2410c] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-5 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-sm font-bold transition-colors whitespace-nowrap"
             >
               Clear Search
             </button>
@@ -807,7 +807,7 @@ export function ShortsFeed({
             <button
               type="button"
               onClick={onOpenAdminUploadShort}
-              className="min-h-[44px] px-5 rounded-full bg-brand hover:bg-[#c2410c] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-5 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
             >
               <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Upload Short in Admin</span>
@@ -816,7 +816,7 @@ export function ShortsFeed({
             <button
               type="button"
               onClick={onBrowseMovies}
-              className="min-h-[44px] px-5 rounded-full bg-brand hover:bg-[#c2410c] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-5 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-sm font-bold transition-colors whitespace-nowrap"
             >
               Browse Movies
             </button>
@@ -829,7 +829,7 @@ export function ShortsFeed({
   return (
     <section
       aria-label="Shorts feed"
-      className="relative flex-1 bg-[#09090b] flex items-center justify-center h-[calc(100dvh-114px)] lg:h-[calc(100dvh-77px)] overflow-hidden"
+      className="relative flex-1 bg-[#0b192c] flex items-center justify-center h-[calc(100dvh-114px)] lg:h-[calc(100dvh-77px)] overflow-hidden"
     >
       {/* Centered 9:16 Stage on Desktop / Edge-to-Edge Vertical Snap Feed on Mobile */}
       <div className="relative w-full h-full lg:w-auto lg:h-[min(780px,calc(100dvh-105px))] lg:aspect-[9/16] lg:max-w-[440px] lg:rounded-2xl lg:overflow-hidden lg:border lg:border-white/10 lg:shadow-2xl">

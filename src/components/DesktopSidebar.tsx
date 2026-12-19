@@ -22,7 +22,7 @@ export function DesktopSidebar({
     <aside
       aria-label="Desktop sidebar navigation"
       className="hidden lg:block w-[210px] shrink-0 border-r border-white/10 text-white"
-      style={{ backgroundColor: 'var(--header-bg, #09090b)' }}
+      style={{ backgroundColor: 'var(--header-bg, #0b192c)' }}
     >
       <nav
         aria-label="Primary navigation"
@@ -38,12 +38,12 @@ export function DesktopSidebar({
 
           const rowClassName = `group flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
             isActive
-              ? 'bg-brand/15 text-[#fb954d] ring-1 ring-brand/40 font-semibold'
-              : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white font-medium'
+              ? 'bg-brand/15 text-brand-bright ring-1 ring-brand/40 font-semibold'
+              : 'text-slate-300 hover:bg-white/[0.08] hover:text-white font-medium'
           }`;
 
           const iconClassName = `w-5 h-5 shrink-0 transition-colors ${
-            isActive ? 'text-brand' : 'text-zinc-400 group-hover:text-white'
+            isActive ? 'text-brand' : 'text-slate-300 group-hover:text-white'
           }`;
 
           if (item.actionType === 'external-url' && item.url) {

@@ -36,25 +36,25 @@ export function PromoAdSlot({
   const ctaText = ad.ctaLabel || (linkedItem ? 'Watch Now' : ad.linkUrl ? 'Learn More' : '');
 
   const cardInner = (
-    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-slate-200/80 bg-[#09090b] text-white shadow-sm">
+    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-slate-200/80 bg-[#0b192c] text-white shadow-sm">
       <ResilientPosterImage
         src={ad.imageUrl}
         alt={ad.title}
         className="absolute inset-0 -z-20 h-full w-full object-cover object-center transition-transform duration-500 group-hover/ad:scale-[1.02]"
-        fallback={<div className="absolute inset-0 -z-20 bg-gradient-to-r from-[#18181b] to-[#09090b]" />}
+        fallback={<div className="absolute inset-0 -z-20 bg-gradient-to-r from-[#112240] to-[#0b192c]" />}
       />
       <div
         aria-hidden="true"
         className="absolute inset-0 -z-10"
         style={{
           background:
-            'linear-gradient(90deg, rgba(9, 9, 11, 0.88) 0%, rgba(9, 9, 11, 0.65) 55%, rgba(9, 9, 11, 0.25) 100%)',
+            'linear-gradient(90deg, rgba(11, 25, 44, 0.90) 0%, rgba(11, 25, 44, 0.68) 55%, rgba(11, 25, 44, 0.25) 100%)',
         }}
       />
 
       <div className="flex w-full flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-4 sm:px-7 sm:py-5">
         <div className="min-w-0 max-w-2xl space-y-1 text-left">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#fb954d]">
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-bright">
             Sponsored
           </p>
           <h3 className="font-display text-base sm:text-xl font-bold leading-snug text-white line-clamp-2">
@@ -66,7 +66,7 @@ export function PromoAdSlot({
         </div>
 
         {ctaText && (linkedItem || ad.linkUrl) && (
-          <span className="inline-flex h-10 shrink-0 items-center gap-1.5 self-start sm:self-center rounded-full bg-brand px-4 text-xs font-semibold text-white shadow-sm whitespace-nowrap transition-transform duration-150 group-hover/ad:translate-x-0.5">
+          <span className="inline-flex h-10 shrink-0 items-center gap-1.5 self-start sm:self-center rounded-full bg-brand px-4 text-xs font-bold text-brand-foreground shadow-sm whitespace-nowrap transition-transform duration-150 group-hover/ad:translate-x-0.5">
             <span>{ctaText}</span>
             {linkedItem ? (
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -343,7 +343,7 @@ export function SiteAppearanceSettings({
             setIsAddOpen((open) => !open);
           }}
           disabled={!canAddMore && !isAddOpen}
-          className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity"
+          className="h-10 px-4 rounded-full bg-[#eab308] disabled:opacity-50 text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>{isAddOpen ? 'Close new button' : `Add navigation (${items.length}/${MAX_NAVIGATION_ITEMS})`}</span>
@@ -362,7 +362,7 @@ export function SiteAppearanceSettings({
       )}
 
       {/* Live Preview */}
-      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-3">
+      <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-white">Live bottom bar preview</h3>
@@ -374,7 +374,7 @@ export function SiteAppearanceSettings({
                 : `${items.length} buttons · horizontal swipe strip on mobile`}
             </p>
           </div>
-          <div className="flex items-center gap-1.5 rounded-lg bg-[#0f1622] p-1 border border-[#222d42]">
+          <div className="flex items-center gap-1.5 rounded-lg bg-[#0d1e34] p-1 border border-[#1f385c]">
             {(['bar', 'floating'] as PublicNavigationStyle[]).map((styleOption) => (
               <button
                 key={styleOption}
@@ -385,7 +385,7 @@ export function SiteAppearanceSettings({
                 }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md capitalize transition-colors ${
                   draft.navigationStyle === styleOption
-                    ? 'bg-[#1f293b] text-white'
+                    ? 'bg-[#1d3557] text-white'
                     : 'text-[#8e98ad] hover:text-white'
                 }`}
               >
@@ -395,7 +395,7 @@ export function SiteAppearanceSettings({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#222d42] bg-[#070b09] p-3">
+        <div className="rounded-xl border border-[#1f385c] bg-[#0b192c] p-3">
           <div
             className={`mx-auto ${
               draft.navigationStyle === 'floating'
@@ -458,7 +458,7 @@ export function SiteAppearanceSettings({
 
       {/* Add Navigation Button Drawer */}
       {isAddOpen && (
-        <section className="rounded-xl border border-[#fb954d]/40 bg-[#131a26] p-4 sm:p-5 space-y-4">
+        <section className="rounded-xl border border-[#facc15]/40 bg-[#112240] p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white">Add navigation button</h3>
@@ -483,7 +483,7 @@ export function SiteAppearanceSettings({
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
                 placeholder="e.g. Uganda, Trending, Saved"
-                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
               />
             </label>
 
@@ -496,7 +496,7 @@ export function SiteAppearanceSettings({
                   setNewActionType(nextAction);
                   setNewIcon(DEFAULT_ICON_FOR_ACTION[nextAction]);
                 }}
-                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#facc15]"
               >
                 {ACTION_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -525,7 +525,7 @@ export function SiteAppearanceSettings({
                 value={newGenreFilter}
                 onChange={(e) => setNewGenreFilter(e.target.value)}
                 placeholder="e.g. Action, Nigeria, Uganda, Comedy"
-                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
               />
             </label>
           )}
@@ -539,7 +539,7 @@ export function SiteAppearanceSettings({
                 value={newUrl}
                 onChange={(e) => setNewUrl(e.target.value)}
                 placeholder="https://example.com"
-                className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
               />
             </label>
           )}
@@ -556,8 +556,8 @@ export function SiteAppearanceSettings({
                     onClick={() => setNewIcon(opt.id)}
                     className={`h-11 px-2 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
                       selected
-                        ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
-                        : 'border-[#243047] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                        ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                        : 'border-[#243047] bg-[#0d1e34] text-[#9aa5ba] hover:text-white'
                     }`}
                   >
                     <NavigationIcon icon={opt.id} className="w-4 h-4" />
@@ -572,7 +572,7 @@ export function SiteAppearanceSettings({
             <button
               type="button"
               onClick={() => setIsAddOpen(false)}
-              className="h-9 px-4 rounded-full border border-[#2a364d] bg-[#182131] text-xs font-medium text-[#b7c0d1] hover:text-white"
+              className="h-9 px-4 rounded-full border border-[#2b4770] bg-[#182131] text-xs font-medium text-[#b7c0d1] hover:text-white"
             >
               Cancel
             </button>
@@ -595,7 +595,7 @@ export function SiteAppearanceSettings({
       </datalist>
 
       {/* Ordered Navigation Buttons */}
-      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-3">
+      <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-white">Navigation buttons ({items.length})</h3>
@@ -605,7 +605,7 @@ export function SiteAppearanceSettings({
           </div>
         </div>
 
-        <div className="divide-y divide-[#1f293b]">
+        <div className="divide-y divide-[#1d3557]">
           {items.map((item, index) => {
             const isIconOpen = openIconPickerForId === item.id;
             const isDetailsOpen = editingDetailsId === item.id;
@@ -626,8 +626,8 @@ export function SiteAppearanceSettings({
                     aria-expanded={isIconOpen}
                     className={`h-10 w-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
                       isIconOpen
-                        ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
-                        : 'border-[#2a364d] bg-[#0f1622] text-white hover:border-[#4b5c7d]'
+                        ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                        : 'border-[#2b4770] bg-[#0d1e34] text-white hover:border-[#4b5c7d]'
                     }`}
                   >
                     <NavigationIcon icon={item.icon} className="w-4 h-4" />
@@ -641,7 +641,7 @@ export function SiteAppearanceSettings({
                       aria-label={`Button name ${index + 1}`}
                       value={item.label}
                       onChange={(e) => handleRenameItem(item.id, e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none transition-colors focus:border-[#fb954d]"
+                      className="h-10 w-full rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none transition-colors focus:border-[#facc15]"
                     />
                   </div>
 
@@ -652,8 +652,8 @@ export function SiteAppearanceSettings({
                     }
                     className={`h-10 px-3 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                       isDetailsOpen
-                        ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
-                        : 'border-[#2a364d] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                        ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                        : 'border-[#2b4770] bg-[#0d1e34] text-[#9aa5ba] hover:text-white'
                     }`}
                   >
                     {describeAction(item)}
@@ -666,7 +666,7 @@ export function SiteAppearanceSettings({
                       disabled={index === 0}
                       aria-label={`Move ${item.label || 'button'} left`}
                       title="Move earlier"
-                      className="h-10 w-9 rounded-lg border border-[#2a364d] bg-[#0f1622] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
+                      className="h-10 w-9 rounded-lg border border-[#2b4770] bg-[#0d1e34] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
@@ -676,7 +676,7 @@ export function SiteAppearanceSettings({
                       disabled={index === items.length - 1}
                       aria-label={`Move ${item.label || 'button'} right`}
                       title="Move later"
-                      className="h-10 w-9 rounded-lg border border-[#2a364d] bg-[#0f1622] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
+                      className="h-10 w-9 rounded-lg border border-[#2b4770] bg-[#0d1e34] text-[#b7c0d1] hover:text-white disabled:opacity-35 flex items-center justify-center"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
@@ -695,7 +695,7 @@ export function SiteAppearanceSettings({
 
                 {isIconOpen && (
                   <div className="pl-7 pt-1">
-                    <div className="rounded-lg border border-[#243047] bg-[#0f1622] p-2.5">
+                    <div className="rounded-lg border border-[#243047] bg-[#0d1e34] p-2.5">
                       <p className="mb-2 text-[11px] font-medium text-[#8e98ad]">
                         Pick an icon for {item.label || 'this button'}
                       </p>
@@ -707,8 +707,8 @@ export function SiteAppearanceSettings({
                             onClick={() => handleChangeIcon(item.id, opt.id)}
                             className={`h-10 px-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
                               item.icon === opt.id
-                                ? 'border-[#fb954d] bg-[#2a1d14] text-[#fb954d]'
-                                : 'border-[#1f293b] bg-[#131a26] text-[#9aa5ba] hover:text-white'
+                                ? 'border-[#facc15] bg-[#eab308]/15 text-[#facc15]'
+                                : 'border-[#1d3557] bg-[#112240] text-[#9aa5ba] hover:text-white'
                             }`}
                           >
                             <NavigationIcon icon={opt.id} className="w-4 h-4" />
@@ -722,7 +722,7 @@ export function SiteAppearanceSettings({
 
                 {isDetailsOpen && (
                   <div className="pl-7 pt-1">
-                    <div className="rounded-lg border border-[#243047] bg-[#0f1622] p-3 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg border border-[#243047] bg-[#0d1e34] p-3 grid gap-3 sm:grid-cols-2">
                       <label className="flex flex-col gap-1 text-xs font-medium text-[#b7c0d1]">
                         <span>Destination</span>
                         <select
@@ -730,7 +730,7 @@ export function SiteAppearanceSettings({
                           onChange={(e) =>
                             handleChangeItemAction(item.id, e.target.value as NavigationActionType)
                           }
-                          className="h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-2.5 text-xs text-white outline-none focus:border-[#fb954d]"
+                          className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white outline-none focus:border-[#facc15]"
                         >
                           {ACTION_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -756,7 +756,7 @@ export function SiteAppearanceSettings({
                             value={item.genreFilter || ''}
                             onChange={(e) => handleChangeItemGenre(item.id, e.target.value)}
                             placeholder="All genres"
-                            className="h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                            className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
                           />
                         </label>
                       )}
@@ -770,7 +770,7 @@ export function SiteAppearanceSettings({
                             value={item.url || ''}
                             onChange={(e) => handleChangeItemUrl(item.id, e.target.value)}
                             placeholder="https://example.com"
-                            className="h-9 rounded-lg border border-[#2a364d] bg-[#131a26] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                            className="h-9 rounded-lg border border-[#2b4770] bg-[#112240] px-2.5 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
                           />
                         </label>
                       )}
@@ -784,7 +784,7 @@ export function SiteAppearanceSettings({
       </section>
 
       {/* Typography Preset */}
-      <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5">
+      <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5">
         <div className="mb-3">
           <h3 className="text-sm font-semibold text-white">Typography preset</h3>
           <p className="mt-0.5 text-xs text-[#7c869a]">Choose the display and body font pairing used across the app.</p>
@@ -803,8 +803,8 @@ export function SiteAppearanceSettings({
                 }}
                 className={`rounded-lg border p-3 text-left transition-colors ${
                   active
-                    ? 'border-[#fb954d] bg-[#241b15] text-white'
-                    : 'border-[#243047] bg-[#0f1622] text-[#9aa5ba] hover:text-white'
+                    ? 'border-[#facc15] bg-[#eab308]/15 text-white'
+                    : 'border-[#243047] bg-[#0d1e34] text-[#9aa5ba] hover:text-white'
                 }`}
               >
                 <p className="text-sm font-semibold text-white">{preset.label}</p>
@@ -820,7 +820,7 @@ export function SiteAppearanceSettings({
           type="button"
           disabled={isSaving}
           onClick={() => void resetDraft()}
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#2a364d] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40] hover:text-white disabled:opacity-60"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#2b4770] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40] hover:text-white disabled:opacity-60"
         >
           <RotateCcw className="size-4" aria-hidden="true" />
           <span>Reset defaults</span>

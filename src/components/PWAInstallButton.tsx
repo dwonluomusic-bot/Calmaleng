@@ -81,7 +81,7 @@ function InstallGuideModal({
           <button
             type="button"
             onClick={onInstallNow}
-            className="w-full h-11 rounded-full bg-brand hover:opacity-90 text-white text-sm font-bold shadow-lg shadow-brand/20 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+            className="w-full h-11 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-sm font-bold shadow-lg shadow-black/15 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
           >
             <Download className="w-4 h-4" aria-hidden="true" />
             <span>Install Now</span>
@@ -118,7 +118,7 @@ function InstallGuideModal({
         {guideTab === 'ios' ? (
           <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
                 1
               </span>
               <span>
@@ -126,15 +126,15 @@ function InstallGuideModal({
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
                 2
               </span>
               <span className="inline-flex flex-wrap items-center gap-1">
-                Tap the <strong className="text-slate-900 inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-brand" /> Share</strong> button in the Safari toolbar.
+                Tap the <strong className="text-slate-900 inline-flex items-center gap-1"><Share className="w-3.5 h-3.5 text-brand-ink" /> Share</strong> button in the Safari toolbar.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
                 3
               </span>
               <span>
@@ -145,7 +145,7 @@ function InstallGuideModal({
         ) : (
           <ol className="space-y-2.5 rounded-2xl bg-white border border-slate-200/80 p-4 text-xs text-slate-600 shadow-sm">
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
                 1
               </span>
               <span>
@@ -153,7 +153,7 @@ function InstallGuideModal({
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
                 2
               </span>
               <span>
@@ -161,7 +161,7 @@ function InstallGuideModal({
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[11px] font-bold text-brand">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0b192c] text-[11px] font-bold text-[#facc15]">
                 3
               </span>
               <span>
@@ -244,9 +244,9 @@ export function PWAInstallButton({
           aria-label="Install App"
           title="Install App for Android, Tablet & iPhone"
           style={{
-            color: 'color-mix(in srgb, var(--brand, #ea580c) 76%, #ffffff)',
-            backgroundColor: 'color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--brand, #ea580c) 45%, transparent)',
+            color: 'color-mix(in srgb, var(--brand, #eab308) 88%, #ffffff)',
+            backgroundColor: 'color-mix(in srgb, var(--brand, #eab308) 14%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--brand, #eab308) 45%, transparent)',
           }}
           className={`h-9 px-2 min-[380px]:px-2.5 sm:px-3.5 rounded-full border items-center justify-center gap-1 sm:gap-1.5 shrink-0 text-[10.5px] min-[380px]:text-[11px] sm:text-xs font-bold tracking-[0.02em] sm:tracking-[0.04em] whitespace-nowrap transition-all hover:brightness-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
@@ -261,15 +261,15 @@ export function PWAInstallButton({
           onClick={() => void handleInstallAction()}
           aria-label="Install App"
           title="Install App for Android, Tablet & iPhone"
-          className={`h-9 min-w-[130px] shrink-0 rounded-full border border-slate-200 bg-white hover:border-brand/50 text-slate-700 hover:text-slate-900 px-3.5 text-xs font-semibold transition-colors items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
+          className={`h-9 min-w-[130px] shrink-0 rounded-full border border-slate-200 bg-white hover:border-[#0b192c]/40 text-slate-700 hover:text-[#0b192c] px-3.5 text-xs font-semibold transition-colors items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
-          <Download className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+          <Download className="w-3.5 h-3.5 text-brand-ink" aria-hidden="true" />
           <span>Install App</span>
         </button>
       )}
 
       {isTriggerVisible && variant === 'banner' && (
-        <div className="border-b border-white/10 bg-[#121216] px-3 py-2 sm:px-6">
+        <div className="border-b border-white/10 bg-[#112240] px-3 py-2 sm:px-6">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <img
@@ -281,7 +281,7 @@ export function PWAInstallButton({
                 <p className="truncate text-xs font-bold text-white">
                   Install {siteName} App
                 </p>
-                <p className="truncate text-[11px] text-zinc-400">
+                <p className="truncate text-[11px] text-slate-300">
                   Android phone, tablet &amp; iPhone
                 </p>
               </div>
@@ -290,7 +290,7 @@ export function PWAInstallButton({
               <button
                 type="button"
                 onClick={() => void handleInstallAction()}
-                className="inline-flex h-9 items-center gap-1 rounded-full bg-brand hover:opacity-90 px-3.5 text-xs font-bold text-white shadow-sm transition-all active:scale-95"
+                className="inline-flex h-9 items-center gap-1 rounded-full bg-brand hover:bg-brand-bright px-3.5 text-xs font-bold text-brand-foreground shadow-sm transition-all active:scale-95"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download</span>
@@ -311,7 +311,7 @@ export function PWAInstallButton({
       )}
 
       {isTriggerVisible && variant === 'card' && (
-        <div className="p-3.5 rounded-2xl bg-white border border-orange-200/80 shadow-sm flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-white border border-amber-200 shadow-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/pwa-192x192.png"
@@ -330,7 +330,7 @@ export function PWAInstallButton({
           <button
             type="button"
             onClick={() => void handleInstallAction()}
-            className="h-9 px-3.5 rounded-full bg-brand hover:opacity-90 text-white text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-sm transition-colors active:scale-95"
+            className="h-9 px-3.5 rounded-full bg-brand hover:bg-brand-bright text-brand-foreground text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 shadow-sm transition-colors active:scale-95"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Install</span>
@@ -537,11 +537,11 @@ export function PWAInstallPrompt({
             role="region"
             aria-label={`Install ${siteName}`}
             style={{
-              backgroundColor: 'rgba(10, 13, 20, 0.96)',
-              borderColor: 'color-mix(in srgb, var(--brand, #ea580c) 36%, transparent)',
+              backgroundColor: 'rgba(11, 25, 44, 0.96)',
+              borderColor: 'color-mix(in srgb, var(--brand, #eab308) 40%, transparent)',
               boxShadow: inline
-                ? '0 8px 24px rgba(9, 9, 11, 0.18), 0 0 0 1px color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)'
-                : '0 8px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
+                ? '0 8px 24px rgba(11, 25, 44, 0.22), 0 0 0 1px color-mix(in srgb, var(--brand, #eab308) 18%, transparent)'
+                : '0 8px 40px rgba(11, 25, 44, 0.55), 0 0 0 1px color-mix(in srgb, var(--brand, #eab308) 18%, transparent)',
             }}
             className={`pointer-events-auto flex w-full ${
               inline ? 'max-w-[420px]' : 'max-w-[380px]'
@@ -551,7 +551,7 @@ export function PWAInstallPrompt({
           >
             <div
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--brand, #ea580c) 14%, transparent)',
+                backgroundColor: 'color-mix(in srgb, var(--brand, #eab308) 16%, transparent)',
               }}
               className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl"
             >
@@ -571,7 +571,7 @@ export function PWAInstallPrompt({
               <p className="truncate text-[13px] font-bold leading-tight text-white">
                 Install {siteName}
               </p>
-              <p className="mt-0.5 truncate text-[11px] leading-tight text-white/60">
+              <p className="mt-0.5 truncate text-[11px] leading-tight text-slate-300">
                 Add to home screen for quick access
               </p>
             </div>
@@ -581,9 +581,9 @@ export function PWAInstallPrompt({
               onClick={() => void handleInstallClick()}
               style={{
                 background:
-                  'linear-gradient(135deg, var(--brand, #ea580c), color-mix(in srgb, var(--brand, #ea580c) 76%, #000000))',
+                  'linear-gradient(135deg, var(--brand-bright, #facc15), var(--brand, #eab308))',
               }}
-              className="h-8 shrink-0 rounded-lg px-3.5 text-xs font-extrabold tracking-wide text-white shadow-sm transition-all hover:brightness-110 active:scale-95 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="h-8 shrink-0 rounded-lg px-3.5 text-xs font-extrabold tracking-wide text-brand-foreground shadow-sm transition-all hover:brightness-110 active:scale-95 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               Install
             </button>
@@ -592,7 +592,7 @@ export function PWAInstallPrompt({
               type="button"
               onClick={() => closePrompt(true)}
               aria-label="Close install prompt"
-              className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/50 transition-colors hover:text-white after:absolute after:-inset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/60 transition-colors hover:text-white after:absolute after:-inset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -607,7 +607,7 @@ export function PWAInstallPrompt({
                 cy="18"
                 r="15"
                 fill="none"
-                stroke="rgba(255, 255, 255, 0.12)"
+                stroke="rgba(255, 255, 255, 0.14)"
                 strokeWidth="3"
               />
               <circle
@@ -615,7 +615,7 @@ export function PWAInstallPrompt({
                 cy="18"
                 r="15"
                 fill="none"
-                stroke="var(--brand, #ea580c)"
+                stroke="var(--brand, #eab308)"
                 strokeWidth="3"
                 strokeLinecap="round"
                 strokeDasharray={COUNTDOWN_RING_CIRCUMFERENCE}

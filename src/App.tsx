@@ -293,7 +293,17 @@ export default function App() {
 
     const theme = siteAppearance.theme;
     const rootStyle = document.documentElement.style;
+    const hex = theme.brandColor.replace('#', '');
+    const r = parseInt(hex.slice(0, 2), 16) || 234;
+    const g = parseInt(hex.slice(2, 4), 16) || 179;
+    const b = parseInt(hex.slice(4, 6), 16) || 8;
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const brandFg = lum > 0.55 ? '#0b192c' : '#ffffff';
+    const brandInk = lum > 0.55 ? '#b45309' : theme.brandColor;
     rootStyle.setProperty('--brand', theme.brandColor);
+    rootStyle.setProperty('--brand-foreground', brandFg);
+    rootStyle.setProperty('--brand-ink', brandInk);
+    rootStyle.setProperty('--brand-bright', lum > 0.55 ? '#facc15' : theme.brandColor);
     rootStyle.setProperty('--background', theme.backgroundColor);
     rootStyle.setProperty('--foreground', theme.foregroundColor);
     rootStyle.setProperty('--muted', theme.mutedColor);
@@ -2185,9 +2195,9 @@ export default function App() {
 
   if (isEmbeddedPaymentReturn) {
     return (
-      <div className="min-h-dvh w-full bg-[#f4f5f8] text-slate-900 flex items-center justify-center p-6 font-sans">
+      <div className="min-h-dvh w-full bg-[#f4f6fa] text-slate-900 flex items-center justify-center p-6 font-sans">
         <div className="max-w-sm w-full rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-3 shadow-xl">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#ea580c] border-t-transparent" />
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#0b192c] border-t-[#eab308]" />
           <h1 className="font-display text-lg font-bold text-slate-900">Confirming your payment</h1>
           <p className="text-xs text-slate-600">
             {embeddedReturnGatewayName} returned your transaction. Your Wanluomovies pass will unlock automatically in a moment.

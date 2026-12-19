@@ -486,7 +486,7 @@ export function AdsAndFeaturedManager({
       {/* Sub-navigation & quick add bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
-          className="inline-flex rounded-xl border border-[#1f293b] bg-[#131a26] p-1 gap-1"
+          className="inline-flex rounded-xl border border-[#1d3557] bg-[#112240] p-1 gap-1"
           role="tablist"
           aria-label="Ads and Featured sections"
         >
@@ -501,7 +501,7 @@ export function AdsAndFeaturedManager({
                 : 'text-[#8e98ad] hover:text-white'
             }`}
           >
-            <Megaphone className={`w-3.5 h-3.5 ${subTab === 'ads' ? 'text-[#fb954d]' : ''}`} />
+            <Megaphone className={`w-3.5 h-3.5 ${subTab === 'ads' ? 'text-[#facc15]' : ''}`} />
             <span>Promo Ads ({promoAds.length})</span>
           </button>
           <button
@@ -515,7 +515,7 @@ export function AdsAndFeaturedManager({
                 : 'text-[#8e98ad] hover:text-white'
             }`}
           >
-            <Sparkles className={`w-3.5 h-3.5 ${subTab === 'featured' ? 'text-[#fb954d]' : ''}`} />
+            <Sparkles className={`w-3.5 h-3.5 ${subTab === 'featured' ? 'text-[#facc15]' : ''}`} />
             <span>Featured Hero ({featuredSlides.length + pinnedCatalogItems.length})</span>
           </button>
         </div>
@@ -526,7 +526,7 @@ export function AdsAndFeaturedManager({
               type="button"
               disabled={promoAds.length >= 20 || isSaving}
               onClick={openCreateAdForm}
-              className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca364] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+              className="h-10 px-4 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Ad</span>
@@ -536,7 +536,7 @@ export function AdsAndFeaturedManager({
               type="button"
               disabled={featuredSlides.length >= 20 || isSaving}
               onClick={openCreateFeaturedForm}
-              className="h-10 px-4 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] hover:from-[#fca364] hover:to-[#fb954d] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+              className="h-10 px-4 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Featured Slide</span>
@@ -586,9 +586,9 @@ export function AdsAndFeaturedManager({
           {(() => {
             const isSoundtrackMuted = settings.welcomeAd.audioUrl.trim() === MUTED_SOUNDTRACK_SENTINEL;
             return (
-              <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2a364d] bg-[#0e151f] shrink-0 flex items-center justify-center">
+                  <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2b4770] bg-[#0e151f] shrink-0 flex items-center justify-center">
                     {settings.welcomeAd.imageUrl ? (
                       <ResilientPosterImage
                         src={settings.welcomeAd.imageUrl}
@@ -596,7 +596,7 @@ export function AdsAndFeaturedManager({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <Sparkles className="w-5 h-5 text-[#fb954d]" aria-hidden="true" />
+                      <Sparkles className="w-5 h-5 text-[#facc15]" aria-hidden="true" />
                     )}
                   </div>
                   <div className="min-w-0">
@@ -648,7 +648,7 @@ export function AdsAndFeaturedManager({
                           : 'Post-open soundtrack muted.'
                       )
                     }
-                    className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="h-9 px-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] hover:border-[#facc15] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     {isSoundtrackMuted ? (
                       <>
@@ -679,7 +679,7 @@ export function AdsAndFeaturedManager({
                           : 'Custom opening banner enabled.'
                       )
                     }
-                    className="h-9 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] hover:border-[#fb954d] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="h-9 px-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] hover:border-[#facc15] text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     {settings.welcomeAd.enabled ? (
                       <>
@@ -696,7 +696,7 @@ export function AdsAndFeaturedManager({
                   <button
                     type="button"
                     onClick={onOpenWelcomeEditor}
-                    className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-[#fb954d] inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] text-xs font-medium text-[#facc15] inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                     <span>Audio &amp; Timing</span>
@@ -710,7 +710,7 @@ export function AdsAndFeaturedManager({
           {isAdFormOpen && (
             <form
               onSubmit={handleSaveAdForm}
-              className="rounded-xl border border-[#fb954d]/40 bg-[#131a26] p-4 sm:p-5 space-y-4"
+              className="rounded-xl border border-[#facc15]/40 bg-[#112240] p-4 sm:p-5 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-white">
@@ -739,7 +739,7 @@ export function AdsAndFeaturedManager({
                     value={adTitle}
                     onChange={(e) => setAdTitle(e.target.value)}
                     placeholder="e.g. Weekend Unlimited Movie Pass"
-                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#facc15]"
                   />
                 </label>
 
@@ -748,7 +748,7 @@ export function AdsAndFeaturedManager({
                   <select
                     value={adPlacement}
                     onChange={(e) => setAdPlacement(e.target.value as PromoAdPlacement)}
-                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#facc15]"
                   >
                     <option value="home-banner">Home Top Banner (Below Hero &amp; Call Strip)</option>
                     <option value="between-sections">Between Latest &amp; All Catalog</option>
@@ -764,18 +764,18 @@ export function AdsAndFeaturedManager({
                     value={adSubtitle}
                     onChange={(e) => setAdSubtitle(e.target.value)}
                     placeholder="e.g. Stream & download new releases all weekend on MTN or Airtel."
-                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#facc15]"
                   />
                 </label>
 
-                <div className="sm:col-span-2 space-y-2 pt-1 border-t border-[#1f293b]">
+                <div className="sm:col-span-2 space-y-2 pt-1 border-t border-[#1d3557]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <ImageIcon className="w-3.5 h-3.5 text-[#facc15]" />
                       <span>Ad Banner Image *</span>
                     </span>
                     <label className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                      <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <Upload className="w-3.5 h-3.5 text-[#facc15]" />
                       <span>
                         {uploadTarget?.key === 'promo-ad-img'
                           ? `Uploading ${uploadTarget.percent}%`
@@ -794,7 +794,7 @@ export function AdsAndFeaturedManager({
                   </div>
                   <div className="flex items-center gap-3">
                     {adImageUrl.trim() && (
-                      <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2a364d] bg-[#0f1622] shrink-0">
+                      <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2b4770] bg-[#0d1e34] shrink-0">
                         <ResilientPosterImage
                           src={adImageUrl.trim()}
                           alt={adTitle || 'Ad preview'}
@@ -809,7 +809,7 @@ export function AdsAndFeaturedManager({
                       value={adImageUrl}
                       onChange={(e) => setAdImageUrl(e.target.value)}
                       placeholder="https://.../banner.jpg or upload image above"
-                      className="flex-1 h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                      className="flex-1 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                     />
                   </div>
                   {imageAssets.length > 0 && (
@@ -822,7 +822,7 @@ export function AdsAndFeaturedManager({
                           title={asset.name}
                           className={`w-12 h-8 rounded overflow-hidden shrink-0 border-2 bg-[#0e151f] ${
                             adImageUrl.trim() === asset.url
-                              ? 'border-[#fb954d]'
+                              ? 'border-[#facc15]'
                               : 'border-transparent opacity-75 hover:opacity-100'
                           }`}
                         >
@@ -844,7 +844,7 @@ export function AdsAndFeaturedManager({
                   <select
                     value={adLinkMode}
                     onChange={(e) => setAdLinkMode(e.target.value as LinkMode)}
-                    className="w-full h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                    className="w-full h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                   >
                     <option value="none">Banner Display Only</option>
                     <option value="catalog">Open a Catalog Movie / Series</option>
@@ -860,7 +860,7 @@ export function AdsAndFeaturedManager({
                     value={adCtaLabel}
                     onChange={(e) => setAdCtaLabel(e.target.value)}
                     placeholder="e.g. Watch Now"
-                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                   />
                 </label>
 
@@ -870,7 +870,7 @@ export function AdsAndFeaturedManager({
                     <select
                       value={adCatalogItemId}
                       onChange={(e) => setAdCatalogItemId(e.target.value)}
-                      className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                      className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                     >
                       {linkableCatalog.map((item) => (
                         <option key={item.id} value={item.id}>
@@ -890,7 +890,7 @@ export function AdsAndFeaturedManager({
                       value={adLinkUrl}
                       onChange={(e) => setAdLinkUrl(e.target.value)}
                       placeholder="https://..."
-                      className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                      className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                     />
                   </label>
                 )}
@@ -900,13 +900,13 @@ export function AdsAndFeaturedManager({
                     type="checkbox"
                     checked={adActive}
                     onChange={(e) => setAdActive(e.target.checked)}
-                    className="h-4 w-4 accent-[#fb954d]"
+                    className="h-4 w-4 accent-[#facc15]"
                   />
                   <span>Active (show immediately to site visitors)</span>
                 </label>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f293b]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1d3557]">
                 <button
                   type="button"
                   onClick={() => {
@@ -920,7 +920,7 @@ export function AdsAndFeaturedManager({
                 <button
                   type="submit"
                   disabled={isSaving || Boolean(uploadTarget)}
-                  className="h-10 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  className="h-10 px-5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
                   <span>{editingAdId ? 'Save Ad Changes' : 'Publish Ad'}</span>
@@ -930,7 +930,7 @@ export function AdsAndFeaturedManager({
           )}
 
           {/* Promo Ads List */}
-          <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-3">
+          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-white">
@@ -943,8 +943,8 @@ export function AdsAndFeaturedManager({
             </div>
 
             {promoAds.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#2a364d] bg-[#0e151f] p-8 text-center space-y-3">
-                <Megaphone className="w-7 h-7 text-[#fb954d] mx-auto" />
+              <div className="rounded-xl border border-dashed border-[#2b4770] bg-[#0e151f] p-8 text-center space-y-3">
+                <Megaphone className="w-7 h-7 text-[#facc15] mx-auto" />
                 <div>
                   <p className="text-sm font-semibold text-white">No promotional ads added yet</p>
                   <p className="text-xs text-[#7c869a] mt-1">
@@ -954,7 +954,7 @@ export function AdsAndFeaturedManager({
                 <button
                   type="button"
                   onClick={openCreateAdForm}
-                  className="h-10 px-4 rounded-full bg-[#fb954d] hover:bg-[#fca364] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  className="h-10 px-4 rounded-full bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Create First Ad</span>
@@ -967,10 +967,10 @@ export function AdsAndFeaturedManager({
                   return (
                     <div
                       key={ad.id}
-                      className="rounded-xl border border-[#243047] bg-[#0f1622] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="rounded-xl border border-[#243047] bg-[#0d1e34] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2a364d] bg-[#131a26] shrink-0">
+                        <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2b4770] bg-[#112240] shrink-0">
                           <ResilientPosterImage
                             src={ad.imageUrl}
                             alt={ad.title}
@@ -980,7 +980,7 @@ export function AdsAndFeaturedManager({
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-sm font-semibold text-white truncate">{ad.title}</p>
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#fb954d]">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#facc15]">
                               {PLACEMENT_LABELS[ad.placement]}
                             </span>
                             <span
@@ -1000,7 +1000,7 @@ export function AdsAndFeaturedManager({
                             <p className="text-[11px] text-[#6d778a] truncate inline-flex items-center gap-1">
                               {linkedItem ? (
                                 <>
-                                  <Film className="w-3 h-3 text-[#fb954d]" />
+                                  <Film className="w-3 h-3 text-[#facc15]" />
                                   <span>Opens {linkedItem.title}</span>
                                 </>
                               ) : (
@@ -1078,7 +1078,7 @@ export function AdsAndFeaturedManager({
       {subTab === 'featured' && (
         <div className="space-y-5">
           {/* Quick Hero Visibility Bar */}
-          <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 flex flex-wrap items-center justify-between gap-3">
+          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-white">Home Featured Hero Carousel</h2>
               <p className="text-xs text-[#8e98ad] mt-0.5">
@@ -1087,7 +1087,7 @@ export function AdsAndFeaturedManager({
                   : 'Currently rotating through your catalog automatically. Add custom slides or pin titles below.'}
               </p>
             </div>
-            <label className="inline-flex items-center gap-2 rounded-lg border border-[#243047] bg-[#0f1622] px-3 py-2 text-xs font-medium text-white cursor-pointer">
+            <label className="inline-flex items-center gap-2 rounded-lg border border-[#243047] bg-[#0d1e34] px-3 py-2 text-xs font-medium text-white cursor-pointer">
               <input
                 type="checkbox"
                 checked={settings.homeSections.showHero}
@@ -1104,7 +1104,7 @@ export function AdsAndFeaturedManager({
                     e.target.checked ? 'Featured Hero enabled.' : 'Featured Hero hidden.'
                   )
                 }
-                className="h-4 w-4 accent-[#fb954d]"
+                className="h-4 w-4 accent-[#facc15]"
               />
               <span>Show Featured Hero</span>
             </label>
@@ -1114,7 +1114,7 @@ export function AdsAndFeaturedManager({
           {isFeaturedFormOpen && (
             <form
               onSubmit={handleSaveFeaturedForm}
-              className="rounded-xl border border-[#fb954d]/40 bg-[#131a26] p-4 sm:p-5 space-y-4"
+              className="rounded-xl border border-[#facc15]/40 bg-[#112240] p-4 sm:p-5 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-white">
@@ -1143,7 +1143,7 @@ export function AdsAndFeaturedManager({
                     value={featTitle}
                     onChange={(e) => setFeatTitle(e.target.value)}
                     placeholder="e.g. Coming This Friday"
-                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#facc15]"
                   />
                 </label>
 
@@ -1155,18 +1155,18 @@ export function AdsAndFeaturedManager({
                     value={featSubtitle}
                     onChange={(e) => setFeatSubtitle(e.target.value)}
                     placeholder="e.g. Exclusive Luganda Translated Premiere"
-                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-sm text-white outline-none focus:border-[#fb954d]"
+                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#facc15]"
                   />
                 </label>
 
-                <div className="sm:col-span-2 space-y-2 pt-1 border-t border-[#1f293b]">
+                <div className="sm:col-span-2 space-y-2 pt-1 border-t border-[#1d3557]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <ImageIcon className="w-3.5 h-3.5 text-[#facc15]" />
                       <span>Hero Poster / Wide Artwork *</span>
                     </span>
                     <label className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                      <Upload className="w-3.5 h-3.5 text-[#fb954d]" />
+                      <Upload className="w-3.5 h-3.5 text-[#facc15]" />
                       <span>
                         {uploadTarget?.key === 'featured-slide-img'
                           ? `Uploading ${uploadTarget.percent}%`
@@ -1187,7 +1187,7 @@ export function AdsAndFeaturedManager({
                   </div>
                   <div className="flex items-center gap-3">
                     {featPosterUrl.trim() && (
-                      <div className="w-24 h-12 rounded-lg overflow-hidden border border-[#2a364d] bg-[#0f1622] shrink-0">
+                      <div className="w-24 h-12 rounded-lg overflow-hidden border border-[#2b4770] bg-[#0d1e34] shrink-0">
                         <ResilientPosterImage
                           src={featPosterUrl.trim()}
                           alt={featTitle || 'Featured preview'}
@@ -1202,7 +1202,7 @@ export function AdsAndFeaturedManager({
                       value={featPosterUrl}
                       onChange={(e) => setFeatPosterUrl(e.target.value)}
                       placeholder="https://.../featured-hero.jpg or upload image above"
-                      className="flex-1 h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                      className="flex-1 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                     />
                   </div>
                   {imageAssets.length > 0 && (
@@ -1215,7 +1215,7 @@ export function AdsAndFeaturedManager({
                           title={asset.name}
                           className={`w-12 h-8 rounded overflow-hidden shrink-0 border-2 bg-[#0e151f] ${
                             featPosterUrl.trim() === asset.url
-                              ? 'border-[#fb954d]'
+                              ? 'border-[#facc15]'
                               : 'border-transparent opacity-75 hover:opacity-100'
                           }`}
                         >
@@ -1232,13 +1232,13 @@ export function AdsAndFeaturedManager({
 
                 <label className="flex flex-col gap-1.5 text-xs font-medium text-[#b7c0d1] sm:col-span-2">
                   <span className="inline-flex items-center gap-1.5">
-                    <Link2 className="w-3.5 h-3.5 text-[#fb954d]" />
+                    <Link2 className="w-3.5 h-3.5 text-[#facc15]" />
                     <span>Click Action (optional)</span>
                   </span>
                   <select
                     value={featLinkMode}
                     onChange={(e) => setFeatLinkMode(e.target.value as LinkMode)}
-                    className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                   >
                     <option value="none">Showcase Only (No Link)</option>
                     <option value="catalog">Open a Catalog Movie / Series</option>
@@ -1252,7 +1252,7 @@ export function AdsAndFeaturedManager({
                     <select
                       value={featCatalogItemId}
                       onChange={(e) => setFeatCatalogItemId(e.target.value)}
-                      className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                      className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                     >
                       {linkableCatalog.map((item) => (
                         <option key={item.id} value={item.id}>
@@ -1272,7 +1272,7 @@ export function AdsAndFeaturedManager({
                       value={featLinkUrl}
                       onChange={(e) => setFeatLinkUrl(e.target.value)}
                       placeholder="https://..."
-                      className="h-10 rounded-lg border border-[#2a364d] bg-[#0f1622] px-3 text-xs text-white outline-none focus:border-[#fb954d]"
+                      className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#facc15]"
                     />
                   </label>
                 )}
@@ -1282,13 +1282,13 @@ export function AdsAndFeaturedManager({
                     type="checkbox"
                     checked={featActive}
                     onChange={(e) => setFeatActive(e.target.checked)}
-                    className="h-4 w-4 accent-[#fb954d]"
+                    className="h-4 w-4 accent-[#facc15]"
                   />
                   <span>Active (include in Home Hero carousel)</span>
                 </label>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f293b]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1d3557]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1302,7 +1302,7 @@ export function AdsAndFeaturedManager({
                 <button
                   type="submit"
                   disabled={isSaving || Boolean(uploadTarget)}
-                  className="h-10 px-5 rounded-full bg-gradient-to-b from-[#fb954d] to-[#fa8a40] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  className="h-10 px-5 rounded-full bg-[#eab308] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
                   <span>{editingFeaturedId ? 'Save Slide Changes' : 'Add Featured Slide'}</span>
@@ -1312,7 +1312,7 @@ export function AdsAndFeaturedManager({
           )}
 
           {/* Custom Featured Slides List */}
-          <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-3">
+          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-white">
@@ -1325,8 +1325,8 @@ export function AdsAndFeaturedManager({
             </div>
 
             {featuredSlides.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#2a364d] bg-[#0e151f] p-6 text-center space-y-2.5">
-                <Sparkles className="w-6 h-6 text-[#fb954d] mx-auto" />
+              <div className="rounded-xl border border-dashed border-[#2b4770] bg-[#0e151f] p-6 text-center space-y-2.5">
+                <Sparkles className="w-6 h-6 text-[#facc15] mx-auto" />
                 <p className="text-xs text-[#9aa5ba]">
                   No custom featured slides yet. You can add custom artwork above or pin existing catalog titles below.
                 </p>
@@ -1340,10 +1340,10 @@ export function AdsAndFeaturedManager({
                   return (
                     <div
                       key={slide.id}
-                      className="rounded-xl border border-[#243047] bg-[#0f1622] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="rounded-xl border border-[#243047] bg-[#0d1e34] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2a364d] bg-[#131a26] shrink-0">
+                        <div className="w-20 h-12 rounded-lg overflow-hidden border border-[#2b4770] bg-[#112240] shrink-0">
                           <ResilientPosterImage
                             src={slide.posterUrl}
                             alt={slide.title}
@@ -1432,7 +1432,7 @@ export function AdsAndFeaturedManager({
           </section>
 
           {/* Pinned Catalog Titles Picker */}
-          <section className="rounded-xl border border-[#1f293b] bg-[#131a26] p-4 sm:p-5 space-y-4">
+          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-white">
@@ -1455,7 +1455,7 @@ export function AdsAndFeaturedManager({
                       'Cleared pinned featured titles.'
                     )
                   }
-                  className="h-8 px-3 rounded-lg border border-[#2a364d] bg-[#0f1622] text-xs text-[#fca5a5] hover:text-white"
+                  className="h-8 px-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] text-xs text-[#fca5a5] hover:text-white"
                 >
                   Clear Pinned
                 </button>
@@ -1467,10 +1467,10 @@ export function AdsAndFeaturedManager({
                 {pinnedCatalogItems.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#fb954d]/30 bg-[#0f1622] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[#facc15]/30 bg-[#0d1e34] px-3 py-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-xs font-mono text-[#fb954d] w-5 shrink-0">{idx + 1}</span>
+                      <span className="text-xs font-mono text-[#facc15] w-5 shrink-0">{idx + 1}</span>
                       <span className="text-xs font-semibold text-white truncate">{item.title}</span>
                       <span className="text-[10px] text-[#7c869a] uppercase shrink-0">{item.type}</span>
                     </div>
@@ -1508,7 +1508,7 @@ export function AdsAndFeaturedManager({
               </div>
             )}
 
-            <div className="space-y-2 pt-2 border-t border-[#1f293b]">
+            <div className="space-y-2 pt-2 border-t border-[#1d3557]">
               <div className="relative max-w-xs">
                 <Search className="w-3.5 h-3.5 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -1516,7 +1516,7 @@ export function AdsAndFeaturedManager({
                   value={heroCatalogSearch}
                   onChange={(e) => setHeroCatalogSearch(e.target.value)}
                   placeholder="Search catalog to feature..."
-                  className="w-full h-9 pl-8 pr-3 rounded-lg border border-[#2a364d] bg-[#0f1622] text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb954d]"
+                  className="w-full h-9 pl-8 pr-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#facc15]"
                 />
               </div>
               <div className="max-h-60 overflow-y-auto grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3 pr-1">
@@ -1530,14 +1530,14 @@ export function AdsAndFeaturedManager({
                       onClick={() => void handleTogglePinnedCatalogId(item)}
                       className={`px-3 py-2 rounded-lg border text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                         pinned
-                          ? 'border-[#fb954d] bg-[#2a1d14] text-white'
-                          : 'border-[#243047] bg-[#0f1622] text-[#b7c0d1] hover:text-white'
+                          ? 'border-[#facc15] bg-[#eab308]/15 text-white'
+                          : 'border-[#243047] bg-[#0d1e34] text-[#b7c0d1] hover:text-white'
                       }`}
                     >
                       <span className="truncate font-medium">{item.title}</span>
                       <Star
                         className={`w-3.5 h-3.5 shrink-0 ${
-                          pinned ? 'text-[#fb954d] fill-[#fb954d]' : 'text-[#6d778a]'
+                          pinned ? 'text-[#facc15] fill-[#facc15]' : 'text-[#6d778a]'
                         }`}
                       />
                     </button>

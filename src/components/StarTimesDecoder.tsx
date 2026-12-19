@@ -111,13 +111,13 @@ export function StarTimesDecoder({
       {/* StarTimes Decoder Receiver Console */}
       <section
         aria-label="StarTimes Live TV Decoder"
-        className="rounded-2xl bg-[#09090b] text-white border border-white/10 shadow-xl overflow-hidden"
+        className="rounded-2xl bg-[#0b192c] text-white border border-white/10 shadow-xl overflow-hidden"
       >
-        <div className="h-1 w-full bg-gradient-to-r from-[#ea580c] via-amber-400 to-[#ea580c]" />
+        <div className="h-1 w-full bg-gradient-to-r from-[#eab308] via-[#facc15] to-[#eab308]" />
         <div className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           {/* Brand + Tuned Readout */}
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-zinc-900/90 border border-white/10 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-orange-950/40">
+            <div className="w-12 h-12 rounded-xl bg-[#112240] border border-[#facc15]/25 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-black/30">
               <img
                 src="/images/startimes-icon.png"
                 alt="StarTimes"
@@ -135,46 +135,46 @@ export function StarTimesDecoder({
                 </span>
               </div>
               {tunedChannel ? (
-                <p className="mt-1 text-xs sm:text-sm text-zinc-300 truncate tabular-nums">
-                  <span className="font-bold text-amber-400">CH {tunedNumber}</span>
+                <p className="mt-1 text-xs sm:text-sm text-slate-300 truncate tabular-nums">
+                  <span className="font-bold text-[#facc15]">CH {tunedNumber}</span>
                   {' · '}
                   <span className="font-semibold text-white">{tunedChannel.title}</span>
-                  <span className="text-zinc-500"> · {tunedChannel.genre}</span>
-                  {tunedMeta?.region ? <span className="text-zinc-500"> · {tunedMeta.region}</span> : null}
+                  <span className="text-slate-400"> · {tunedChannel.genre}</span>
+                  {tunedMeta?.region ? <span className="text-slate-400"> · {tunedMeta.region}</span> : null}
                 </p>
               ) : (
-                <p className="mt-1 text-xs text-zinc-400">Free live East African & international TV</p>
+                <p className="mt-1 text-xs text-slate-400">Free live East African & international TV</p>
               )}
             </div>
           </div>
 
           {/* Remote Controls & Dialer */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-xl bg-zinc-900 border border-white/10 p-1">
+            <div className="inline-flex items-center rounded-xl bg-[#112240] border border-white/10 p-1">
               <button
                 type="button"
                 onClick={() => handleStepChannel(-1)}
                 aria-label="Previous channel"
-                className="h-9 px-2.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors inline-flex items-center gap-1 text-xs font-semibold"
+                className="h-9 px-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-[#1a3154] transition-colors inline-flex items-center gap-1 text-xs font-semibold"
               >
                 <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                 <span>CH-</span>
               </button>
-              <span className="px-2.5 text-xs font-mono font-bold text-amber-400 tabular-nums border-x border-white/10">
+              <span className="px-2.5 text-xs font-mono font-bold text-[#facc15] tabular-nums border-x border-white/10">
                 {String(tunedNumber).padStart(3, '0')}
               </span>
               <button
                 type="button"
                 onClick={() => handleStepChannel(1)}
                 aria-label="Next channel"
-                className="h-9 px-2.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors inline-flex items-center gap-1 text-xs font-semibold"
+                className="h-9 px-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-[#1a3154] transition-colors inline-flex items-center gap-1 text-xs font-semibold"
               >
                 <span>CH+</span>
                 <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={handleDialSubmit} className="inline-flex items-center rounded-xl bg-zinc-900 border border-white/10 p-1">
+            <form onSubmit={handleDialSubmit} className="inline-flex items-center rounded-xl bg-[#112240] border border-white/10 p-1">
               <label htmlFor="startimes-dial" className="sr-only">
                 Jump to channel number
               </label>
@@ -189,11 +189,11 @@ export function StarTimesDecoder({
                   if (dialNotice) setDialNotice(null);
                 }}
                 placeholder="CH #"
-                className="h-9 w-16 bg-transparent px-2 text-center font-mono text-xs font-bold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
+                className="h-9 w-16 bg-transparent px-2 text-center font-mono text-xs font-bold text-white placeholder:text-slate-400 focus:outline-none tabular-nums"
               />
               <button
                 type="submit"
-                className="h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors"
+                className="h-9 px-3 rounded-lg bg-white/10 hover:bg-[#1a3154] text-xs font-semibold text-white transition-colors"
               >
                 Go
               </button>
@@ -203,7 +203,7 @@ export function StarTimesDecoder({
               <button
                 type="button"
                 onClick={() => onSelectChannel(tunedChannel)}
-                className="h-11 px-4 rounded-xl bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-md shadow-orange-950/40"
+                className="h-11 px-4 rounded-xl bg-[#eab308] hover:bg-[#facc15] text-[#0b192c] text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-md shadow-black/30"
               >
                 <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                 <span>Watch CH {tunedNumber}</span>
@@ -213,10 +213,10 @@ export function StarTimesDecoder({
         </div>
 
         {/* Search & Feedback Row */}
-        <div className="px-4 pb-4 sm:px-5 flex flex-col sm:flex-row sm:items-center gap-2.5 border-t border-white/5 pt-3">
+        <div className="px-4 pb-4 sm:px-5 flex flex-col sm:flex-row sm:items-center gap-2.5 border-t border-white/10 pt-3">
           <div className="relative flex-1 max-w-md">
             <Search
-              className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -224,13 +224,13 @@ export function StarTimesDecoder({
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               placeholder="Search StarTimes channel, number, or genre..."
-              className="w-full h-10 pl-9 pr-3 rounded-xl bg-zinc-900 border border-white/10 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#ea580c]/60"
+              className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#112240] border border-white/10 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#facc15]/60"
             />
           </div>
           {dialNotice ? (
-            <p className="text-xs font-medium text-amber-400">{dialNotice}</p>
+            <p className="text-xs font-medium text-[#facc15]">{dialNotice}</p>
           ) : (
-            <p className="text-[11px] text-zinc-400 tabular-nums">
+            <p className="text-[11px] text-slate-400 tabular-nums">
               Showing {visibleChannels.length} of {sortedChannels.length} channels · Tap any channel to watch live free
             </p>
           )}
@@ -252,15 +252,15 @@ export function StarTimesDecoder({
               onClick={() => setSelectedCategory(category)}
               className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
                 active
-                  ? 'border-[#ea580c] bg-[#ea580c] text-white shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900'
+                  ? 'border-[#0b192c] bg-[#0b192c] text-[#facc15] shadow-sm'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#0b192c]/40 hover:text-[#0b192c]'
               }`}
             >
               {category === 'All' && (
-                <Radio className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-[#ea580c]'}`} aria-hidden="true" />
+                <Radio className={`w-3.5 h-3.5 ${active ? 'text-[#facc15]' : 'text-[#b45309]'}`} aria-hidden="true" />
               )}
               <span>{category === 'All' ? 'All Channels' : category}</span>
-              <span className={`tabular-nums text-[10px] ${active ? 'text-white/85' : 'text-slate-400'}`}>
+              <span className={`tabular-nums text-[10px] ${active ? 'text-white/80' : 'text-slate-400'}`}>
                 {count}
               </span>
             </button>
@@ -291,10 +291,10 @@ export function StarTimesDecoder({
             const chNum = getStarTimesChannelNumber(channel);
             const meta = STARTIMES_CHANNEL_META[channel.id];
             const isTuned = tunedChannel?.id === channel.id;
-            const accent = meta?.accent || '#f97316';
+            const accent = meta?.accent || '#eab308';
             const monogram = meta?.monogram || channel.title.slice(0, 4).toUpperCase();
-            const bgFrom = meta?.bgFrom || '#1c1917';
-            const bgTo = meta?.bgTo || '#09090b';
+            const bgFrom = meta?.bgFrom || '#112240';
+            const bgTo = meta?.bgTo || '#0b192c';
 
             return (
               <button
@@ -306,10 +306,10 @@ export function StarTimesDecoder({
                   onSelectChannel(channel);
                 }}
                 aria-label={`Watch StarTimes Channel ${chNum} ${channel.title} live`}
-                className={`group text-left rounded-xl border bg-white p-2 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] ${
+                className={`group text-left rounded-xl border bg-white p-2 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#eab308] ${
                   isTuned
-                    ? 'border-[#ea580c] ring-1 ring-[#ea580c]/30'
-                    : 'border-slate-200/90 hover:border-slate-300'
+                    ? 'border-[#eab308] ring-1 ring-[#eab308]/40'
+                    : 'border-slate-200/90 hover:border-[#0b192c]/30'
                 }`}
               >
                 <div
@@ -322,30 +322,30 @@ export function StarTimesDecoder({
                     className="absolute inset-x-0 top-0 h-1"
                     style={{ backgroundColor: accent }}
                   />
-                  <div className="absolute left-2 top-2 inline-flex items-center rounded bg-black/65 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                  <div className="absolute left-2 top-2 inline-flex items-center rounded bg-[#0b192c]/80 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
                     CH {chNum}
                   </div>
-                  <div className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#ea580c] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                  <div className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#eab308] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#0b192c] shadow">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0b192c] animate-pulse" />
                     Live
                   </div>
                   <span className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow group-hover:scale-105 transition-transform">
                     {monogram}
                   </span>
                   {meta?.region && (
-                    <span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-white/65">
+                    <span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-white/70">
                       {meta.region}
                     </span>
                   )}
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
-                    <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-[#ea580c] text-white flex items-center justify-center shadow-lg">
+                  <div className="absolute inset-0 bg-[#0b192c]/0 group-hover:bg-[#0b192c]/25 transition-colors flex items-center justify-center">
+                    <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-[#eab308] text-[#0b192c] flex items-center justify-center shadow-lg">
                       <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
                     </span>
                   </div>
                 </div>
 
                 <div className="mt-2 px-0.5 pb-0.5">
-                  <h2 className="text-xs sm:text-[13px] font-bold text-slate-900 truncate group-hover:text-[#ea580c] transition-colors">
+                  <h2 className="text-xs sm:text-[13px] font-bold text-slate-900 truncate group-hover:text-[#0b192c] transition-colors">
                     {channel.title}
                   </h2>
                   <p className="mt-0.5 text-[10.5px] text-slate-500 truncate tabular-nums">

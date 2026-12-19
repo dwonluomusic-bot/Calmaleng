@@ -128,21 +128,21 @@ export function OpeningAdOverlay({
       role="status"
       aria-live="polite"
       aria-label={`${topLabelText} ${resolvedSiteName}`}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#07090e] px-6 transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#0b192c] px-6 transition-opacity duration-300 ease-out ${
         isClosing ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
       {/* Subtle radial glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(234,88,12,0.16)_0%,rgba(251,149,77,0.05)_32%,transparent_68%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(234,179,8,0.18)_0%,rgba(59,130,246,0.08)_36%,transparent_70%)]"
       />
 
       {showSkipButton && (
         <button
           type="button"
           onClick={dismiss}
-          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-4 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:border-[#fb954d] hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb954d]"
+          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/15 bg-[#112240]/80 px-4 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:border-[#facc15] hover:bg-[#1a3154] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
         >
           <span>{skipLabel}</span>
           <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -167,7 +167,7 @@ export function OpeningAdOverlay({
             </span>
           </div>
 
-          <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-[#0f1622] shadow-2xl">
+          <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-[#112240] shadow-2xl">
             <ResilientPosterImage
               src={customBannerUrl}
               alt={
@@ -175,10 +175,10 @@ export function OpeningAdOverlay({
                 welcomeAd?.imageAlt ||
                 `${resolvedSiteName} welcome banner`
               }
-              className="max-h-[62dvh] w-full object-contain bg-[#09090b]"
+              className="max-h-[62dvh] w-full object-contain bg-[#0b192c]"
             />
             {(activeWelcomePromo?.title || activeWelcomePromo?.subtitle || linkedCatalogItem || activeWelcomePromo?.linkUrl) && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/10 bg-black/75 px-4 py-3.5 text-left backdrop-blur-md">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/10 bg-[#0b192c]/85 px-4 py-3.5 text-left backdrop-blur-md">
                 <div className="min-w-0">
                   {activeWelcomePromo?.title && (
                     <p className="font-display text-sm sm:text-base font-bold text-white truncate">
@@ -195,7 +195,7 @@ export function OpeningAdOverlay({
                   <button
                     type="button"
                     onClick={() => onSelectItem(linkedCatalogItem)}
-                    className="h-9 px-4 rounded-full bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+                    className="h-9 px-4 rounded-full bg-brand text-brand-foreground text-xs font-bold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center"
                   >
                     <span>{activeWelcomePromo?.ctaLabel || 'Watch Now'}</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -205,7 +205,7 @@ export function OpeningAdOverlay({
                     href={activeWelcomePromo.linkUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="h-9 px-4 rounded-full bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+                    className="h-9 px-4 rounded-full bg-brand text-brand-foreground text-xs font-bold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center"
                   >
                     <span>{activeWelcomePromo.ctaLabel || 'Learn More'}</span>
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -216,7 +216,7 @@ export function OpeningAdOverlay({
           </div>
 
           <div className="w-full max-w-sm space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#fb954d]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#facc15]">
               {topLabelText}
               {progress < 100 ? '...' : ''}
             </p>
@@ -225,7 +225,7 @@ export function OpeningAdOverlay({
               className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"
             >
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#fb954d] to-[#fde047] transition-[width] duration-150 ease-out"
+                className="h-full rounded-full bg-gradient-to-r from-[#ca8a04] via-[#eab308] to-[#fde047] transition-[width] duration-150 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -242,8 +242,8 @@ export function OpeningAdOverlay({
             >
               <defs>
                 <linearGradient id="wanluo-loading-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#ea580c" />
-                  <stop offset="55%" stopColor="#fb954d" />
+                  <stop offset="0%" stopColor="#ca8a04" />
+                  <stop offset="55%" stopColor="#eab308" />
                   <stop offset="100%" stopColor="#fde047" />
                 </linearGradient>
               </defs>
@@ -283,7 +283,7 @@ export function OpeningAdOverlay({
                 cy="60"
                 r="57"
                 fill="none"
-                stroke="rgba(251,149,77,0.35)"
+                stroke="rgba(250,204,21,0.38)"
                 strokeWidth="1.5"
                 strokeDasharray="24 72 10 72"
                 strokeLinecap="round"
@@ -333,7 +333,7 @@ export function OpeningAdOverlay({
             </span>
           </div>
 
-          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-[#fb954d]">
+          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-[#facc15]">
             {topLabelText}
             {progress < 100 ? '...' : ''}
           </p>
@@ -344,7 +344,7 @@ export function OpeningAdOverlay({
             className="mt-4 h-1.5 w-56 sm:w-64 overflow-hidden rounded-full bg-white/10"
           >
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#fb954d] to-[#fde047] transition-[width] duration-150 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-[#ca8a04] via-[#eab308] to-[#fde047] transition-[width] duration-150 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>

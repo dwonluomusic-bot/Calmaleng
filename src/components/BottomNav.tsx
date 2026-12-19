@@ -37,7 +37,7 @@ export function BottomNav({
     : 'mt-0.5 w-full truncate px-0.5 text-center text-[11px] sm:text-xs font-medium leading-none';
 
   const headerMatchedBgStyle = {
-    backgroundColor: 'color-mix(in srgb, var(--header-bg, #09090b) 95%, transparent)',
+    backgroundColor: 'color-mix(in srgb, var(--header-bg, #0b192c) 95%, transparent)',
   };
 
   return (
@@ -86,7 +86,7 @@ export function BottomNav({
               ? navigationStyle === 'floating'
                 ? 'bg-brand/15 text-brand'
                 : 'text-brand'
-              : 'text-zinc-300 hover:text-white'
+              : 'text-slate-300 hover:text-white'
           }`;
 
           if (item.actionType === 'external-url' && item.url) {
