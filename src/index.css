@@ -211,7 +211,7 @@
 
 .animate-producer-marquee {
   will-change: transform;
-  animation: producer-marquee 72s linear infinite;
+  animation: producer-marquee 160s linear infinite;
 }
 
 .producer-marquee-viewport:has(:focus-visible) .animate-producer-marquee {
