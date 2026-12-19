@@ -64,12 +64,13 @@ function SeriesIcon({ className }: IconProps) {
 
 function LiveTvIcon({ className }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M16,19 C16.5523,19 17,19.4477 17,20 C17,20.51285 16.613973,20.9355092 16.1166239,20.9932725 L16,21 L8,21 C7.44772,21 7,20.5523 7,20 C7,19.48715 7.38604429,19.0644908 7.88337975,19.0067275 L8,19 L16,19 Z M20,4 C21.0543909,4 21.9181678,4.81587733 21.9945144,5.85073759 L22,6 L22,16 C22,17.0543909 21.18415,17.9181678 20.1492661,17.9945144 L20,18 L4,18 C2.94563773,18 2.08183483,17.18415 2.00548573,16.1492661 L2,16 L2,6 C2,4.94563773 2.81587733,4.08183483 3.85073759,4.00548573 L4,4 L20,4 Z"
-        fill="currentColor"
-      />
-    </svg>
+    <img
+      src="/images/startimes-decoder-kit.png"
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={`${className ?? ''} object-contain scale-110 select-none pointer-events-none`}
+    />
   );
 }
 
@@ -162,7 +163,7 @@ export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] 
   { id: 'movies', label: 'Movies' },
   { id: 'series', label: 'Series' },
   { id: 'shorts', label: 'Shorts' },
-  { id: 'live-tv', label: 'Live TV' },
+  { id: 'live-tv', label: 'StarTimes' },
   { id: 'music', label: 'Music' },
   { id: 'login', label: 'Profile' },
   { id: 'flame', label: 'Trending' },

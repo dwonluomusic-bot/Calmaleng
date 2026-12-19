@@ -6,7 +6,6 @@ import {
   Radio,
   RotateCcw,
   Search,
-  Tv,
 } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
 import {
@@ -118,8 +117,12 @@ export function StarTimesDecoder({
         <div className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           {/* Brand + Tuned Readout */}
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#ea580c] to-amber-500 text-white flex items-center justify-center shrink-0 shadow-lg shadow-orange-950/50">
-              <Tv className="w-6 h-6" aria-hidden="true" />
+            <div className="w-12 h-12 rounded-xl bg-white/95 border border-amber-400/30 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-orange-950/50">
+              <img
+                src="/images/startimes-decoder-kit.png"
+                alt="StarTimes Digital HD Dish Kit"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
