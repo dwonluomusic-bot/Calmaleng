@@ -27,7 +27,7 @@ const ACTION_OPTIONS: { value: NavigationActionType; label: string; hint: string
   { value: 'movies', label: 'Movies', hint: 'Filters to movies' },
   { value: 'series', label: 'Series', hint: 'Filters to series' },
   { value: 'shorts', label: 'Short', hint: 'Opens vertical Shorts feed (2-min free preview)' },
-  { value: 'live-tv', label: 'Live TV', hint: 'Opens live TV channels' },
+  { value: 'live-tv', label: 'StarTimes Decoder', hint: 'Opens StarTimes live TV channels' },
   { value: 'agent', label: 'Agent', hint: 'Opens the Agent portal page' },
   { value: 'genre', label: 'Genre / Category', hint: 'Filters catalog by a genre' },
   { value: 'watchlist', label: 'My Saved List', hint: 'Shows user watchlist' },

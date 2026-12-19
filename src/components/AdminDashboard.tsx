@@ -2065,7 +2065,7 @@ export function AdminDashboard({
                     {catalog.length}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
-                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.shortsCount} shorts · {stats.liveTvCount} live TV · {stats.musicCount} music
+                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.shortsCount} shorts · {stats.musicCount} music
                   </p>
                 </div>
 
@@ -2242,7 +2242,7 @@ export function AdminDashboard({
                     </button>
                   )}
                   <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#131a26] border border-[#1f293b] self-start">
-                    {(['all', 'movie', 'series', 'short', 'live-tv', 'music'] as const).map((typeOpt) => (
+                    {(['all', 'movie', 'series', 'short', 'music'] as const).map((typeOpt) => (
                       <button
                         key={typeOpt}
                         type="button"
@@ -2261,8 +2261,6 @@ export function AdminDashboard({
                           ? 'Series'
                           : typeOpt === 'short'
                           ? 'Shorts'
-                          : typeOpt === 'live-tv'
-                          ? 'Live TV'
                           : 'Music'}
                       </button>
                     ))}
@@ -4591,7 +4589,6 @@ export function AdminDashboard({
                   <option value="movie">Movie</option>
                   <option value="series">Series</option>
                   <option value="short">Short Video (2-min Preview)</option>
-                  <option value="live-tv">Live TV</option>
                   <option value="music">Music (Audio Only)</option>
                 </select>
               </div>

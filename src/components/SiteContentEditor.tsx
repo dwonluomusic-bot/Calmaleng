@@ -53,7 +53,7 @@ const FOOTER_LINK_TARGETS: ReadonlyArray<{ value: FooterLinkTarget; label: strin
   { value: 'movies', label: 'Movies / Nigerian' },
   { value: 'series', label: 'Series / Action' },
   { value: 'shorts', label: 'Short' },
-  { value: 'live-tv', label: 'Live TV' },
+  { value: 'live-tv', label: 'StarTimes Decoder' },
   { value: 'agent', label: 'Agent Page' },
 ];
 

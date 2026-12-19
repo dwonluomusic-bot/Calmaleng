@@ -32,7 +32,6 @@ import {
   CATALOG_ITEMS,
   CatalogItem,
   DEFAULT_KAMPALA_SONGS,
-  DEFAULT_LIVE_TV_CHANNELS,
   Episode,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from '../data/catalog';
@@ -1618,7 +1617,6 @@ export async function createMusicCatalogItem(input: {
 }
 
 const BUILTIN_DEFAULT_CATALOG_ID_SET = new Set<string>([
-  ...DEFAULT_LIVE_TV_CHANNELS.map((c) => c.id),
   ...DEFAULT_KAMPALA_SONGS.map((s) => s.id),
 ]);
 

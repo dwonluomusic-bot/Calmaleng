@@ -186,6 +186,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
   { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
+  { id: 'startimes', label: 'StarTimes', icon: 'live-tv', actionType: 'live-tv' },
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
@@ -252,7 +253,7 @@ export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
   links: [
     { target: 'movies', label: 'Nigerian' },
     { target: 'series', label: 'Action' },
-    { target: 'live-tv', label: 'Live TV' },
+    { target: 'live-tv', label: 'StarTimes' },
     { target: 'agent', label: 'Agent' },
   ],
 };
@@ -277,7 +278,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     home: 'Home',
     movies: 'Nigerian',
     series: 'Action',
-    liveTv: 'Live TV',
+    liveTv: 'StarTimes',
     music: 'Agent',
     login: 'Profile',
   },
@@ -462,7 +463,7 @@ export function buildNavigationItemsFromLabels(
     { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
     { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
     { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
-    { id: 'live-tv', label: labels.liveTv || 'Live TV', icon: 'live-tv', actionType: 'live-tv' },
+    { id: 'startimes', label: labels.liveTv || 'StarTimes', icon: 'live-tv', actionType: 'live-tv' },
     { id: 'agent', label: agentLabel, icon: 'music', actionType: 'agent' },
     { id: 'login', label: profileLabel, icon: 'login', actionType: 'login' },
   ];
@@ -966,6 +967,35 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
     filteredNavigationItems.length > 0
       ? filteredNavigationItems
       : buildNavigationItemsFromLabels(navigationLabels);
+
+  const hasStarTimesNav = navigationItems.some(
+    (item) => item.actionType === 'live-tv' || item.id === 'startimes' || item.id === 'live-tv'
+  );
+  if (!hasStarTimesNav && navigationItems.length < MAX_NAVIGATION_ITEMS) {
+    const startimesItem: NavigationItem = {
+      id: 'startimes',
+      label: 'StarTimes',
+      icon: 'live-tv',
+      actionType: 'live-tv',
+    };
+    const actionIdx = navigationItems.findIndex(
+      (item) => item.actionType === 'series' || item.label.trim().toLowerCase().includes('action')
+    );
+    if (actionIdx >= 0) {
+      navigationItems = [
+        ...navigationItems.slice(0, actionIdx + 1),
+        startimesItem,
+        ...navigationItems.slice(actionIdx + 1),
+      ];
+    } else {
+      const insertAt = Math.max(0, navigationItems.length - 1);
+      navigationItems = [
+        ...navigationItems.slice(0, insertAt),
+        startimesItem,
+        ...navigationItems.slice(insertAt),
+      ];
+    }
+  }
 
   const syncedLabels = Array.isArray(input.navigationItems) && input.navigationItems.length > 0
     ? syncNavigationLabelsFromItems(navigationItems, navigationLabels)

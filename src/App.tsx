@@ -4,12 +4,12 @@ import {
   CATALOG_ITEMS,
   CatalogItem,
   DEFAULT_KAMPALA_SONGS,
-  DEFAULT_LIVE_TV_CHANNELS,
   isActionCatalogItem,
   isNigerianCatalogItem,
   type MediaType,
   RETIRED_DEFAULT_CATALOG_IDS,
 } from './data/catalog';
+import { STARTIMES_DECODER_CHANNELS } from './data/startimesChannels';
 import { auth } from './firebase';
 import {
   DEFAULT_POST_OPEN_SOUNDTRACK_URL,
@@ -64,6 +64,7 @@ import {
 } from './services/firestoreService';
 import { Header } from './components/Header';
 import { PosterGrid } from './components/PosterGrid';
+import { StarTimesDecoder } from './components/StarTimesDecoder';
 import { AgentPage } from './components/AgentPage';
 import { ShortsFeed } from './components/ShortsFeed';
 import { BottomNav, NavTab } from './components/BottomNav';
@@ -1120,7 +1121,7 @@ export default function App() {
       (item) =>
         !retiredSet.has(item.id) &&
         !dismissedGlobal.has(item.id) &&
-        (item.type !== 'live-tv' || Boolean(item.streamUrl?.trim()))
+        item.type !== 'live-tv'
     );
     const serverById = new Map(serverAgentMovies.map((item) => [item.id, item]));
     const mergedBase = base.map((item) => {
@@ -1139,7 +1140,7 @@ export default function App() {
         !retiredSet.has(item.id) &&
         !dismissedGlobal.has(item.id) &&
         !mergedIds.has(item.id) &&
-        (item.type !== 'live-tv' || Boolean(item.streamUrl?.trim()))
+        item.type !== 'live-tv'
     );
     const combinedCore = [...serverOnly, ...mergedBase];
     const agentScheduled = combinedCore
@@ -1153,12 +1154,8 @@ export default function App() {
     const existingIds = new Set(orderedCore.map((item) => item.id));
     const existingTitles = new Set(orderedCore.map((item) => item.title.trim().toUpperCase()));
     const dismissedSongs = new Set(dismissedDefaultSongIds);
-    const fallbackChannels = DEFAULT_LIVE_TV_CHANNELS.filter(
-      (ch) =>
-        Boolean(ch.streamUrl?.trim()) &&
-        !dismissedGlobal.has(ch.id) &&
-        !existingIds.has(ch.id) &&
-        !existingTitles.has(ch.title.trim().toUpperCase())
+    const starTimesChannels = STARTIMES_DECODER_CHANNELS.filter(
+      (ch) => !dismissedGlobal.has(ch.id) && !existingIds.has(ch.id)
     );
     const fallbackKampalaSongs = DEFAULT_KAMPALA_SONGS.filter(
       (song) =>
@@ -1167,7 +1164,7 @@ export default function App() {
         !existingIds.has(song.id) &&
         !existingTitles.has(song.title.trim().toUpperCase())
     );
-    return [...orderedCore, ...fallbackChannels, ...fallbackKampalaSongs];
+    return [...orderedCore, ...starTimesChannels, ...fallbackKampalaSongs];
   }, [
     firestoreCatalog,
     serverAgentMovies,
@@ -1891,6 +1888,11 @@ export default function App() {
     [catalogItems]
   );
 
+  const starTimesChannels = useMemo(
+    () => catalogItems.filter((item) => item.id.startsWith('startimes-')),
+    [catalogItems]
+  );
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const moviesTabLabel = (
@@ -1922,7 +1924,7 @@ export default function App() {
 
       if (showWatchlistOnly && !watchlist.includes(item.id)) return false;
       if (showDownloadedOnly && !downloads.includes(item.id)) return false;
-      if (activeTab !== 'live-tv' && !showWatchlistOnly && item.type === 'live-tv') return false;
+      if (item.type === 'live-tv') return false;
       if (activeTab === 'movies') {
         if (isNigerianTab) {
           if (!isNigerian) return false;
@@ -1937,7 +1939,6 @@ export default function App() {
           return false;
         }
       }
-      if (activeTab === 'live-tv' && item.type !== 'live-tv') return false;
       if (selectedGenre !== 'All') {
         const targetGenre = selectedGenre.trim().toLowerCase();
         const itemGenre = item.genre.trim().toLowerCase();
@@ -2289,6 +2290,12 @@ export default function App() {
               onClearSearch={() => setSearchQuery('')}
               onBrowseMovies={handleResetFilters}
             />
+          ) : activeTab === 'live-tv' && !showWatchlistOnly ? (
+            <StarTimesDecoder
+              channels={starTimesChannels}
+              searchQuery={searchQuery}
+              onSelectChannel={handleOpenWatchItem}
+            />
           ) : (
             <PosterGrid
               items={filteredItems}
@@ -2301,8 +2308,7 @@ export default function App() {
               featuredSlides={siteAppearance.featuredSlides}
               footerContacts={siteAppearance.footer.contacts}
               isHomeTab={activeTab === 'home' && !showWatchlistOnly}
-              isLiveTvTab={activeTab === 'live-tv' && !showWatchlistOnly}
-              showDownloadFilter={!showWatchlistOnly && activeTab !== 'live-tv' && activeTab !== 'agent'}
+              showDownloadFilter={!showWatchlistOnly && activeTab !== 'agent'}
               downloads={downloads}
               downloadedCount={libraryDownloadedCount}
               showDownloadedOnly={showDownloadedOnly}

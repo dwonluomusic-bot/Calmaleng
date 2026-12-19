@@ -421,10 +421,10 @@ export function AdminDiagnosticsPanel({
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <RotateCcw className="w-3.5 h-3.5 text-[#fb954d] shrink-0" />
-                <span>{diagnostics.dismissedDefaultsCount} Hidden Built-in Channel/Song(s)</span>
+                <span>{diagnostics.dismissedDefaultsCount} Hidden Built-in Song(s)</span>
               </p>
               <p className="text-[11px] text-[#8e98ad] mt-0.5">
-                Built-in Live TV channels or Kampala songs currently hidden.
+                Built-in Kampala songs currently hidden.
               </p>
             </div>
             <button
@@ -435,7 +435,7 @@ export function AdminDiagnosticsPanel({
                     ...siteAppearance,
                     dismissedDefaultCatalogIds: [],
                   });
-                  setNotice('Restored all hidden built-in Live TV channels and songs.');
+                  setNotice('Restored all hidden built-in Kampala songs.');
                 })
               }
               className="h-8 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-white text-xs font-semibold shrink-0"
