@@ -4,34 +4,79 @@ interface ProducerCreditStripProps {
   contacts?: FooterContactItem[];
 }
 
-const CONTACT_PHONE_DISPLAY = '0783018655';
-const CONTACT_PHONE_HREF = 'tel:0783018655';
+const DEFAULT_PRODUCER_CONTACTS: FooterContactItem[] = [
+  { name: 'Producer Robinson', phone: '0783018655' },
+  { name: 'Producer Tommis Brown', phone: '0786037459' },
+];
 
-export function ProducerCreditStrip(_props: ProducerCreditStripProps) {
+function sanitizeTelHref(phone: string): string {
+  const digits = phone.replace(/[^\d+]/g, '');
+  return digits ? `tel:${digits}` : 'tel:0783018655';
+}
+
+function buildHalfTrack(contacts: FooterContactItem[]): FooterContactItem[] {
+  const minItems = 8;
+  const repeats = Math.max(1, Math.ceil(minItems / contacts.length));
+  const result: FooterContactItem[] = [];
+  for (let i = 0; i < repeats; i += 1) {
+    result.push(...contacts);
+  }
+  return result;
+}
+
+export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
+  const validContacts = (contacts ?? []).filter(
+    (c) => Boolean(c?.name?.trim()) && Boolean(c?.phone?.trim())
+  );
+  const resolvedContacts = validContacts.length > 0 ? validContacts : DEFAULT_PRODUCER_CONTACTS;
+  const halfTrack = buildHalfTrack(resolvedContacts);
+
+  const renderTrackItems = (isClone: boolean) =>
+    halfTrack.map((contact, idx) => (
+      <div
+        key={`${isClone ? 'clone' : 'main'}-${idx}-${contact.phone}`}
+        className="inline-flex shrink-0 items-center"
+      >
+        <a
+          href={sanitizeTelHref(contact.phone)}
+          tabIndex={isClone ? -1 : undefined}
+          aria-label={`Call ${contact.name} on ${contact.phone}`}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded px-3 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
+        >
+          <img
+            src="/images/contact-gold-icon.png"
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="h-5 w-5 sm:h-[22px] sm:w-[22px] shrink-0 object-contain"
+          />
+          <span className="hero-marquee-text inline-flex items-baseline gap-2.5">
+            <span>{contact.name}</span>
+            <span className="tabular-nums">{contact.phone}</span>
+          </span>
+        </a>
+        <span
+          aria-hidden="true"
+          className="mx-3 h-1.5 w-1.5 shrink-0 rounded-full bg-[#facc15]/65"
+        />
+      </div>
+    ));
+
   return (
     <div
       role="region"
-      aria-label="Contact us"
-      className="hero-marquee-band pointer-events-auto relative flex h-11 lg:h-12 w-full items-center justify-center px-4 backdrop-blur-[3px]"
+      aria-label="Producer contact numbers"
+      className="hero-marquee-band producer-marquee-viewport pointer-events-auto relative flex h-11 lg:h-12 w-full items-center overflow-hidden backdrop-blur-[3px]"
     >
-      <a
-        href={CONTACT_PHONE_HREF}
-        aria-label={`Contact us on ${CONTACT_PHONE_DISPLAY}`}
-        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded px-3 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
-      >
-        <img
-          src="/images/contact-gold-icon.png"
-          alt=""
+      <div className="animate-producer-marquee flex w-max items-center hover:[animation-play-state:paused]">
+        <div className="flex shrink-0 items-center">{renderTrackItems(false)}</div>
+        <div
+          className="producer-marquee-clone flex shrink-0 items-center"
           aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="h-5 w-5 sm:h-[22px] sm:w-[22px] shrink-0 object-contain"
-        />
-        <span className="hero-marquee-text inline-flex items-baseline gap-2.5">
-          <span>Contact Us</span>
-          <span className="tabular-nums">{CONTACT_PHONE_DISPLAY}</span>
-        </span>
-      </a>
+        >
+          {renderTrackItems(true)}
+        </div>
+      </div>
     </div>
   );
 }
-
