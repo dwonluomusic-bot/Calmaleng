@@ -113,7 +113,7 @@ export function FeaturedHero({
   const validProducerContacts = (producerContacts ?? []).filter(
     (c) => Boolean(c?.name?.trim()) && Boolean(c?.phone?.trim())
   );
-  const hasBottomMarquee = Boolean(showProducerMarquee && validProducerContacts.length > 0);
+  const hasBottomMarquee = Boolean(showProducerMarquee);
 
   return (
     <section
