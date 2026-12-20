@@ -2788,7 +2788,15 @@ export default function App() {
         siteName={siteAppearance.branding.siteName}
         logoUrl={siteAppearance.branding.logoUrl}
         logoFallbackUrl={siteAppearance.branding.logoFallbackUrl}
-        disabled={isCheckoutRelayFrame}
+        disabled={
+          isCheckoutRelayFrame ||
+          Boolean(selectedItem) ||
+          activeTab === 'shorts' ||
+          isAdminOpen ||
+          isSubscribeOpen ||
+          isAuthOpen ||
+          isGatewaySetupOpen
+        }
         onOpenAuth={() => setIsAuthOpen(true)}
       />
       <OfflineIndicator />

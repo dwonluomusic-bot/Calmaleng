@@ -54,6 +54,14 @@ export function ShareRewardAdOverlay({
     setLogoSrc(logoUrl || BRAND_LOGO_SOURCE);
   }, [logoUrl]);
 
+  // Immediately hide if a movie/TV player or disabled state becomes active
+  useEffect(() => {
+    if (!disabled) return;
+    setVisible(false);
+    setPaused(false);
+    setShowClaimForm(false);
+  }, [disabled]);
+
   // Show 6 seconds after app opens, then come back 20 seconds after closing
   useEffect(() => {
     if (!appReady || disabled || visible) return;
@@ -201,7 +209,7 @@ export function ShareRewardAdOverlay({
     }
   };
 
-  if (!visible || !shareUrl) return null;
+  if (disabled || !visible || !shareUrl) return null;
 
   const verifiedCount = summary?.verifiedCount ?? 0;
   const targetCount = summary?.targetCount ?? REFERRAL_TARGET_COUNT;
