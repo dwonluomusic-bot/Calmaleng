@@ -67,11 +67,10 @@ function LiveTvIcon({ className }: IconProps) {
 function MusicIcon({ className }: IconProps) {
   return (
     <img
-      src="/images/agent-gold-people-icon.png"
+      src="/images/agent-group-icon.png"
       alt=""
       aria-hidden="true"
       draggable={false}
-      referrerPolicy="no-referrer"
       className={`${className ?? ''} object-contain select-none pointer-events-none`}
     />
   );
