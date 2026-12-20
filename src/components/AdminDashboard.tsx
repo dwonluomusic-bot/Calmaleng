@@ -138,6 +138,7 @@ import {
 import { SiteAppearanceSettings as NavigationSettingsPanel } from './SiteAppearanceSettings';
 import { SiteContentEditor } from './SiteContentEditor';
 import { AdsAndFeaturedManager } from './AdsAndFeaturedManager';
+import { AdminViewersPanel, useAdminViewerStats } from './AdminViewersPanel';
 
 type AdminSection =
   | 'overview'
@@ -145,6 +146,7 @@ type AdminSection =
   | 'ads-featured'
   | 'storage'
   | 'users'
+  | 'viewers'
   | 'agents'
   | 'payments'
   | 'pricing'
@@ -301,6 +303,7 @@ export function AdminDashboard({
 }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>(initialCreateType ? 'catalog' : 'overview');
   const [siteEditorInitialTab, setSiteEditorInitialTab] = useState<'brand' | 'home' | 'welcome' | 'footer' | 'agent' | undefined>(undefined);
+  const viewerStatsState = useAdminViewerStats(section === 'overview' || section === 'viewers');
   const availableGenres = useMemo(
     () =>
       Array.from(new Set(catalog.map((item) => item.genre.trim()).filter(Boolean))).sort((a, b) =>
@@ -1628,6 +1631,7 @@ export function AdminDashboard({
     { id: 'ads-featured', label: 'Ads & Featured', icon: Megaphone },
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
+    { id: 'viewers', label: 'Viewers', icon: Eye },
     { id: 'agents', label: 'Agents', icon: UserCheck },
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
@@ -1637,11 +1641,12 @@ export function AdminDashboard({
   ];
 
   const sectionDescriptions: Record<AdminSection, string> = {
-    overview: 'A live snapshot of your catalog, members, and Uganda pass sales.',
+    overview: 'A live snapshot of your catalog, members, viewers, and Uganda pass sales.',
     catalog: 'Publish and maintain the films and series available to your audience.',
     'ads-featured': 'Add promotional banner ads, customize the Welcome splash, and curate Featured Hero slides.',
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
+    viewers: 'See live viewers right now, what they are watching, top titles, and daily activity.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
     payments: 'Monitor pass records and manage subscription access.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
@@ -2065,7 +2070,7 @@ export function AdminDashboard({
                     {catalog.length}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
-                    {stats.moviesCount} movies · {stats.seriesCount} series · {stats.shortsCount} shorts · {stats.musicCount} music
+                    {stats.moviesCount} Nigerians · {stats.seriesCount} Action · {stats.shortsCount} shorts · {stats.musicCount} music
                   </p>
                 </div>
 
@@ -2098,7 +2103,30 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+                <div className="p-4 rounded-xl bg-[#332114] border border-[#4a311f] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-[#8e98ad] flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#34d399] animate-pulse" />
+                      Live Viewers Now
+                    </p>
+                    <p className="text-xl font-bold text-[#34d399] tabular-nums mt-0.5">
+                      {viewerStatsState.stats?.liveCount ?? 0}{' '}
+                      <span className="text-xs font-medium text-[#fdba74]">
+                        ({viewerStatsState.stats?.liveWatchingCount ?? 0} watching)
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selectSection('viewers')}
+                    className="h-9 px-4 rounded-full bg-[#2c1e14] hover:bg-[#3d2a1c] border border-[#6b472d] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#34d399]" />
+                    <span>See Viewers</span>
+                  </button>
+                </div>
+
                 <div className="p-4 rounded-xl bg-[#332114] border border-[#4a311f] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <p className="text-xs text-[#8e98ad]">Saved Agent Registrations</p>
@@ -2256,9 +2284,9 @@ export function AdminDashboard({
                         {typeOpt === 'all'
                           ? 'All'
                           : typeOpt === 'movie'
-                          ? 'Movies'
+                          ? 'Nigerians'
                           : typeOpt === 'series'
-                          ? 'Series'
+                          ? 'Action'
                           : typeOpt === 'short'
                           ? 'Shorts'
                           : 'Music'}
@@ -3187,6 +3215,16 @@ export function AdminDashboard({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* LIVE VIEWERS SECTION */}
+          {section === 'viewers' && (
+            <AdminViewersPanel
+              stats={viewerStatsState.stats}
+              loading={viewerStatsState.loading}
+              error={viewerStatsState.error}
+              onRefresh={viewerStatsState.refresh}
+            />
           )}
 
           {/* AGENT REGISTRATIONS SECTION */}
@@ -4634,7 +4672,7 @@ export function AdminDashboard({
                           : 'bg-[#0e151f] border-[#242d3e] text-[#9aa5ba] hover:text-white'
                       }`}
                     >
-                      {preset}
+                      {preset === 'Nigerian' ? 'Nigerians' : preset}
                     </button>
                   ))}
                 </div>
@@ -4643,7 +4681,7 @@ export function AdminDashboard({
                   maxLength={40}
                   value={formGenre}
                   onChange={(e) => setFormGenre(e.target.value)}
-                  placeholder={formType === 'music' ? 'Music' : 'Nigerian / Action'}
+                  placeholder={formType === 'music' ? 'Music' : 'Nigerians / Action'}
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-sm text-white"
                 />
               </div>
@@ -5309,7 +5347,7 @@ export function AdminDashboard({
                                   }
                                   className="h-3.5 w-3.5 accent-[#fdba74]"
                                 />
-                                <span>{target}</span>
+                                <span>{target === 'nigerian' ? 'Nigerians' : target === 'action' ? 'Action' : 'Home'}</span>
                               </label>
                             );
                           })}

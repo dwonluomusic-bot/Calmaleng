@@ -8795,6 +8795,344 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  // --- Live Viewers & Analytics Tracking ---
+  const VIEWER_STATS_FILE = path.join(AGENT_REG_DATA_DIR, 'viewer-stats.json');
+  const ACTIVE_VIEWER_WINDOW_MS = 90_000;
+  const MAX_ACTIVE_VIEWERS = 5000;
+  const ALLOWED_VIEWER_PAGES = new Set([
+    'home',
+    'movies',
+    'series',
+    'shorts',
+    'live-tv',
+    'agent',
+    'login',
+  ]);
+  const ALLOWED_WATCHING_TYPES = new Set(['movie', 'series', 'short', 'live-tv', 'music']);
+
+  interface ActiveViewerSession {
+    sessionId: string;
+    publicId: string;
+    userId?: string;
+    userEmail?: string;
+    displayName: string;
+    isGuest: boolean;
+    page: string;
+    watchingId?: string;
+    watchingTitle?: string;
+    watchingType?: string;
+    device: 'Mobile' | 'Tablet' | 'Desktop';
+    firstSeenMs: number;
+    lastSeenMs: number;
+  }
+
+  interface PersistedViewerStats {
+    totalUniqueViewers: number;
+    totalTitleViews: number;
+    daily: Record<string, { uniqueSessions: number; titleViews: number }>;
+    topTitles: Record<
+      string,
+      { id: string; title: string; type: string; views: number; lastViewedMs: number }
+    >;
+  }
+
+  const activeViewers = new Map<string, ActiveViewerSession>();
+  const lastCountedTitleBySession = new Map<string, string>();
+  let currentViewerUtcDate = new Date().toISOString().slice(0, 10);
+  const todaySeenSessionIds = new Set<string>();
+  let persistedViewerStats: PersistedViewerStats = {
+    totalUniqueViewers: 0,
+    totalTitleViews: 0,
+    daily: {},
+    topTitles: {},
+  };
+  let viewerStatsLoaded = false;
+  let viewerStatsDirty = false;
+  let lastViewerFlushMs = 0;
+  let viewerFlushChain: Promise<unknown> = Promise.resolve();
+
+  function hashViewerSessionId(sessionId: string): string {
+    return crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 12);
+  }
+
+  function detectViewerDevice(userAgentRaw: unknown): 'Mobile' | 'Tablet' | 'Desktop' {
+    const ua = String(userAgentRaw || '').toLowerCase();
+    if (/ipad|tablet|playbook|silk|(android(?!.*mobile))/.test(ua)) return 'Tablet';
+    if (/mobile|iphone|ipod|android|blackberry|opera mini|iemobile/.test(ua)) return 'Mobile';
+    return 'Desktop';
+  }
+
+  async function ensureViewerStatsLoaded(): Promise<void> {
+    if (viewerStatsLoaded) return;
+    viewerStatsLoaded = true;
+    try {
+      const raw = await fs.promises.readFile(VIEWER_STATS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedViewerStats> | null;
+      if (parsed && typeof parsed === 'object') {
+        persistedViewerStats = {
+          totalUniqueViewers: Math.max(0, Number(parsed.totalUniqueViewers) || 0),
+          totalTitleViews: Math.max(0, Number(parsed.totalTitleViews) || 0),
+          daily:
+            parsed.daily && typeof parsed.daily === 'object' ? { ...parsed.daily } : {},
+          topTitles:
+            parsed.topTitles && typeof parsed.topTitles === 'object'
+              ? { ...parsed.topTitles }
+              : {},
+        };
+      }
+    } catch {
+      // Start fresh when no viewer stats file exists yet
+    }
+  }
+
+  function pruneViewerMemory(nowMs: number): void {
+    const utcDate = new Date(nowMs).toISOString().slice(0, 10);
+    if (utcDate !== currentViewerUtcDate) {
+      currentViewerUtcDate = utcDate;
+      todaySeenSessionIds.clear();
+    }
+    for (const [sid, entry] of activeViewers.entries()) {
+      if (nowMs - entry.lastSeenMs > ACTIVE_VIEWER_WINDOW_MS) {
+        activeViewers.delete(sid);
+        lastCountedTitleBySession.delete(sid);
+      }
+    }
+    const dayKeys = Object.keys(persistedViewerStats.daily).sort();
+    while (dayKeys.length > 14) {
+      const oldest = dayKeys.shift();
+      if (oldest) delete persistedViewerStats.daily[oldest];
+    }
+    const titleKeys = Object.keys(persistedViewerStats.topTitles);
+    if (titleKeys.length > 50) {
+      const keep = Object.entries(persistedViewerStats.topTitles)
+        .sort(([, a], [, b]) => b.views - a.views || b.lastViewedMs - a.lastViewedMs)
+        .slice(0, 50);
+      persistedViewerStats.topTitles = Object.fromEntries(keep);
+    }
+  }
+
+  function scheduleViewerStatsFlush(nowMs: number, force = false): void {
+    if (!viewerStatsDirty) return;
+    if (!force && nowMs - lastViewerFlushMs < 20_000) return;
+    lastViewerFlushMs = nowMs;
+    viewerStatsDirty = false;
+    const snapshot = JSON.stringify(persistedViewerStats, null, 2);
+    viewerFlushChain = viewerFlushChain
+      .then(async () => {
+        await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+        const tempPath = `${VIEWER_STATS_FILE}.${process.pid}.${Date.now()}.tmp`;
+        await fs.promises.writeFile(tempPath, snapshot, 'utf8');
+        await fs.promises.rename(tempPath, VIEWER_STATS_FILE);
+      })
+      .catch(() => {
+        viewerStatsDirty = true;
+      });
+  }
+
+  app.post('/api/viewers/heartbeat', async (req: Request, res: Response) => {
+    try {
+      await ensureViewerStatsLoaded();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{8,64}$/.test(sessionId)) {
+        res.status(400).json({ error: 'Invalid viewer session ID.' });
+        return;
+      }
+
+      const nowMs = Date.now();
+      pruneViewerMemory(nowMs);
+
+      const rawPage = typeof body.page === 'string' ? body.page.trim().toLowerCase() : 'home';
+      const page = ALLOWED_VIEWER_PAGES.has(rawPage) ? rawPage : 'home';
+
+      const watchingIdRaw = typeof body.watchingId === 'string' ? body.watchingId.trim() : '';
+      const watchingId = /^[a-zA-Z0-9_-]{1,128}$/.test(watchingIdRaw) ? watchingIdRaw : undefined;
+      const watchingTitleRaw =
+        typeof body.watchingTitle === 'string' ? body.watchingTitle.trim().slice(0, 120) : '';
+      const watchingTitle = watchingId && watchingTitleRaw ? watchingTitleRaw : undefined;
+      const watchingTypeRaw =
+        typeof body.watchingType === 'string' ? body.watchingType.trim().toLowerCase() : '';
+      const watchingType =
+        watchingId && ALLOWED_WATCHING_TYPES.has(watchingTypeRaw) ? watchingTypeRaw : undefined;
+
+      let verifiedUser: VerifiedFirebaseUser | null = null;
+      const authHeader = String(req.headers.authorization || '');
+      if (authHeader.startsWith('Bearer ')) {
+        const verified = await verifyFirebaseToken(req).catch(() => null);
+        if (verified?.user && verified.user.signInProvider !== 'anonymous') {
+          verifiedUser = verified.user;
+        }
+      }
+
+      const existing = activeViewers.get(sessionId);
+      if (!existing && activeViewers.size >= MAX_ACTIVE_VIEWERS) {
+        res.json({ ok: true });
+        return;
+      }
+
+      const publicId = existing?.publicId || hashViewerSessionId(sessionId);
+      const isGuest = !verifiedUser;
+      const displayName = verifiedUser
+        ? (verifiedUser.displayName || verifiedUser.email.split('@')[0] || 'Member').slice(0, 80)
+        : `Guest ${publicId.slice(0, 4).toUpperCase()}`;
+
+      const entry: ActiveViewerSession = {
+        sessionId,
+        publicId,
+        userId: verifiedUser?.uid,
+        userEmail: verifiedUser?.email,
+        displayName,
+        isGuest,
+        page,
+        watchingId,
+        watchingTitle,
+        watchingType,
+        device: existing?.device || detectViewerDevice(req.headers['user-agent']),
+        firstSeenMs: existing?.firstSeenMs || nowMs,
+        lastSeenMs: nowMs,
+      };
+      activeViewers.set(sessionId, entry);
+
+      const dayBucket =
+        persistedViewerStats.daily[currentViewerUtcDate] ||
+        (persistedViewerStats.daily[currentViewerUtcDate] = {
+          uniqueSessions: 0,
+          titleViews: 0,
+        });
+
+      if (!todaySeenSessionIds.has(sessionId)) {
+        todaySeenSessionIds.add(sessionId);
+        dayBucket.uniqueSessions += 1;
+        persistedViewerStats.totalUniqueViewers += 1;
+        viewerStatsDirty = true;
+      }
+
+      const prevTitleId = lastCountedTitleBySession.get(sessionId);
+      if (watchingId && watchingTitle && prevTitleId !== watchingId) {
+        lastCountedTitleBySession.set(sessionId, watchingId);
+        dayBucket.titleViews += 1;
+        persistedViewerStats.totalTitleViews += 1;
+        const currTitle = persistedViewerStats.topTitles[watchingId];
+        persistedViewerStats.topTitles[watchingId] = {
+          id: watchingId,
+          title: watchingTitle,
+          type: watchingType || currTitle?.type || 'movie',
+          views: (currTitle?.views || 0) + 1,
+          lastViewedMs: nowMs,
+        };
+        viewerStatsDirty = true;
+      } else if (!watchingId) {
+        lastCountedTitleBySession.delete(sessionId);
+      }
+
+      scheduleViewerStatsFlush(nowMs);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Unable to record viewer activity.' });
+    }
+  });
+
+  app.post('/api/viewers/leave', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+      if (/^[a-zA-Z0-9_-]{8,64}$/.test(sessionId)) {
+        activeViewers.delete(sessionId);
+        lastCountedTitleBySession.delete(sessionId);
+      }
+      res.json({ ok: true });
+    } catch {
+      res.json({ ok: true });
+    }
+  });
+
+  app.get('/api/admin/viewers', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to view live viewers.' });
+        return;
+      }
+
+      await ensureViewerStatsLoaded();
+      const nowMs = Date.now();
+      pruneViewerMemory(nowMs);
+      scheduleViewerStatsFlush(nowMs, false);
+
+      const liveList = Array.from(activeViewers.values()).sort(
+        (a, b) => b.lastSeenMs - a.lastSeenMs
+      );
+      let liveSignedInCount = 0;
+      let liveGuestCount = 0;
+      let liveWatchingCount = 0;
+      const deviceBreakdown = { mobile: 0, tablet: 0, desktop: 0 };
+
+      for (const viewer of liveList) {
+        if (viewer.isGuest) liveGuestCount += 1;
+        else liveSignedInCount += 1;
+        if (viewer.watchingTitle) liveWatchingCount += 1;
+        if (viewer.device === 'Mobile') deviceBreakdown.mobile += 1;
+        else if (viewer.device === 'Tablet') deviceBreakdown.tablet += 1;
+        else deviceBreakdown.desktop += 1;
+      }
+
+      const todayBucket = persistedViewerStats.daily[currentViewerUtcDate] || {
+        uniqueSessions: 0,
+        titleViews: 0,
+      };
+
+      const daily = Object.entries(persistedViewerStats.daily)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-7)
+        .map(([date, bucket]) => ({
+          date,
+          uniqueSessions: bucket.uniqueSessions,
+          titleViews: bucket.titleViews,
+        }));
+
+      const topTitles = Object.values(persistedViewerStats.topTitles)
+        .sort((a, b) => b.views - a.views || b.lastViewedMs - a.lastViewedMs)
+        .slice(0, 15);
+
+      res.json({
+        liveCount: liveList.length,
+        liveSignedInCount,
+        liveGuestCount,
+        liveWatchingCount,
+        todayUniqueViewers: todayBucket.uniqueSessions,
+        todayTitleViews: todayBucket.titleViews,
+        totalUniqueViewers: persistedViewerStats.totalUniqueViewers,
+        totalTitleViews: persistedViewerStats.totalTitleViews,
+        deviceBreakdown,
+        activeViewers: liveList.slice(0, 150).map((viewer) => ({
+          id: viewer.publicId,
+          displayName: viewer.displayName,
+          userEmail: viewer.userEmail,
+          isGuest: viewer.isGuest,
+          page: viewer.page,
+          watchingId: viewer.watchingId,
+          watchingTitle: viewer.watchingTitle,
+          watchingType: viewer.watchingType,
+          device: viewer.device,
+          firstSeenMs: viewer.firstSeenMs,
+          lastSeenMs: viewer.lastSeenMs,
+        })),
+        topTitles,
+        daily,
+        updatedAtMs: nowMs,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load viewer statistics.',
+      });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });
@@ -8811,7 +9149,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache');
         res.json({
-          name: 'Wanluomovies — Movies & Series',
+          name: 'Wanluomovies — Nigerians & Action',
           short_name: 'Wanluomovies',
           description: 'Mobile-first movie, series, shorts, live TV, and music streaming catalog.',
           start_url: '/',

@@ -311,7 +311,7 @@ export function PosterGrid({
           </div>
         )}
 
-      <div className="grid grid-cols-3 items-start gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 lg:gap-4">
+      <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-4">
         {gridItems.map((item) => {
           const durationText = getDisplayDuration(item, resolvedDurations);
           const posterLabel = item.title;
@@ -373,7 +373,7 @@ export function PosterGrid({
                   )}
                 </div>
 
-                <h3 className="mt-1.5 w-full px-0.5 text-center text-[10.5px] sm:text-xs font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand-ink transition-colors">
+                <h3 className="mt-1.5 w-full px-0.5 text-center text-xs sm:text-[13px] font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand-ink transition-colors">
                   {item.title}
                 </h3>
               </button>

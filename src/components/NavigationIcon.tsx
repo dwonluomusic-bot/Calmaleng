@@ -133,8 +133,8 @@ function ShortsIcon({ className }: IconProps) {
 
 export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] = [
   { id: 'home', label: 'Home' },
-  { id: 'movies', label: 'Movies' },
-  { id: 'series', label: 'Series' },
+  { id: 'movies', label: 'Nigerians' },
+  { id: 'series', label: 'Action' },
   { id: 'shorts', label: 'Shorts' },
   { id: 'live-tv', label: 'Live Tv' },
   { id: 'music', label: 'Agent' },

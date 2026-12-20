@@ -23,9 +23,9 @@ interface SiteAppearanceSettingsProps {
 }
 
 const ACTION_OPTIONS: { value: NavigationActionType; label: string; hint: string }[] = [
-  { value: 'home', label: 'All Catalog', hint: 'Shows all movies & series' },
-  { value: 'movies', label: 'Movies', hint: 'Filters to movies' },
-  { value: 'series', label: 'Series', hint: 'Filters to series' },
+  { value: 'home', label: 'All Catalog', hint: 'Shows all Nigerians & Action' },
+  { value: 'movies', label: 'Nigerians', hint: 'Filters to Nigerians' },
+  { value: 'series', label: 'Action', hint: 'Filters to Action' },
   { value: 'shorts', label: 'Short', hint: 'Opens vertical Shorts feed (2-min free preview)' },
   { value: 'live-tv', label: 'Live Tv', hint: 'Opens Live Tv channels' },
   { value: 'agent', label: 'Agent', hint: 'Opens the Agent portal page' },

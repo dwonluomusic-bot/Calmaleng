@@ -139,7 +139,7 @@ function resolveScheduleUntilMs(schedule: AgentScheduleWindow, baseNowMs: number
 
 function formatTargetsSummary(targets: AgentReleaseTarget[]): string {
   const labels = targets.map((t) =>
-    t === 'nigerian' ? 'Nigerian' : t === 'action' ? 'Action' : 'Home'
+    t === 'nigerian' ? 'Nigerians' : t === 'action' ? 'Action' : 'Home'
   );
   if (labels.length <= 1) return labels[0] || 'Home';
   if (labels.length === 2) return `${labels[0]} & ${labels[1]}`;
@@ -593,7 +593,7 @@ export function AgentPage({
                   Upload Movie on Agent Page
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  Stays on the Agent page for 3 days, then automatically routes Nigerian to Nigerian, Action to Action, and both to Home.
+                  Stays on the Agent page for 3 days, then automatically routes Nigerians to Nigerians, Action to Action, and both to Home.
                 </p>
               </div>
             </div>
@@ -642,7 +642,7 @@ export function AgentPage({
                           : 'bg-surface border-subtle text-foreground hover:border-brand/50 hover:bg-surface-hover'
                       }`}
                     >
-                      {g}
+                      {g === 'Nigerian' ? 'Nigerians' : g}
                     </button>
                   ))}
                   <input
@@ -650,7 +650,7 @@ export function AgentPage({
                     maxLength={40}
                     value={uploadGenre}
                     onChange={(e) => setUploadGenre(e.target.value)}
-                    placeholder="Nigerian / Action"
+                    placeholder="Nigerians / Action"
                     className="flex-1 min-w-[130px] h-9 px-3 rounded-xl border border-subtle bg-surface-strong text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-brand"
                   />
                 </div>
@@ -857,7 +857,7 @@ export function AgentPage({
                 Agent Exclusive Releases
               </h2>
               <p className="mt-1 text-xs text-muted">
-                Early releases for agents before automatically moving to Home, Nigerian, or Action.
+                Early releases for agents before automatically moving to Home, Nigerians, or Action.
               </p>
             </div>
           </div>

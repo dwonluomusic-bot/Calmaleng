@@ -184,7 +184,7 @@ export const MAX_NAVIGATION_ITEMS = 12;
 
 export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
-  { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
+  { id: 'movies', label: 'Nigerians', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
   { id: 'startimes', label: 'Live Tv', icon: 'live-tv', actionType: 'live-tv' },
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
@@ -193,10 +193,10 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
 
 export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
   siteName: 'Wanluomovies',
-  tagline: 'Movies & Series',
+  tagline: 'Nigerians & Action',
   logoUrl: BRAND_LOGO_SOURCE,
   logoFallbackUrl: BRAND_LOGO_FALLBACK,
-  searchPlaceholder: 'Search movies, series...',
+  searchPlaceholder: 'Search Nigerians, Action...',
   subscribeLabel: 'Subscribe',
   subscribedLabel: 'Subscribed',
   adminSubtitle: 'Admin Console',
@@ -235,7 +235,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionsSettings = {
   latestEyebrow: 'Fresh picks',
   latestHeading: 'Latest Movies',
   allContentEyebrow: 'All content',
-  allContentHeading: 'Movies & series',
+  allContentHeading: 'Nigerians & Action',
   allMoviesTabLabel: 'All Movies',
   downloadedTabLabel: 'Downloaded',
 };
@@ -251,7 +251,7 @@ export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
     { name: 'Producer Tommis Brown', phone: '0786037459' },
   ],
   links: [
-    { target: 'movies', label: 'Nigerian' },
+    { target: 'movies', label: 'Nigerians' },
     { target: 'series', label: 'Action' },
     { target: 'live-tv', label: 'Live Tv' },
     { target: 'agent', label: 'Agent' },
@@ -276,7 +276,7 @@ export const DEFAULT_AGENT_PAGE_SETTINGS: AgentPageSettings = {
 export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
   navigationLabels: {
     home: 'Home',
-    movies: 'Nigerian',
+    movies: 'Nigerians',
     series: 'Action',
     liveTv: 'Live Tv',
     music: 'Agent',
@@ -504,11 +504,27 @@ function normalizeLiveTvLabel(rawLabel?: string | null): string {
   return trimmed.slice(0, 24);
 }
 
+function normalizeNigeriansLabel(rawLabel: string | undefined): string {
+  const trimmed = (rawLabel || '').trim();
+  if (!trimmed || /^(?:movies|nigerian)$/i.test(trimmed)) {
+    return 'Nigerians';
+  }
+  return trimmed.slice(0, 24);
+}
+
+function normalizeActionLabel(rawLabel: string | undefined): string {
+  const trimmed = (rawLabel || '').trim();
+  if (!trimmed || /^series$/i.test(trimmed)) {
+    return 'Action';
+  }
+  return trimmed.slice(0, 24);
+}
+
 export function buildNavigationItemsFromLabels(
   labels: Record<PublicNavigationId, string>
 ): NavigationItem[] {
-  const moviesLabel = !labels.movies || labels.movies === 'Movies' ? 'Nigerian' : labels.movies;
-  const seriesLabel = !labels.series || labels.series === 'Series' ? 'Action' : labels.series;
+  const moviesLabel = normalizeNigeriansLabel(labels.movies);
+  const seriesLabel = normalizeActionLabel(labels.series);
   const liveTvLabel = normalizeLiveTvLabel(labels.liveTv);
   const agentLabel = normalizeAgentLabel(labels.music);
   const profileLabel = normalizeProfileLabel(labels.login);
@@ -571,6 +587,10 @@ export function sanitizeNavigationItems(
 
     const label = wasLegacyMusic
       ? normalizeAgentLabel(rawLabel)
+      : actionType === 'movies'
+      ? normalizeNigeriansLabel(rawLabel)
+      : actionType === 'series'
+      ? normalizeActionLabel(rawLabel)
       : actionType === 'live-tv'
       ? normalizeLiveTvLabel(rawLabel)
       : actionType === 'login'
@@ -648,16 +668,26 @@ function sanitizeBranding(raw: unknown): SiteBrandingSettings {
   const logoFallbackUrl =
     sanitizeSiteAssetUrl(input.logoFallbackUrl, DEFAULT_SITE_BRANDING.logoFallbackUrl) ||
     DEFAULT_SITE_BRANDING.logoFallbackUrl;
+  const rawTagline = sanitizeText(input.tagline, DEFAULT_SITE_BRANDING.tagline, 120, true);
+  const tagline = /^(?:movies\s*(?:&|and)\s*series|nigerian\s*(?:&|and)\s*action)$/i.test(rawTagline.trim())
+    ? 'Nigerians & Action'
+    : rawTagline;
+  const rawSearchPlaceholder = sanitizeText(
+    input.searchPlaceholder,
+    DEFAULT_SITE_BRANDING.searchPlaceholder,
+    60
+  );
+  const searchPlaceholder = /^search\s+(?:movies\s*,\s*series|nigerian\s*,\s*action)\.{0,3}$/i.test(
+    rawSearchPlaceholder.trim()
+  )
+    ? 'Search Nigerians, Action...'
+    : rawSearchPlaceholder;
   return {
     siteName: sanitizeText(input.siteName, DEFAULT_SITE_BRANDING.siteName, 60),
-    tagline: sanitizeText(input.tagline, DEFAULT_SITE_BRANDING.tagline, 120, true),
+    tagline,
     logoUrl,
     logoFallbackUrl,
-    searchPlaceholder: sanitizeText(
-      input.searchPlaceholder,
-      DEFAULT_SITE_BRANDING.searchPlaceholder,
-      60
-    ),
+    searchPlaceholder,
     subscribeLabel: sanitizeText(input.subscribeLabel, DEFAULT_SITE_BRANDING.subscribeLabel, 32),
     subscribedLabel: sanitizeText(input.subscribedLabel, DEFAULT_SITE_BRANDING.subscribedLabel, 32),
     adminSubtitle: sanitizeText(input.adminSubtitle, DEFAULT_SITE_BRANDING.adminSubtitle, 40),
@@ -808,11 +838,16 @@ function sanitizeHomeSections(raw: unknown): HomeSectionsSettings {
       40,
       true
     ),
-    allContentHeading: sanitizeText(
-      input.allContentHeading,
-      DEFAULT_HOME_SECTIONS.allContentHeading,
-      60
-    ),
+    allContentHeading: (() => {
+      const heading = sanitizeText(
+        input.allContentHeading,
+        DEFAULT_HOME_SECTIONS.allContentHeading,
+        60
+      );
+      return /^(?:movies\s*(?:&|and)\s*series|nigerian\s*(?:&|and)\s*action)$/i.test(heading.trim())
+        ? 'Nigerians & Action'
+        : heading;
+    })(),
     allMoviesTabLabel: sanitizeText(
       input.allMoviesTabLabel,
       DEFAULT_HOME_SECTIONS.allMoviesTabLabel,
@@ -850,6 +885,10 @@ function sanitizeFooter(raw: unknown): FooterSettings {
             typeof l.label === 'string'
               ? (l.target === 'live-tv'
                   ? normalizeLiveTvLabel(l.label)
+                  : l.target === 'movies' && /^(?:movies|nigerian)$/i.test(l.label.trim())
+                  ? 'Nigerians'
+                  : l.target === 'series' && /^series$/i.test(l.label.trim())
+                  ? 'Action'
                   : l.label.trim()
                 ).slice(0, 32)
               : '',
@@ -1027,7 +1066,11 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
     const candidate = labels?.[key];
     if (typeof candidate === 'string' && candidate.trim()) {
       navigationLabels[key] =
-        key === 'music'
+        key === 'movies'
+          ? normalizeNigeriansLabel(candidate)
+          : key === 'series'
+          ? normalizeActionLabel(candidate)
+          : key === 'music'
           ? normalizeAgentLabel(candidate)
           : key === 'liveTv'
           ? normalizeLiveTvLabel(candidate)
@@ -1053,7 +1096,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
   if (isLegacySixDefaults) {
     navigationItems = [
       navigationItems[0],
-      { ...navigationItems[1], label: 'Nigerian' },
+      { ...navigationItems[1], label: 'Nigerians' },
       { ...navigationItems[2], label: 'Action' },
       navigationItems[3],
       { ...navigationItems[4], id: 'agent', label: 'Agent', actionType: 'agent' },
@@ -1102,7 +1145,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
     ? syncNavigationLabelsFromItems(navigationItems, navigationLabels)
     : syncNavigationLabelsFromItems(navigationItems, {
         ...navigationLabels,
-        movies: navigationItems.find((i) => i.actionType === 'movies')?.label || 'Nigerian',
+        movies: navigationItems.find((i) => i.actionType === 'movies')?.label || 'Nigerians',
         series: navigationItems.find((i) => i.actionType === 'series')?.label || 'Action',
         login: navigationItems.find((i) => i.actionType === 'login')?.label || 'Profile',
       });

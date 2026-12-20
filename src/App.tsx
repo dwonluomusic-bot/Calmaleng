@@ -87,6 +87,7 @@ import {
 } from './services/paymentGatewayService';
 import type { ActivePaymentGateway } from './data/paymentGateways';
 import { useResolvedDurations } from './hooks/useResolvedDurations';
+import { useViewerHeartbeat } from './hooks/useViewerHeartbeat';
 
 interface LocalVerifiedPassCache {
   timedPass?: {
@@ -227,6 +228,13 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+
+  useViewerHeartbeat({
+    activeTab,
+    watchingItem: selectedItem,
+    user: currentUser,
+    disabled: isCheckoutRelayFrame,
+  });
 
   // Firestore & Server Collections State
   const [firestoreCatalog, setFirestoreCatalog] = useState<CatalogItem[] | null>(null);
@@ -1992,7 +2000,7 @@ export default function App() {
     const moviesTabLabel = (
       siteAppearance.navigationItems.find((nav) => nav.actionType === 'movies')?.label ||
       siteAppearance.navigationLabels.movies ||
-      'Nigerian'
+      'Nigerians'
     )
       .trim()
       .toLowerCase();
@@ -2095,7 +2103,7 @@ export default function App() {
       parts.push(
         activeNavItem?.actionType === 'movies'
           ? activeNavItem.label
-          : siteAppearance.navigationLabels.movies || 'Nigerian'
+          : siteAppearance.navigationLabels.movies || 'Nigerians'
       );
     } else if (activeTab === 'series') {
       parts.push(

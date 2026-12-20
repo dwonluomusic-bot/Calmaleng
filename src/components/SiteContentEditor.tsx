@@ -50,8 +50,8 @@ interface SiteContentEditorProps {
 
 const FOOTER_LINK_TARGETS: ReadonlyArray<{ value: FooterLinkTarget; label: string }> = [
   { value: 'home', label: 'Home' },
-  { value: 'movies', label: 'Movies / Nigerian' },
-  { value: 'series', label: 'Series / Action' },
+  { value: 'movies', label: 'Nigerians' },
+  { value: 'series', label: 'Action' },
   { value: 'shorts', label: 'Short' },
   { value: 'live-tv', label: 'Live Tv' },
   { value: 'agent', label: 'Agent Page' },
@@ -328,7 +328,7 @@ export function SiteContentEditor({
                       branding: { ...curr.branding, tagline: e.target.value },
                     }))
                   }
-                  placeholder="Movies & Series"
+                  placeholder="Nigerians & Action"
                   className="h-10 rounded-lg border border-[#6b472d] bg-[#291a0f] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fdba74]"
                 />
               </label>
@@ -646,7 +646,7 @@ export function SiteContentEditor({
                       </p>
                       <p className="text-sm font-bold">{draft.homeSections.latestHeading}</p>
                       <p className="text-xs" style={{ color: draft.theme.mutedColor }}>
-                        {draft.branding.tagline || 'Movies & Series'}
+                        {draft.branding.tagline || 'Nigerians & Action'}
                       </p>
                     </div>
                     <span

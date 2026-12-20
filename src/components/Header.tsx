@@ -89,7 +89,7 @@ export function Header({
                     }
                   }}
                   placeholder={resolvedPlaceholder}
-                  aria-label="Search movies and series"
+                  aria-label="Search Nigerians and Action"
                   className="h-full w-full rounded-full bg-transparent pl-8 pr-8 text-xs text-foreground placeholder:text-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden lg:pl-10 lg:pr-10 lg:text-sm"
                 />
                 {searchQuery.trim() && (
