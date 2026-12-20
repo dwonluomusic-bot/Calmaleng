@@ -1244,13 +1244,9 @@ export default function App() {
         item.type !== 'live-tv'
     );
     const combinedCore = [...serverOnly, ...mergedBase];
-    const agentScheduled = combinedCore
-      .filter((item) => typeof item.agentExclusiveUntilMs === 'number')
-      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-    const standardCatalog = combinedCore.filter(
-      (item) => typeof item.agentExclusiveUntilMs !== 'number'
+    const orderedCore = combinedCore.sort(
+      (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
     );
-    const orderedCore = [...agentScheduled, ...standardCatalog];
 
     const existingIds = new Set(orderedCore.map((item) => item.id));
     const existingTitles = new Set(orderedCore.map((item) => item.title.trim().toUpperCase()));

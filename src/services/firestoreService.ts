@@ -668,7 +668,7 @@ function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogIt
 }
 
 function mapCatalogDoc(d: QueryDocumentSnapshot): CatalogItem {
-  return mapCatalogData(d.id, d.data() as Record<string, unknown>);
+  return mapCatalogData(d.id, d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>);
 }
 
 function decodeFirestoreRestValue(val: unknown): unknown {
@@ -747,7 +747,7 @@ async function fetchCatalogRest(): Promise<CatalogItem[] | null> {
       body: JSON.stringify({
         structuredQuery: {
           from: [{ collectionId: 'catalog' }],
-          orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+          orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
           limit: 200,
         },
       }),
@@ -779,7 +779,7 @@ export async function fetchCatalogOnce(): Promise<CatalogItem[] | null> {
   }
   const path = 'catalog';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(200));
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
     const snapshot = await getDocs(q);
     return snapshot.docs.map(mapCatalogDoc);
   } catch {
@@ -792,7 +792,7 @@ export function subscribeToCatalog(
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'catalog';
-  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(200));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
