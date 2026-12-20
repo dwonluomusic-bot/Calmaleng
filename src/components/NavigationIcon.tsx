@@ -136,7 +136,7 @@ export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] 
   { id: 'movies', label: 'Movies' },
   { id: 'series', label: 'Series' },
   { id: 'shorts', label: 'Shorts' },
-  { id: 'live-tv', label: 'StarTimes' },
+  { id: 'live-tv', label: 'Live Tv' },
   { id: 'music', label: 'Agent' },
   { id: 'login', label: 'Profile' },
   { id: 'flame', label: 'Trending' },

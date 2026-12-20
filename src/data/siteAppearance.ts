@@ -186,7 +186,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: 'home', actionType: 'home' },
   { id: 'movies', label: 'Nigerian', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
-  { id: 'startimes', label: 'StarTimes', icon: 'live-tv', actionType: 'live-tv' },
+  { id: 'startimes', label: 'Live Tv', icon: 'live-tv', actionType: 'live-tv' },
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
@@ -253,7 +253,7 @@ export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
   links: [
     { target: 'movies', label: 'Nigerian' },
     { target: 'series', label: 'Action' },
-    { target: 'live-tv', label: 'StarTimes' },
+    { target: 'live-tv', label: 'Live Tv' },
     { target: 'agent', label: 'Agent' },
   ],
 };
@@ -278,7 +278,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     home: 'Home',
     movies: 'Nigerian',
     series: 'Action',
-    liveTv: 'StarTimes',
+    liveTv: 'Live Tv',
     music: 'Agent',
     login: 'Profile',
   },
@@ -496,18 +496,27 @@ function normalizeProfileLabel(rawLabel?: string | null): string {
   return trimmed.slice(0, 24);
 }
 
+function normalizeLiveTvLabel(rawLabel?: string | null): string {
+  const trimmed = (rawLabel || '').trim();
+  if (!trimmed || /^startimes(?:\s+decoder)?$/i.test(trimmed)) {
+    return 'Live Tv';
+  }
+  return trimmed.slice(0, 24);
+}
+
 export function buildNavigationItemsFromLabels(
   labels: Record<PublicNavigationId, string>
 ): NavigationItem[] {
   const moviesLabel = !labels.movies || labels.movies === 'Movies' ? 'Nigerian' : labels.movies;
   const seriesLabel = !labels.series || labels.series === 'Series' ? 'Action' : labels.series;
+  const liveTvLabel = normalizeLiveTvLabel(labels.liveTv);
   const agentLabel = normalizeAgentLabel(labels.music);
   const profileLabel = normalizeProfileLabel(labels.login);
   return [
     { id: 'home', label: labels.home || 'Home', icon: 'home', actionType: 'home' },
     { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
     { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
-    { id: 'startimes', label: labels.liveTv || 'StarTimes', icon: 'live-tv', actionType: 'live-tv' },
+    { id: 'startimes', label: liveTvLabel, icon: 'live-tv', actionType: 'live-tv' },
     { id: 'agent', label: agentLabel, icon: 'music', actionType: 'agent' },
     { id: 'login', label: profileLabel, icon: 'login', actionType: 'login' },
   ];
@@ -562,6 +571,8 @@ export function sanitizeNavigationItems(
 
     const label = wasLegacyMusic
       ? normalizeAgentLabel(rawLabel)
+      : actionType === 'live-tv'
+      ? normalizeLiveTvLabel(rawLabel)
       : actionType === 'login'
       ? normalizeProfileLabel(rawLabel)
       : rawLabel;
@@ -835,7 +846,13 @@ function sanitizeFooter(raw: unknown): FooterSettings {
         .filter((l) => typeof l.target === 'string' && FOOTER_TARGET_SET.has(l.target))
         .map((l) => ({
           target: l.target,
-          label: typeof l.label === 'string' ? l.label.trim().slice(0, 32) : '',
+          label:
+            typeof l.label === 'string'
+              ? (l.target === 'live-tv'
+                  ? normalizeLiveTvLabel(l.label)
+                  : l.label.trim()
+                ).slice(0, 32)
+              : '',
         }))
         .filter((l) => l.label.length > 0)
         .slice(0, 10)
@@ -1012,6 +1029,8 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       navigationLabels[key] =
         key === 'music'
           ? normalizeAgentLabel(candidate)
+          : key === 'liveTv'
+          ? normalizeLiveTvLabel(candidate)
           : key === 'login'
           ? normalizeProfileLabel(candidate)
           : candidate.trim().slice(0, 24);
@@ -1056,7 +1075,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
   if (!hasStarTimesNav && navigationItems.length < MAX_NAVIGATION_ITEMS) {
     const startimesItem: NavigationItem = {
       id: 'startimes',
-      label: 'StarTimes',
+      label: 'Live Tv',
       icon: 'live-tv',
       actionType: 'live-tv',
     };

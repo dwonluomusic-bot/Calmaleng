@@ -108,9 +108,9 @@ export function StarTimesDecoder({
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6 sm:py-6 pb-24 lg:pb-12">
-      {/* StarTimes Decoder Receiver Console */}
+      {/* Live Tv Receiver Console */}
       <section
-        aria-label="StarTimes Live TV Decoder"
+        aria-label="Live Tv"
         className="rounded-2xl glass-panel-strong text-foreground overflow-hidden"
       >
         <div className="h-1 w-full bg-gradient-to-r from-[#fb923c] via-[#fdba74] to-[#fb923c]" />
@@ -120,14 +120,14 @@ export function StarTimesDecoder({
             <div className="w-12 h-12 rounded-xl bg-surface-strong border border-brand/35 p-1 flex items-center justify-center shrink-0 shadow-sm">
               <img
                 src="/images/startimes-icon.png"
-                alt="StarTimes"
+                alt="Live Tv"
                 className="w-full h-full object-contain"
               />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-foreground">
-                  StarTimes Decoder
+                  Live Tv
                 </h1>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-600/30 dark:border-emerald-400/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
@@ -223,7 +223,7 @@ export function StarTimesDecoder({
               type="search"
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Search StarTimes channel, number, or genre..."
+              placeholder="Search Live Tv channel, number, or genre..."
               className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-strong border border-subtle text-xs sm:text-sm text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-brand/60"
             />
           </div>
@@ -238,7 +238,7 @@ export function StarTimesDecoder({
       </section>
 
       {/* Bouquet Category Filter Strip */}
-      <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-2" role="tablist" aria-label="StarTimes channel categories">
+      <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-2" role="tablist" aria-label="Live Tv channel categories">
         {STARTIMES_CATEGORIES.map((category) => {
           const count = categoryCounts.get(category) ?? 0;
           if (category !== 'All' && count === 0) return null;
@@ -271,7 +271,7 @@ export function StarTimesDecoder({
       {/* Channel Grid */}
       {visibleChannels.length === 0 ? (
         <div className="mt-6 rounded-2xl glass-panel px-6 py-12 text-center">
-          <p className="text-sm font-semibold text-foreground">No StarTimes channels match your filter.</p>
+          <p className="text-sm font-semibold text-foreground">No Live Tv channels match your filter.</p>
           <button
             type="button"
             onClick={() => {
@@ -305,7 +305,7 @@ export function StarTimesDecoder({
                   setDialNotice(null);
                   onSelectChannel(channel);
                 }}
-                aria-label={`Watch StarTimes Channel ${chNum} ${channel.title} live`}
+                aria-label={`Watch Live Tv Channel ${chNum} ${channel.title} live`}
                 className={`group text-left rounded-xl border glass-panel p-2 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fb923c] ${
                   isTuned
                     ? 'border-[#fb923c] ring-1 ring-[#fb923c]/40'
