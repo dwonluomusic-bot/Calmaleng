@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Bell, Check, Search, Shield, User, X } from 'lucide-react';
 import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 
@@ -29,7 +29,6 @@ export function Header({
   onSearchChange,
   searchPlaceholder,
 }: HeaderProps) {
-  const [searchExpanded, setSearchExpanded] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const siteName = branding.siteName || DEFAULT_SITE_BRANDING.siteName;
@@ -65,24 +64,14 @@ export function Header({
             </span>
           </button>
 
-          {/* Search bar (compact middle slot on mobile, drops under header on focus; centered flexible slot on desktop) */}
+          {/* Search bar (stays fixed inside header at constant size while searching) */}
           {onSearchChange && (
             <form
               role="search"
               onSubmit={(e) => e.preventDefault()}
-              className={`order-2 col-start-2 min-w-0 justify-self-end w-full lg:max-w-lg lg:flex-1 lg:justify-self-auto ${
-                searchExpanded
-                  ? 'max-lg:absolute max-lg:inset-x-0 max-lg:top-full max-lg:mt-2 max-lg:z-40 max-lg:w-full'
-                  : ''
-              }`}
+              className="order-2 col-start-2 min-w-0 justify-self-end w-full lg:max-w-lg lg:flex-1 lg:justify-self-auto"
             >
-              <label
-                className={`relative flex items-center rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] backdrop-blur-xl shadow-xs transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 ${
-                  searchExpanded
-                    ? 'max-lg:h-11 max-lg:border-brand/50 max-lg:bg-[var(--surface-strong)] max-lg:shadow-lg'
-                    : 'h-8 lg:h-9'
-                }`}
-              >
+              <label className="relative flex h-8 items-center rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] backdrop-blur-xl shadow-xs transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 lg:h-9">
                 <Search
                   className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted lg:left-3.5 lg:h-4 lg:w-4"
                   strokeWidth={2.25}
@@ -92,38 +81,24 @@ export function Header({
                   ref={searchInputRef}
                   type="search"
                   value={searchQuery}
-                  onFocus={() => setSearchExpanded(true)}
-                  onBlur={() => setSearchExpanded(false)}
                   onChange={(e) => onSearchChange(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
                       if (searchQuery) onSearchChange('');
                       searchInputRef.current?.blur();
-                      setSearchExpanded(false);
                     }
                   }}
                   placeholder={resolvedPlaceholder}
                   aria-label="Search movies and series"
-                  className={`h-full w-full rounded-full bg-transparent pl-8 pr-8 text-foreground placeholder:text-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden lg:pl-10 lg:pr-10 lg:text-sm ${
-                    searchExpanded ? 'max-lg:text-base max-lg:pl-10 max-lg:pr-10' : 'text-xs'
-                  }`}
+                  className="h-full w-full rounded-full bg-transparent pl-8 pr-8 text-xs text-foreground placeholder:text-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden lg:pl-10 lg:pr-10 lg:text-sm"
                 />
-                {(searchQuery.trim() || searchExpanded) && (
+                {searchQuery.trim() && (
                   <button
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      if (searchQuery.trim()) {
-                        onSearchChange('');
-                      } else {
-                        searchInputRef.current?.blur();
-                        setSearchExpanded(false);
-                      }
-                    }}
-                    aria-label={searchQuery.trim() ? 'Clear search' : 'Close search'}
-                    className={`absolute right-1 flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-foreground transition-colors ${
-                      !searchQuery.trim() ? 'lg:hidden' : ''
-                    }`}
+                    onClick={() => onSearchChange('')}
+                    aria-label="Clear search"
+                    className="absolute right-1 flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-foreground transition-colors"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>

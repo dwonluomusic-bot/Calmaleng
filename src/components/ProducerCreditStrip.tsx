@@ -41,16 +41,16 @@ export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
           href={sanitizeTelHref(contact.phone)}
           tabIndex={isClone ? -1 : undefined}
           aria-label={`Call ${contact.name} on ${contact.phone}`}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded px-3 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fed7aa]"
+          className="inline-flex min-h-[32px] items-center gap-1.5 rounded px-2.5 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fed7aa]"
         >
           <img
             src="/images/contact-gold-icon.png"
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className="h-5 w-5 sm:h-[22px] sm:w-[22px] shrink-0 object-contain"
+            className="h-4 w-4 sm:h-[18px] sm:w-[18px] shrink-0 object-contain"
           />
-          <span className="hero-marquee-text inline-flex items-baseline gap-2.5">
+          <span className="hero-marquee-text inline-flex items-baseline gap-2">
             <span>{contact.name}</span>
             <span className="tabular-nums">{contact.phone}</span>
           </span>
@@ -66,7 +66,7 @@ export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
     <div
       role="region"
       aria-label="Producer contact numbers"
-      className="hero-marquee-band producer-marquee-viewport pointer-events-auto relative flex h-11 lg:h-12 w-full items-center overflow-hidden backdrop-blur-[3px]"
+      className="hero-marquee-band producer-marquee-viewport pointer-events-auto relative flex h-8 sm:h-9 lg:h-10 w-full items-center overflow-hidden backdrop-blur-[3px]"
     >
       <div className="animate-producer-marquee flex w-max items-center hover:[animation-play-state:paused]">
         <div className="flex shrink-0 items-center">{renderTrackItems(false)}</div>
