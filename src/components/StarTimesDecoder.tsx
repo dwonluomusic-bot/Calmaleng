@@ -113,7 +113,7 @@ export function StarTimesDecoder({
         aria-label="Live Tv"
         className="rounded-2xl glass-panel-strong text-foreground overflow-hidden"
       >
-        <div className="h-1 w-full bg-gradient-to-r from-[#fb923c] via-[#fdba74] to-[#fb923c]" />
+        <div className="h-1 w-full bg-gradient-to-r from-[var(--brand-ink)] via-[var(--brand)] to-[var(--brand-secondary)]" />
         <div className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           {/* Brand + Tuned Readout */}
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -203,7 +203,7 @@ export function StarTimesDecoder({
               <button
                 type="button"
                 onClick={() => onSelectChannel(tunedChannel)}
-                className="h-11 px-4 rounded-xl bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-sm"
+                className="h-11 px-4 rounded-xl bg-brand hover:brightness-110 text-brand-foreground text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-sm"
               >
                 <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                 <span>Watch CH {tunedNumber}</span>
@@ -307,10 +307,10 @@ export function StarTimesDecoder({
                   onSelectChannel(channel);
                 }}
                 aria-label={`Watch Live Tv Channel ${chNum} ${channel.title} live`}
-                className={`group flex w-full items-center gap-3 sm:gap-4 rounded-xl border glass-panel px-2.5 py-2 sm:px-3 sm:py-2.5 text-left transition-all duration-150 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fb923c] ${
+                className={`group flex w-full items-center gap-3 sm:gap-4 rounded-xl border glass-panel px-2.5 py-2 sm:px-3 sm:py-2.5 text-left transition-all duration-150 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   isTuned
-                    ? 'border-[#fb923c] ring-1 ring-[#fb923c]/40'
-                    : 'border-subtle hover:border-brand/50'
+                    ? 'border-brand ring-1 ring-brand/40'
+                    : 'border-glass-edge hover:border-brand/50'
                 }`}
               >
                 <div
@@ -330,7 +330,7 @@ export function StarTimesDecoder({
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="shrink-0 inline-flex items-center rounded bg-[#1f140c]/85 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                    <span className="shrink-0 inline-flex items-center rounded bg-[#1f140c]/85 border border-white/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
                       CH {chNum}
                     </span>
                     <h2 className="text-sm sm:text-[15px] font-bold text-foreground truncate group-hover:text-brand-ink transition-colors">
@@ -345,11 +345,11 @@ export function StarTimesDecoder({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#fb923c]/20 border border-[#fb923c]/45 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-ink">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#f97316] animate-pulse" />
+                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-brand/15 border border-brand/35 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-ink">
+                    <span className="w-1.5 h-1.5 rounded-full bg-brand animate-pulse" />
                     Live
                   </span>
-                  <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-[#fb923c] text-[#1f1308] shadow-sm transition-transform group-hover:scale-105">
+                  <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-sm transition-transform group-hover:scale-105">
                     <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" aria-hidden="true" />
                   </span>
                 </div>

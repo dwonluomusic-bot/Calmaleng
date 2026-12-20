@@ -1281,7 +1281,7 @@ export function DetailModal({
                     className="w-full h-full object-cover"
                     fallback={
                       <div className="w-full h-full flex items-center justify-center bg-[#121216]">
-                        <Music className="w-6 h-6 text-[#fdba74]" />
+                        <Music className="w-6 h-6 text-brand-bright" />
                       </div>
                     }
                   />
@@ -1303,13 +1303,13 @@ export function DetailModal({
                           className="w-full h-full object-contain"
                           fallback={
                             <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#332114] to-[#1f140c]">
-                              <Music className="w-10 h-10 text-[#fdba74]" />
+                              <Music className="w-10 h-10 text-brand-bright" />
                             </div>
                           }
                         />
                       </div>
                       <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#fdba74]">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-bright">
                           <Music className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{item.artist || item.cast[0] || 'Artist'} · Audio Only</span>
                         </div>
@@ -1550,7 +1550,7 @@ export function DetailModal({
               {/* Gold Mini-Player Progress Line */}
               <div className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--border-subtle)] pointer-events-none">
                 <div
-                  className="h-full bg-[#fb923c] transition-[width] duration-150"
+                  className="h-full bg-brand transition-[width] duration-150"
                   style={{ width: `${isLiveTv ? 100 : miniPercent}%` }}
                 />
               </div>
@@ -1625,7 +1625,7 @@ export function DetailModal({
                     onClick={handlePlayAttempt}
                     className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
                       canWatch
-                        ? 'bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] font-bold shadow-sm'
+                        ? 'bg-brand hover:brightness-110 text-brand-foreground font-bold shadow-sm'
                         : 'glass-panel hover:bg-surface-hover text-foreground'
                     }`}
                   >
@@ -1809,7 +1809,7 @@ export function DetailModal({
                           onDownloadComplete(item.id);
                         }
                       }}
-                      className="min-h-[40px] px-4 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                      className="min-h-[40px] px-4 rounded-full bg-brand hover:brightness-110 text-brand-foreground text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>File ready — Tap to Save to Device</span>
@@ -2026,7 +2026,7 @@ export function DetailModal({
                               {!isPartUnlocked && (
                                 <span
                                   aria-label="Locked"
-                                  className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#fdba74] flex items-center justify-center"
+                                  className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-brand-bright flex items-center justify-center"
                                 >
                                   <Lock className="w-2.5 h-2.5" />
                                 </span>
@@ -2109,7 +2109,7 @@ export function DetailModal({
                               }
                             />
                             {isNextLive ? (
-                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#fb923c] text-[10px] font-bold uppercase text-[#1f1308] inline-flex items-center gap-1">
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-brand text-[10px] font-bold uppercase text-brand-foreground inline-flex items-center gap-1">
                                 <Tv className="w-2.5 h-2.5" />
                                 Live
                               </span>
@@ -2121,7 +2121,7 @@ export function DetailModal({
                             {!isNextUnlocked && (
                               <span
                                 aria-label="Locked"
-                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#fdba74] flex items-center justify-center"
+                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-brand-bright flex items-center justify-center"
                               >
                                 <Lock className="w-2.5 h-2.5" />
                               </span>

@@ -179,7 +179,7 @@ export function MusicUploadModal({
 
         {!user ? (
           <div className="rounded-2xl glass-panel p-5 text-center space-y-3">
-            <div className="mx-auto w-11 h-11 rounded-full bg-surface border border-[#fb923c]/40 text-brand-ink flex items-center justify-center">
+            <div className="mx-auto w-11 h-11 rounded-full bg-surface border border-brand/40 text-brand-ink flex items-center justify-center">
               <Lock className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="space-y-1">

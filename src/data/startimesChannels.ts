@@ -30,14 +30,14 @@ const CATEGORY_THEME: Record<
   { accent: string; bgFrom: string; bgTo: string }
 > = {
   'Local & East Africa': { accent: '#fb923c', bgFrom: '#332114', bgTo: '#1f140c' },
-  Entertainment: { accent: '#a855f7', bgFrom: '#1e1b4b', bgTo: '#1f140c' },
-  Sports: { accent: '#22c55e', bgFrom: '#0f2f2b', bgTo: '#1f140c' },
-  'News & Business': { accent: '#fdba74', bgFrom: '#2e1d12', bgTo: '#1f140c' },
-  'Docs & Lifestyle': { accent: '#fdba74', bgFrom: '#232946', bgTo: '#1f140c' },
-  'Kids & Family': { accent: '#fb7185', bgFrom: '#2c1e3a', bgTo: '#1f140c' },
-  'Drama & Novelas': { accent: '#ec4899', bgFrom: '#2a1a3d', bgTo: '#1f140c' },
-  Faith: { accent: '#fdba74', bgFrom: '#2e1d12', bgTo: '#1f140c' },
-  Music: { accent: '#f43f5e', bgFrom: '#2a1a33', bgTo: '#1f140c' },
+  Entertainment: { accent: '#fdba74', bgFrom: '#362316', bgTo: '#1f140c' },
+  Sports: { accent: '#f97316', bgFrom: '#352214', bgTo: '#1f140c' },
+  'News & Business': { accent: '#fdba74', bgFrom: '#332114', bgTo: '#1f140c' },
+  'Docs & Lifestyle': { accent: '#fed7aa', bgFrom: '#342417', bgTo: '#1f140c' },
+  'Kids & Family': { accent: '#fdba74', bgFrom: '#382518', bgTo: '#1f140c' },
+  'Drama & Novelas': { accent: '#f97316', bgFrom: '#352214', bgTo: '#1f140c' },
+  Faith: { accent: '#fed7aa', bgFrom: '#332114', bgTo: '#1f140c' },
+  Music: { accent: '#fb923c', bgFrom: '#362316', bgTo: '#1f140c' },
 };
 
 function escapeXml(value: string): string {

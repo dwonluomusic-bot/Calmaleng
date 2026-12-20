@@ -151,8 +151,8 @@ export function PosterGrid({
           <span
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
               showDownloadedOnly
-                ? 'bg-[#1f140c]/15 text-brand-foreground'
-                : 'bg-brand/20 text-brand-ink border border-brand/40'
+                ? 'bg-white/25 text-brand-foreground'
+                : 'bg-brand/15 text-brand-ink border border-brand/35'
             }`}
           >
             {resolvedDownloadedBadgeCount}
@@ -329,7 +329,7 @@ export function PosterGrid({
                 aria-label={`${item.title} · ${durationText || `${item.year} · ${item.genre}`}`}
                 className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
               >
-                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-surface-strong border border-subtle shadow-sm transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
+                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-xl bg-glass border border-glass-edge shadow-[var(--shadow-glass)] backdrop-blur-md transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
                   <ResilientPosterImage
                     src={item.poster}
                     alt={posterLabel}
@@ -347,8 +347,8 @@ export function PosterGrid({
                   <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
                   {item.rating && (
                     <div className="absolute bottom-1.5 left-1.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                      <Star className="w-2.5 h-2.5 text-[#fdba74] fill-[#fdba74]" aria-hidden="true" />
-                      <span className="text-[9px] font-bold text-[#fed7aa] tabular-nums drop-shadow">
+                      <Star className="w-2.5 h-2.5 text-brand-bright fill-brand-bright" aria-hidden="true" />
+                      <span className="text-[9px] font-bold text-white tabular-nums drop-shadow">
                         {item.rating}
                       </span>
                     </div>
@@ -367,7 +367,7 @@ export function PosterGrid({
                     </span>
                   )}
                   {episodeCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#1f140c]/90 text-[#fdba74] text-[9px] font-bold tabular-nums shadow border border-[#fdba74]/30 backdrop-blur-sm">
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#1f140c]/80 text-brand-bright text-[9px] font-bold tabular-nums shadow border border-white/25 backdrop-blur-md">
                       {episodeCount} ep
                     </span>
                   )}

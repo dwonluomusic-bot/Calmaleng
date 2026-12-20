@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 this.setState({ hasError: false, message: '' });
                 window.location.reload();
               }}
-              className="h-10 px-5 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-xs font-bold inline-flex items-center gap-2 transition-colors"
+              className="h-10 px-5 rounded-full bg-brand hover:brightness-110 text-brand-foreground text-xs font-bold inline-flex items-center gap-2 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reload App</span>

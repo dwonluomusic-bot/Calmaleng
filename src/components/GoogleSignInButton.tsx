@@ -18,7 +18,7 @@ export function GoogleSignInButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`group relative inline-flex h-11 items-center justify-center rounded-full border border-[#dadce0] bg-white px-4 text-sm font-medium text-[#1f1f1f] shadow-sm transition-colors hover:bg-[#f8f9fa] active:bg-[#f1f3f4] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb923c] focus-visible:ring-offset-2 focus-visible:ring-offset-navy ${
+      className={`group relative inline-flex h-11 items-center justify-center rounded-full border border-glass-edge bg-white/85 backdrop-blur-md px-4 text-sm font-medium text-[#1f1f1f] shadow-sm transition-colors hover:bg-white active:bg-[#f1f3f4] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
         fullWidth ? 'w-full' : ''
       } ${className}`}
     >

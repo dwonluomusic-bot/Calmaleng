@@ -222,7 +222,7 @@ export function OpeningAdOverlay({
               className="h-1.5 w-full overflow-hidden rounded-full bg-subtle"
             >
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#fb923c] to-[#ffedd5] transition-[width] duration-150 ease-out"
+                className="h-full rounded-full bg-gradient-to-r from-[var(--brand-ink)] via-[var(--brand)] to-[var(--brand-bright)] transition-[width] duration-150 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -239,9 +239,9 @@ export function OpeningAdOverlay({
             >
               <defs>
                 <linearGradient id="wanluo-loading-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#ea580c" />
-                  <stop offset="55%" stopColor="#fb923c" />
-                  <stop offset="100%" stopColor="#ffedd5" />
+                  <stop offset="0%" stopColor="var(--brand-ink, #c2410c)" />
+                  <stop offset="55%" stopColor="var(--brand, #fb923c)" />
+                  <stop offset="100%" stopColor="var(--brand-bright, #fed7aa)" />
                 </linearGradient>
               </defs>
               {/* Outer background track */}
@@ -341,7 +341,7 @@ export function OpeningAdOverlay({
             className="mt-4 h-1.5 w-56 sm:w-64 overflow-hidden rounded-full bg-subtle"
           >
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#fb923c] to-[#ffedd5] transition-[width] duration-150 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-[var(--brand-ink)] via-[var(--brand)] to-[var(--brand-bright)] transition-[width] duration-150 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>

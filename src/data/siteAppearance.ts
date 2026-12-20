@@ -313,7 +313,7 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
 
 export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
   {
-    name: 'Full White & Light Orange (Default)',
+    name: 'Full White & Light Orange',
     theme: { ...DEFAULT_SITE_THEME },
   },
   {

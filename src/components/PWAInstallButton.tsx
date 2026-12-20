@@ -574,7 +574,7 @@ export function PWAInstallPrompt({
               onClick={() => void handleInstallClick()}
               style={{
                 background:
-                  'linear-gradient(135deg, var(--brand-bright, #fdba74), var(--brand, #fb923c))',
+                  'linear-gradient(135deg, var(--brand-bright, #fed7aa), var(--brand, #fb923c))',
               }}
               className="h-8 shrink-0 rounded-lg px-3.5 text-xs font-extrabold tracking-wide text-brand-foreground shadow-sm transition-all hover:brightness-110 active:scale-95 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >

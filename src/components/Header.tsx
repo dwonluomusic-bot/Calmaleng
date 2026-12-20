@@ -50,7 +50,7 @@ export function Header({
             className="group order-1 col-start-1 flex shrink-0 items-center rounded-full bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             aria-label={`${siteName} home`}
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#fb923c]/45 bg-black p-1 shadow-sm shadow-[#fb923c]/25 lg:h-10 lg:w-10">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-brand/45 bg-slate-950/90 p-1 shadow-sm shadow-brand/25 lg:h-10 lg:w-10">
               <img
                 src={logoSrc}
                 onError={(event) => {
@@ -71,7 +71,7 @@ export function Header({
               onSubmit={(e) => e.preventDefault()}
               className="order-2 col-start-2 min-w-0 justify-self-end w-full lg:max-w-lg lg:flex-1 lg:justify-self-auto"
             >
-              <label className="relative flex h-8 items-center rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] backdrop-blur-xl shadow-xs transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 lg:h-9">
+              <label className="relative flex h-8 items-center rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] [background-image:var(--glass-sheen)] backdrop-blur-xl shadow-[0_1px_0_0_rgba(255,255,255,0.92)_inset,0_0_0_1px_rgba(0,0,0,0.06)] transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 lg:h-9">
                 <Search
                   className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted lg:left-3.5 lg:h-4 lg:w-4"
                   strokeWidth={2.25}
@@ -124,10 +124,10 @@ export function Header({
               <button
                 type="button"
                 onClick={onSubscribeClick}
-                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap shadow-xs transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 lg:h-9 lg:px-4 lg:text-xs ${
+                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap shadow-xs transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-4 lg:text-xs ${
                   isSubscribed
-                    ? 'border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-foreground hover:bg-[var(--surface-hover)]'
-                    : 'border border-orange-500 bg-orange-500 text-white hover:bg-orange-600'
+                    ? 'border border-[var(--glass-edge)] bg-[var(--surface-strong)] backdrop-blur-md text-foreground hover:bg-[var(--surface-hover)]'
+                    : 'border border-white/35 bg-brand text-white shadow-sm shadow-brand/25 hover:brightness-110'
                 }`}
               >
                 {isSubscribed && (

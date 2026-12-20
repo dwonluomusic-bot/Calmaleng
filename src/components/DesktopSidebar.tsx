@@ -21,7 +21,7 @@ export function DesktopSidebar({
   return (
     <aside
       aria-label="Desktop sidebar navigation"
-      className="hidden lg:block w-[210px] shrink-0 border-r border-[var(--header-border)] bg-[var(--header-bg)] text-[var(--header-fg)]"
+      className="hidden lg:block w-[210px] shrink-0 border-r border-[var(--glass-edge)] bg-[var(--glass)] [background-image:var(--glass-sheen)] shadow-[-1px_0_0_0_rgba(0,0,0,0.06)_inset,10px_0_28px_-18px_rgba(0,0,0,0.14)] backdrop-blur-2xl text-[var(--header-fg)]"
     >
       <nav
         aria-label="Primary navigation"
