@@ -39,22 +39,12 @@ export function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className={`fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl text-[var(--header-fg)] lg:hidden bg-transparent pb-[max(10px,env(safe-area-inset-bottom))] ${
-        navigationStyle === 'floating'
-          ? isDenseGrid
-            ? 'px-2 sm:px-3'
-            : 'px-2.5 sm:px-4'
-          : 'px-2.5 sm:px-4'
-      }`}
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl border-t border-[var(--header-border)] bg-[var(--header-bg)] text-[var(--header-fg)] lg:hidden pb-[env(safe-area-inset-bottom)]"
     >
       <div
         className={`mx-auto ${
           isScrollable ? 'flex items-center overflow-x-auto' : 'grid'
-        } ${
-          isDenseGrid
-            ? 'h-[64px] max-w-2xl rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] backdrop-blur-2xl px-1.5 sm:px-2 shadow-[var(--shadow-glass)]'
-            : 'h-[64px] max-w-xl rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] backdrop-blur-2xl px-2 shadow-[var(--shadow-glass)]'
-        }`}
+        } h-[60px] w-full max-w-4xl`}
         style={
           !isScrollable && safeItems.length > 0
             ? { gridTemplateColumns: `repeat(${safeItems.length}, minmax(0, 1fr))` }
@@ -71,20 +61,12 @@ export function BottomNav({
 
           const baseClassName = `${
             isDenseGrid ? 'mx-0 px-[1px] sm:mx-0.5 sm:px-1' : 'mx-0.5'
-          } my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${
+          } my-1 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${
             isScrollable ? 'min-w-[72px] flex-1 shrink-0 px-2' : 'min-w-0'
           } ${
             isActive
-              ? 'bg-brand/15 text-[var(--header-accent-ink)] font-semibold'
+              ? 'text-[var(--header-accent-ink)] font-semibold'
               : 'text-[var(--header-muted)] hover:text-[var(--header-fg)]'
-          }`;
-
-          const iconCircleClassName = `${
-            isDenseGrid ? 'h-6 w-6 sm:h-7 sm:w-7' : 'h-7 w-7'
-          } flex shrink-0 items-center justify-center rounded-full bg-black transition-all ${
-            isActive
-              ? 'text-[#fdba74] ring-2 ring-[#fb923c] shadow-sm shadow-[#fb923c]/40'
-              : 'text-white ring-1 ring-white/20'
           }`;
 
           if (item.actionType === 'external-url' && item.url) {
@@ -96,9 +78,7 @@ export function BottomNav({
                 rel="noopener noreferrer"
                 className={baseClassName}
               >
-                <span className={iconCircleClassName}>
-                  <NavigationIcon icon={item.icon} className={iconClassName} />
-                </span>
+                <NavigationIcon icon={item.icon} className={iconClassName} />
                 <span className={labelClassName}>{item.label}</span>
               </a>
             );
@@ -112,9 +92,7 @@ export function BottomNav({
               aria-current={isActive ? 'page' : undefined}
               className={baseClassName}
             >
-              <span className={iconCircleClassName}>
-                <NavigationIcon icon={item.icon} className={iconClassName} />
-              </span>
+              <NavigationIcon icon={item.icon} className={iconClassName} />
               <span className={labelClassName}>{item.label}</span>
             </button>
           );

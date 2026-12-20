@@ -19,11 +19,10 @@ interface IconProps {
 function HomeIcon({ className }: IconProps) {
   return (
     <img
-      src="/images/home-gold-icon.png"
+      src="/images/home-page-icon.png"
       alt=""
       aria-hidden="true"
       draggable={false}
-      referrerPolicy="no-referrer"
       className={`${className ?? ''} object-contain select-none pointer-events-none`}
     />
   );
@@ -32,11 +31,10 @@ function HomeIcon({ className }: IconProps) {
 function MoviesIcon({ className }: IconProps) {
   return (
     <img
-      src="/images/nigerian-gold-film-icon.png"
+      src="/images/nigeria-logo-icon.svg"
       alt=""
       aria-hidden="true"
       draggable={false}
-      referrerPolicy="no-referrer"
       className={`${className ?? ''} object-contain select-none pointer-events-none`}
     />
   );
@@ -45,11 +43,10 @@ function MoviesIcon({ className }: IconProps) {
 function SeriesIcon({ className }: IconProps) {
   return (
     <img
-      src="/images/action-gold-film-play-icon.png"
+      src="/images/action-globe-icon.png"
       alt=""
       aria-hidden="true"
       draggable={false}
-      referrerPolicy="no-referrer"
       className={`${className ?? ''} object-contain select-none pointer-events-none`}
     />
   );

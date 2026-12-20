@@ -118,11 +118,11 @@ export function FeaturedHero({
   return (
     <section
       aria-label="Featured showcase"
-      className={`relative isolate mx-3 mt-3 sm:mx-6 flex ${
+      className={`relative isolate mt-2 flex ${
         hasBottomMarquee
           ? 'min-h-[224px] min-[480px]:min-h-[280px] md:min-h-[340px] lg:min-h-[400px]'
           : 'min-h-[200px] min-[480px]:min-h-[260px] md:min-h-[340px] lg:min-h-[400px]'
-      } flex-col overflow-hidden rounded-[28px] border border-[var(--glass-edge)] bg-[#1f140c] text-white shadow-[var(--shadow-glass)]`}
+      } flex-col overflow-hidden bg-[#1f140c] text-white lg:rounded-br-2xl`}
     >
       {/* Cross-fading sharp full-bleed backdrop */}
       <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-[#332114] via-[#291a0f] to-[#1f140c]">

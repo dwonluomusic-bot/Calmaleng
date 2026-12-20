@@ -278,9 +278,9 @@ export function PosterGrid({
             />
           )}
 
-      <section className="mx-3 sm:mx-6 my-4 glass-panel rounded-[28px] p-4 sm:p-5">
+      <section className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
         {!activeLabel ? (
-          <div className="mx-auto max-w-7xl pb-4 flex flex-wrap items-end justify-between gap-3">
+          <div className="pb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
               {homeSections.allContentEyebrow && (
                 <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.22em] text-brand-ink">
@@ -294,14 +294,14 @@ export function PosterGrid({
             {renderDownloadFilterPills()}
           </div>
         ) : (
-          <div className="mx-auto max-w-7xl pb-3 space-y-2.5">
+          <div className="pb-3 space-y-2.5">
             <div className="flex items-center justify-between">
               <p className="text-xs sm:text-sm font-medium text-muted">{activeLabel}</p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={onResetFilters}
-                  className="min-h-[36px] rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] px-3.5 text-xs font-semibold text-brand-ink hover:text-foreground transition-colors"
+                  className="min-h-[44px] px-2 text-xs font-semibold text-brand-ink hover:text-foreground transition-colors"
                 >
                   Clear filter
                 </button>
@@ -311,7 +311,7 @@ export function PosterGrid({
           </div>
         )}
 
-      <div className="mx-auto grid max-w-7xl grid-cols-3 items-start gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 lg:gap-4">
+      <div className="grid grid-cols-3 items-start gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 lg:gap-4">
         {gridItems.map((item) => {
           const durationText = getDisplayDuration(item, resolvedDurations);
           const posterLabel = item.title;
@@ -329,7 +329,7 @@ export function PosterGrid({
                 aria-label={`${item.title} · ${durationText || `${item.year} · ${item.genre}`}`}
                 className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
               >
-                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-2xl bg-surface-strong border border-[var(--glass-edge)] shadow-sm transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
+                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-lg bg-surface-strong border border-subtle shadow-sm transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
                   <ResilientPosterImage
                     src={item.poster}
                     alt={posterLabel}
@@ -354,7 +354,7 @@ export function PosterGrid({
                     </div>
                   )}
                   {isRecentUpload && (
-                    <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full bg-brand text-brand-foreground text-[8px] font-bold uppercase tracking-wide shadow-sm">
+                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-brand text-brand-foreground text-[8px] font-bold uppercase tracking-wide shadow-sm">
                       NEW
                     </span>
                   )}
@@ -367,7 +367,7 @@ export function PosterGrid({
                     </span>
                   )}
                   {episodeCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-[#1f140c]/90 text-[#fdba74] text-[9px] font-bold tabular-nums shadow border border-[#fdba74]/30 backdrop-blur-sm">
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#1f140c]/90 text-[#fdba74] text-[9px] font-bold tabular-nums shadow border border-[#fdba74]/30 backdrop-blur-sm">
                       {episodeCount} ep
                     </span>
                   )}

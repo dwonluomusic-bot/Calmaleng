@@ -36,7 +36,7 @@ export function PromoAdSlot({
   const ctaText = ad.ctaLabel || (linkedItem ? 'Watch Now' : ad.linkUrl ? 'Learn More' : '');
 
   const cardInner = (
-    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-[28px] border border-[var(--glass-edge)] bg-[#1f140c] text-white shadow-[var(--shadow-glass)]">
+    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-subtle bg-[#1f140c] text-white shadow-sm">
       <ResilientPosterImage
         src={ad.imageUrl}
         alt={ad.title}
@@ -80,13 +80,13 @@ export function PromoAdSlot({
   );
 
   return (
-    <section aria-label={ariaLabel} className="mx-auto max-w-7xl px-3 py-3 sm:px-6">
+    <section aria-label={ariaLabel} className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
       <div className="relative">
         {linkedItem ? (
           <button
             type="button"
             onClick={() => onSelectItem(linkedItem)}
-            className="group/ad block w-full text-left rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+            className="group/ad block w-full text-left rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           >
             {cardInner}
           </button>
@@ -95,7 +95,7 @@ export function PromoAdSlot({
             href={ad.linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="group/ad block w-full rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+            className="group/ad block w-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           >
             {cardInner}
           </a>

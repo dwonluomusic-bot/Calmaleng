@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <clipPath id="ng-circle">
+      <circle cx="32" cy="32" r="28" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#ng-circle)">
+    <rect x="4" y="4" width="56" height="56" fill="#FFFFFF" />
+    <rect x="4" y="4" width="18.7" height="56" fill="#008751" />
+    <rect x="41.3" y="4" width="18.7" height="56" fill="#008751" />
+  </g>
+  <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(15, 23, 42, 0.14)" stroke-width="1.5" />
+</svg>

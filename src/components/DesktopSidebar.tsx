@@ -21,11 +21,11 @@ export function DesktopSidebar({
   return (
     <aside
       aria-label="Desktop sidebar navigation"
-      className="hidden lg:block w-[224px] shrink-0 pl-3 py-3 text-[var(--header-fg)]"
+      className="hidden lg:block w-[210px] shrink-0 border-r border-[var(--header-border)] bg-[var(--header-bg)] text-[var(--header-fg)]"
     >
       <nav
         aria-label="Primary navigation"
-        className="sticky top-[77px] max-h-[calc(100dvh-92px)] overflow-y-auto rounded-[28px] glass-panel backdrop-blur-2xl px-2.5 py-3.5 space-y-1.5"
+        className="sticky top-[77px] max-h-[calc(100dvh-77px)] overflow-y-auto px-3 py-4 space-y-1"
       >
         {safeItems.map((item) => {
           const isActive =
@@ -35,16 +35,10 @@ export function DesktopSidebar({
               ? !isLoginOpen && isSubscribeOpen
               : !isLoginOpen && !isSubscribeOpen && activeItemId === item.id;
 
-          const rowClassName = `group flex min-h-[44px] w-full items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+          const rowClassName = `group flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
             isActive
-              ? 'bg-brand/20 text-[var(--header-accent-ink)] ring-1 ring-brand/45 font-semibold'
+              ? 'bg-brand/15 text-[var(--header-accent-ink)] ring-1 ring-brand/40 font-semibold'
               : 'text-[var(--header-muted)] hover:bg-[var(--header-surface-hover)] hover:text-[var(--header-fg)] font-medium'
-          }`;
-
-          const iconCircleClassName = `flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black transition-all ${
-            isActive
-              ? 'text-[#fdba74] ring-2 ring-[#fb923c] shadow-sm shadow-[#fb923c]/35'
-              : 'text-white ring-1 ring-white/20 group-hover:ring-[#fb923c]/50'
           }`;
 
           const iconClassName = 'w-[18px] h-[18px] shrink-0';
@@ -58,9 +52,7 @@ export function DesktopSidebar({
                 rel="noopener noreferrer"
                 className={rowClassName}
               >
-                <span className={iconCircleClassName}>
-                  <NavigationIcon icon={item.icon} className={iconClassName} />
-                </span>
+                <NavigationIcon icon={item.icon} className={iconClassName} />
                 <span className="truncate whitespace-nowrap">{item.label}</span>
               </a>
             );
@@ -74,9 +66,7 @@ export function DesktopSidebar({
               aria-current={isActive ? 'page' : undefined}
               className={rowClassName}
             >
-              <span className={iconCircleClassName}>
-                <NavigationIcon icon={item.icon} className={iconClassName} />
-              </span>
+              <NavigationIcon icon={item.icon} className={iconClassName} />
               <span className="truncate whitespace-nowrap">{item.label}</span>
             </button>
           );
