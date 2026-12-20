@@ -2786,6 +2786,8 @@ export default function App() {
         appReady={!showOpeningAd && isInitialContentReady}
         user={currentUser}
         siteName={siteAppearance.branding.siteName}
+        logoUrl={siteAppearance.branding.logoUrl}
+        logoFallbackUrl={siteAppearance.branding.logoFallbackUrl}
         disabled={isCheckoutRelayFrame}
         onOpenAuth={() => setIsAuthOpen(true)}
       />

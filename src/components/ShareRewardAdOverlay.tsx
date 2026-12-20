@@ -1,6 +1,7 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Gift, Share2, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import {
   fetchMyReferral,
   REFERRAL_REWARD_UGX,
@@ -14,27 +15,32 @@ interface ShareRewardAdOverlayProps {
   appReady: boolean;
   user: User | null;
   siteName: string;
+  logoUrl?: string;
+  logoFallbackUrl?: string;
   disabled?: boolean;
   onOpenAuth: () => void;
 }
 
 const OPEN_DELAY_MS = 6000;
-const VISIBLE_DURATION_MS = 7000;
+const VISIBLE_DURATION_MS = 10000;
+const REAPPEAR_DELAY_MS = 20000;
 const TICK_MS = 100;
-const SESSION_SHOWN_KEY = 'wanluomovies-referral-ad-shown-v1';
 
 export function ShareRewardAdOverlay({
   appReady,
   user,
   siteName,
+  logoUrl = BRAND_LOGO_SOURCE,
+  logoFallbackUrl = BRAND_LOGO_FALLBACK,
   disabled = false,
   onOpenAuth,
 }: ShareRewardAdOverlayProps) {
   const [visible, setVisible] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [hasShownOnce, setHasShownOnce] = useState(false);
   const [remainingMs, setRemainingMs] = useState(VISIBLE_DURATION_MS);
   const [paused, setPaused] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [logoSrc, setLogoSrc] = useState(logoUrl || BRAND_LOGO_SOURCE);
   const [summary, setSummary] = useState<MyReferralSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [showClaimForm, setShowClaimForm] = useState(false);
@@ -43,35 +49,27 @@ export function ShareRewardAdOverlay({
   const [claimSubmitting, setClaimSubmitting] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [claimSuccess, setClaimSuccess] = useState('');
-  const scheduledRef = useRef(false);
 
-  // Trigger 6 seconds after app finishes opening (once per session)
   useEffect(() => {
-    if (!appReady || disabled || dismissed || scheduledRef.current) return;
-    if (typeof window === 'undefined') return;
-    try {
-      if (window.sessionStorage.getItem(SESSION_SHOWN_KEY) === '1') {
-        return;
-      }
-    } catch {
-      // Ignore storage access errors
-    }
+    setLogoSrc(logoUrl || BRAND_LOGO_SOURCE);
+  }, [logoUrl]);
 
-    scheduledRef.current = true;
+  // Show 6 seconds after app opens, then come back 20 seconds after closing
+  useEffect(() => {
+    if (!appReady || disabled || visible) return;
+    const delayMs = hasShownOnce ? REAPPEAR_DELAY_MS : OPEN_DELAY_MS;
     const timer = window.setTimeout(() => {
-      try {
-        window.sessionStorage.setItem(SESSION_SHOWN_KEY, '1');
-      } catch {
-        // Ignore storage errors
-      }
+      setHasShownOnce(true);
+      setPaused(false);
+      setShowClaimForm(false);
       setRemainingMs(VISIBLE_DURATION_MS);
       setVisible(true);
-    }, OPEN_DELAY_MS);
+    }, delayMs);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [appReady, disabled, dismissed]);
+  }, [appReady, disabled, visible, hasShownOnce]);
 
   // Load real server-side referral status for signed-in users
   useEffect(() => {
@@ -101,7 +99,7 @@ export function ShareRewardAdOverlay({
     };
   }, [visible, user]);
 
-  // 7-second auto-dismiss countdown (pauses while interacting or filling payout form)
+  // 10-second auto-dismiss countdown (pauses while interacting or filling payout form)
   useEffect(() => {
     if (!visible || paused || showClaimForm) return;
     const interval = window.setInterval(() => {
@@ -109,7 +107,8 @@ export function ShareRewardAdOverlay({
         const next = prev - TICK_MS;
         if (next <= 0) {
           setVisible(false);
-          setDismissed(true);
+          setPaused(false);
+          setShowClaimForm(false);
           return 0;
         }
         return next;
@@ -133,7 +132,8 @@ export function ShareRewardAdOverlay({
 
   const handleClose = () => {
     setVisible(false);
-    setDismissed(true);
+    setPaused(false);
+    setShowClaimForm(false);
   };
 
   const handleCopy = async () => {
@@ -222,7 +222,7 @@ export function ShareRewardAdOverlay({
       onFocus={() => setPaused(true)}
       className="fixed inset-x-3 bottom-20 z-[65] mx-auto max-w-md sm:inset-x-auto sm:right-5 sm:bottom-6 sm:w-[390px] rounded-2xl border border-brand/45 bg-surface-strong/95 shadow-2xl backdrop-blur-md overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300"
     >
-      {/* 7-second countdown bar */}
+      {/* 10-second countdown bar */}
       <div className="h-1 w-full bg-subtle/40 overflow-hidden">
         <div
           className="h-full bg-brand transition-[width] duration-100 ease-linear"
@@ -258,6 +258,16 @@ export function ShareRewardAdOverlay({
         {/* Shareable App Link */}
         <div className="rounded-xl border border-subtle bg-surface p-2.5 space-y-2">
           <div className="flex items-center gap-2">
+            <img
+              src={logoSrc}
+              alt={siteName}
+              onError={() => {
+                if (logoSrc !== logoFallbackUrl) {
+                  setLogoSrc(logoFallbackUrl);
+                }
+              }}
+              className="h-8 w-8 shrink-0 rounded-lg border border-subtle bg-white object-contain p-0.5"
+            />
             <input
               type="text"
               readOnly
