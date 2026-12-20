@@ -36,23 +36,23 @@ export function PromoAdSlot({
   const ctaText = ad.ctaLabel || (linkedItem ? 'Watch Now' : ad.linkUrl ? 'Learn More' : '');
 
   const cardInner = (
-    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-subtle bg-[#062040] text-white shadow-sm">
+    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-[28px] border border-[var(--glass-edge)] bg-[#1f140c] text-white shadow-[var(--shadow-glass)]">
       <ResilientPosterImage
         src={ad.imageUrl}
         alt={ad.title}
         className="absolute inset-0 -z-20 h-full w-full object-cover object-center transition-transform duration-500 group-hover/ad:scale-[1.02]"
-        fallback={<div className="absolute inset-0 -z-20 bg-gradient-to-r from-[#0c3566] to-[#062040]" />}
+        fallback={<div className="absolute inset-0 -z-20 bg-gradient-to-r from-[#332114] to-[#1f140c]" />}
       />
       <div
         aria-hidden="true"
         className="absolute inset-0 -z-10"
         style={{
           background:
-            'linear-gradient(90deg, rgba(11, 25, 44, 0.90) 0%, rgba(11, 25, 44, 0.68) 55%, rgba(11, 25, 44, 0.25) 100%)',
+            'linear-gradient(90deg, rgba(31, 20, 12, 0.90) 0%, rgba(31, 20, 12, 0.68) 55%, rgba(31, 20, 12, 0.25) 100%)',
         }}
       />
 
-      <div className="flex w-full flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-4 sm:px-7 sm:py-5">
+      <div className="flex w-full flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 sm:px-7 sm:py-5">
         <div className="min-w-0 max-w-2xl space-y-1 text-left">
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-bright">
             Sponsored
@@ -80,13 +80,13 @@ export function PromoAdSlot({
   );
 
   return (
-    <section aria-label={ariaLabel} className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+    <section aria-label={ariaLabel} className="mx-auto max-w-7xl px-3 py-3 sm:px-6">
       <div className="relative">
         {linkedItem ? (
           <button
             type="button"
             onClick={() => onSelectItem(linkedItem)}
-            className="group/ad block w-full text-left rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+            className="group/ad block w-full text-left rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           >
             {cardInner}
           </button>
@@ -95,7 +95,7 @@ export function PromoAdSlot({
             href={ad.linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="group/ad block w-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+            className="group/ad block w-full rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           >
             {cardInner}
           </a>

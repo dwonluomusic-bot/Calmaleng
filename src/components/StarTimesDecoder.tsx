@@ -113,7 +113,7 @@ export function StarTimesDecoder({
         aria-label="StarTimes Live TV Decoder"
         className="rounded-2xl glass-panel-strong text-foreground overflow-hidden"
       >
-        <div className="h-1 w-full bg-gradient-to-r from-[#0077ff] via-[#38bdf8] to-[#0077ff]" />
+        <div className="h-1 w-full bg-gradient-to-r from-[#fb923c] via-[#fdba74] to-[#fb923c]" />
         <div className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           {/* Brand + Tuned Readout */}
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -203,7 +203,7 @@ export function StarTimesDecoder({
               <button
                 type="button"
                 onClick={() => onSelectChannel(tunedChannel)}
-                className="h-11 px-4 rounded-xl bg-[#0077ff] hover:bg-[#38bdf8] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-sm"
+                className="h-11 px-4 rounded-xl bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-sm"
               >
                 <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                 <span>Watch CH {tunedNumber}</span>
@@ -291,10 +291,10 @@ export function StarTimesDecoder({
             const chNum = getStarTimesChannelNumber(channel);
             const meta = STARTIMES_CHANNEL_META[channel.id];
             const isTuned = tunedChannel?.id === channel.id;
-            const accent = meta?.accent || '#0077ff';
+            const accent = meta?.accent || '#fb923c';
             const monogram = meta?.monogram || channel.title.slice(0, 4).toUpperCase();
-            const bgFrom = meta?.bgFrom || '#0c3566';
-            const bgTo = meta?.bgTo || '#062040';
+            const bgFrom = meta?.bgFrom || '#332114';
+            const bgTo = meta?.bgTo || '#1f140c';
 
             return (
               <button
@@ -306,9 +306,9 @@ export function StarTimesDecoder({
                   onSelectChannel(channel);
                 }}
                 aria-label={`Watch StarTimes Channel ${chNum} ${channel.title} live`}
-                className={`group text-left rounded-xl border glass-panel p-2 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0077ff] ${
+                className={`group text-left rounded-xl border glass-panel p-2 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fb923c] ${
                   isTuned
-                    ? 'border-[#0077ff] ring-1 ring-[#0077ff]/40'
+                    ? 'border-[#fb923c] ring-1 ring-[#fb923c]/40'
                     : 'border-subtle hover:border-brand/50'
                 }`}
               >
@@ -322,11 +322,11 @@ export function StarTimesDecoder({
                     className="absolute inset-x-0 top-0 h-1"
                     style={{ backgroundColor: accent }}
                   />
-                  <div className="absolute left-2 top-2 inline-flex items-center rounded bg-[#062040]/80 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                  <div className="absolute left-2 top-2 inline-flex items-center rounded bg-[#1f140c]/80 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
                     CH {chNum}
                   </div>
-                  <div className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#0077ff] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#062040] animate-pulse" />
+                  <div className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#fb923c] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#1f1308] shadow">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1f140c] animate-pulse" />
                     Live
                   </div>
                   <span className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow group-hover:scale-105 transition-transform">
@@ -337,8 +337,8 @@ export function StarTimesDecoder({
                       {meta.region}
                     </span>
                   )}
-                  <div className="absolute inset-0 bg-[#062040]/0 group-hover:bg-[#062040]/25 transition-colors flex items-center justify-center">
-                    <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-[#0077ff] text-white flex items-center justify-center shadow-lg">
+                  <div className="absolute inset-0 bg-[#1f140c]/0 group-hover:bg-[#1f140c]/25 transition-colors flex items-center justify-center">
+                    <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-[#fb923c] text-[#1f1308] flex items-center justify-center shadow-lg">
                       <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
                     </span>
                   </div>

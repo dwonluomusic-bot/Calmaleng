@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { Check, Search, Shield, User, X } from 'lucide-react';
 import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 
@@ -28,6 +29,9 @@ export function Header({
   onSearchChange,
   searchPlaceholder,
 }: HeaderProps) {
+  const [searchExpanded, setSearchExpanded] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
   const siteName = branding.siteName || DEFAULT_SITE_BRANDING.siteName;
   const logoSrc = branding.logoUrl || DEFAULT_SITE_BRANDING.logoUrl;
   const logoFallback = branding.logoFallbackUrl || DEFAULT_SITE_BRANDING.logoFallbackUrl;
@@ -35,124 +39,152 @@ export function Header({
     searchPlaceholder || branding.searchPlaceholder || DEFAULT_SITE_BRANDING.searchPlaceholder;
 
   return (
-    <header
-      className="sticky top-0 z-30 mx-auto w-full max-w-7xl border-b border-[var(--header-border)] text-[var(--header-fg)] pt-[env(safe-area-inset-top)] shadow-sm shadow-[#0077ff]/10 backdrop-blur-xl"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--header-bg) 88%, transparent)',
-      }}
-    >
-      <div className="flex w-full items-center justify-between gap-1.5 px-2.5 py-1.5 min-[380px]:gap-2.5 min-[380px]:px-3 sm:gap-4 sm:px-6 sm:py-2.5">
-        <button
-          type="button"
-          onClick={onLogoClick}
-          className="group flex min-h-[40px] min-w-[40px] min-[380px]:min-h-[44px] min-[380px]:min-w-[44px] shrink-0 items-center justify-center rounded-md bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          aria-label={`${siteName} home`}
-        >
-          <img
-            src={logoSrc}
-            onError={(event) => {
-              event.currentTarget.onerror = null;
-              event.currentTarget.src = logoFallback;
-            }}
-            alt={`${siteName} logo`}
-            decoding="async"
-            className="h-10 w-10 min-[380px]:h-11 min-[380px]:w-11 sm:h-14 sm:w-14 shrink-0 object-contain bg-transparent animate-header-logo-wobble"
-          />
-        </button>
-
-        {onSearchChange && (
-          <form
-            role="search"
-            onSubmit={(e) => e.preventDefault()}
-            className="flex-1 min-w-0 max-w-md mx-0.5 sm:mx-2"
-          >
-            <label className="relative flex items-center rounded-full bg-[var(--header-surface)] hover:bg-[var(--header-surface-hover)] focus-within:bg-[var(--header-surface-hover)] border border-[var(--header-border)] focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30 transition-colors shadow-xs">
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && searchQuery) {
-                    onSearchChange('');
-                  }
-                }}
-                placeholder={resolvedPlaceholder}
-                aria-label="Search movies and series"
-                className="h-9 sm:h-10 w-full rounded-full bg-transparent pl-3.5 sm:pl-4 pr-14 sm:pr-16 text-xs sm:text-sm font-medium text-[var(--header-fg)] placeholder:text-[var(--header-muted)] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
-              />
-              {searchQuery.trim() && (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange('')}
-                  aria-label="Clear search"
-                  className="absolute right-8 sm:right-9 flex h-7 w-7 items-center justify-center rounded-full text-[var(--header-muted)] hover:text-[var(--header-fg)] transition-colors"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-              <button
-                type="submit"
-                aria-label="Search"
-                className="absolute right-1.5 flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full text-[var(--header-muted)] hover:text-[var(--header-accent-ink)] transition-colors"
-              >
-                <Search className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
-              </button>
-            </label>
-          </form>
-        )}
-
-        {/* Right Action Cluster: Subscribe/Admin + Profile */}
-        <div className="flex shrink-0 items-center justify-end gap-1 min-[380px]:gap-1.5 sm:gap-2.5">
-
-          {isAdmin ? (
-            <button
-              type="button"
-              onClick={onAdminClick}
-              aria-label="Open Admin Dashboard"
-              title="Admin Dashboard"
-              className="h-10 min-[380px]:h-11 px-2.5 min-[380px]:px-3.5 sm:px-4 rounded-full bg-[var(--header-surface)] hover:bg-[var(--header-surface-hover)] border border-brand/60 text-[var(--header-fg)] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            >
-              <Shield className="w-4 h-4 text-[var(--header-accent-ink)]" aria-hidden="true" />
-              <span>Admin</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onSubscribeClick}
-              className={`h-9 px-2.5 min-[380px]:px-3 sm:px-3.5 rounded-full text-[10.5px] min-[380px]:text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                isSubscribed
-                  ? 'bg-brand/20 text-[var(--header-accent-ink)] border border-brand/60'
-                  : 'bg-gradient-to-r from-brand to-[var(--brand-secondary)] hover:brightness-110 text-brand-foreground shadow-sm shadow-brand/30'
-              }`}
-            >
-              {isSubscribed && <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" aria-hidden="true" />}
-              <span>
-                {isSubscribed
-                  ? branding.subscribedLabel || DEFAULT_SITE_BRANDING.subscribedLabel
-                  : branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
-              </span>
-            </button>
-          )}
-
+    <div className="sticky top-0 z-30 w-full px-2 pt-[max(6px,env(safe-area-inset-top))] sm:px-4 lg:px-6 lg:pt-2">
+      <header
+        className="luo-header-glass relative mx-auto w-full max-w-7xl rounded-full px-3 py-1.5 text-[var(--header-fg)] transition-all lg:px-4 lg:py-2"
+      >
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 lg:flex lg:items-center lg:justify-between lg:gap-4">
+          {/* Left: Circular Black Logo */}
           <button
             type="button"
-            onClick={onLoginClick}
-            aria-label={userEmail ? `Profile: ${userEmail}` : 'Profile'}
-            title={userEmail ? `Profile · ${userEmail}` : 'Profile'}
-            className={`w-10 h-10 min-[380px]:w-11 min-[380px]:h-11 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-              userEmail
-                ? 'bg-brand/20 border border-brand text-[var(--header-accent-ink)] text-sm font-bold uppercase'
-                : 'bg-[var(--header-surface)] hover:bg-[var(--header-surface-hover)] border border-[var(--header-border)] text-[var(--header-fg)]'
-            }`}
+            onClick={onLogoClick}
+            className="group order-1 flex shrink-0 items-center rounded-full bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            aria-label={`${siteName} home`}
           >
-            {userEmail ? (
-              <span>{userEmail.charAt(0).toUpperCase()}</span>
-            ) : (
-              <User className="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
-            )}
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#fb923c]/45 bg-black p-1 shadow-sm shadow-[#fb923c]/25 lg:h-10 lg:w-10">
+              <img
+                src={logoSrc}
+                onError={(event) => {
+                  event.currentTarget.onerror = null;
+                  event.currentTarget.src = logoFallback;
+                }}
+                alt={`${siteName} logo`}
+                decoding="async"
+                className="h-full w-full shrink-0 object-contain bg-transparent animate-header-logo-wobble"
+              />
+            </span>
           </button>
+
+          {/* Search bar (compact middle slot on mobile, expands on focus; centered flexible slot on desktop) */}
+          {onSearchChange && (
+            <form
+              role="search"
+              onSubmit={(e) => e.preventDefault()}
+              className={`order-2 min-w-0 justify-self-end w-full lg:max-w-lg lg:flex-1 lg:justify-self-auto ${
+                searchExpanded
+                  ? 'max-lg:absolute max-lg:inset-x-2 max-lg:top-1 max-lg:z-40 max-lg:w-[calc(100%-16px)]'
+                  : ''
+              }`}
+            >
+              <label
+                className={`relative flex items-center rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] backdrop-blur-xl shadow-xs transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 ${
+                  searchExpanded ? 'max-lg:h-11 max-lg:bg-white/95' : 'h-8 lg:h-9'
+                }`}
+              >
+                <Search
+                  className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted lg:left-3.5 lg:h-4 lg:w-4"
+                  strokeWidth={2.25}
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setSearchExpanded(true)}
+                  onBlur={() => setSearchExpanded(false)}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      if (searchQuery) onSearchChange('');
+                      searchInputRef.current?.blur();
+                      setSearchExpanded(false);
+                    }
+                  }}
+                  placeholder={resolvedPlaceholder}
+                  aria-label="Search movies and series"
+                  className={`h-full w-full rounded-full bg-transparent pl-8 pr-8 text-foreground placeholder:text-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden lg:pl-10 lg:pr-10 lg:text-sm ${
+                    searchExpanded ? 'max-lg:text-base max-lg:pr-10' : 'text-xs'
+                  }`}
+                />
+                {(searchQuery.trim() || searchExpanded) && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (searchQuery.trim()) {
+                        onSearchChange('');
+                      } else {
+                        searchInputRef.current?.blur();
+                        setSearchExpanded(false);
+                      }
+                    }}
+                    aria-label={searchQuery.trim() ? 'Clear search' : 'Close search'}
+                    className={`absolute right-1 flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-foreground transition-colors ${
+                      !searchQuery.trim() ? 'lg:hidden' : ''
+                    }`}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </label>
+            </form>
+          )}
+
+          {/* Right: Subscribe/Admin + Profile/Login */}
+          <div className="order-3 flex shrink-0 items-center justify-end gap-1 lg:gap-2">
+            {isAdmin ? (
+              <button
+                type="button"
+                onClick={onAdminClick}
+                aria-label="Open Admin Dashboard"
+                title="Admin Dashboard"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-brand/45 bg-[var(--surface-strong)] px-2.5 text-[11px] font-semibold text-foreground whitespace-nowrap shadow-xs transition-colors hover:bg-[var(--surface-hover)] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-3.5 lg:text-xs"
+              >
+                <Shield className="h-3.5 w-3.5 text-brand-ink" aria-hidden="true" />
+                <span>Admin</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onSubscribeClick}
+                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[10.5px] font-bold whitespace-nowrap transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-4 lg:text-xs ${
+                  isSubscribed
+                    ? 'border border-brand/50 bg-brand/15 text-brand-ink'
+                    : 'bg-gradient-to-r from-brand to-[var(--brand-secondary)] text-brand-foreground shadow-sm shadow-brand/30 hover:brightness-105'
+                }`}
+              >
+                {isSubscribed && <Check className="h-3 w-3 lg:h-3.5 lg:w-3.5" aria-hidden="true" />}
+                <span>
+                  {isSubscribed
+                    ? branding.subscribedLabel || DEFAULT_SITE_BRANDING.subscribedLabel
+                    : branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onLoginClick}
+              aria-label={userEmail ? `Profile: ${userEmail}` : 'Login'}
+              title={userEmail ? `Profile · ${userEmail}` : 'Login'}
+              className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 ${
+                userEmail
+                  ? 'w-8 border border-brand bg-brand/15 text-xs font-bold uppercase text-brand-ink lg:w-9'
+                  : 'w-8 border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-foreground hover:bg-[var(--surface-hover)] lg:w-auto lg:px-3.5 lg:text-xs lg:font-semibold'
+              }`}
+            >
+              {userEmail ? (
+                <span>{userEmail.charAt(0).toUpperCase()}</span>
+              ) : (
+                <>
+                  <User className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden lg:inline">Login</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+    </div>
   );
 }

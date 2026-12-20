@@ -203,12 +203,12 @@ export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
 };
 
 export const DEFAULT_SITE_THEME: SiteThemeSettings = {
-  brandColor: '#0077ff',
-  backgroundColor: '#eef6ff',
-  foregroundColor: '#0b2545',
-  mutedColor: '#486581',
-  headerBackgroundColor: '#f2f8ff',
-  footerBackgroundColor: '#e6f2ff',
+  brandColor: '#fb923c',
+  backgroundColor: '#fff8f1',
+  foregroundColor: '#2a1d12',
+  mutedColor: '#7c6352',
+  headerBackgroundColor: '#fffaf5',
+  footerBackgroundColor: '#ffefe0',
 };
 
 export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
@@ -313,8 +313,19 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
 
 export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
   {
-    name: 'White & Liquid Blue (Default)',
+    name: 'White & Light Orange Glass (Default)',
     theme: { ...DEFAULT_SITE_THEME },
+  },
+  {
+    name: 'White & Liquid Blue',
+    theme: {
+      brandColor: '#0077ff',
+      backgroundColor: '#eef6ff',
+      foregroundColor: '#0b2545',
+      mutedColor: '#486581',
+      headerBackgroundColor: '#f2f8ff',
+      footerBackgroundColor: '#e6f2ff',
+    },
   },
   {
     name: 'Uppbeat Pink & Midnight',

@@ -172,7 +172,7 @@ export function OpeningAdOverlay({
                 welcomeAd?.imageAlt ||
                 `${resolvedSiteName} welcome banner`
               }
-              className="max-h-[62dvh] w-full object-contain bg-[#062040]"
+              className="max-h-[62dvh] w-full object-contain bg-[#1f140c]"
             />
             {(activeWelcomePromo?.title || activeWelcomePromo?.subtitle || linkedCatalogItem || activeWelcomePromo?.linkUrl) && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-subtle bg-surface-strong px-4 py-3.5 text-left backdrop-blur-md">
@@ -222,7 +222,7 @@ export function OpeningAdOverlay({
               className="h-1.5 w-full overflow-hidden rounded-full bg-subtle"
             >
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#0284c7] via-[#0077ff] to-[#bae6fd] transition-[width] duration-150 ease-out"
+                className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#fb923c] to-[#ffedd5] transition-[width] duration-150 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -239,9 +239,9 @@ export function OpeningAdOverlay({
             >
               <defs>
                 <linearGradient id="wanluo-loading-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#0284c7" />
-                  <stop offset="55%" stopColor="#0077ff" />
-                  <stop offset="100%" stopColor="#bae6fd" />
+                  <stop offset="0%" stopColor="#ea580c" />
+                  <stop offset="55%" stopColor="#fb923c" />
+                  <stop offset="100%" stopColor="#ffedd5" />
                 </linearGradient>
               </defs>
               {/* Outer background track */}
@@ -280,7 +280,7 @@ export function OpeningAdOverlay({
                 cy="60"
                 r="57"
                 fill="none"
-                stroke="color-mix(in srgb, var(--brand, #0077ff) 52%, transparent)"
+                stroke="color-mix(in srgb, var(--brand, #fb923c) 52%, transparent)"
                 strokeWidth="1.5"
                 strokeDasharray="24 72 10 72"
                 strokeLinecap="round"
@@ -341,7 +341,7 @@ export function OpeningAdOverlay({
             className="mt-4 h-1.5 w-56 sm:w-64 overflow-hidden rounded-full bg-subtle"
           >
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#0284c7] via-[#0077ff] to-[#bae6fd] transition-[width] duration-150 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-[#ea580c] via-[#fb923c] to-[#ffedd5] transition-[width] duration-150 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>

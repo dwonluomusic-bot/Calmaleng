@@ -41,7 +41,7 @@ export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
           href={sanitizeTelHref(contact.phone)}
           tabIndex={isClone ? -1 : undefined}
           aria-label={`Call ${contact.name} on ${contact.phone}`}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded px-3 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7dd3fc]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded px-3 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fed7aa]"
         >
           <img
             src="/images/contact-gold-icon.png"
@@ -57,7 +57,7 @@ export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
         </a>
         <span
           aria-hidden="true"
-          className="mx-3 h-1.5 w-1.5 shrink-0 rounded-full bg-[#7dd3fc]/65"
+          className="mx-3 h-1.5 w-1.5 shrink-0 rounded-full bg-[#fed7aa]/65"
         />
       </div>
     ));

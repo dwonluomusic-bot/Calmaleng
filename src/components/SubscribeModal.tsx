@@ -732,7 +732,7 @@ export function SubscribeModal({
       : 0;
     return (
       <div
-        className="fixed inset-0 z-[60] flex flex-col bg-[#062040] text-white"
+        className="fixed inset-0 z-[60] flex flex-col bg-[#1f140c] text-white"
         role="dialog"
         aria-modal="true"
         aria-labelledby="subscribe-modal-title"
@@ -772,10 +772,10 @@ export function SubscribeModal({
                 {phoneCopied ? (
                   <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5 text-[#7dd3fc] shrink-0" />
+                  <Copy className="w-3.5 h-3.5 text-[#fed7aa] shrink-0" />
                 )}
                 <span className="max-w-[115px] truncate">{phone.trim()}</span>
-                <span className="text-[10px] text-[#7dd3fc] font-semibold">
+                <span className="text-[10px] text-[#fed7aa] font-semibold">
                   {phoneCopied ? 'Copied' : 'Copy'}
                 </span>
               </button>
@@ -787,7 +787,7 @@ export function SubscribeModal({
               title={`Open ${gatewayDisplayName} checkout in a new tab`}
               className="h-9 px-3 rounded-full bg-[#1c1c22] hover:bg-[#27272f] border border-white/15 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 transition-colors shrink-0"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#fdba74] shrink-0" />
               <span className="hidden sm:inline">Open in new tab</span>
             </a>
             <button
@@ -816,7 +816,7 @@ export function SubscribeModal({
             </div>
             <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#0077ff] to-[#38bdf8] transition-all duration-300"
+                className="h-full rounded-full bg-gradient-to-r from-[#fb923c] to-[#fdba74] transition-all duration-300"
                 style={{ width: `${splitPct}%` }}
               />
             </div>
@@ -825,8 +825,8 @@ export function SubscribeModal({
 
         <div className="relative flex-1 min-h-0 w-full bg-white">
           {(!isIframeLoaded || isAdvancingSplit) && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#062040] text-xs text-zinc-300 px-4 text-center">
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-[#0077ff] border-t-transparent" />
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#1f140c] text-xs text-zinc-300 px-4 text-center">
+              <span className="h-6 w-6 animate-spin rounded-full border-2 border-[#fb923c] border-t-transparent" />
               <span>
                 {isAdvancingSplit && splitProgress
                   ? `Loading next installment (${splitProgress.currentPart + 1} of ${splitProgress.totalParts})…`
@@ -1015,16 +1015,16 @@ export function SubscribeModal({
                     }}
                     title={plan.subtitle}
                     aria-label={`${plan.label} — UGX ${formatAmountText(plan.priceUgx)}${plan.subtitle ? `. ${plan.subtitle}` : ''}`}
-                    className={`relative min-h-[104px] flex flex-col items-center justify-center text-center rounded-2xl bg-surface hover:bg-surface-hover px-2 py-3.5 sm:px-3 sm:py-4 border transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0077ff] ${
+                    className={`relative min-h-[104px] flex flex-col items-center justify-center text-center rounded-2xl bg-surface hover:bg-surface-hover px-2 py-3.5 sm:px-3 sm:py-4 border transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fb923c] ${
                       isSelected
-                        ? 'border-[#0077ff] ring-1 ring-[#0077ff]/40 shadow-md'
+                        ? 'border-[#fb923c] ring-1 ring-[#fb923c]/40 shadow-md'
                         : isHighlighted
-                        ? 'border-brand/50 shadow-sm hover:border-[#0077ff] hover:shadow-md'
+                        ? 'border-brand/50 shadow-sm hover:border-[#fb923c] hover:shadow-md'
                         : 'border-subtle shadow-sm hover:border-brand/50 hover:shadow-md'
                     }`}
                   >
                     {plan.tag && (
-                      <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-[#0077ff] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white whitespace-nowrap leading-none shadow-sm">
+                      <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-[#fb923c] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#1f1308] whitespace-nowrap leading-none shadow-sm">
                         {plan.tag}
                       </span>
                     )}
@@ -1154,7 +1154,7 @@ export function SubscribeModal({
                   <button
                     type="button"
                     onClick={handleCloseModal}
-                    className="w-full h-11 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
+                    className="w-full h-11 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
                   >
                     Done
                   </button>
@@ -1163,7 +1163,7 @@ export function SubscribeModal({
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="w-full h-11 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
+                  className="w-full h-11 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
                 >
                   Done
                 </button>
@@ -1189,7 +1189,7 @@ export function SubscribeModal({
                         onClose();
                       }
                     }}
-                    className="w-full h-11 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-white text-sm font-bold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                    className="w-full h-11 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-sm font-bold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                   >
                     <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                     Watch Now
@@ -1221,7 +1221,7 @@ export function SubscribeModal({
             <div className="space-y-4">
               <div className="rounded-2xl glass-panel p-4 space-y-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0077ff] border-t-transparent shrink-0" />
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#fb923c] border-t-transparent shrink-0" />
                   <p className="text-sm font-semibold text-foreground">
                     {splitProgress
                       ? `Approve payment ${splitProgress.currentPart} of ${splitProgress.totalParts} on your phone`
@@ -1281,7 +1281,7 @@ export function SubscribeModal({
               <button
                 type="button"
                 onClick={handleCloseModal}
-                className="w-full h-11 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
+                className="w-full h-11 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-sm font-semibold shadow-sm transition-all active:scale-[0.98]"
               >
                 Done
               </button>
@@ -1372,7 +1372,7 @@ export function SubscribeModal({
                       savePhone(next);
                     }}
                     placeholder="e.g. 0771 234 567"
-                    className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-subtle bg-surface-strong px-3.5 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums shadow-sm focus:outline-none focus:border-[#0077ff] focus:ring-2 focus:ring-[#0077ff]/30"
+                    className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-subtle bg-surface-strong px-3.5 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums shadow-sm focus:outline-none focus:border-[#fb923c] focus:ring-2 focus:ring-[#fb923c]/30"
                   />
                   <p className="text-xs text-muted mt-1.5">
                     Prefills your phone number inside Pesapal checkout for MTN MoMo or Airtel Money.
@@ -1410,7 +1410,7 @@ export function SubscribeModal({
                 (currentPassPlan.accessType === 'per-movie' && !resolvedSelectedMovie)
               }
               onClick={() => currentPassPlan && void startCheckoutForPlan(currentPassPlan.id)}
-              className="sticky bottom-0 z-10 w-full h-11 sm:h-12 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] disabled:opacity-60 text-white text-sm font-bold tabular-nums shadow-lg shadow-black/15 transition-all active:scale-[0.98]"
+              className="sticky bottom-0 z-10 w-full h-11 sm:h-12 rounded-full bg-[#fb923c] hover:bg-[#fdba74] disabled:opacity-60 text-[#1f1308] text-sm font-bold tabular-nums shadow-lg shadow-black/15 transition-all active:scale-[0.98]"
             >
               {!currentPassPlan
                 ? 'No price plans available'

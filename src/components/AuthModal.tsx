@@ -436,12 +436,12 @@ export function AuthModal({
                     onChange={(e) => setEditedName(e.target.value)}
                     placeholder="Enter your name"
                     aria-label="Display name"
-                    className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-surface-strong border border-subtle text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-[#0077ff]"
+                    className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-surface-strong border border-subtle text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-[#fb923c]"
                   />
                   <button
                     type="submit"
                     disabled={isSavingName}
-                    className="h-9 px-3 rounded-lg bg-[#0077ff] hover:bg-[#38bdf8] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0"
+                    className="h-9 px-3 rounded-lg bg-[#fb923c] hover:bg-[#fdba74] disabled:opacity-60 text-[#1f1308] text-xs font-semibold inline-flex items-center gap-1 shrink-0"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>{isSavingName ? 'Saving' : 'Save'}</span>
@@ -481,7 +481,7 @@ export function AuthModal({
                   <button
                     type="button"
                     onClick={onOpenSubscribe}
-                    className="h-8 px-3 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                    className="h-8 px-3 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                   >
                     {hasFullCatalogPass || hasActiveTimedPass ? 'Plans' : 'Upgrade'}
                   </button>
@@ -495,7 +495,7 @@ export function AuthModal({
                 type="button"
                 onClick={() => onOpenWatchlist?.()}
                 disabled={!onOpenWatchlist}
-                className="p-3 rounded-2xl glass-panel text-left hover:border-[#0077ff]/60 transition-colors disabled:opacity-90"
+                className="p-3 rounded-2xl glass-panel text-left hover:border-[#fb923c]/60 transition-colors disabled:opacity-90"
               >
                 <div className="flex items-center justify-between text-muted">
                   <Bookmark className="w-3.5 h-3.5 text-brand-ink" />
@@ -519,7 +519,7 @@ export function AuthModal({
                 type="button"
                 onClick={() => onOpenDownloads?.()}
                 disabled={!onOpenDownloads}
-                className="p-3 rounded-2xl glass-panel text-left hover:border-[#0077ff]/60 transition-colors disabled:opacity-90"
+                className="p-3 rounded-2xl glass-panel text-left hover:border-[#fb923c]/60 transition-colors disabled:opacity-90"
               >
                 <div className="flex items-center justify-between text-muted">
                   <Download className="w-3.5 h-3.5 text-brand-ink" />
@@ -570,7 +570,7 @@ export function AuthModal({
                     onClose();
                     onOpenAdmin();
                   }}
-                  className="w-full h-11 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                  className="w-full h-11 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                 >
                   <Shield className="w-4 h-4" />
                   <span>Open Admin Dashboard</span>
@@ -601,7 +601,7 @@ export function AuthModal({
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-9 px-3 rounded-xl border border-[#0077ff]/40 bg-brand/15 hover:bg-brand/25 text-xs font-semibold text-brand-ink whitespace-nowrap shrink-0 transition-colors"
+                  className="h-9 px-3 rounded-xl border border-[#fb923c]/40 bg-brand/15 hover:bg-brand/25 text-xs font-semibold text-brand-ink whitespace-nowrap shrink-0 transition-colors"
                 >
                   Set up gateway
                 </button>
@@ -683,7 +683,7 @@ export function AuthModal({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full h-11 px-3.5 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm focus:outline-none focus:border-[#0077ff] focus:ring-2 focus:ring-[#0077ff]/30"
+                    className="w-full h-11 px-3.5 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm focus:outline-none focus:border-[#fb923c] focus:ring-2 focus:ring-[#fb923c]/30"
                   />
                 </div>
               )}
@@ -700,7 +700,7 @@ export function AuthModal({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm focus:outline-none focus:border-[#0077ff] focus:ring-2 focus:ring-[#0077ff]/30"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm focus:outline-none focus:border-[#fb923c] focus:ring-2 focus:ring-[#fb923c]/30"
                 />
               </div>
 
@@ -730,7 +730,7 @@ export function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={authMode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
-                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm focus:outline-none focus:border-[#0077ff] focus:ring-2 focus:ring-[#0077ff]/30"
+                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-surface-strong border border-subtle text-sm text-foreground placeholder:text-muted shadow-sm focus:outline-none focus:border-[#fb923c] focus:ring-2 focus:ring-[#fb923c]/30"
                   />
                   <button
                     type="button"
@@ -749,7 +749,7 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full h-11 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] disabled:opacity-70 text-white text-sm font-bold shadow-lg shadow-black/15 transition-all active:scale-[0.98]"
+                className="w-full h-11 rounded-full bg-[#fb923c] hover:bg-[#fdba74] disabled:opacity-70 text-[#1f1308] text-sm font-bold shadow-lg shadow-black/15 transition-all active:scale-[0.98]"
               >
                 {isLoading
                   ? authMode === 'login'
@@ -772,7 +772,7 @@ export function AuthModal({
                 <button
                   type="button"
                   onClick={onOpenGatewaySetup}
-                  className="h-10 px-3.5 rounded-xl border border-[#0077ff]/40 bg-brand/15 hover:bg-brand/25 text-xs font-semibold text-brand-ink whitespace-nowrap shrink-0 transition-colors"
+                  className="h-10 px-3.5 rounded-xl border border-[#fb923c]/40 bg-brand/15 hover:bg-brand/25 text-xs font-semibold text-brand-ink whitespace-nowrap shrink-0 transition-colors"
                 >
                   Set up payment gateway
                 </button>
