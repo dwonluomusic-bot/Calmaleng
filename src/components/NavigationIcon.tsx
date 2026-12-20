@@ -79,11 +79,10 @@ function MusicIcon({ className }: IconProps) {
 function LoginIcon({ className }: IconProps) {
   return (
     <img
-      src="/images/profile-gold-icon.png"
+      src="/assets/aistudio/11284777_a8b93ea8.png"
       alt=""
       aria-hidden="true"
       draggable={false}
-      referrerPolicy="no-referrer"
       className={`${className ?? ''} object-contain select-none pointer-events-none`}
     />
   );
