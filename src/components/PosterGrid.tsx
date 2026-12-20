@@ -157,7 +157,7 @@ export function PosterGrid({
           <span
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
               showDownloadedOnly
-                ? 'bg-[#0b192c]/15 text-brand-foreground'
+                ? 'bg-[#062040]/15 text-brand-foreground'
                 : 'bg-brand/20 text-brand-ink border border-brand/40'
             }`}
           >
@@ -490,8 +490,8 @@ export function PosterGrid({
                   <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
                   {item.rating && (
                     <div className="absolute bottom-1.5 left-1.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                      <Star className="w-2.5 h-2.5 text-orange-400 fill-orange-400" aria-hidden="true" />
-                      <span className="text-[9px] font-bold text-orange-300 tabular-nums drop-shadow">
+                      <Star className="w-2.5 h-2.5 text-[#38bdf8] fill-[#38bdf8]" aria-hidden="true" />
+                      <span className="text-[9px] font-bold text-[#7dd3fc] tabular-nums drop-shadow">
                         {item.rating}
                       </span>
                     </div>
@@ -510,7 +510,7 @@ export function PosterGrid({
                     </span>
                   )}
                   {episodeCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#0b192c]/90 text-[#fb923c] text-[9px] font-bold tabular-nums shadow border border-[#fb923c]/30 backdrop-blur-sm">
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#062040]/90 text-[#38bdf8] text-[9px] font-bold tabular-nums shadow border border-[#38bdf8]/30 backdrop-blur-sm">
                       {episodeCount} ep
                     </span>
                   )}

@@ -533,7 +533,7 @@ export function PWAInstallPrompt({
             aria-label={`Install ${siteName}`}
             style={{
               backgroundColor: 'var(--glass-strong)',
-              borderColor: 'color-mix(in srgb, var(--brand, #f97316) 40%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--brand, #0077ff) 40%, transparent)',
               boxShadow: 'var(--shadow-glass)',
             }}
             className={`pointer-events-auto flex w-full ${
@@ -544,7 +544,7 @@ export function PWAInstallPrompt({
           >
             <div
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--brand, #f97316) 16%, transparent)',
+                backgroundColor: 'color-mix(in srgb, var(--brand, #0077ff) 16%, transparent)',
               }}
               className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl"
             >
@@ -574,7 +574,7 @@ export function PWAInstallPrompt({
               onClick={() => void handleInstallClick()}
               style={{
                 background:
-                  'linear-gradient(135deg, var(--brand-bright, #fb923c), var(--brand, #f97316))',
+                  'linear-gradient(135deg, var(--brand-bright, #38bdf8), var(--brand, #0077ff))',
               }}
               className="h-8 shrink-0 rounded-lg px-3.5 text-xs font-extrabold tracking-wide text-brand-foreground shadow-sm transition-all hover:brightness-110 active:scale-95 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
@@ -608,7 +608,7 @@ export function PWAInstallPrompt({
                 cy="18"
                 r="15"
                 fill="none"
-                stroke="var(--brand, #f97316)"
+                stroke="var(--brand, #0077ff)"
                 strokeWidth="3"
                 strokeLinecap="round"
                 strokeDasharray={COUNTDOWN_RING_CIRCUMFERENCE}

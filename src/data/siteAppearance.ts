@@ -203,12 +203,12 @@ export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
 };
 
 export const DEFAULT_SITE_THEME: SiteThemeSettings = {
-  brandColor: '#f97316',
-  backgroundColor: '#eef4fb',
-  foregroundColor: '#171f2e',
-  mutedColor: '#596475',
-  headerBackgroundColor: '#0b192c',
-  footerBackgroundColor: '#0b192c',
+  brandColor: '#0077ff',
+  backgroundColor: '#eef6ff',
+  foregroundColor: '#0b2545',
+  mutedColor: '#486581',
+  headerBackgroundColor: '#f2f8ff',
+  footerBackgroundColor: '#e6f2ff',
 };
 
 export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
@@ -313,8 +313,30 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
 
 export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
   {
-    name: 'Luo Glass Light & Orange (Default)',
+    name: 'White & Liquid Blue (Default)',
     theme: { ...DEFAULT_SITE_THEME },
+  },
+  {
+    name: 'Uppbeat Pink & Midnight',
+    theme: {
+      brandColor: '#ff3c68',
+      backgroundColor: '#090b14',
+      foregroundColor: '#f3f4f6',
+      mutedColor: '#9ca3af',
+      headerBackgroundColor: '#0e1120',
+      footerBackgroundColor: '#0e1120',
+    },
+  },
+  {
+    name: 'Luo Glass Light & Orange',
+    theme: {
+      brandColor: '#f97316',
+      backgroundColor: '#eef4fb',
+      foregroundColor: '#171f2e',
+      mutedColor: '#596475',
+      headerBackgroundColor: '#0b192c',
+      footerBackgroundColor: '#0b192c',
+    },
   },
   {
     name: 'Navy & Gold',

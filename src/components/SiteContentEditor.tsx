@@ -248,7 +248,7 @@ export function SiteContentEditor({
   return (
     <form onSubmit={handleSave} className="max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#1d3557] bg-[#112240] p-1">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#1d3557] bg-[#0c3566] p-1">
           {tabs.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
@@ -262,7 +262,7 @@ export function SiteContentEditor({
                     : 'text-[#8e98ad] hover:text-white'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#fb923c]' : ''}`} />
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#38bdf8]' : ''}`} />
                 <span>{label}</span>
               </button>
             );
@@ -282,7 +282,7 @@ export function SiteContentEditor({
         </p>
       )}
       {error && (
-        <p role="alert" className="rounded-xl border border-[#6b2d39] bg-[#2a151b] p-3.5 text-sm text-[#fda4af]">
+        <p role="alert" className="rounded-xl border border-[#6b2d39] bg-[#2a151b] p-3.5 text-sm text-[#bae6fd]">
           {error}
         </p>
       )}
@@ -290,7 +290,7 @@ export function SiteContentEditor({
       {/* BRAND & THEME TAB */}
       {activeTab === 'brand' && (
         <div className="space-y-5">
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-4">
             <div>
               <h2 className="text-base font-semibold text-white">Site Identity & Header Labels</h2>
               <p className="mt-1 text-xs text-[#8e98ad]">
@@ -312,7 +312,7 @@ export function SiteContentEditor({
                       branding: { ...curr.branding, siteName: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -329,7 +329,7 @@ export function SiteContentEditor({
                     }))
                   }
                   placeholder="Movies & Series"
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white placeholder-[#6d778a] outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -346,7 +346,7 @@ export function SiteContentEditor({
                       branding: { ...curr.branding, searchPlaceholder: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -363,7 +363,7 @@ export function SiteContentEditor({
                       branding: { ...curr.branding, adminSubtitle: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -380,7 +380,7 @@ export function SiteContentEditor({
                       branding: { ...curr.branding, subscribeLabel: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -397,7 +397,7 @@ export function SiteContentEditor({
                       branding: { ...curr.branding, subscribedLabel: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
             </div>
@@ -405,8 +405,8 @@ export function SiteContentEditor({
             <div className="border-t border-[#1d3557] pt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white">Site Logo</span>
-                <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-[#fb923c]" />
+                <label className="h-9 px-3.5 rounded-lg bg-[#11407a] hover:bg-[#174d8f] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-[#38bdf8]" />
                   <span>
                     {uploadTarget?.key === 'brand-logo'
                       ? `Uploading ${uploadTarget.percent}%`
@@ -430,7 +430,7 @@ export function SiteContentEditor({
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-                <div className="w-16 h-16 rounded-xl border border-[#2b4770] bg-[#0b192c] flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+                <div className="w-16 h-16 rounded-xl border border-[#2463a8] bg-[#062040] flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
                   <ResilientPosterImage
                     src={draft.branding.logoUrl}
                     alt="Site logo preview"
@@ -451,7 +451,7 @@ export function SiteContentEditor({
                           branding: { ...curr.branding, logoUrl: e.target.value },
                         }))
                       }
-                      className="h-9 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-2.5 text-xs text-white outline-none focus:border-[#fb923c]"
+                      className="h-9 rounded-lg border border-[#2463a8] bg-[#082a52] px-2.5 text-xs text-white outline-none focus:border-[#38bdf8]"
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-[11px] font-medium text-[#b7c0d1]">
@@ -466,7 +466,7 @@ export function SiteContentEditor({
                           branding: { ...curr.branding, logoFallbackUrl: e.target.value },
                         }))
                       }
-                      className="h-9 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-2.5 text-xs text-white outline-none focus:border-[#fb923c]"
+                      className="h-9 rounded-lg border border-[#2463a8] bg-[#082a52] px-2.5 text-xs text-white outline-none focus:border-[#38bdf8]"
                     />
                   </label>
                 </div>
@@ -487,9 +487,9 @@ export function SiteContentEditor({
                           }))
                         }
                         title={asset.name}
-                        className={`w-10 h-10 rounded-lg overflow-hidden shrink-0 border-2 bg-[#0d1e34] ${
+                        className={`w-10 h-10 rounded-lg overflow-hidden shrink-0 border-2 bg-[#082a52] ${
                           draft.branding.logoUrl === asset.url
-                            ? 'border-[#fb923c]'
+                            ? 'border-[#38bdf8]'
                             : 'border-transparent opacity-80 hover:opacity-100'
                         }`}
                       >
@@ -506,7 +506,7 @@ export function SiteContentEditor({
             </div>
           </section>
 
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-4">
             <div>
               <h2 className="text-base font-semibold text-white">Theme & Color Palette</h2>
               <p className="mt-1 text-xs text-[#8e98ad]">
@@ -525,7 +525,7 @@ export function SiteContentEditor({
                       theme: { ...preset.theme },
                     }))
                   }
-                  className="h-9 px-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] hover:border-[#fb923c] text-xs font-medium text-white inline-flex items-center gap-2 transition-colors"
+                  className="h-9 px-3 rounded-lg border border-[#2463a8] bg-[#082a52] hover:border-[#38bdf8] text-xs font-medium text-white inline-flex items-center gap-2 transition-colors"
                 >
                   <span
                     className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
@@ -549,7 +549,7 @@ export function SiteContentEditor({
               ).map(({ key, label }) => (
                 <div
                   key={key}
-                  className="rounded-lg border border-[#243047] bg-[#0d1e34] p-3 flex items-center justify-between gap-3"
+                  className="rounded-lg border border-[#1e5494] bg-[#082a52] p-3 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-white">{label}</p>
@@ -564,20 +564,20 @@ export function SiteContentEditor({
                           theme: { ...curr.theme, [key]: e.target.value },
                         }))
                       }
-                      className="mt-1 w-24 h-7 rounded border border-[#2b4770] bg-[#112240] px-2 text-xs font-mono text-[#cbd5e1] outline-none focus:border-[#fb923c]"
+                      className="mt-1 w-24 h-7 rounded border border-[#2463a8] bg-[#0c3566] px-2 text-xs font-mono text-[#cbd5e1] outline-none focus:border-[#38bdf8]"
                     />
                   </div>
                   <input
                     type="color"
                     aria-label={`${label} picker`}
-                    value={/^#[0-9a-fA-F]{6}$/.test(draft.theme[key]) ? draft.theme[key] : '#f97316'}
+                    value={/^#[0-9a-fA-F]{6}$/.test(draft.theme[key]) ? draft.theme[key] : '#0077ff'}
                     onChange={(e) =>
                       updateDraft((curr) => ({
                         ...curr,
                         theme: { ...curr.theme, [key]: e.target.value },
                       }))
                     }
-                    className="h-10 w-12 rounded-lg border border-[#2b4770] bg-transparent cursor-pointer shrink-0"
+                    className="h-10 w-12 rounded-lg border border-[#2463a8] bg-transparent cursor-pointer shrink-0"
                   />
                 </div>
               ))}
@@ -585,32 +585,32 @@ export function SiteContentEditor({
 
             {/* Live mini theme preview */}
             {(() => {
-              const bgHex = (draft.theme.backgroundColor || '#eef4fb').replace('#', '');
+              const bgHex = (draft.theme.backgroundColor || '#062040').replace('#', '');
               const bgLum =
                 (0.299 * (parseInt(bgHex.slice(0, 2), 16) || 238) +
                   0.587 * (parseInt(bgHex.slice(2, 4), 16) || 244) +
                   0.114 * (parseInt(bgHex.slice(4, 6), 16) || 251)) /
                 255;
               const isLightPreview = bgLum > 0.6;
-              const hdrHex = (draft.theme.headerBackgroundColor || '#0b192c').replace('#', '');
+              const hdrHex = (draft.theme.headerBackgroundColor || '#062040').replace('#', '');
               const hdrLum =
                 (0.299 * (parseInt(hdrHex.slice(0, 2), 16) || 11) +
                   0.587 * (parseInt(hdrHex.slice(2, 4), 16) || 25) +
                   0.114 * (parseInt(hdrHex.slice(4, 6), 16) || 44)) /
                 255;
               const isLightHeaderPreview = hdrLum > 0.6;
-              const brandHex = (draft.theme.brandColor || '#f97316').replace('#', '');
+              const brandHex = (draft.theme.brandColor || '#0077ff').replace('#', '');
               const brandLum =
                 (0.299 * (parseInt(brandHex.slice(0, 2), 16) || 234) +
                   0.587 * (parseInt(brandHex.slice(2, 4), 16) || 179) +
                   0.114 * (parseInt(brandHex.slice(4, 6), 16) || 8)) /
                 255;
-              const previewBtnText = brandLum > 0.55 ? '#0b192c' : '#ffffff';
+              const previewBtnText = brandLum > 0.55 ? '#062040' : '#ffffff';
               const previewEyebrowColor =
-                isLightPreview && brandLum > 0.55 ? '#c2410c' : draft.theme.brandColor;
+                isLightPreview && brandLum > 0.55 ? '#0057c2' : draft.theme.brandColor;
               return (
                 <div
-                  className="rounded-xl border border-[#243047] overflow-hidden"
+                  className="rounded-xl border border-[#1e5494] overflow-hidden"
                   style={{
                     backgroundColor: draft.theme.backgroundColor,
                     color: draft.theme.foregroundColor,
@@ -622,7 +622,7 @@ export function SiteContentEditor({
                     }`}
                     style={{
                       backgroundColor: draft.theme.headerBackgroundColor,
-                      color: isLightHeaderPreview ? '#171f2e' : '#f8fafc',
+                      color: isLightHeaderPreview ? '#f3f4f6' : '#f8fafc',
                     }}
                   >
                     <span className="font-display text-sm font-bold">{draft.branding.siteName}</span>
@@ -669,7 +669,7 @@ export function SiteContentEditor({
       {/* HOME & HERO TAB */}
       {activeTab === 'home' && (
         <div className="space-y-5">
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-4">
             <div>
               <h2 className="text-base font-semibold text-white">Home Sections & Visibility</h2>
               <p className="mt-1 text-xs text-[#8e98ad]">
@@ -687,7 +687,7 @@ export function SiteContentEditor({
               ).map(({ key, label }) => (
                 <label
                   key={key}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-[#243047] bg-[#0d1e34] px-3.5 py-2.5 text-xs font-medium text-white cursor-pointer"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[#1e5494] bg-[#082a52] px-3.5 py-2.5 text-xs font-medium text-white cursor-pointer"
                 >
                   <span>{label}</span>
                   <input
@@ -699,7 +699,7 @@ export function SiteContentEditor({
                         homeSections: { ...curr.homeSections, [key]: e.target.checked },
                       }))
                     }
-                    className="h-4 w-4 accent-[#fb923c]"
+                    className="h-4 w-4 accent-[#38bdf8]"
                   />
                 </label>
               ))}
@@ -720,7 +720,7 @@ export function SiteContentEditor({
                       homeSections: { ...curr.homeSections, heroAutoRotateMs: sec * 1000 },
                     }));
                   }}
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -736,7 +736,7 @@ export function SiteContentEditor({
                       homeSections: { ...curr.homeSections, latestEyebrow: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -753,7 +753,7 @@ export function SiteContentEditor({
                       homeSections: { ...curr.homeSections, latestHeading: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -769,7 +769,7 @@ export function SiteContentEditor({
                       homeSections: { ...curr.homeSections, allContentEyebrow: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -786,7 +786,7 @@ export function SiteContentEditor({
                       homeSections: { ...curr.homeSections, allContentHeading: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -804,7 +804,7 @@ export function SiteContentEditor({
                         homeSections: { ...curr.homeSections, allMoviesTabLabel: e.target.value },
                       }))
                     }
-                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                    className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                   />
                 </label>
 
@@ -821,7 +821,7 @@ export function SiteContentEditor({
                         homeSections: { ...curr.homeSections, downloadedTabLabel: e.target.value },
                       }))
                     }
-                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                    className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                   />
                 </label>
               </div>
@@ -829,7 +829,7 @@ export function SiteContentEditor({
           </section>
 
           {/* Featured Hero Carousel Titles Picker */}
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-white">
@@ -850,7 +850,7 @@ export function SiteContentEditor({
                       homeSections: { ...curr.homeSections, featuredCatalogIds: [] },
                     }))
                   }
-                  className="h-8 px-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] text-xs text-[#fca5a5] hover:text-white"
+                  className="h-8 px-3 rounded-lg border border-[#2463a8] bg-[#082a52] text-xs text-[#fca5a5] hover:text-white"
                 >
                   Clear Pinned
                 </button>
@@ -862,10 +862,10 @@ export function SiteContentEditor({
                 {pinnedHeroItems.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#fb923c]/30 bg-[#0d1e34] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[#38bdf8]/30 bg-[#082a52] px-3 py-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-xs font-mono text-[#fb923c] w-5 shrink-0">{idx + 1}</span>
+                      <span className="text-xs font-mono text-[#38bdf8] w-5 shrink-0">{idx + 1}</span>
                       <span className="text-xs font-semibold text-white truncate">{item.title}</span>
                       <span className="text-[10px] text-[#7c869a] uppercase shrink-0">{item.type}</span>
                     </div>
@@ -910,7 +910,7 @@ export function SiteContentEditor({
                   value={heroPickerSearch}
                   onChange={(e) => setHeroPickerSearch(e.target.value)}
                   placeholder="Search catalog to pin..."
-                  className="w-full h-9 pl-8 pr-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
+                  className="w-full h-9 pl-8 pr-3 rounded-lg border border-[#2463a8] bg-[#082a52] text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#38bdf8]"
                 />
               </div>
               <div className="max-h-56 overflow-y-auto grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3 pr-1">
@@ -923,14 +923,14 @@ export function SiteContentEditor({
                       onClick={() => toggleFeaturedItem(item.id)}
                       className={`px-3 py-2 rounded-lg border text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                         pinned
-                          ? 'border-[#fb923c] bg-[#f97316]/15 text-white'
-                          : 'border-[#243047] bg-[#0d1e34] text-[#b7c0d1] hover:text-white'
+                          ? 'border-[#38bdf8] bg-[#0077ff]/15 text-white'
+                          : 'border-[#1e5494] bg-[#082a52] text-[#b7c0d1] hover:text-white'
                       }`}
                     >
                       <span className="truncate font-medium">{item.title}</span>
                       <Star
                         className={`w-3.5 h-3.5 shrink-0 ${
-                          pinned ? 'text-[#fb923c] fill-[#fb923c]' : 'text-[#6d778a]'
+                          pinned ? 'text-[#38bdf8] fill-[#38bdf8]' : 'text-[#6d778a]'
                         }`}
                       />
                     </button>
@@ -950,7 +950,7 @@ export function SiteContentEditor({
           : draft.welcomeAd.audioUrl.trim() || DEFAULT_POST_OPEN_SOUNDTRACK_URL;
 
         return (
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-white">Opening Loading Screen &amp; Soundtrack</h2>
@@ -958,7 +958,7 @@ export function SiteContentEditor({
                   Customize the opening loader duration, label, optional splash banner, and automatic post-open soundtrack.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-[#243047] bg-[#0d1e34] px-3 py-2 text-xs font-medium text-white cursor-pointer">
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[#1e5494] bg-[#082a52] px-3 py-2 text-xs font-medium text-white cursor-pointer">
                 <input
                   type="checkbox"
                   checked={draft.welcomeAd.enabled}
@@ -968,7 +968,7 @@ export function SiteContentEditor({
                       welcomeAd: { ...curr.welcomeAd, enabled: e.target.checked },
                     }))
                   }
-                  className="h-4 w-4 accent-[#fb923c]"
+                  className="h-4 w-4 accent-[#38bdf8]"
                 />
                 <span>Show Custom Banner Image on Open</span>
               </label>
@@ -988,7 +988,7 @@ export function SiteContentEditor({
                     }))
                   }
                   placeholder="Loading"
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -1008,14 +1008,14 @@ export function SiteContentEditor({
                       },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-medium text-[#b7c0d1]">Skip Button</span>
                 <div className="flex items-center gap-2">
-                  <label className="h-10 px-3 rounded-lg border border-[#2b4770] bg-[#0d1e34] inline-flex items-center gap-2 text-xs text-white cursor-pointer shrink-0">
+                  <label className="h-10 px-3 rounded-lg border border-[#2463a8] bg-[#082a52] inline-flex items-center gap-2 text-xs text-white cursor-pointer shrink-0">
                     <input
                       type="checkbox"
                       checked={draft.welcomeAd.showSkipButton}
@@ -1025,7 +1025,7 @@ export function SiteContentEditor({
                           welcomeAd: { ...curr.welcomeAd, showSkipButton: e.target.checked },
                         }))
                       }
-                      className="h-4 w-4 accent-[#fb923c]"
+                      className="h-4 w-4 accent-[#38bdf8]"
                     />
                     <span>Show</span>
                   </label>
@@ -1039,7 +1039,7 @@ export function SiteContentEditor({
                         welcomeAd: { ...curr.welcomeAd, skipButtonLabel: e.target.value },
                       }))
                     }
-                    className="flex-1 min-w-0 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                    className="flex-1 min-w-0 h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                   />
                 </div>
               </div>
@@ -1049,8 +1049,8 @@ export function SiteContentEditor({
             <div className="border-t border-[#1d3557] pt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white">Optional Splash Banner Image</span>
-                <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-[#fb923c]" />
+                <label className="h-9 px-3.5 rounded-lg bg-[#11407a] hover:bg-[#174d8f] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-[#38bdf8]" />
                   <span>
                     {uploadTarget?.key === 'welcome-image'
                       ? `Uploading ${uploadTarget.percent}%`
@@ -1086,7 +1086,7 @@ export function SiteContentEditor({
                         welcomeAd: { ...curr.welcomeAd, imageUrl: e.target.value },
                       }))
                     }
-                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#fb923c]"
+                    className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-xs text-white outline-none focus:border-[#38bdf8]"
                   />
                 </label>
 
@@ -1102,13 +1102,13 @@ export function SiteContentEditor({
                         welcomeAd: { ...curr.welcomeAd, imageAlt: e.target.value },
                       }))
                     }
-                    className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#fb923c]"
+                    className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-xs text-white outline-none focus:border-[#38bdf8]"
                   />
                 </label>
               </div>
 
               {draft.welcomeAd.imageUrl && (
-                <div className="rounded-xl border border-[#243047] bg-[#0b192c] p-3 flex justify-center">
+                <div className="rounded-xl border border-[#1e5494] bg-[#062040] p-3 flex justify-center">
                   <ResilientPosterImage
                     src={draft.welcomeAd.imageUrl}
                     alt={draft.welcomeAd.imageAlt}
@@ -1130,9 +1130,9 @@ export function SiteContentEditor({
                         }))
                       }
                       title={asset.name}
-                      className={`w-12 h-9 rounded overflow-hidden shrink-0 border-2 bg-[#0d1e34] ${
+                      className={`w-12 h-9 rounded overflow-hidden shrink-0 border-2 bg-[#082a52] ${
                         draft.welcomeAd.imageUrl === asset.url
-                          ? 'border-[#fb923c]'
+                          ? 'border-[#38bdf8]'
                           : 'border-transparent opacity-75 hover:opacity-100'
                       }`}
                     >
@@ -1170,7 +1170,7 @@ export function SiteContentEditor({
                         },
                       }))
                     }
-                    className="h-9 px-3 rounded-lg border border-[#2c3a54] bg-[#0d1e34] hover:border-[#fb923c] text-xs font-medium text-white"
+                    className="h-9 px-3 rounded-lg border border-[#2c3a54] bg-[#082a52] hover:border-[#38bdf8] text-xs font-medium text-white"
                   >
                     Use Default Track
                   </button>
@@ -1195,7 +1195,7 @@ export function SiteContentEditor({
                   >
                     {isSoundtrackMuted ? 'Unmute Soundtrack' : 'Mute / Turn Off'}
                   </button>
-                  <label className="h-9 px-3.5 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
+                  <label className="h-9 px-3.5 rounded-lg bg-[#11407a] hover:bg-[#174d8f] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer">
                     <Music className="w-3.5 h-3.5 text-[#38bdf8]" />
                     <span>
                       {uploadTarget?.key === 'welcome-audio'
@@ -1237,7 +1237,7 @@ export function SiteContentEditor({
                       ? 'Muted (paste URL or click Use Default Track to re-enable)'
                       : DEFAULT_POST_OPEN_SOUNDTRACK_URL
                   }
-                  className="flex-1 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#fb923c]"
+                  className="flex-1 h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-xs text-white placeholder-[#6d778a] outline-none focus:border-[#38bdf8]"
                 />
                 {previewAudioUrl && (
                   <audio controls src={previewAudioUrl} className="h-10 max-w-full sm:w-64" />
@@ -1258,8 +1258,8 @@ export function SiteContentEditor({
                       }
                       className={`h-8 px-2.5 rounded-lg border text-[11px] inline-flex items-center gap-1.5 ${
                         draft.welcomeAd.audioUrl === asset.url
-                          ? 'border-[#fb923c] bg-[#f97316]/15 text-white'
-                          : 'border-[#243047] bg-[#0d1e34] text-[#9aa5ba] hover:text-white'
+                          ? 'border-[#38bdf8] bg-[#0077ff]/15 text-white'
+                          : 'border-[#1e5494] bg-[#082a52] text-[#9aa5ba] hover:text-white'
                       }`}
                     >
                       <Music className="w-3 h-3 text-[#38bdf8]" />
@@ -1276,7 +1276,7 @@ export function SiteContentEditor({
       {/* FOOTER & CONTACTS TAB */}
       {activeTab === 'footer' && (
         <div className="space-y-5">
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-white">Footer Content & Copyright</h2>
@@ -1284,7 +1284,7 @@ export function SiteContentEditor({
                   Edit footer headings, support email, copyright text, producer contacts, and browse links.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-[#243047] bg-[#0d1e34] px-3 py-2 text-xs font-medium text-white cursor-pointer">
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[#1e5494] bg-[#082a52] px-3 py-2 text-xs font-medium text-white cursor-pointer">
                 <input
                   type="checkbox"
                   checked={draft.footer.enabled}
@@ -1294,7 +1294,7 @@ export function SiteContentEditor({
                       footer: { ...curr.footer, enabled: e.target.checked },
                     }))
                   }
-                  className="h-4 w-4 accent-[#fb923c]"
+                  className="h-4 w-4 accent-[#38bdf8]"
                 />
                 <span>Show Home Footer</span>
               </label>
@@ -1314,7 +1314,7 @@ export function SiteContentEditor({
                       footer: { ...curr.footer, browseHeading: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -1331,7 +1331,7 @@ export function SiteContentEditor({
                       footer: { ...curr.footer, supportHeading: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -1347,7 +1347,7 @@ export function SiteContentEditor({
                       footer: { ...curr.footer, supportEmail: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -1364,13 +1364,13 @@ export function SiteContentEditor({
                       footer: { ...curr.footer, copyrightText: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
             </div>
           </section>
 
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-3">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-white">
@@ -1392,9 +1392,9 @@ export function SiteContentEditor({
                       },
                     }))
                   }
-                  className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1"
+                  className="h-9 px-3 rounded-lg bg-[#11407a] hover:bg-[#174d8f] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1"
                 >
-                  <Plus className="w-3.5 h-3.5 text-[#fb923c]" />
+                  <Plus className="w-3.5 h-3.5 text-[#38bdf8]" />
                   <span>Add Contact</span>
                 </button>
               )}
@@ -1419,7 +1419,7 @@ export function SiteContentEditor({
                         },
                       }))
                     }
-                    className="col-span-6 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#fb923c]"
+                    className="col-span-6 h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-xs text-white outline-none focus:border-[#38bdf8]"
                   />
                   <input
                     type="text"
@@ -1437,7 +1437,7 @@ export function SiteContentEditor({
                         },
                       }))
                     }
-                    className="col-span-5 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white tabular-nums outline-none focus:border-[#fb923c]"
+                    className="col-span-5 h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-xs text-white tabular-nums outline-none focus:border-[#38bdf8]"
                   />
                   <button
                     type="button"
@@ -1460,7 +1460,7 @@ export function SiteContentEditor({
             </div>
           </section>
 
-          <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-3">
+          <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-white">
@@ -1482,9 +1482,9 @@ export function SiteContentEditor({
                       },
                     }))
                   }
-                  className="h-9 px-3 rounded-lg bg-[#1a2436] hover:bg-[#233048] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1"
+                  className="h-9 px-3 rounded-lg bg-[#11407a] hover:bg-[#174d8f] border border-[#2c3a54] text-xs font-medium text-white inline-flex items-center gap-1"
                 >
-                  <Plus className="w-3.5 h-3.5 text-[#fb923c]" />
+                  <Plus className="w-3.5 h-3.5 text-[#38bdf8]" />
                   <span>Add Link</span>
                 </button>
               )}
@@ -1509,7 +1509,7 @@ export function SiteContentEditor({
                         },
                       }))
                     }
-                    className="col-span-5 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-2.5 text-xs text-white outline-none focus:border-[#fb923c]"
+                    className="col-span-5 h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-2.5 text-xs text-white outline-none focus:border-[#38bdf8]"
                   >
                     {FOOTER_LINK_TARGETS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1533,7 +1533,7 @@ export function SiteContentEditor({
                         },
                       }))
                     }
-                    className="col-span-6 h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-xs text-white outline-none focus:border-[#fb923c]"
+                    className="col-span-6 h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-xs text-white outline-none focus:border-[#38bdf8]"
                   />
                   <button
                     type="button"
@@ -1560,7 +1560,7 @@ export function SiteContentEditor({
 
       {/* AGENT PAGE TAB */}
       {activeTab === 'agent' && (
-        <section className="rounded-xl border border-[#1d3557] bg-[#112240] p-4 sm:p-5 space-y-4">
+        <section className="rounded-xl border border-[#1d3557] bg-[#0c3566] p-4 sm:p-5 space-y-4">
           <div>
             <h2 className="text-base font-semibold text-white">Agent Portal Copy & Form Labels</h2>
             <p className="mt-1 text-xs text-[#8e98ad]">
@@ -1598,7 +1598,7 @@ export function SiteContentEditor({
                       agentPage: { ...curr.agentPage, [key]: e.target.value },
                     }))
                   }
-                  className="h-10 rounded-lg border border-[#2b4770] bg-[#0d1e34] px-3 text-sm text-white outline-none focus:border-[#fb923c]"
+                  className="h-10 rounded-lg border border-[#2463a8] bg-[#082a52] px-3 text-sm text-white outline-none focus:border-[#38bdf8]"
                 />
               </label>
             ))}
@@ -1611,7 +1611,7 @@ export function SiteContentEditor({
           type="button"
           disabled={isSaving || Boolean(uploadTarget)}
           onClick={() => void handleResetActiveTab()}
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#2b4770] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40] hover:text-white disabled:opacity-60"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#2463a8] bg-[#182131] px-4 text-sm font-medium text-[#b7c0d1] transition-colors hover:bg-[#212c40] hover:text-white disabled:opacity-60"
         >
           <RotateCcw className="size-4" aria-hidden="true" />
           <span>Reset Section Defaults</span>
@@ -1620,7 +1620,7 @@ export function SiteContentEditor({
         <button
           type="submit"
           disabled={isSaving || Boolean(uploadTarget)}
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#f97316] px-5 text-sm font-semibold text-[#0b192c] transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#0077ff] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
         >
           <Check className="size-4" aria-hidden="true" />
           <span>{isSaving ? 'Saving…' : 'Save Site Changes'}</span>

@@ -36,12 +36,12 @@ export function PromoAdSlot({
   const ctaText = ad.ctaLabel || (linkedItem ? 'Watch Now' : ad.linkUrl ? 'Learn More' : '');
 
   const cardInner = (
-    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-subtle bg-[#0b192c] text-white shadow-sm">
+    <div className="relative isolate flex min-h-[124px] sm:min-h-[156px] w-full items-end sm:items-center overflow-hidden rounded-2xl border border-subtle bg-[#062040] text-white shadow-sm">
       <ResilientPosterImage
         src={ad.imageUrl}
         alt={ad.title}
         className="absolute inset-0 -z-20 h-full w-full object-cover object-center transition-transform duration-500 group-hover/ad:scale-[1.02]"
-        fallback={<div className="absolute inset-0 -z-20 bg-gradient-to-r from-[#112240] to-[#0b192c]" />}
+        fallback={<div className="absolute inset-0 -z-20 bg-gradient-to-r from-[#0c3566] to-[#062040]" />}
       />
       <div
         aria-hidden="true"

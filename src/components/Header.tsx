@@ -36,9 +36,9 @@ export function Header({
 
   return (
     <header
-      className="sticky top-0 z-30 mx-auto w-full max-w-7xl border-b border-[var(--header-border)] text-[var(--header-fg)] pt-[env(safe-area-inset-top)] shadow-md"
+      className="sticky top-0 z-30 mx-auto w-full max-w-7xl border-b border-[var(--header-border)] text-[var(--header-fg)] pt-[env(safe-area-inset-top)] shadow-sm shadow-[#0077ff]/10 backdrop-blur-xl"
       style={{
-        backgroundColor: 'var(--header-bg)',
+        backgroundColor: 'color-mix(in srgb, var(--header-bg) 88%, transparent)',
       }}
     >
       <div className="flex w-full items-center justify-between gap-1.5 px-2.5 py-1.5 min-[380px]:gap-2.5 min-[380px]:px-3 sm:gap-4 sm:px-6 sm:py-2.5">
@@ -122,7 +122,7 @@ export function Header({
               className={`h-9 px-2.5 min-[380px]:px-3 sm:px-3.5 rounded-full text-[10.5px] min-[380px]:text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                 isSubscribed
                   ? 'bg-brand/20 text-[var(--header-accent-ink)] border border-brand/60'
-                  : 'bg-brand hover:opacity-90 text-brand-foreground shadow-sm shadow-black/15'
+                  : 'bg-gradient-to-r from-brand to-[var(--brand-secondary)] hover:brightness-110 text-brand-foreground shadow-sm shadow-brand/30'
               }`}
             >
               {isSubscribed && <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" aria-hidden="true" />}

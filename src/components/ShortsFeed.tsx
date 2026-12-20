@@ -360,7 +360,7 @@ function ShortSlide({
             alt={item.title}
             className="w-full h-full object-cover opacity-35 blur-md scale-105"
           />
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6" style={{ background: 'linear-gradient(to top, color-mix(in srgb, var(--header-bg, #0b192c) 95%, transparent), color-mix(in srgb, var(--header-bg, #0b192c) 80%, transparent), color-mix(in srgb, var(--header-bg, #0b192c) 65%, transparent))' }}>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6" style={{ background: 'linear-gradient(to top, color-mix(in srgb, var(--header-bg, #062040) 95%, transparent), color-mix(in srgb, var(--header-bg, #062040) 80%, transparent), color-mix(in srgb, var(--header-bg, #062040) 65%, transparent))' }}>
             <div className="w-14 h-14 rounded-full bg-brand/20 border border-brand/40 flex items-center justify-center text-brand mb-4">
               <Lock className="w-6 h-6" aria-hidden="true" />
             </div>
@@ -535,7 +535,7 @@ function ShortSlide({
             className="relative w-11 h-11 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center transition-colors"
           >
             {isMuted ? (
-              <VolumeX className="w-5 h-5 text-orange-300" aria-hidden="true" />
+              <VolumeX className="w-5 h-5 text-[#7dd3fc]" aria-hidden="true" />
             ) : (
               <Volume2 className="w-5 h-5" aria-hidden="true" />
             )}
@@ -545,7 +545,7 @@ function ShortSlide({
             <button
               type="button"
               onClick={onToggleMute}
-              className="rounded-md bg-black/75 px-2 py-1 text-[10px] font-semibold text-orange-300 whitespace-nowrap"
+              className="rounded-md bg-black/75 px-2 py-1 text-[10px] font-semibold text-[#7dd3fc] whitespace-nowrap"
             >
               Tap to unmute
             </button>

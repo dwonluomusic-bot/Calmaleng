@@ -148,7 +148,7 @@ export function InitialGatewaySetupModal({
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#fb923c]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#38bdf8]">
               {isAdmin && !isUnlocked ? 'Admin Gateway Setup · Pesapal' : 'First-time setup · Pesapal'}
             </p>
             <h2
@@ -176,7 +176,7 @@ export function InitialGatewaySetupModal({
         {isLockedOut ? (
           <div className="space-y-4">
             <div className="rounded-xl border border-white/10 bg-navy-surface p-4 flex items-start gap-3">
-              <Lock className="w-4 h-4 text-[#fb923c] shrink-0 mt-0.5" />
+              <Lock className="w-4 h-4 text-[#38bdf8] shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-white">Setup is locked for visitors</p>
                 <p className="text-xs leading-relaxed text-slate-300">
@@ -191,7 +191,7 @@ export function InitialGatewaySetupModal({
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  className="flex-1 h-11 px-4 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-sm font-bold text-[#0b192c] whitespace-nowrap"
+                  className="flex-1 h-11 px-4 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-sm font-bold text-white whitespace-nowrap"
                 >
                   Log in as Admin
                 </button>
@@ -221,7 +221,7 @@ export function InitialGatewaySetupModal({
             <button
               type="button"
               onClick={onClose}
-              className="w-full h-11 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-sm font-bold text-[#0b192c] whitespace-nowrap"
+              className="w-full h-11 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-sm font-bold text-white whitespace-nowrap"
             >
               Done
             </button>
@@ -259,7 +259,7 @@ export function InitialGatewaySetupModal({
                             setNotice(null);
                             setDraft((curr) => ({ ...curr, [field.id]: e.target.value }));
                           }}
-                          className="h-10 w-full rounded-lg border border-white/15 bg-navy-surface px-3 text-sm text-white focus:outline-none focus:border-[#fb923c]"
+                          className="h-10 w-full rounded-lg border border-white/15 bg-navy-surface px-3 text-sm text-white focus:outline-none focus:border-[#38bdf8]"
                         >
                           <option value="live">Live</option>
                           <option value="sandbox">Sandbox</option>
@@ -280,7 +280,7 @@ export function InitialGatewaySetupModal({
                             }}
                             className={`h-10 w-full rounded-lg border border-white/15 bg-navy-surface px-3 ${
                               isPassword ? 'pr-10' : ''
-                            } text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#fb923c]`}
+                            } text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#38bdf8]`}
                           />
                           {isPassword && (
                             <button
@@ -328,14 +328,14 @@ export function InitialGatewaySetupModal({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => void handleTest()}
-                className="h-10 px-4 rounded-full border border-white/15 bg-navy-surface hover:border-[#fb923c] text-xs font-medium text-slate-200 disabled:opacity-60 whitespace-nowrap shrink-0"
+                className="h-10 px-4 rounded-full border border-white/15 bg-navy-surface hover:border-[#38bdf8] text-xs font-medium text-slate-200 disabled:opacity-60 whitespace-nowrap shrink-0"
               >
                 {busyAction === 'test' ? 'Testing...' : 'Test connection'}
               </button>
               <button
                 type="submit"
                 disabled={busyAction !== null}
-                className="h-10 px-4 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-xs font-bold text-[#0b192c] inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap shrink-0"
+                className="h-10 px-4 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap shrink-0"
               >
                 <Check className="w-4 h-4" />
                 <span>{busyAction === 'save' ? 'Validating...' : 'Validate and save'}</span>

@@ -1281,7 +1281,7 @@ export function DetailModal({
                     className="w-full h-full object-cover"
                     fallback={
                       <div className="w-full h-full flex items-center justify-center bg-[#121216]">
-                        <Music className="w-6 h-6 text-[#fb923c]" />
+                        <Music className="w-6 h-6 text-[#38bdf8]" />
                       </div>
                     }
                   />
@@ -1296,20 +1296,20 @@ export function DetailModal({
                   />
                   <div className="relative z-10 p-5 sm:p-6 flex flex-col gap-5 bg-gradient-to-b from-black/40 to-[#121216]/95">
                     <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 sm:gap-5">
-                      <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#0b192c] border border-white/10 shadow-2xl shrink-0">
+                      <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl overflow-hidden bg-[#062040] border border-white/10 shadow-2xl shrink-0">
                         <ResilientPosterImage
                           src={item.poster}
                           alt={item.title}
                           className="w-full h-full object-contain"
                           fallback={
-                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#112240] to-[#0b192c]">
-                              <Music className="w-10 h-10 text-[#fb923c]" />
+                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#0c3566] to-[#062040]">
+                              <Music className="w-10 h-10 text-[#38bdf8]" />
                             </div>
                           }
                         />
                       </div>
                       <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#fb923c]">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#38bdf8]">
                           <Music className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{item.artist || item.cast[0] || 'Artist'} · Audio Only</span>
                         </div>
@@ -1437,13 +1437,13 @@ export function DetailModal({
             {/* Keep <audio> mounted for Audio-Only Music across Full & Mini modes */}
             {isAudioOnlyMusic && resolvedAudioUrl && (
               <div className={isMini ? 'hidden' : 'relative z-10 px-5 sm:px-6 pb-5'}>
-                <div className="rounded-xl bg-[#0b192c]/90 border border-white/10 p-3">
+                <div className="rounded-xl bg-[#062040]/90 border border-white/10 p-3">
                   {driveAudioId && useDriveAudioFallback ? (
                     <iframe
                       src={`https://drive.google.com/file/d/${encodeURIComponent(driveAudioId)}/preview`}
                       title={item.title}
                       allow="autoplay"
-                      className="w-full h-20 border-0 rounded-lg bg-[#0b192c]"
+                      className="w-full h-20 border-0 rounded-lg bg-[#062040]"
                     />
                   ) : (
                     <audio
@@ -1550,7 +1550,7 @@ export function DetailModal({
               {/* Gold Mini-Player Progress Line */}
               <div className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--border-subtle)] pointer-events-none">
                 <div
-                  className="h-full bg-[#f97316] transition-[width] duration-150"
+                  className="h-full bg-[#0077ff] transition-[width] duration-150"
                   style={{ width: `${isLiveTv ? 100 : miniPercent}%` }}
                 />
               </div>
@@ -1625,7 +1625,7 @@ export function DetailModal({
                     onClick={handlePlayAttempt}
                     className={`min-h-[44px] px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
                       canWatch
-                        ? 'bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] font-bold shadow-sm'
+                        ? 'bg-[#0077ff] hover:bg-[#38bdf8] text-white font-bold shadow-sm'
                         : 'glass-panel hover:bg-surface-hover text-foreground'
                     }`}
                   >
@@ -1809,7 +1809,7 @@ export function DetailModal({
                           onDownloadComplete(item.id);
                         }
                       }}
-                      className="min-h-[40px] px-4 rounded-full bg-[#f97316] hover:bg-[#fb923c] text-[#0b192c] text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                      className="min-h-[40px] px-4 rounded-full bg-[#0077ff] hover:bg-[#38bdf8] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>File ready — Tap to Save to Device</span>
@@ -2026,7 +2026,7 @@ export function DetailModal({
                               {!isPartUnlocked && (
                                 <span
                                   aria-label="Locked"
-                                  className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#fb923c] flex items-center justify-center"
+                                  className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#38bdf8] flex items-center justify-center"
                                 >
                                   <Lock className="w-2.5 h-2.5" />
                                 </span>
@@ -2109,7 +2109,7 @@ export function DetailModal({
                               }
                             />
                             {isNextLive ? (
-                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#f97316] text-[10px] font-bold uppercase text-[#0b192c] inline-flex items-center gap-1">
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#0077ff] text-[10px] font-bold uppercase text-white inline-flex items-center gap-1">
                                 <Tv className="w-2.5 h-2.5" />
                                 Live
                               </span>
@@ -2121,7 +2121,7 @@ export function DetailModal({
                             {!isNextUnlocked && (
                               <span
                                 aria-label="Locked"
-                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#fb923c] flex items-center justify-center"
+                                className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/75 text-[#38bdf8] flex items-center justify-center"
                               >
                                 <Lock className="w-2.5 h-2.5" />
                               </span>

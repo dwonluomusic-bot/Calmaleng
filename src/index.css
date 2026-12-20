@@ -3,38 +3,54 @@
 
 :root {
   color-scheme: light;
-  --header-bg: #0b192c;
-  --footer-bg: #0b192c;
-  --header-fg: #f8fafc;
-  --header-muted: #cbd5e1;
-  --header-surface: rgba(255, 255, 255, 0.08);
-  --header-surface-hover: rgba(255, 255, 255, 0.14);
-  --header-border: rgba(255, 255, 255, 0.12);
-  --header-accent-ink: #fb923c;
-  --background: #eef4fb;
-  --foreground: #171f2e;
-  --muted: #596475;
-  --brand: #f97316;
-  --brand-foreground: #0b192c;
-  --brand-bright: #fb923c;
-  --brand-ink: #c2410c;
-  --surface: rgba(255, 255, 255, 0.62);
-  --surface-strong: rgba(255, 255, 255, 0.84);
-  --surface-hover: rgba(255, 255, 255, 0.92);
-  --border-subtle: rgba(23, 31, 46, 0.11);
-  --glass: rgba(255, 255, 255, 0.56);
-  --glass-strong: rgba(255, 255, 255, 0.8);
-  --glass-edge: rgba(255, 255, 255, 0.9);
-  --blob-1: #67d5f5;
-  --blob-2: #f3bced;
-  --blob-3: #a2f3c7;
-  --blob-4: #ffcd93;
-  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.9) inset, 0 14px 34px -20px rgba(45, 71, 114, 0.28);
+  --header-bg: #f2f8ff;
+  --footer-bg: #e6f2ff;
+  --header-fg: #0b2545;
+  --header-muted: #486581;
+  --header-surface: rgba(0, 119, 255, 0.08);
+  --header-surface-hover: rgba(0, 119, 255, 0.14);
+  --header-border: rgba(0, 119, 255, 0.18);
+  --header-accent-ink: #0057c2;
+  --background: #eef6ff;
+  --foreground: #0b2545;
+  --muted: #486581;
+  --brand: #0077ff;
+  --brand-secondary: #00c6ff;
+  --brand-foreground: #ffffff;
+  --brand-bright: #38bdf8;
+  --brand-ink: #0057c2;
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-strong: rgba(255, 255, 255, 0.9);
+  --surface-hover: rgba(255, 255, 255, 0.97);
+  --border-subtle: rgba(0, 102, 204, 0.14);
+  --glass: rgba(255, 255, 255, 0.66);
+  --glass-strong: rgba(255, 255, 255, 0.88);
+  --glass-edge: rgba(255, 255, 255, 0.96);
+  --blob-1: #00c6ff;
+  --blob-2: #0077ff;
+  --blob-3: #67e8f9;
+  --blob-4: #93c5fd;
+  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.95) inset, 0 16px 38px -18px rgba(0, 102, 204, 0.24);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
-  --hero-scrim-soft: rgba(12, 18, 26, 0.34);
-  --hero-scrim-strong: rgba(12, 18, 26, 0.82);
+  --hero-scrim-soft: rgba(6, 32, 64, 0.34);
+  --hero-scrim-strong: rgba(6, 32, 64, 0.84);
+}
+
+:root[data-theme-mode="light"] {
+  color-scheme: light;
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-strong: rgba(255, 255, 255, 0.9);
+  --surface-hover: rgba(255, 255, 255, 0.97);
+  --border-subtle: rgba(0, 102, 204, 0.14);
+  --glass: rgba(255, 255, 255, 0.66);
+  --glass-strong: rgba(255, 255, 255, 0.88);
+  --glass-edge: rgba(255, 255, 255, 0.96);
+  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.95) inset, 0 16px 38px -18px rgba(0, 102, 204, 0.24);
+  --panel: var(--surface);
+  --navy-surface: var(--surface);
+  --navy-hover: var(--surface-hover);
 }
 
 :root[data-theme-mode="dark"] {
@@ -43,10 +59,10 @@
   --surface-strong: color-mix(in srgb, var(--background) 82%, #ffffff);
   --surface-hover: color-mix(in srgb, var(--background) 76%, #ffffff);
   --border-subtle: rgba(255, 255, 255, 0.14);
-  --glass: color-mix(in srgb, var(--background) 88%, transparent);
-  --glass-strong: color-mix(in srgb, var(--background) 94%, transparent);
-  --glass-edge: rgba(255, 255, 255, 0.14);
-  --shadow-glass: 0 16px 36px -22px rgba(0, 0, 0, 0.65);
+  --glass: color-mix(in srgb, var(--background) 86%, transparent);
+  --glass-strong: color-mix(in srgb, var(--background) 93%, transparent);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+  --shadow-glass: 0 16px 38px -22px rgba(0, 0, 0, 0.65);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
@@ -57,6 +73,7 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-brand: var(--brand);
+  --color-brand-secondary: var(--brand-secondary);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-bright: var(--brand-bright);
   --color-brand-ink: var(--brand-ink);
@@ -94,7 +111,7 @@
   }
 }
 
-/* Soft ambient frosted-glass pastel blobs copied from luoancientmovies.com */
+/* Liquid white & ocean-blue ambient frosted-glass backdrop */
 .luo-ambient-backdrop {
   position: fixed;
   inset: 0;
@@ -103,14 +120,19 @@
   overflow: hidden;
   background-color: var(--background);
   background-image:
-    radial-gradient(ellipse 68% 58% at 8% 4%, color-mix(in srgb, var(--blob-1) 46%, transparent) 0%, transparent 66%),
-    radial-gradient(ellipse 62% 52% at 94% 12%, color-mix(in srgb, var(--blob-2) 44%, transparent) 0%, transparent 66%),
-    radial-gradient(ellipse 58% 54% at 14% 92%, color-mix(in srgb, var(--blob-3) 42%, transparent) 0%, transparent 68%),
-    radial-gradient(ellipse 64% 56% at 90% 88%, color-mix(in srgb, var(--blob-4) 44%, transparent) 0%, transparent 68%);
+    radial-gradient(ellipse 72% 54% at 8% 0%, rgba(255, 255, 255, 0.95) 0%, transparent 62%),
+    radial-gradient(ellipse 68% 58% at 92% 4%, color-mix(in srgb, var(--blob-1) 42%, transparent) 0%, transparent 64%),
+    radial-gradient(ellipse 64% 52% at 6% 42%, color-mix(in srgb, var(--blob-2) 24%, transparent) 0%, transparent 66%),
+    radial-gradient(ellipse 60% 56% at 86% 62%, color-mix(in srgb, var(--blob-3) 38%, transparent) 0%, transparent 66%),
+    radial-gradient(ellipse 70% 58% at 18% 96%, color-mix(in srgb, var(--blob-4) 48%, transparent) 0%, transparent 68%),
+    linear-gradient(145deg, #ffffff 0%, #e6f3ff 38%, #f4faff 68%, #d6ecff 100%);
 }
 
 :root[data-theme-mode="dark"] .luo-ambient-backdrop {
-  background-image: none;
+  background-image:
+    radial-gradient(ellipse 62% 48% at 10% 0%, color-mix(in srgb, var(--brand) 18%, transparent) 0%, transparent 64%),
+    radial-gradient(ellipse 58% 48% at 92% 6%, color-mix(in srgb, var(--brand-secondary) 16%, transparent) 0%, transparent 66%),
+    radial-gradient(ellipse 52% 44% at 86% 96%, color-mix(in srgb, var(--brand) 12%, transparent) 0%, transparent 68%);
 }
 
 .glass-panel {
@@ -183,9 +205,9 @@
 }
 
 .hero-marquee-band {
-  border-top: 1px solid rgba(250, 204, 21, 0.25);
-  background: linear-gradient(180deg, rgba(17, 34, 64, 0.72) 0%, rgba(11, 25, 44, 0.94) 100%);
-  box-shadow: 0 -10px 24px -12px rgba(11, 25, 44, 0.75);
+  border-top: 1px solid rgba(255, 255, 255, 0.45);
+  background: linear-gradient(90deg, rgba(0, 119, 255, 0.92) 0%, rgba(0, 158, 255, 0.94) 50%, rgba(0, 198, 255, 0.9) 100%);
+  box-shadow: 0 -10px 26px -12px rgba(0, 119, 255, 0.45);
 }
 
 .hero-marquee-text {
@@ -196,8 +218,8 @@
   letter-spacing: 0.055em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: #facc15;
-  text-shadow: 0 2px 0 rgba(11, 25, 44, 0.95), 0 3px 10px rgba(11, 25, 44, 0.85);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 74, 158, 0.55), 0 3px 12px rgba(6, 32, 64, 0.35);
 }
 
 @keyframes producer-marquee {
