@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Check, Download, Film, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
+import { Check, Download, Film, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import {
   DEFAULT_HOME_SECTIONS,
@@ -11,7 +11,6 @@ import {
 import { FeaturedHero, type FeaturedHeroSlide } from './FeaturedHero';
 import { PromoAdSlot } from './PromoAdSlot';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
-import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface PosterGridProps {
@@ -110,11 +109,6 @@ export function PosterGrid({
       catalogItem: item,
     }));
   }, [featuredSlides, homeSections.featuredCatalogIds, displayedItems, fullCatalogById, homeSpotlightItems]);
-  const latestMovies = homeSpotlightItems.slice(0, 8);
-  const shouldAutoScrollLatest = latestMovies.length > 1;
-  const latestRepeatCount = shouldAutoScrollLatest
-    ? Math.max(1, Math.ceil(8 / latestMovies.length))
-    : 1;
   const gridItems = !activeLabel && videoItems.length > 0 ? videoItems : displayedItems;
 
   const renderDownloadFilterPills = () => {
@@ -165,55 +159,6 @@ export function PosterGrid({
           </span>
         </button>
       </div>
-    );
-  };
-
-  const renderLatestCard = (item: CatalogItem, key: string, isClone = false) => {
-    const durationText = getDisplayDuration(item, resolvedDurations);
-    const isVideoTitle = isVideoCatalogType(item.type);
-    const partCode = getItemPartCode(item);
-    const posterLabel = isVideoTitle
-      ? partCode
-        ? `${item.genre} ${partCode}`
-        : `${item.genre} poster`
-      : item.title;
-
-    return (
-      <button
-        key={key}
-        type="button"
-        onClick={() => onSelectItem(item)}
-        tabIndex={isClone ? -1 : undefined}
-        aria-hidden={isClone || undefined}
-        aria-label={
-          isClone
-            ? undefined
-            : isVideoTitle
-            ? `${partCode ? `${partCode} · ` : ''}${durationText || `${item.year} · ${item.genre}`}`
-            : undefined
-        }
-        className={`group w-[124px] sm:w-[156px] lg:w-[184px] shrink-0 text-left rounded-2xl transition-transform duration-150 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-          isClone ? 'latest-marquee-clone' : ''
-        }`}
-      >
-        <div className="relative w-full aspect-[2/3] overflow-hidden rounded-2xl bg-surface-strong ring-1 ring-[var(--glass-edge)] shadow-sm">
-          <ResilientPosterImage
-            src={item.poster}
-            alt={isClone ? '' : posterLabel}
-            ariaHidden={isClone || undefined}
-            loading="eager"
-            className="w-full h-full object-cover transition-transform duration-150 ease-out group-hover:scale-[1.03]"
-            fallback={
-              <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-surface-strong">
-                <Film className="w-5 h-5 text-muted mb-1.5" aria-hidden="true" />
-                <span className="text-[10px] font-semibold text-foreground line-clamp-2 uppercase tabular-nums">
-                  {isVideoTitle ? partCode || item.genre : item.title}
-                </span>
-              </div>
-            }
-          />
-        </div>
-      </button>
     );
   };
 
@@ -324,69 +269,13 @@ export function PosterGrid({
         </>
       ) : (
         <>
-          {!activeLabel && (
-            <>
-              {homeSections.showLatestSection && (
-                <section
-                  className="mx-3 sm:mx-6 mt-4 glass-panel rounded-[28px] p-4 sm:p-5 overflow-hidden"
-                  aria-labelledby="latest-heading"
-                >
-                  <div className="mx-auto max-w-7xl">
-                    <div className="mb-4 flex items-end justify-between">
-                      <div>
-                        {homeSections.latestEyebrow && (
-                          <p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-brand-ink">
-                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{' '}
-                            {homeSections.latestEyebrow}
-                          </p>
-                        )}
-                        <h2 id="latest-heading" className="font-display text-xl font-bold text-foreground sm:text-2xl">
-                          {homeSections.latestHeading}
-                        </h2>
-                      </div>
-                      <span className="rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-muted">
-                        {homeSpotlightItems.length} titles
-                      </span>
-                    </div>
-                    {shouldAutoScrollLatest ? (
-                      <div className="latest-marquee-viewport relative overflow-hidden rounded-2xl [mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%-20px),transparent)]">
-                        <div className="animate-latest-marquee flex w-max items-start">
-                          <div className="flex shrink-0 items-start gap-2.5 pr-2.5 lg:gap-4 lg:pr-4">
-                            {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
-                              latestMovies.map((item) =>
-                                renderLatestCard(item, `latest-a-${copyIndex}-${item.id}`, copyIndex > 0)
-                              )
-                            )}
-                          </div>
-                          <div
-                            className="latest-marquee-clone flex shrink-0 items-start gap-2.5 pr-2.5 lg:gap-4 lg:pr-4"
-                            aria-hidden="true"
-                          >
-                            {Array.from({ length: latestRepeatCount }, (_, copyIndex) =>
-                              latestMovies.map((item) =>
-                                renderLatestCard(item, `latest-b-${copyIndex}-${item.id}`, true)
-                              )
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex gap-2.5 overflow-x-auto pb-1 lg:gap-4">
-                        {latestMovies.map((item) => renderLatestCard(item, `latest-single-${item.id}`))}
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
-              {isHomeTab && betweenSectionAds.length > 0 && (
-                <PromoAdSlot
-                  ads={betweenSectionAds}
-                  catalogById={fullCatalogById}
-                  onSelectItem={onSelectItem}
-                  ariaLabel="Featured promotion"
-                />
-              )}
-            </>
+          {!activeLabel && isHomeTab && betweenSectionAds.length > 0 && (
+            <PromoAdSlot
+              ads={betweenSectionAds}
+              catalogById={fullCatalogById}
+              onSelectItem={onSelectItem}
+              ariaLabel="Featured promotion"
+            />
           )}
 
       <section className="mx-3 sm:mx-6 my-4 glass-panel rounded-[28px] p-4 sm:p-5">

@@ -3,51 +3,51 @@
 
 :root {
   color-scheme: light;
-  --header-bg: #fffaf5;
-  --footer-bg: #ffefe0;
-  --header-fg: #2a1d12;
-  --header-muted: #7c6352;
-  --header-surface: rgba(251, 146, 60, 0.12);
-  --header-surface-hover: rgba(251, 146, 60, 0.2);
-  --header-border: rgba(249, 115, 22, 0.22);
+  --header-bg: #ffffff;
+  --footer-bg: #ffffff;
+  --header-fg: #171717;
+  --header-muted: #525252;
+  --header-surface: rgba(15, 23, 42, 0.05);
+  --header-surface-hover: rgba(15, 23, 42, 0.09);
+  --header-border: rgba(15, 23, 42, 0.09);
   --header-accent-ink: #c2410c;
-  --background: #fff8f1;
-  --foreground: #2a1d12;
-  --muted: #7c6352;
+  --background: #ffffff;
+  --foreground: #171717;
+  --muted: #525252;
   --brand: #fb923c;
   --brand-secondary: #fdba74;
   --brand-foreground: #1f1308;
   --brand-bright: #fed7aa;
   --brand-ink: #c2410c;
-  --surface: rgba(255, 255, 255, 0.68);
-  --surface-strong: rgba(255, 255, 255, 0.88);
-  --surface-hover: rgba(255, 255, 255, 0.96);
-  --border-subtle: rgba(194, 65, 12, 0.14);
-  --glass: rgba(255, 252, 248, 0.64);
-  --glass-strong: rgba(255, 252, 248, 0.86);
-  --glass-edge: rgba(255, 255, 255, 0.95);
-  --blob-1: #fdba74;
-  --blob-2: #fed7aa;
-  --blob-3: #fb923c;
-  --blob-4: #fde68a;
-  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.96) inset, 0 18px 40px -20px rgba(194, 65, 12, 0.2);
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-strong: #ffffff;
+  --surface-hover: #f8fafc;
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --glass: rgba(255, 255, 255, 0.88);
+  --glass-strong: rgba(255, 255, 255, 0.96);
+  --glass-edge: rgba(15, 23, 42, 0.09);
+  --blob-1: #ffffff;
+  --blob-2: #ffffff;
+  --blob-3: #ffffff;
+  --blob-4: #ffffff;
+  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 1) inset, 0 12px 32px -14px rgba(15, 23, 42, 0.12);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
-  --hero-scrim-soft: rgba(31, 20, 12, 0.32);
-  --hero-scrim-strong: rgba(31, 20, 12, 0.82);
+  --hero-scrim-soft: rgba(23, 23, 23, 0.32);
+  --hero-scrim-strong: rgba(23, 23, 23, 0.82);
 }
 
 :root[data-theme-mode="light"] {
   color-scheme: light;
-  --surface: rgba(255, 255, 255, 0.68);
-  --surface-strong: rgba(255, 255, 255, 0.88);
-  --surface-hover: rgba(255, 255, 255, 0.96);
-  --border-subtle: rgba(194, 65, 12, 0.14);
-  --glass: rgba(255, 252, 248, 0.64);
-  --glass-strong: rgba(255, 252, 248, 0.86);
-  --glass-edge: rgba(255, 255, 255, 0.95);
-  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.96) inset, 0 18px 40px -20px rgba(194, 65, 12, 0.2);
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-strong: #ffffff;
+  --surface-hover: #f8fafc;
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --glass: rgba(255, 255, 255, 0.88);
+  --glass-strong: rgba(255, 255, 255, 0.96);
+  --glass-edge: rgba(15, 23, 42, 0.09);
+  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 1) inset, 0 12px 32px -14px rgba(15, 23, 42, 0.12);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
@@ -111,7 +111,7 @@
   }
 }
 
-/* Warm white & light-orange frosted glass ambient backdrop */
+/* Full pure white backdrop for light theme */
 .luo-ambient-backdrop {
   position: fixed;
   inset: 0;
@@ -119,13 +119,7 @@
   pointer-events: none;
   overflow: hidden;
   background-color: var(--background);
-  background-image:
-    radial-gradient(ellipse 72% 54% at 8% 0%, rgba(255, 255, 255, 0.96) 0%, transparent 62%),
-    radial-gradient(ellipse 68% 58% at 92% 4%, color-mix(in srgb, var(--blob-1) 46%, transparent) 0%, transparent 64%),
-    radial-gradient(ellipse 64% 52% at 6% 42%, color-mix(in srgb, var(--blob-2) 48%, transparent) 0%, transparent 66%),
-    radial-gradient(ellipse 60% 56% at 86% 62%, color-mix(in srgb, var(--blob-3) 26%, transparent) 0%, transparent 66%),
-    radial-gradient(ellipse 70% 58% at 18% 96%, color-mix(in srgb, var(--blob-4) 44%, transparent) 0%, transparent 68%),
-    linear-gradient(145deg, #ffffff 0%, #fff3e6 40%, #fffaf5 70%, #ffe6cc 100%);
+  background-image: none;
 }
 
 :root[data-theme-mode="dark"] .luo-ambient-backdrop {

@@ -204,11 +204,11 @@ export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
 
 export const DEFAULT_SITE_THEME: SiteThemeSettings = {
   brandColor: '#fb923c',
-  backgroundColor: '#fff8f1',
-  foregroundColor: '#2a1d12',
-  mutedColor: '#7c6352',
-  headerBackgroundColor: '#fffaf5',
-  footerBackgroundColor: '#ffefe0',
+  backgroundColor: '#ffffff',
+  foregroundColor: '#171717',
+  mutedColor: '#525252',
+  headerBackgroundColor: '#ffffff',
+  footerBackgroundColor: '#ffffff',
 };
 
 export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
@@ -231,7 +231,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionsSettings = {
   callStripImageUrl: '/assets/aistudio/Glossy_Green_Phone_Contact_Badge_2fc9fb7d.png',
   callStripAlt: 'Call 0783018655',
   showProducerStrip: true,
-  showLatestSection: true,
+  showLatestSection: false,
   latestEyebrow: 'Fresh picks',
   latestHeading: 'Latest Movies',
   allContentEyebrow: 'All content',
@@ -313,7 +313,7 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
 
 export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
   {
-    name: 'White & Light Orange Glass (Default)',
+    name: 'Full White & Light Orange (Default)',
     theme: { ...DEFAULT_SITE_THEME },
   },
   {

@@ -299,47 +299,47 @@ export default function App() {
     const b = parseInt(hex.slice(4, 6), 16) || 8;
     const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     const brandFg = lum > 0.55 ? '#1f1308' : '#ffffff';
-    const pageBg = theme.backgroundColor || '#fff8f1';
+    const pageBg = theme.backgroundColor || '#ffffff';
     const pageHex = pageBg.replace('#', '');
     const pr = parseInt(pageHex.slice(0, 2), 16);
     const pg = parseInt(pageHex.slice(2, 4), 16);
     const pb = parseInt(pageHex.slice(4, 6), 16);
     const pageLum =
       Number.isNaN(pr) || Number.isNaN(pg) || Number.isNaN(pb)
-        ? 0.96
+        ? 1
         : (0.299 * pr + 0.587 * pg + 0.114 * pb) / 255;
     const isLightBg = pageLum > 0.6;
 
-    const navBg = theme.headerBackgroundColor || '#fffaf5';
+    const navBg = theme.headerBackgroundColor || '#ffffff';
     const navHex = navBg.replace('#', '');
     const nr = parseInt(navHex.slice(0, 2), 16);
     const ng = parseInt(navHex.slice(2, 4), 16);
     const nb = parseInt(navHex.slice(4, 6), 16);
     const navLum =
       Number.isNaN(nr) || Number.isNaN(ng) || Number.isNaN(nb)
-        ? 0.96
+        ? 1
         : (0.299 * nr + 0.587 * ng + 0.114 * nb) / 255;
     const isLightNav = navLum > 0.6;
 
     const resolvedFg = isLightBg
       ? theme.foregroundColor && theme.foregroundColor !== '#f8fafc' && theme.foregroundColor !== '#f3f4f6'
         ? theme.foregroundColor
-        : '#2a1d12'
+        : '#171717'
       : '#f3f4f6';
     const resolvedMuted = isLightBg
       ? theme.mutedColor && theme.mutedColor !== '#cbd5e1' && theme.mutedColor !== '#9ca3af'
         ? theme.mutedColor
-        : '#7c6352'
+        : '#525252'
       : '#a1a9b8';
     const brandInk = isLightBg
       ? lum > 0.55
         ? '#c2410c'
-        : `color-mix(in srgb, ${theme.brandColor} 80%, #2a1d12)`
+        : `color-mix(in srgb, ${theme.brandColor} 80%, #171717)`
       : `color-mix(in srgb, ${theme.brandColor} 82%, #ffffff)`;
     const headerAccentInk = isLightNav
       ? lum > 0.55
         ? '#c2410c'
-        : `color-mix(in srgb, ${theme.brandColor} 80%, #2a1d12)`
+        : `color-mix(in srgb, ${theme.brandColor} 80%, #171717)`
       : `color-mix(in srgb, ${theme.brandColor} 82%, #ffffff)`;
 
     document.documentElement.setAttribute('data-theme-mode', isLightBg ? 'light' : 'dark');
@@ -349,25 +349,25 @@ export default function App() {
     }
 
     rootStyle.setProperty('--brand', theme.brandColor);
-    rootStyle.setProperty('--brand-secondary', `color-mix(in srgb, ${theme.brandColor} 64%, #fff7ed)`);
+    rootStyle.setProperty('--brand-secondary', `color-mix(in srgb, ${theme.brandColor} 64%, #ffffff)`);
     rootStyle.setProperty('--brand-foreground', brandFg);
     rootStyle.setProperty('--brand-ink', brandInk);
     rootStyle.setProperty('--brand-bright', `color-mix(in srgb, ${theme.brandColor} 60%, #ffffff)`);
     rootStyle.setProperty('--header-bg', navBg);
     rootStyle.setProperty('--footer-bg', theme.footerBackgroundColor || navBg);
-    rootStyle.setProperty('--header-fg', isLightNav ? '#2a1d12' : '#f8fafc');
-    rootStyle.setProperty('--header-muted', isLightNav ? '#7c6352' : '#cbd5e1');
+    rootStyle.setProperty('--header-fg', isLightNav ? '#171717' : '#f8fafc');
+    rootStyle.setProperty('--header-muted', isLightNav ? '#525252' : '#cbd5e1');
     rootStyle.setProperty(
       '--header-surface',
-      isLightNav ? 'rgba(251, 146, 60, 0.12)' : 'rgba(255, 255, 255, 0.08)'
+      isLightNav ? 'rgba(15, 23, 42, 0.05)' : 'rgba(255, 255, 255, 0.08)'
     );
     rootStyle.setProperty(
       '--header-surface-hover',
-      isLightNav ? 'rgba(251, 146, 60, 0.2)' : 'rgba(255, 255, 255, 0.14)'
+      isLightNav ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.14)'
     );
     rootStyle.setProperty(
       '--header-border',
-      isLightNav ? 'rgba(249, 115, 22, 0.22)' : 'rgba(255, 255, 255, 0.12)'
+      isLightNav ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.12)'
     );
     rootStyle.setProperty('--header-accent-ink', headerAccentInk);
     rootStyle.setProperty('--background', pageBg);
@@ -375,16 +375,16 @@ export default function App() {
     rootStyle.setProperty('--muted', resolvedMuted);
 
     if (isLightBg) {
-      rootStyle.setProperty('--surface', 'rgba(255, 255, 255, 0.68)');
-      rootStyle.setProperty('--surface-strong', 'rgba(255, 255, 255, 0.88)');
-      rootStyle.setProperty('--surface-hover', 'rgba(255, 255, 255, 0.96)');
-      rootStyle.setProperty('--border-subtle', 'rgba(194, 65, 12, 0.14)');
-      rootStyle.setProperty('--glass', 'rgba(255, 252, 248, 0.64)');
-      rootStyle.setProperty('--glass-strong', 'rgba(255, 252, 248, 0.86)');
-      rootStyle.setProperty('--glass-edge', 'rgba(255, 255, 255, 0.95)');
-      rootStyle.setProperty('--panel', 'rgba(255, 255, 255, 0.68)');
-      rootStyle.setProperty('--navy-surface', 'rgba(255, 255, 255, 0.68)');
-      rootStyle.setProperty('--navy-hover', 'rgba(255, 255, 255, 0.96)');
+      rootStyle.setProperty('--surface', 'rgba(255, 255, 255, 0.92)');
+      rootStyle.setProperty('--surface-strong', '#ffffff');
+      rootStyle.setProperty('--surface-hover', '#f8fafc');
+      rootStyle.setProperty('--border-subtle', 'rgba(15, 23, 42, 0.1)');
+      rootStyle.setProperty('--glass', 'rgba(255, 255, 255, 0.88)');
+      rootStyle.setProperty('--glass-strong', 'rgba(255, 255, 255, 0.96)');
+      rootStyle.setProperty('--glass-edge', 'rgba(15, 23, 42, 0.09)');
+      rootStyle.setProperty('--panel', 'rgba(255, 255, 255, 0.92)');
+      rootStyle.setProperty('--navy-surface', 'rgba(255, 255, 255, 0.92)');
+      rootStyle.setProperty('--navy-hover', '#f8fafc');
     } else {
       rootStyle.setProperty('--surface', `color-mix(in srgb, ${pageBg} 88%, #ffffff)`);
       rootStyle.setProperty('--surface-strong', `color-mix(in srgb, ${pageBg} 82%, #ffffff)`);
@@ -2281,7 +2281,7 @@ export default function App() {
     return (
       <div
         className="relative min-h-dvh w-full text-foreground flex items-center justify-center p-6 font-sans"
-        style={{ backgroundColor: 'var(--background, #fff8f1)' }}
+        style={{ backgroundColor: 'var(--background, #ffffff)' }}
       >
         <div className="luo-ambient-backdrop" aria-hidden="true" />
         <div className="relative z-10 glass-panel-strong max-w-sm w-full rounded-2xl p-6 text-center space-y-3">
