@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Bell, Check, Search, Shield, User, X } from 'lucide-react';
+import { Check, Search, Shield, User, X } from 'lucide-react';
 import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 
 interface HeaderProps {
@@ -124,28 +124,16 @@ export function Header({
               <button
                 type="button"
                 onClick={onSubscribeClick}
-                className={`relative inline-flex h-8 shrink-0 items-center gap-1 overflow-hidden rounded-lg px-2.5 text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-1 lg:h-9 lg:gap-1.5 lg:px-4 lg:text-xs ${
+                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap shadow-xs transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 lg:h-9 lg:px-4 lg:text-xs ${
                   isSubscribed
-                    ? 'border border-neutral-300 bg-neutral-100 text-neutral-800 shadow-xs hover:bg-neutral-200 dark:border-white/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/15'
-                    : 'bg-gradient-to-b from-[#ff3b30] via-[#e50914] to-[#b80008] text-white shadow-[0_2px_8px_rgba(229,9,20,0.45),inset_0_1px_0_rgba(255,255,255,0.4)] ring-1 ring-[#990000]/40 hover:brightness-110'
+                    ? 'border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-foreground hover:bg-[var(--surface-hover)]'
+                    : 'border border-orange-500 bg-orange-500 text-white hover:bg-orange-600'
                 }`}
               >
-                {!isSubscribed && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent"
-                  />
+                {isSubscribed && (
+                  <Check className="h-3 w-3 lg:h-3.5 lg:w-3.5" strokeWidth={2.75} aria-hidden="true" />
                 )}
-                {isSubscribed ? (
-                  <Check className="relative h-3 w-3 lg:h-3.5 lg:w-3.5" strokeWidth={2.75} aria-hidden="true" />
-                ) : (
-                  <Bell
-                    className="relative h-3 w-3 fill-white text-white lg:h-3.5 lg:w-3.5"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative">
+                <span>
                   {isSubscribed
                     ? branding.subscribedLabel || DEFAULT_SITE_BRANDING.subscribedLabel
                     : branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
