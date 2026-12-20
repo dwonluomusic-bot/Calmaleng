@@ -9133,6 +9133,392 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  // ===== REAL REFERRAL REWARDS & PAYOUT REQUESTS =====
+  const REFERRALS_FILE = path.join(AGENT_REG_DATA_DIR, 'referrals.json');
+  const REFERRAL_TARGET_COUNT = 10;
+  const REFERRAL_REWARD_UGX = 10_000;
+  const MAX_REFERRAL_USERS = 10_000;
+
+  type ServerReferralStatus =
+    | 'in_progress'
+    | 'eligible'
+    | 'pending_payout'
+    | 'paid'
+    | 'rejected';
+
+  interface ServerReferralClaim {
+    fullName: string;
+    phoneNumber: string;
+    requestedAtMs: number;
+    reviewedAtMs?: number;
+    adminNote?: string;
+  }
+
+  interface ServerReferrerRecord {
+    uid: string;
+    email: string;
+    displayName: string;
+    code: string;
+    referredUids: string[];
+    status: ServerReferralStatus;
+    claim: ServerReferralClaim | null;
+    createdAtMs: number;
+    updatedAtMs: number;
+  }
+
+  interface PersistedReferralsData {
+    referrers: Record<string, ServerReferrerRecord>;
+    codeToUid: Record<string, string>;
+    referredByUid: Record<string, string>;
+  }
+
+  let persistedReferrals: PersistedReferralsData = {
+    referrers: {},
+    codeToUid: {},
+    referredByUid: {},
+  };
+  let referralsLoaded = false;
+  let referralsFlushChain: Promise<unknown> = Promise.resolve();
+
+  function makeReferralCode(uid: string): string {
+    const hex = crypto
+      .createHash('sha256')
+      .update(`wanluomovies-ref-v1:${uid}`)
+      .digest('hex');
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 8; i += 1) {
+      const byte = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      out += alphabet[byte % alphabet.length];
+    }
+    return out;
+  }
+
+  function normalizeUgandaPhone(raw: unknown): string | null {
+    const digits = String(raw || '').replace(/[\s\-()]+/g, '');
+    const match = digits.match(/^(?:\+?256|0)?(7\d{8})$/);
+    return match ? `0${match[1]}` : null;
+  }
+
+  async function ensureReferralsLoaded(): Promise<void> {
+    if (referralsLoaded) return;
+    referralsLoaded = true;
+    try {
+      const raw = await fs.promises.readFile(REFERRALS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedReferralsData> | null;
+      if (parsed && typeof parsed === 'object') {
+        persistedReferrals = {
+          referrers:
+            parsed.referrers && typeof parsed.referrers === 'object' ? { ...parsed.referrers } : {},
+          codeToUid:
+            parsed.codeToUid && typeof parsed.codeToUid === 'object' ? { ...parsed.codeToUid } : {},
+          referredByUid:
+            parsed.referredByUid && typeof parsed.referredByUid === 'object'
+              ? { ...parsed.referredByUid }
+              : {},
+        };
+      }
+    } catch {
+      // Start fresh when referrals.json does not exist yet
+    }
+  }
+
+  async function persistReferrals(): Promise<void> {
+    const snapshot = JSON.stringify(persistedReferrals, null, 2);
+    const writeTask = referralsFlushChain.then(async () => {
+      await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+      const tempPath = `${REFERRALS_FILE}.${process.pid}.${Date.now()}.tmp`;
+      await fs.promises.writeFile(tempPath, snapshot, 'utf8');
+      await fs.promises.rename(tempPath, REFERRALS_FILE);
+    });
+    referralsFlushChain = writeTask.catch(() => undefined);
+    await writeTask;
+  }
+
+  function getOrCreateReferrer(user: VerifiedFirebaseUser, nowMs: number): ServerReferrerRecord {
+    const existing = persistedReferrals.referrers[user.uid];
+    const displayName = (user.displayName || user.email.split('@')[0] || 'Member').slice(0, 80);
+    if (existing) {
+      existing.email = user.email || existing.email;
+      existing.displayName = displayName || existing.displayName;
+      if (!persistedReferrals.codeToUid[existing.code]) {
+        persistedReferrals.codeToUid[existing.code] = user.uid;
+      }
+      if (existing.status === 'in_progress' && existing.referredUids.length >= REFERRAL_TARGET_COUNT) {
+        existing.status = 'eligible';
+      }
+      return existing;
+    }
+
+    let code = makeReferralCode(user.uid);
+    let attempts = 0;
+    while (persistedReferrals.codeToUid[code] && persistedReferrals.codeToUid[code] !== user.uid) {
+      attempts += 1;
+      code = makeReferralCode(`${user.uid}:${attempts}`);
+    }
+
+    const record: ServerReferrerRecord = {
+      uid: user.uid,
+      email: user.email,
+      displayName,
+      code,
+      referredUids: [],
+      status: 'in_progress',
+      claim: null,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    persistedReferrals.referrers[user.uid] = record;
+    persistedReferrals.codeToUid[code] = user.uid;
+    return record;
+  }
+
+  function toClientReferralSummary(record: ServerReferrerRecord) {
+    return {
+      code: record.code,
+      verifiedCount: record.referredUids.length,
+      targetCount: REFERRAL_TARGET_COUNT,
+      rewardUgx: REFERRAL_REWARD_UGX,
+      status: record.status,
+      claim: record.claim,
+    };
+  }
+
+  function toAdminReferralRecord(record: ServerReferrerRecord) {
+    return {
+      uid: record.uid,
+      email: record.email,
+      displayName: record.displayName,
+      code: record.code,
+      verifiedCount: record.referredUids.length,
+      status: record.status,
+      createdAtMs: record.createdAtMs,
+      updatedAtMs: record.updatedAtMs,
+      claim: record.claim,
+    };
+  }
+
+  app.get('/api/referrals/me', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult || authResult.user.signInProvider === 'anonymous') {
+        res.status(401).json({ error: 'Please sign in to access your referral link.' });
+        return;
+      }
+
+      await ensureReferralsLoaded();
+      const nowMs = Date.now();
+      const existed = Boolean(persistedReferrals.referrers[authResult.user.uid]);
+      if (!existed && Object.keys(persistedReferrals.referrers).length >= MAX_REFERRAL_USERS) {
+        res.status(503).json({ error: 'Referral program capacity reached.' });
+        return;
+      }
+
+      const record = getOrCreateReferrer(authResult.user, nowMs);
+      if (!existed) {
+        await persistReferrals();
+      }
+      res.json(toClientReferralSummary(record));
+    } catch {
+      res.status(500).json({ error: 'Unable to load referral details.' });
+    }
+  });
+
+  app.post('/api/referrals/track', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult || authResult.user.signInProvider === 'anonymous') {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const refCode = typeof body.refCode === 'string' ? body.refCode.trim().toUpperCase() : '';
+      if (!/^[A-Z0-9]{8}$/.test(refCode)) {
+        res.status(400).json({ error: 'Invalid referral code.' });
+        return;
+      }
+
+      await ensureReferralsLoaded();
+      const referredUid = authResult.user.uid;
+      if (persistedReferrals.referredByUid[referredUid]) {
+        res.json({ ok: true, credited: false });
+        return;
+      }
+
+      const ownerUid = persistedReferrals.codeToUid[refCode];
+      if (!ownerUid || ownerUid === referredUid) {
+        res.json({ ok: true, credited: false });
+        return;
+      }
+
+      const ownerRecord = persistedReferrals.referrers[ownerUid];
+      if (!ownerRecord) {
+        res.json({ ok: true, credited: false });
+        return;
+      }
+
+      if (!ownerRecord.referredUids.includes(referredUid)) {
+        ownerRecord.referredUids.push(referredUid);
+        ownerRecord.updatedAtMs = Date.now();
+        if (
+          ownerRecord.status === 'in_progress' &&
+          ownerRecord.referredUids.length >= REFERRAL_TARGET_COUNT
+        ) {
+          ownerRecord.status = 'eligible';
+        }
+        persistedReferrals.referredByUid[referredUid] = ownerUid;
+        await persistReferrals();
+        res.json({ ok: true, credited: true });
+        return;
+      }
+
+      res.json({ ok: true, credited: false });
+    } catch {
+      res.status(500).json({ error: 'Unable to record referral.' });
+    }
+  });
+
+  app.post('/api/referrals/claim', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult || authResult.user.signInProvider === 'anonymous') {
+        res.status(401).json({ error: 'Please sign in to request a payout.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
+      const phoneNumber = normalizeUgandaPhone(body.phoneNumber);
+
+      if (fullName.length < 2) {
+        res.status(400).json({ error: 'Enter your full name (at least 2 characters).' });
+        return;
+      }
+      if (!phoneNumber) {
+        res.status(400).json({ error: 'Enter a valid Uganda Mobile Money number (e.g. 0771234567).' });
+        return;
+      }
+
+      await ensureReferralsLoaded();
+      const record = persistedReferrals.referrers[authResult.user.uid];
+      if (!record || record.referredUids.length < REFERRAL_TARGET_COUNT) {
+        res.status(400).json({
+          error: `You need ${REFERRAL_TARGET_COUNT} verified referrals before requesting ${REFERRAL_REWARD_UGX.toLocaleString()} UGX.`,
+        });
+        return;
+      }
+      if (record.status === 'pending_payout') {
+        res.status(409).json({ error: 'A payout request is already pending admin review.' });
+        return;
+      }
+      if (record.status === 'paid') {
+        res.status(409).json({ error: 'This referral reward has already been marked as paid.' });
+        return;
+      }
+
+      const nowMs = Date.now();
+      record.claim = {
+        fullName,
+        phoneNumber,
+        requestedAtMs: nowMs,
+      };
+      record.status = 'pending_payout';
+      record.updatedAtMs = nowMs;
+      await persistReferrals();
+
+      res.json(toClientReferralSummary(record));
+    } catch {
+      res.status(500).json({ error: 'Unable to submit payout request.' });
+    }
+  });
+
+  app.get('/api/admin/referrals', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      await ensureReferralsLoaded();
+      const list = Object.values(persistedReferrals.referrers)
+        .map(toAdminReferralRecord)
+        .sort((a, b) => {
+          const priority = (s: ServerReferralStatus) =>
+            s === 'pending_payout' ? 0 : s === 'eligible' ? 1 : s === 'paid' ? 2 : 3;
+          return priority(a.status) - priority(b.status) || b.verifiedCount - a.verifiedCount || b.updatedAtMs - a.updatedAtMs;
+        });
+
+      res.json({
+        targetCount: REFERRAL_TARGET_COUNT,
+        rewardUgx: REFERRAL_REWARD_UGX,
+        totalReferrers: list.length,
+        totalVerifiedReferrals: Object.keys(persistedReferrals.referredByUid).length,
+        pendingPayoutCount: list.filter((r) => r.status === 'pending_payout').length,
+        paidCount: list.filter((r) => r.status === 'paid').length,
+        referrals: list,
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to load referral payouts.' });
+    }
+  });
+
+  app.post('/api/admin/referrals/:uid/status', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+
+      const targetUid = String(req.params.uid || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+        res.status(400).json({ error: 'Invalid user ID.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const nextStatus = typeof body.status === 'string' ? body.status.trim() : '';
+      if (nextStatus !== 'pending_payout' && nextStatus !== 'paid' && nextStatus !== 'rejected') {
+        res.status(400).json({ error: 'Invalid payout status.' });
+        return;
+      }
+      const adminNote =
+        typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 200) : '';
+
+      await ensureReferralsLoaded();
+      const record = persistedReferrals.referrers[targetUid];
+      if (!record || !record.claim) {
+        res.status(404).json({ error: 'Payout request not found.' });
+        return;
+      }
+
+      const nowMs = Date.now();
+      record.status = nextStatus;
+      record.claim.reviewedAtMs = nowMs;
+      if (adminNote) {
+        record.claim.adminNote = adminNote;
+      }
+      record.updatedAtMs = nowMs;
+      await persistReferrals();
+
+      res.json({ record: toAdminReferralRecord(record) });
+    } catch {
+      res.status(500).json({ error: 'Unable to update referral payout status.' });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

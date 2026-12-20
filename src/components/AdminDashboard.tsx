@@ -42,6 +42,7 @@ import {
   Unlock,
   KeyRound,
   Clock,
+  Gift,
 } from 'lucide-react';
 import {
   EmailAuthProvider,
@@ -139,6 +140,7 @@ import { SiteAppearanceSettings as NavigationSettingsPanel } from './SiteAppeara
 import { SiteContentEditor } from './SiteContentEditor';
 import { AdsAndFeaturedManager } from './AdsAndFeaturedManager';
 import { AdminViewersPanel, useAdminViewerStats } from './AdminViewersPanel';
+import { AdminReferralsPanel } from './AdminReferralsPanel';
 
 type AdminSection =
   | 'overview'
@@ -148,6 +150,7 @@ type AdminSection =
   | 'users'
   | 'viewers'
   | 'agents'
+  | 'referrals'
   | 'payments'
   | 'pricing'
   | 'site-editor'
@@ -1633,6 +1636,7 @@ export function AdminDashboard({
     { id: 'users', label: 'Users', icon: Users },
     { id: 'viewers', label: 'Viewers', icon: Eye },
     { id: 'agents', label: 'Agents', icon: UserCheck },
+    { id: 'referrals', label: 'Referrals', icon: Gift },
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
     { id: 'site-editor', label: 'Site Editor', icon: Palette },
@@ -1648,6 +1652,7 @@ export function AdminDashboard({
     users: 'Review member access, account roles, and subscription passes.',
     viewers: 'See live viewers right now, what they are watching, top titles, and daily activity.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
+    referrals: 'Review verified referral counts and manage 10,000 UGX Mobile Money payout requests.',
     payments: 'Monitor pass records and manage subscription access.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
     'site-editor': 'Edit site branding, colors, hero, welcome banner, footer contacts, and agent page copy.',
@@ -3226,6 +3231,9 @@ export function AdminDashboard({
               onRefresh={viewerStatsState.refresh}
             />
           )}
+
+          {/* REFERRALS & PAYOUTS SECTION */}
+          {section === 'referrals' && <AdminReferralsPanel />}
 
           {/* AGENT REGISTRATIONS SECTION */}
           {section === 'agents' && (

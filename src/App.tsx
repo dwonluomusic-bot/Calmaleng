@@ -77,6 +77,8 @@ import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal'
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay } from './components/OpeningAdOverlay';
+import { ShareRewardAdOverlay } from './components/ShareRewardAdOverlay';
+import { trackReferralCode } from './services/referralService';
 import {
   fetchActivePaymentGateway,
   fetchPaymentGatewayAdminStatus,
@@ -235,6 +237,44 @@ export default function App() {
     user: currentUser,
     disabled: isCheckoutRelayFrame,
   });
+
+  // Capture ?ref=CODE on initial load and attribute once the user signs in
+  useEffect(() => {
+    if (typeof window === 'undefined' || isCheckoutRelayFrame) return;
+    const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get('ref') || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{8}$/.test(refParam)) {
+      try {
+        window.sessionStorage.setItem('wanluomovies-pending-ref-v1', refParam);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [isCheckoutRelayFrame]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || isCheckoutRelayFrame) return;
+    if (!currentUser || currentUser.isAnonymous) return;
+    let pendingRef = '';
+    try {
+      pendingRef = (window.sessionStorage.getItem('wanluomovies-pending-ref-v1') || '').trim().toUpperCase();
+    } catch {
+      return;
+    }
+    if (!/^[A-Z0-9]{8}$/.test(pendingRef)) return;
+    void trackReferralCode(pendingRef)
+      .then((result) => {
+        if (!result.ok) return;
+        try {
+          window.sessionStorage.removeItem('wanluomovies-pending-ref-v1');
+        } catch {
+          // Ignore storage errors
+        }
+      })
+      .catch(() => {
+        // Leave pending ref for retry on next load
+      });
+  }, [currentUser, isCheckoutRelayFrame]);
 
   // Firestore & Server Collections State
   const [firestoreCatalog, setFirestoreCatalog] = useState<CatalogItem[] | null>(null);
@@ -2742,6 +2782,13 @@ export default function App() {
           }}
         />
       )}
+      <ShareRewardAdOverlay
+        appReady={!showOpeningAd && isInitialContentReady}
+        user={currentUser}
+        siteName={siteAppearance.branding.siteName}
+        disabled={isCheckoutRelayFrame}
+        onOpenAuth={() => setIsAuthOpen(true)}
+      />
       <OfflineIndicator />
       </div>
     </div>
