@@ -128,7 +128,7 @@ export function OpeningAdOverlay({
       role="status"
       aria-live="polite"
       aria-label={`${topLabelText} ${resolvedSiteName}`}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background px-6 transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background px-3 py-4 sm:px-6 transition-opacity duration-300 ease-out ${
         isClosing ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -147,7 +147,7 @@ export function OpeningAdOverlay({
       )}
 
       {showWelcomeBanner && customBannerUrl ? (
-        <div className="relative z-10 flex w-full max-w-2xl flex-col items-center text-center space-y-4">
+        <div className="relative z-10 flex w-full max-w-[360px] sm:max-w-[384px] md:max-w-[920px] flex-col items-center text-center space-y-4">
           <div className="flex items-center gap-2.5">
             <img
               src={logoSrc}
@@ -172,10 +172,10 @@ export function OpeningAdOverlay({
                 welcomeAd?.imageAlt ||
                 `${resolvedSiteName} welcome banner`
               }
-              className="max-h-[62dvh] w-full object-contain bg-[#1f140c]"
+              className="h-[205px] md:h-[445px] max-h-[68dvh] w-full object-contain bg-[#1f140c]"
             />
             {(activeWelcomePromo?.title || activeWelcomePromo?.subtitle || linkedCatalogItem || activeWelcomePromo?.linkUrl) && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-subtle bg-surface-strong px-4 py-3.5 text-left backdrop-blur-md">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-subtle bg-surface-strong px-4 py-3.5 text-left">
                 <div className="min-w-0">
                   {activeWelcomePromo?.title && (
                     <p className="font-display text-sm sm:text-base font-bold text-foreground truncate">

@@ -25,6 +25,7 @@ const OPEN_DELAY_MS = 6000;
 const VISIBLE_DURATION_MS = 10000;
 const REAPPEAR_DELAY_MS = 20000;
 const TICK_MS = 100;
+const REFERRAL_BANNER_SRC = '/assets/aistudio/Wanluomovies_Family_Entertainment_Banner_d6359e8a.png';
 
 export function ShareRewardAdOverlay({
   appReady,
@@ -41,6 +42,7 @@ export function ShareRewardAdOverlay({
   const [paused, setPaused] = useState(false);
   const [copied, setCopied] = useState(false);
   const [logoSrc, setLogoSrc] = useState(logoUrl || BRAND_LOGO_SOURCE);
+  const [bannerFailed, setBannerFailed] = useState(false);
   const [summary, setSummary] = useState<MyReferralSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [showClaimForm, setShowClaimForm] = useState(false);
@@ -228,53 +230,73 @@ export function ShareRewardAdOverlay({
         if (!showClaimForm) setPaused(false);
       }}
       onFocus={() => setPaused(true)}
-      className="fixed inset-x-3 bottom-20 z-[65] mx-auto max-w-md sm:inset-x-auto sm:right-5 sm:bottom-6 sm:w-[390px] rounded-2xl border border-brand/45 bg-surface-strong/95 shadow-2xl backdrop-blur-md overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300"
+      className="fixed inset-x-3 bottom-20 z-[65] mx-auto max-w-[360px] max-h-[calc(100dvh-6rem)] overflow-y-auto sm:inset-x-auto sm:right-5 sm:bottom-6 sm:w-[384px] sm:max-w-[384px] rounded-2xl border border-[#0057ff]/25 bg-white text-[#0f172a] shadow-[0_24px_60px_-14px_rgba(0,60,190,0.38)] dark:border-[#3b82f6]/35 dark:bg-[#0c1428] dark:text-slate-100"
     >
-      {/* 10-second countdown bar */}
-      <div className="h-1 w-full bg-subtle/40 overflow-hidden">
-        <div
-          className="h-full bg-brand transition-[width] duration-100 ease-linear"
-          style={{ width: `${timerPct}%` }}
-        />
-      </div>
-
-      <div className="p-4 space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/15 border border-brand/30 text-brand-ink">
-              <Gift className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-brand-ink">
-                Referral Reward · {paused || showClaimForm ? 'Paused' : `${secondsLeft}s`}
-              </p>
-              <h3 className="font-display text-sm font-bold text-foreground leading-snug">
-                Earn {rewardUgx.toLocaleString()} UGX
-              </h3>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Close referral ad"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-subtle bg-surface text-muted hover:text-foreground hover:bg-surface-hover transition-colors"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+      {/* Hero Banner with integrated timer bar and floating close button */}
+      <div className="relative h-[205px] w-full overflow-hidden bg-gradient-to-br from-[#0073ff] via-[#0057ff] to-[#003ecc]">
+        {/* Slim countdown progress line */}
+        <div className="absolute inset-x-0 top-0 z-20 h-1 bg-white/25 overflow-hidden">
+          <div
+            className="h-full bg-[#ffe600] transition-[width] duration-100 ease-linear"
+            style={{ width: `${timerPct}%` }}
+          />
         </div>
 
+        {!bannerFailed ? (
+          <img
+            src={REFERRAL_BANNER_SRC}
+            alt={`${siteName} family entertainment banner`}
+            referrerPolicy="no-referrer"
+            onError={() => setBannerFailed(true)}
+            className="h-full w-full object-cover object-center"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center px-6 text-center text-white">
+            <span className="font-display text-2xl font-extrabold tracking-tight">{siteName}</span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label="Close referral ad"
+          className="absolute right-2.5 top-2.5 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe600]"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Vibrant electric-blue reward band matching the banner */}
+      <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0057ff] to-[#003ecc] px-4 py-3 text-white">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-white/85 leading-none">
+            Referral Reward <span aria-hidden="true">·</span>{' '}
+            {paused || showClaimForm ? 'Paused' : `${secondsLeft}s`}
+          </p>
+          <h3 className="mt-1 font-display text-xl font-extrabold tracking-tight text-white leading-none tabular-nums">
+            Earn {rewardUgx.toLocaleString()} UGX
+          </h3>
+        </div>
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ffe600] text-[#082567] shadow-sm">
+          <Gift className="h-5 w-5" aria-hidden="true" />
+        </span>
+      </div>
+
+      {/* Clean high-contrast content body */}
+      <div className="p-4 space-y-3">
         {/* Shareable App Link */}
-        <div className="rounded-xl border border-subtle bg-surface p-2.5 space-y-2">
-          <div className="flex items-center gap-2">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 pl-2 dark:border-slate-700/80 dark:bg-slate-900/70">
             <img
               src={logoSrc}
               alt={siteName}
+              referrerPolicy="no-referrer"
               onError={() => {
                 if (logoSrc !== logoFallbackUrl) {
                   setLogoSrc(logoFallbackUrl);
                 }
               }}
-              className="h-8 w-8 shrink-0 rounded-lg border border-subtle bg-white object-contain p-0.5"
+              className="h-8 w-8 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5 dark:border-slate-700"
             />
             <input
               type="text"
@@ -282,16 +304,20 @@ export function ShareRewardAdOverlay({
               value={shareUrl}
               aria-label="Referral app link"
               onFocus={(e) => e.currentTarget.select()}
-              className="min-w-0 flex-1 bg-transparent text-xs font-medium text-foreground focus:outline-none truncate"
+              className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 focus:outline-none truncate dark:text-slate-100"
             />
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-subtle bg-surface-strong px-2.5 text-[11px] font-semibold text-foreground hover:bg-surface-hover transition-colors"
+              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-3 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                copied
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#0057ff] text-white hover:bg-[#0046cc]'
+              }`}
             >
               {copied ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Copied</span>
                 </>
               ) : (
@@ -303,49 +329,51 @@ export function ShareRewardAdOverlay({
             </button>
           </div>
 
-          <p className="text-xs font-semibold text-foreground leading-snug">
-            Share this link for {targetCount} people and get your {rewardUgx.toLocaleString()}ugx
-          </p>
-          <p className="text-[11px] text-muted leading-snug">
-            Verified unique sign-ups only · Paid via Mobile Money after admin verification.
-          </p>
+          <div className="space-y-0.5 px-0.5">
+            <p className="text-[13px] font-bold text-slate-900 leading-snug dark:text-white">
+              Share this link for {targetCount} people and get your {rewardUgx.toLocaleString()} UGX
+            </p>
+            <p className="text-[11px] text-slate-600 leading-snug dark:text-slate-300">
+              Verified unique sign-ups only <span aria-hidden="true">·</span> Paid via Mobile Money after admin verification.
+            </p>
+          </div>
         </div>
 
         {/* Real progress or sign-in prompt */}
         {user && !user.isAnonymous ? (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] font-semibold">
-              <span className="text-muted">
+              <span className="text-slate-600 dark:text-slate-300">
                 {loadingSummary ? 'Checking referrals…' : 'Verified referrals'}
               </span>
-              <span className="text-foreground tabular-nums">
+              <span className="text-slate-900 tabular-nums dark:text-white">
                 {verifiedCount} / {targetCount}
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-surface border border-subtle overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden dark:bg-slate-800">
               <div
-                className="h-full rounded-full bg-brand transition-all duration-300"
+                className="h-full rounded-full bg-gradient-to-r from-[#0057ff] to-[#0099ff] transition-all duration-300"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
 
             {summary?.status === 'pending_payout' && (
-              <p className="rounded-lg bg-amber-500/12 border border-amber-500/30 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+              <p className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-200">
                 Payout request pending admin review ({summary.claim?.phoneNumber}).
               </p>
             )}
             {summary?.status === 'paid' && (
-              <p className="rounded-lg bg-emerald-500/12 border border-emerald-500/30 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
+              <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-200">
                 {rewardUgx.toLocaleString()} UGX reward marked as paid.
               </p>
             )}
             {summary?.status === 'rejected' && (
-              <p className="rounded-lg bg-rose-500/12 border border-rose-500/30 px-2.5 py-1.5 text-[11px] font-medium text-rose-800 dark:text-rose-200">
+              <p className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] font-medium text-rose-800 dark:bg-rose-500/15 dark:border-rose-500/30 dark:text-rose-200">
                 Previous request was rejected{summary.claim?.adminNote ? `: ${summary.claim.adminNote}` : '.'}
               </p>
             )}
             {claimSuccess && (
-              <p className="rounded-lg bg-emerald-500/12 border border-emerald-500/30 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
+              <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-200">
                 {claimSuccess}
               </p>
             )}
@@ -357,7 +385,7 @@ export function ShareRewardAdOverlay({
               handleClose();
               onOpenAuth();
             }}
-            className="w-full rounded-xl border border-brand/35 bg-brand/10 px-3 py-2 text-xs font-semibold text-brand-ink hover:bg-brand/15 transition-colors"
+            className="w-full rounded-xl border border-[#0057ff]/30 bg-[#0057ff]/[0.06] px-3 py-2 text-xs font-semibold text-[#0046cc] hover:bg-[#0057ff]/[0.12] transition-colors dark:border-[#3b82f6]/40 dark:bg-[#0057ff]/15 dark:text-[#93c5fd]"
           >
             Sign in to get your personal tracking link
           </button>
@@ -365,8 +393,11 @@ export function ShareRewardAdOverlay({
 
         {/* Payout claim form when eligible (10/10 verified referrals) */}
         {showClaimForm && summary && (summary.status === 'eligible' || summary.status === 'rejected') && (
-          <form onSubmit={handleSubmitClaim} className="space-y-2 rounded-xl border border-subtle bg-surface p-2.5">
-            <p className="text-[11px] font-semibold text-foreground">
+          <form
+            onSubmit={handleSubmitClaim}
+            className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/70"
+          >
+            <p className="text-[11px] font-semibold text-slate-900 dark:text-white">
               Enter Uganda Mobile Money details for your {rewardUgx.toLocaleString()} UGX payout:
             </p>
             <input
@@ -377,7 +408,7 @@ export function ShareRewardAdOverlay({
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Full name"
-              className="w-full h-9 rounded-lg border border-subtle bg-surface-strong px-2.5 text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-brand"
+              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0057ff] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
             <input
               type="tel"
@@ -385,7 +416,7 @@ export function ShareRewardAdOverlay({
               value={phoneNumber}
               onChange={(e) => setPhoneNumber(e.target.value)}
               placeholder="07XXXXXXXX (MTN / Airtel)"
-              className="w-full h-9 rounded-lg border border-subtle bg-surface-strong px-2.5 text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-brand"
+              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0057ff] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
             {claimError && (
               <p className="text-[11px] font-medium text-rose-600 dark:text-rose-300">{claimError}</p>
@@ -394,7 +425,7 @@ export function ShareRewardAdOverlay({
               <button
                 type="submit"
                 disabled={claimSubmitting}
-                className="flex-1 h-9 rounded-lg bg-brand text-xs font-bold text-brand-foreground hover:bg-brand-bright disabled:opacity-60 transition-colors"
+                className="flex-1 h-9 rounded-lg bg-[#0057ff] text-xs font-bold text-white hover:bg-[#0046cc] disabled:opacity-60 transition-colors"
               >
                 {claimSubmitting ? 'Submitting…' : 'Submit Payout Request'}
               </button>
@@ -404,7 +435,7 @@ export function ShareRewardAdOverlay({
                   setShowClaimForm(false);
                   setClaimError('');
                 }}
-                className="h-9 px-3 rounded-lg border border-subtle bg-surface-strong text-xs font-medium text-muted hover:text-foreground transition-colors"
+                className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -417,7 +448,7 @@ export function ShareRewardAdOverlay({
           <button
             type="button"
             onClick={handleNativeShare}
-            className="flex-1 inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-brand hover:bg-brand-bright text-xs font-bold text-brand-foreground transition-colors"
+            className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#ffe600] hover:bg-[#f5dc00] text-xs font-extrabold text-[#082567] shadow-sm transition-colors whitespace-nowrap active:scale-[0.98]"
           >
             <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Share Link</span>
@@ -430,7 +461,7 @@ export function ShareRewardAdOverlay({
                 setPaused(true);
                 setShowClaimForm(true);
               }}
-              className="h-9 px-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-xs font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
+              className="h-10 px-3.5 rounded-xl bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700 transition-colors whitespace-nowrap"
             >
               Claim UGX
             </button>
