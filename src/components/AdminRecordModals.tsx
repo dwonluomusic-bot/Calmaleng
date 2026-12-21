@@ -219,7 +219,7 @@ export function AdminUserEditModal({
               type="button"
               onClick={() =>
                 void onRunAction(`Syncing ${user.displayName}'s pass from payment ledger...`, async () => {
-                  await adminRepairUserPassFromSubscriptions(user);
+                  await adminRepairUserPassFromSubscriptions(user, pricingPlans);
                   onClose();
                 })
               }
@@ -405,7 +405,7 @@ export function AdminUserEditModal({
                   key={item.id}
                   className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center gap-2 cursor-pointer transition-colors ${
                     checked
-                      ? 'bg-[#fb923c]/15 border-[#fdba74]/60 text-[#1f1308]'
+                      ? 'bg-[#fb923c]/15 border-[#fdba74]/60 text-[#fdba74]'
                       : 'bg-[#332114] border-[#4a311f] text-[#9aa5ba] hover:text-white'
                   }`}
                 >
@@ -742,7 +742,8 @@ export function AdminSubscriptionModal({
     [catalog]
   );
 
-  const isPerMovie = inferPlanAccessType(planId) === 'per-movie';
+  const matchedSelectedPlan = pricingPlans.find((p) => p.id === planId);
+  const isPerMovie = inferPlanAccessType(planId, matchedSelectedPlan?.accessType) === 'per-movie';
 
   const handleSelectPlan = (nextId: string) => {
     setPlanId(nextId);
@@ -767,15 +768,19 @@ export function AdminSubscriptionModal({
 
     if (subscription) {
       void onRunAction('Updating payment record...', async () => {
-        await adminUpdateSubscription(subscription, {
-          planId,
-          planLabel,
-          amountUgx: Number(amountUgx),
-          status,
-          expiresAtMs: parsedExpiry > 0 ? parsedExpiry : undefined,
-          movieId: isPerMovie ? movieId : '',
-          movieTitle: isPerMovie ? matchedMovie?.title || subscription.movieTitle || '' : '',
-        });
+        await adminUpdateSubscription(
+          subscription,
+          {
+            planId,
+            planLabel,
+            amountUgx: Number(amountUgx),
+            status,
+            expiresAtMs: parsedExpiry > 0 ? parsedExpiry : undefined,
+            movieId: isPerMovie ? movieId : '',
+            movieTitle: isPerMovie ? matchedMovie?.title || subscription.movieTitle || '' : '',
+          },
+          pricingPlans
+        );
         onClose();
       });
       return;
@@ -793,6 +798,7 @@ export function AdminSubscriptionModal({
         expiresAtMs: parsedExpiry > 0 ? parsedExpiry : undefined,
         movieId: isPerMovie ? movieId : '',
         movieTitle: isPerMovie ? matchedMovie?.title || '' : '',
+        pricingPlans,
       });
       onClose();
     });

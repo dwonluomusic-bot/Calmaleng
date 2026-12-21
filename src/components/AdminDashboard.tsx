@@ -181,6 +181,7 @@ interface AdminDashboardProps {
   onRefreshCatalog?: () => Promise<void> | void;
   prices: Record<UgandaPlanId, number>;
   pricingPlans: PricingPlan[];
+  onPricingPlansUpdated?: (plans: PricingPlan[]) => void;
   siteAppearance: SiteAppearanceSettings;
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
   initialCreateType?: MediaType | null;
@@ -312,6 +313,7 @@ export function AdminDashboard({
   onRefreshCatalog,
   prices,
   pricingPlans,
+  onPricingPlansUpdated,
   siteAppearance,
   onSaveSiteAppearance,
   initialCreateType = null,
@@ -1291,6 +1293,7 @@ export function AdminDashboard({
 
     await runAction('Saving Uganda pass prices...', async () => {
       await adminSavePricingPlans(nextPlans, adminUid);
+      onPricingPlansUpdated?.(nextPlans);
       setIsPricingDirty(false);
       setPlanDrafts(nextPlans.map(planToDraft));
       setPricingNotice('Prices updated across Checkout, Admin pass grants, and Payment orders.');
@@ -1319,6 +1322,7 @@ export function AdminDashboard({
     const nextPlans = [...currentPlans, addedPlan];
     await runAction('Adding new price plan...', async () => {
       await adminSavePricingPlans(nextPlans, adminUid);
+      onPricingPlansUpdated?.(nextPlans);
       setIsPricingDirty(false);
       setPlanDrafts(nextPlans.map(planToDraft));
       setNewPlanDraft({
@@ -1354,6 +1358,7 @@ export function AdminDashboard({
       planDrafts.find((p) => p.id === planId) ?? pricingPlans.find((p) => p.id === planId);
     await runAction('Deleting price plan...', async () => {
       await adminSavePricingPlans(sourcePlans, adminUid);
+      onPricingPlansUpdated?.(sourcePlans);
       setIsPricingDirty(false);
       setPlanDrafts(sourcePlans.map(planToDraft));
       setConfirmDeletePlanId(null);
@@ -1378,6 +1383,7 @@ export function AdminDashboard({
     setPricingNotice(null);
     await runAction('Restoring default Uganda prices...', async () => {
       await adminSavePricingPlans(DEFAULT_PRICING_PLANS, adminUid);
+      onPricingPlansUpdated?.(DEFAULT_PRICING_PLANS);
       setIsPricingDirty(false);
       setPlanDrafts(DEFAULT_PRICING_PLANS.map(planToDraft));
       setConfirmDeletePlanId(null);
@@ -1767,12 +1773,12 @@ export function AdminDashboard({
   if (isAdminLocked) {
     return (
       <div
-        className="fixed inset-0 z-50 h-dvh w-full bg-navy/95 backdrop-blur-md text-white flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 h-dvh w-full bg-[#1a110b]/95 backdrop-blur-md text-white flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-lock-title"
       >
-        <div className="w-full max-w-md rounded-3xl bg-navy-surface border border-white/15 shadow-2xl p-6 sm:p-7 space-y-5">
+        <div className="w-full max-w-md rounded-3xl bg-[#24170f] border border-white/15 shadow-2xl p-6 sm:p-7 space-y-5">
           <div className="flex items-start gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#fb923c]/15 border border-[#fdba74]/40 text-[#fdba74] flex items-center justify-center shrink-0">
               <Lock className="w-6 h-6" />
@@ -1867,9 +1873,9 @@ export function AdminDashboard({
   }
 
   return (
-    <div className="fixed inset-0 z-50 h-dvh w-full bg-navy text-white flex flex-col lg:flex-row overflow-hidden">
+    <div className="fixed inset-0 z-50 h-dvh w-full bg-[#1a110b] text-white flex flex-col lg:flex-row overflow-hidden">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-navy-surface border-r border-white/10 p-4 justify-between">
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-[#24170f] border-r border-white/10 p-4 justify-between">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <img
@@ -1940,7 +1946,7 @@ export function AdminDashboard({
       {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Bar */}
-        <header className="h-[56px] shrink-0 bg-navy-surface border-b border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="h-[56px] shrink-0 bg-[#24170f] border-b border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4">
             <div className="flex items-center gap-2 min-w-0 text-sm">
               <span className="text-[#6d778a] hidden sm:inline">{brandSiteName}</span>
               <span className="text-[#3a465e] hidden sm:inline">/</span>
@@ -1987,7 +1993,7 @@ export function AdminDashboard({
         </header>
 
         {/* Mobile Section Switcher */}
-        <nav className="lg:hidden flex overflow-x-auto bg-navy-surface border-b border-white/10 shrink-0" aria-label="Admin sections">
+        <nav className="lg:hidden flex overflow-x-auto bg-[#24170f] border-b border-white/10 shrink-0" aria-label="Admin sections">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active = section === id;
             return (
@@ -3159,7 +3165,10 @@ export function AdminDashboard({
                                             u,
                                             nextPlan,
                                             matchedPlan ?? prices,
-                                            matchedPlan ? { plan: matchedPlan } : undefined
+                                            {
+                                              ...(matchedPlan ? { plan: matchedPlan } : {}),
+                                              pricingPlans,
+                                            }
                                           )
                                         );
                                       }}
@@ -3570,52 +3579,52 @@ export function AdminDashboard({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    runAction('Activating pass...', () =>
-                                      adminUpdateSubscriptionStatus(sub, 'active')
-                                    )
-                                  }
-                                  className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#a7f3d0] hover:bg-[#1e372e]"
-                                >
-                                  Activate
-                                </button>
-                              )}
-                              {sub.status === 'active' && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      runAction('Pausing pass...', () =>
-                                        adminUpdateSubscriptionStatus(sub, 'paused')
+                                      runAction('Activating pass...', () =>
+                                        adminUpdateSubscriptionStatus(sub, 'active', pricingPlans)
                                       )
                                     }
-                                    className="h-8 px-2.5 rounded-lg bg-[#3f2919] text-[#fde68a] hover:bg-[#4d321f]"
+                                    className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#a7f3d0] hover:bg-[#1e372e]"
                                   >
-                                    Pause
+                                    Activate
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      runAction('Revoking pass...', () =>
-                                        adminUpdateSubscriptionStatus(sub, 'revoked')
-                                      )
-                                    }
-                                    className="h-8 px-2.5 rounded-lg bg-[#fb923c]/15 text-[#fbbf24] hover:bg-[#3b281b]"
-                                  >
-                                    Revoke
-                                  </button>
-                                </>
-                              )}
-                              {confirmDeleteSubscriptionId === sub.id ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <span className="sr-only">Confirm deletion of {sub.userEmail}&apos;s subscription record</span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      runAction('Deleting record...', async () => {
-                                        await adminDeleteSubscription(sub);
-                                        setConfirmDeleteSubscriptionId(null);
-                                      })
-                                    }
+                                )}
+                                {sub.status === 'active' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        runAction('Pausing pass...', () =>
+                                          adminUpdateSubscriptionStatus(sub, 'paused', pricingPlans)
+                                        )
+                                      }
+                                      className="h-8 px-2.5 rounded-lg bg-[#3f2919] text-[#fde68a] hover:bg-[#4d321f]"
+                                    >
+                                      Pause
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        runAction('Revoking pass...', () =>
+                                          adminUpdateSubscriptionStatus(sub, 'revoked', pricingPlans)
+                                        )
+                                      }
+                                      className="h-8 px-2.5 rounded-lg bg-[#fb923c]/15 text-[#fbbf24] hover:bg-[#3b281b]"
+                                    >
+                                      Revoke
+                                    </button>
+                                  </>
+                                )}
+                                {confirmDeleteSubscriptionId === sub.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <span className="sr-only">Confirm deletion of {sub.userEmail}&apos;s subscription record</span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        runAction('Deleting record...', async () => {
+                                          await adminDeleteSubscription(sub, pricingPlans);
+                                          setConfirmDeleteSubscriptionId(null);
+                                        })
+                                      }
                                     className="h-8 px-2 rounded-lg bg-[#dc2626] text-white hover:bg-[#ef4444]"
                                   >
                                     Confirm
@@ -4302,7 +4311,7 @@ export function AdminDashboard({
                     <button
                       type="submit"
                       disabled={Boolean(busyMessage)}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#fb923c] to-[#fdba74] hover:from-[#f97316] hover:to-[#fdba74] px-4 text-xs font-semibold text-white disabled:opacity-60"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#fb923c] to-[#fdba74] hover:from-[#f97316] hover:to-[#fdba74] px-4 text-xs font-semibold text-[#1f1308] disabled:opacity-60"
                     >
                       <Check className="h-4 w-4" />
                       Test and Save R2 Storage

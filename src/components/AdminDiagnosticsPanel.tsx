@@ -98,12 +98,13 @@ export function AdminDiagnosticsPanel({
       list.push(sub);
       subsByUser.set(sub.userId, list);
     }
+    const planAccessMap = new Map(pricingPlans.map((p) => [p.id, p.accessType]));
     const desyncedUsers = users.filter((u) => {
       if (u.role === 'admin') return false;
       const userSubs = subsByUser.get(u.uid) ?? [];
       const activeWatchSubs = userSubs.filter((s) => {
         if (s.status !== 'active') return false;
-        const kind = inferPlanAccessType(s.planId);
+        const kind = inferPlanAccessType(s.planId, planAccessMap.get(s.planId));
         if (kind === 'music-upload') return false;
         if (typeof s.expiresAtMs === 'number' && s.expiresAtMs > 0 && s.expiresAtMs <= now) {
           return false;
@@ -174,7 +175,7 @@ export function AdminDiagnosticsPanel({
 
       if (diagnostics.desyncedUsers.length > 0) {
         for (const u of diagnostics.desyncedUsers) {
-          await adminRepairUserPassFromSubscriptions(u);
+          await adminRepairUserPassFromSubscriptions(u, pricingPlans);
         }
         summary.push(`synced ${diagnostics.desyncedUsers.length} user pass(es)`);
       }
@@ -404,7 +405,7 @@ export function AdminDiagnosticsPanel({
               onClick={() =>
                 void onRunAction('Repairing user pass states...', async () => {
                   for (const u of diagnostics.desyncedUsers) {
-                    await adminRepairUserPassFromSubscriptions(u);
+                    await adminRepairUserPassFromSubscriptions(u, pricingPlans);
                   }
                   setNotice(`Synced ${diagnostics.desyncedUsers.length} user pass(es).`);
                 })

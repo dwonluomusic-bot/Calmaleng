@@ -190,7 +190,10 @@ interface SubscribeModalProps {
     draft: AutoStartCheckoutDraft,
     movie?: { id: string; title: string } | null
   ) => void;
-  onWatchNow?: (receipt: ConfirmedCustomPaymentReceipt) => void;
+  onWatchNow?: (
+    receipt: ConfirmedCustomPaymentReceipt,
+    options?: { autoUnlocked?: boolean }
+  ) => void;
   onClose: () => void;
 }
 
@@ -255,6 +258,7 @@ export function SubscribeModal({
   const targetMovieRef = useRef(targetMovie);
   const resolvedSelectedMovieRef = useRef<{ id: string; title: string } | null>(null);
   const onActivateRef = useRef(onActivate);
+  const onWatchNowRef = useRef(onWatchNow);
   const plansRef = useRef(plans);
   const providerReferenceRef = useRef(providerReference);
   const inFlightVerifyRef = useRef<{
@@ -266,6 +270,7 @@ export function SubscribeModal({
   phoneRef.current = phone;
   targetMovieRef.current = targetMovie;
   onActivateRef.current = onActivate;
+  onWatchNowRef.current = onWatchNow;
   plansRef.current = plans;
   providerReferenceRef.current = providerReference;
 
@@ -500,7 +505,7 @@ export function SubscribeModal({
 
           const watchMovieId = activationMovieId ?? targetMovieRef.current?.id;
           const watchMovieTitle = activationMovieTitle ?? targetMovieRef.current?.title;
-          setConfirmedReceipt({
+          const receipt: ConfirmedCustomPaymentReceipt = {
             amount: finalAmount,
             currency: result.currency || 'UGX',
             planLabel: result.planLabel,
@@ -511,7 +516,12 @@ export function SubscribeModal({
             durationMinutes: resolvedDurationMinutes,
             movieId: watchMovieId,
             movieTitle: watchMovieTitle,
-          });
+          };
+          if (resolvedAccessType !== 'music-upload' && onWatchNowRef.current) {
+            onWatchNowRef.current(receipt, { autoUnlocked: true });
+            return true;
+          }
+          setConfirmedReceipt(receipt);
           return true;
         }
         const normalizedStatus = result.status.toUpperCase();

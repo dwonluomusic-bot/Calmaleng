@@ -143,7 +143,7 @@ export function InitialGatewaySetupModal({
       aria-labelledby="initial-gateway-setup-title"
     >
       <div
-        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-navy border border-white/15 p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
+        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#0b111c] border border-white/15 p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -175,7 +175,7 @@ export function InitialGatewaySetupModal({
 
         {isLockedOut ? (
           <div className="space-y-4">
-            <div className="rounded-xl border border-white/10 bg-navy-surface p-4 flex items-start gap-3">
+            <div className="rounded-xl border border-white/10 bg-[#121a28] p-4 flex items-start gap-3">
               <Lock className="w-4 h-4 text-brand-bright shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-white">Setup is locked for visitors</p>
@@ -259,7 +259,7 @@ export function InitialGatewaySetupModal({
                             setNotice(null);
                             setDraft((curr) => ({ ...curr, [field.id]: e.target.value }));
                           }}
-                          className="h-10 w-full rounded-lg border border-white/15 bg-navy-surface px-3 text-sm text-white focus:outline-none focus:border-brand-bright"
+                          className="h-10 w-full rounded-lg border border-white/15 bg-[#121a28] px-3 text-sm text-white focus:outline-none focus:border-brand-bright"
                         >
                           <option value="live">Live</option>
                           <option value="sandbox">Sandbox</option>
@@ -278,7 +278,7 @@ export function InitialGatewaySetupModal({
                               setNotice(null);
                               setDraft((curr) => ({ ...curr, [field.id]: e.target.value }));
                             }}
-                            className={`h-10 w-full rounded-lg border border-white/15 bg-navy-surface px-3 ${
+                            className={`h-10 w-full rounded-lg border border-white/15 bg-[#121a28] px-3 ${
                               isPassword ? 'pr-10' : ''
                             } text-sm text-white placeholder-slate-400 focus:outline-none focus:border-brand-bright`}
                           />
@@ -328,7 +328,7 @@ export function InitialGatewaySetupModal({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => void handleTest()}
-                className="h-10 px-4 rounded-full border border-white/15 bg-navy-surface hover:border-brand-bright text-xs font-medium text-slate-200 disabled:opacity-60 whitespace-nowrap shrink-0"
+                className="h-10 px-4 rounded-full border border-white/15 bg-[#121a28] hover:border-brand-bright text-xs font-medium text-slate-200 disabled:opacity-60 whitespace-nowrap shrink-0"
               >
                 {busyAction === 'test' ? 'Testing...' : 'Test connection'}
               </button>

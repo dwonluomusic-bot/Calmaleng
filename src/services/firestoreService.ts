@@ -1817,13 +1817,25 @@ export async function adminClearUserUnlockedMovies(targetUser: UserProfile) {
   }
 }
 
+function buildPlanAccessTypeMap(pricingPlans?: PricingPlan[]): Map<string, PlanAccessType> {
+  const map = new Map<string, PlanAccessType>();
+  if (!pricingPlans) return map;
+  for (const plan of pricingPlans) {
+    if (plan?.id && plan?.accessType) {
+      map.set(plan.id, plan.accessType);
+    }
+  }
+  return map;
+}
+
 export async function adminGrantUserPass(
   targetUser: UserProfile,
   planId: UgandaPlanId | 'none',
   pricesOrPlan: Record<string, number> | PricingPlan = DEFAULT_UGANDA_PRICES,
-  options?: { movieId?: string; movieTitle?: string; plan?: PricingPlan }
+  options?: { movieId?: string; movieTitle?: string; plan?: PricingPlan; pricingPlans?: PricingPlan[] }
 ) {
   const path = `users/${targetUser.uid}`;
+  const planAccessMap = buildPlanAccessTypeMap(options?.pricingPlans);
   try {
     const backfillPatch: Record<string, unknown> = {};
     if (!Array.isArray(targetUser.watchlist)) backfillPatch.watchlist = [];
@@ -1846,9 +1858,10 @@ export async function adminGrantUserPass(
       });
       for (const subDoc of userSubsSnap.docs) {
         const data = subDoc.data();
+        const subPlanId = String(data.planId || '');
         if (
           data.status === 'active' &&
-          inferPlanAccessType(String(data.planId || '')) !== 'music-upload'
+          inferPlanAccessType(subPlanId, planAccessMap.get(subPlanId)) !== 'music-upload'
         ) {
           batch.update(subDoc.ref, {
             status: 'revoked',
@@ -1998,9 +2011,11 @@ export async function adminRevokeUserMusicUploadPass(targetUser: UserProfile) {
 
 export async function adminUpdateSubscriptionStatus(
   sub: SubscriptionRecord,
-  status: 'active' | 'paused' | 'revoked'
+  status: 'active' | 'paused' | 'revoked',
+  pricingPlans?: PricingPlan[]
 ) {
   const path = `subscriptions/${sub.id}`;
+  const planAccessMap = buildPlanAccessTypeMap(pricingPlans);
   try {
     const userRef = doc(db, 'users', sub.userId);
     const [userSnap, userSubsSnap] = await Promise.all([
@@ -2031,11 +2046,15 @@ export async function adminUpdateSubscriptionStatus(
       updatedAt: serverTimestamp(),
     });
 
-    const accessType = inferPlanAccessType(sub.planId);
+    const accessType = inferPlanAccessType(sub.planId, planAccessMap.get(sub.planId));
     if (accessType === 'music-upload') {
       const now = Date.now();
       const activeMusicExpiries = otherSubs
-        .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+        .filter(
+          (item) =>
+            item.status === 'active' &&
+            inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'music-upload'
+        )
         .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
         .filter((ms) => ms > now);
       const thisExpiry =
@@ -2065,7 +2084,7 @@ export async function adminUpdateSubscriptionStatus(
           const stillCoveredByAnother = otherSubs.some(
             (item) =>
               item.status === 'active' &&
-              inferPlanAccessType(item.planId) === 'per-movie' &&
+              inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'per-movie' &&
               item.movieId === sub.movieId &&
               (!item.expiresAtMs || item.expiresAtMs > now)
           );
@@ -2078,7 +2097,7 @@ export async function adminUpdateSubscriptionStatus(
 
       const remainingActiveWatchSubs = otherSubs.filter((item) => {
         if (item.status !== 'active') return false;
-        const itemType = inferPlanAccessType(item.planId);
+        const itemType = inferPlanAccessType(item.planId, planAccessMap.get(item.planId));
         if (itemType === 'music-upload') return false;
         if (
           (itemType === 'timed' || itemType === 'per-movie') &&
@@ -2112,8 +2131,12 @@ export async function adminUpdateSubscriptionStatus(
         }
       } else {
         const fallbackWatchSub =
-          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
-          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+          remainingActiveWatchSubs.find(
+            (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'all-movies'
+          ) ??
+          remainingActiveWatchSubs.find(
+            (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'timed'
+          ) ??
           remainingActiveWatchSubs[0];
 
         if (fallbackWatchSub) {
@@ -2121,7 +2144,7 @@ export async function adminUpdateSubscriptionStatus(
           userPatch.activePlanId = fallbackWatchSub.planId;
           userPatch.activePlanLabel = fallbackWatchSub.planLabel;
           userPatch.passExpiresAtMs =
-            inferPlanAccessType(fallbackWatchSub.planId) === 'timed' &&
+            inferPlanAccessType(fallbackWatchSub.planId, planAccessMap.get(fallbackWatchSub.planId)) === 'timed' &&
             typeof fallbackWatchSub.expiresAtMs === 'number'
               ? fallbackWatchSub.expiresAtMs
               : 0;
@@ -2146,9 +2169,13 @@ export async function adminUpdateSubscriptionStatus(
   }
 }
 
-export async function adminDeleteSubscription(subOrId: SubscriptionRecord | string) {
+export async function adminDeleteSubscription(
+  subOrId: SubscriptionRecord | string,
+  pricingPlans?: PricingPlan[]
+) {
   const subId = typeof subOrId === 'string' ? subOrId : subOrId.id;
   const path = `subscriptions/${subId}`;
+  const planAccessMap = buildPlanAccessTypeMap(pricingPlans);
   try {
     const subRef = doc(db, 'subscriptions', subId);
     let sub: SubscriptionRecord | null = typeof subOrId === 'string' ? null : subOrId;
@@ -2185,11 +2212,15 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
           };
         });
 
-      const accessType = inferPlanAccessType(sub.planId);
+      const accessType = inferPlanAccessType(sub.planId, planAccessMap.get(sub.planId));
       const now = Date.now();
       if (accessType === 'music-upload') {
         const activeMusicExpiries = otherSubs
-          .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+          .filter(
+            (item) =>
+              item.status === 'active' &&
+              inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'music-upload'
+          )
           .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
           .filter((ms) => ms > now);
         const nextMusicExpiry = Math.max(0, ...activeMusicExpiries);
@@ -2209,7 +2240,7 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
           const stillCoveredByAnother = otherSubs.some(
             (item) =>
               item.status === 'active' &&
-              inferPlanAccessType(item.planId) === 'per-movie' &&
+              inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'per-movie' &&
               item.movieId === sub.movieId &&
               (!item.expiresAtMs || item.expiresAtMs > now)
           );
@@ -2220,7 +2251,7 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
         const nextUnlocked = Array.from(unlockedSet).slice(0, 200);
         const remainingActiveWatchSubs = otherSubs.filter((item) => {
           if (item.status !== 'active') return false;
-          const itemType = inferPlanAccessType(item.planId);
+          const itemType = inferPlanAccessType(item.planId, planAccessMap.get(item.planId));
           if (itemType === 'music-upload') return false;
           if (
             (itemType === 'timed' || itemType === 'per-movie') &&
@@ -2234,8 +2265,12 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
         });
 
         const fallbackWatchSub =
-          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
-          remainingActiveWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+          remainingActiveWatchSubs.find(
+            (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'all-movies'
+          ) ??
+          remainingActiveWatchSubs.find(
+            (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'timed'
+          ) ??
           remainingActiveWatchSubs[0];
 
         const userPatch: Record<string, unknown> = {
@@ -2248,7 +2283,7 @@ export async function adminDeleteSubscription(subOrId: SubscriptionRecord | stri
           userPatch.activePlanId = fallbackWatchSub.planId;
           userPatch.activePlanLabel = fallbackWatchSub.planLabel;
           userPatch.passExpiresAtMs =
-            inferPlanAccessType(fallbackWatchSub.planId) === 'timed' &&
+            inferPlanAccessType(fallbackWatchSub.planId, planAccessMap.get(fallbackWatchSub.planId)) === 'timed' &&
             typeof fallbackWatchSub.expiresAtMs === 'number'
               ? fallbackWatchSub.expiresAtMs
               : 0;
@@ -2390,8 +2425,12 @@ export async function adminDeleteUserProfile(targetUser: UserProfile): Promise<v
   }
 }
 
-export async function adminRepairUserPassFromSubscriptions(targetUser: UserProfile): Promise<void> {
+export async function adminRepairUserPassFromSubscriptions(
+  targetUser: UserProfile,
+  pricingPlans?: PricingPlan[]
+): Promise<void> {
   const path = `users/${targetUser.uid}`;
+  const planAccessMap = buildPlanAccessTypeMap(pricingPlans);
   try {
     const userSubsSnap = await getDocs(
       query(collection(db, 'subscriptions'), where('userId', '==', targetUser.uid))
@@ -2413,7 +2452,11 @@ export async function adminRepairUserPassFromSubscriptions(targetUser: UserProfi
     });
 
     const activeMusicExpiries = subs
-      .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+      .filter(
+        (item) =>
+          item.status === 'active' &&
+          inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'music-upload'
+      )
       .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
       .filter((ms) => ms > now);
     const nextMusicExpiry = activeMusicExpiries.length > 0 ? Math.max(...activeMusicExpiries) : 0;
@@ -2421,7 +2464,7 @@ export async function adminRepairUserPassFromSubscriptions(targetUser: UserProfi
     const unlockedSet = new Set<string>();
     const activeWatchSubs = subs.filter((item) => {
       if (item.status !== 'active') return false;
-      const itemType = inferPlanAccessType(item.planId);
+      const itemType = inferPlanAccessType(item.planId, planAccessMap.get(item.planId));
       if (itemType === 'music-upload') return false;
       if (
         (itemType === 'timed' || itemType === 'per-movie') &&
@@ -2439,8 +2482,12 @@ export async function adminRepairUserPassFromSubscriptions(targetUser: UserProfi
 
     const nextUnlocked = Array.from(unlockedSet).slice(0, 200);
     const bestWatchSub =
-      activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
-      activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+      activeWatchSubs.find(
+        (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'all-movies'
+      ) ??
+      activeWatchSubs.find(
+        (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'timed'
+      ) ??
       activeWatchSubs[0];
 
     const userPatch: Record<string, unknown> = {
@@ -2456,7 +2503,7 @@ export async function adminRepairUserPassFromSubscriptions(targetUser: UserProfi
       userPatch.activePlanId = sanitizeId(bestWatchSub.planId) || 'all-movies';
       userPatch.activePlanLabel = bestWatchSub.planLabel.slice(0, 80);
       userPatch.passExpiresAtMs =
-        inferPlanAccessType(bestWatchSub.planId) === 'timed' &&
+        inferPlanAccessType(bestWatchSub.planId, planAccessMap.get(bestWatchSub.planId)) === 'timed' &&
         typeof bestWatchSub.expiresAtMs === 'number' &&
         bestWatchSub.expiresAtMs > 0
           ? Math.round(bestWatchSub.expiresAtMs)
@@ -2491,9 +2538,11 @@ export interface AdminSubscriptionUpdateInput {
 
 export async function adminUpdateSubscription(
   sub: SubscriptionRecord,
-  updates: AdminSubscriptionUpdateInput
+  updates: AdminSubscriptionUpdateInput,
+  pricingPlans?: PricingPlan[]
 ): Promise<void> {
   const path = `subscriptions/${sub.id}`;
+  const planAccessMap = buildPlanAccessTypeMap(pricingPlans);
   const cleanPlanId = sanitizePricingPlanId(updates.planId);
   if (!cleanPlanId || cleanPlanId === 'none') {
     throw new Error('Select a valid pass plan.');
@@ -2588,7 +2637,11 @@ export async function adminUpdateSubscription(
       ];
 
       const activeMusicExpiries = mergedSubs
-        .filter((item) => item.status === 'active' && inferPlanAccessType(item.planId) === 'music-upload')
+        .filter(
+          (item) =>
+            item.status === 'active' &&
+            inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'music-upload'
+        )
         .map((item) => (typeof item.expiresAtMs === 'number' ? item.expiresAtMs : 0))
         .filter((ms) => ms > now);
       const nextMusicExpiry = activeMusicExpiries.length > 0 ? Math.max(...activeMusicExpiries) : 0;
@@ -2601,13 +2654,17 @@ export async function adminUpdateSubscription(
       if (sub.movieId && (updates.status !== 'active' || cleanMovieId !== sub.movieId)) {
         unlockedSet.delete(sub.movieId);
       }
-      if (cleanMovieId && updates.status === 'active' && inferPlanAccessType(cleanPlanId) === 'per-movie') {
+      if (
+        cleanMovieId &&
+        updates.status === 'active' &&
+        inferPlanAccessType(cleanPlanId, planAccessMap.get(cleanPlanId)) === 'per-movie'
+      ) {
         unlockedSet.add(cleanMovieId);
       }
       for (const item of mergedSubs) {
         if (
           item.status === 'active' &&
-          inferPlanAccessType(item.planId) === 'per-movie' &&
+          inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'per-movie' &&
           item.movieId &&
           (!item.expiresAtMs || item.expiresAtMs > now)
         ) {
@@ -2618,7 +2675,7 @@ export async function adminUpdateSubscription(
 
       const activeWatchSubs = mergedSubs.filter((item) => {
         if (item.status !== 'active') return false;
-        const itemType = inferPlanAccessType(item.planId);
+        const itemType = inferPlanAccessType(item.planId, planAccessMap.get(item.planId));
         if (itemType === 'music-upload') return false;
         if (
           (itemType === 'timed' || itemType === 'per-movie') &&
@@ -2632,8 +2689,12 @@ export async function adminUpdateSubscription(
       });
 
       const bestWatchSub =
-        activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'all-movies') ??
-        activeWatchSubs.find((item) => inferPlanAccessType(item.planId) === 'timed') ??
+        activeWatchSubs.find(
+          (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'all-movies'
+        ) ??
+        activeWatchSubs.find(
+          (item) => inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'timed'
+        ) ??
         activeWatchSubs[0];
 
       const userPatch: Record<string, unknown> = {
@@ -2649,7 +2710,7 @@ export async function adminUpdateSubscription(
         userPatch.activePlanId = sanitizeId(bestWatchSub.planId) || 'all-movies';
         userPatch.activePlanLabel = bestWatchSub.planLabel.slice(0, 80);
         userPatch.passExpiresAtMs =
-          inferPlanAccessType(bestWatchSub.planId) === 'timed' &&
+          inferPlanAccessType(bestWatchSub.planId, planAccessMap.get(bestWatchSub.planId)) === 'timed' &&
           typeof bestWatchSub.expiresAtMs === 'number' &&
           bestWatchSub.expiresAtMs > 0
             ? Math.round(bestWatchSub.expiresAtMs)
@@ -2684,6 +2745,7 @@ export async function adminCreateManualSubscription(input: {
   expiresAtMs?: number;
   movieId?: string;
   movieTitle?: string;
+  pricingPlans?: PricingPlan[];
 }): Promise<void> {
   const cleanPlanId = sanitizePricingPlanId(input.planId);
   if (!cleanPlanId || cleanPlanId === 'none') {
@@ -2733,7 +2795,7 @@ export async function adminCreateManualSubscription(input: {
   try {
     await setDoc(doc(db, 'subscriptions', subId), subPayload);
     if (input.status === 'active') {
-      await adminRepairUserPassFromSubscriptions(input.targetUser);
+      await adminRepairUserPassFromSubscriptions(input.targetUser, input.pricingPlans);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -3004,54 +3066,6 @@ function isFirestorePermissionDenied(error: unknown): boolean {
   );
 }
 
-function buildLegacyPricingFallbackPayload(
-  plans: PricingPlan[],
-  adminUid: string
-): Record<string, unknown> | null {
-  if (plans.length === 0 || plans.length > 4) return null;
-
-  const usedIds = new Set<string>();
-  const pickPlan = (
-    predicate: (p: PricingPlan) => boolean
-  ): PricingPlan | undefined => {
-    const found = plans.find((p) => !usedIds.has(p.id) && predicate(p));
-    if (found) usedIds.add(found.id);
-    return found;
-  };
-
-  const thirtyMinsPlan =
-    pickPlan((p) => p.id === '30-mins' || p.id === 'watch-4h') ??
-    pickPlan((p) => p.accessType === 'timed');
-  const perMoviePlan =
-    pickPlan((p) => p.id === 'per-movie' || p.id === 'single-movie') ??
-    pickPlan((p) => p.accessType === 'per-movie');
-  const allMoviesPlan =
-    pickPlan((p) => p.id === 'agent' || p.id === 'all-movies' || p.id === 'watch-1-week') ??
-    pickPlan((p) => p.accessType === 'all-movies') ??
-    pickPlan((p) => p.accessType === 'timed');
-  const musicUploadPlan =
-    pickPlan((p) => p.id === 'music-upload') ??
-    pickPlan((p) => p.accessType === 'music-upload');
-
-  if (
-    !thirtyMinsPlan ||
-    !perMoviePlan ||
-    !allMoviesPlan ||
-    usedIds.size !== plans.length
-  ) {
-    return null;
-  }
-
-  return {
-    thirtyMinsUgx: thirtyMinsPlan.priceUgx,
-    perMovieUgx: perMoviePlan.priceUgx,
-    allMoviesUgx: allMoviesPlan.priceUgx,
-    ...(musicUploadPlan ? { musicUploadUgx: musicUploadPlan.priceUgx } : {}),
-    updatedBy: adminUid,
-    updatedAt: serverTimestamp(),
-  };
-}
-
 export async function adminSavePricingPlans(
   plans: PricingPlan[],
   adminUid: string
@@ -3113,17 +3127,6 @@ export async function adminSavePricingPlans(
   try {
     await setDoc(pricingRef, payload);
   } catch (error) {
-    if (isFirestorePermissionDenied(error)) {
-      const legacyPayload = buildLegacyPricingFallbackPayload(sanitizedPlans, adminUid);
-      if (legacyPayload) {
-        try {
-          await setDoc(pricingRef, legacyPayload);
-          return;
-        } catch (fallbackError) {
-          handleFirestoreError(fallbackError, OperationType.WRITE, path);
-        }
-      }
-    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -3373,20 +3376,13 @@ export async function adminUpdateSiteAppearance(
   try {
     await writeAppearanceDoc(fullPayload);
   } catch (error) {
-    const errText = error instanceof Error ? error.message.toLowerCase() : String(error || '').toLowerCase();
-    if (
-      serverPromotionsSaved &&
-      (errText.includes('missing or insufficient permissions') || errText.includes('permission-denied'))
-    ) {
+    if (serverPromotionsSaved && isFirestorePermissionDenied(error)) {
       try {
         await writeAppearanceDoc(basePayload);
         return;
-      } catch {
-        return;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.WRITE, path);
       }
-    }
-    if (serverPromotionsSaved) {
-      return;
     }
     handleFirestoreError(error, OperationType.WRITE, path);
   }

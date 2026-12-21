@@ -622,7 +622,7 @@ export function SiteContentEditor({
                     }`}
                     style={{
                       backgroundColor: draft.theme.headerBackgroundColor,
-                      color: isLightHeaderPreview ? '#f3f4f6' : '#f8fafc',
+                      color: isLightHeaderPreview ? '#171717' : '#f8fafc',
                     }}
                   >
                     <span className="font-display text-sm font-bold">{draft.branding.siteName}</span>

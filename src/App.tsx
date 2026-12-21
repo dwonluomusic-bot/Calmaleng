@@ -300,7 +300,32 @@ export default function App() {
   const [serverLiveTvPhones, setServerLiveTvPhones] = useState<LiveTvPhoneRecord[]>([]);
   const [loadingLiveTvPhones, setLoadingLiveTvPhones] = useState(false);
   const [pendingLiveTvChannel, setPendingLiveTvChannel] = useState<CatalogItem | null>(null);
-  const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
+  const [adminSyncErrors, setAdminSyncErrors] = useState<Record<string, string>>({});
+  const adminSyncError = useMemo(() => {
+    const messages = Object.values(adminSyncErrors).filter(Boolean);
+    return messages.length > 0 ? messages.join(' • ') : null;
+  }, [adminSyncErrors]);
+  const [unlockToast, setUnlockToast] = useState<string | null>(null);
+  const unlockToastTimerRef = useRef<number | null>(null);
+  const showUnlockToast = useCallback((message: string) => {
+    setUnlockToast(message);
+    if (typeof window !== 'undefined') {
+      if (unlockToastTimerRef.current !== null) {
+        window.clearTimeout(unlockToastTimerRef.current);
+      }
+      unlockToastTimerRef.current = window.setTimeout(() => {
+        setUnlockToast(null);
+        unlockToastTimerRef.current = null;
+      }, 5000);
+    }
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (unlockToastTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(unlockToastTimerRef.current);
+      }
+    };
+  }, []);
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -1026,7 +1051,7 @@ export default function App() {
         setStorageAssets([]);
         setFirestoreAgentRegs([]);
         setServerAgentRegs([]);
-        setAdminSyncError(null);
+        setAdminSyncErrors({});
         return;
       }
       setLocalVerifiedPasses(readLocalVerifiedPasses(user.uid));
@@ -1142,35 +1167,47 @@ export default function App() {
   // Admin-only listeners for Users & Uganda Payments ledger (active only when AdminDashboard is open)
   useEffect(() => {
     if (!authReady || !currentUser || !isAdmin || !isAdminOpen) {
-      setAdminSyncError(null);
+      setAdminSyncErrors({});
       return;
     }
 
-    const handleAdminListenerError = (err: unknown) => {
+    const setListenerError = (key: string, err: unknown) => {
       const msg =
         err instanceof Error
           ? err.message
           : 'Unable to load admin records. Verify your admin permissions.';
-      setAdminSyncError(msg);
+      setAdminSyncErrors((prev) => (prev[key] === msg ? prev : { ...prev, [key]: msg }));
     };
 
-    const unsubUsers = subscribeToAllUsers((nextUsers) => {
-      setAdminSyncError(null);
-      setAllUsers(nextUsers);
-    }, handleAdminListenerError);
+    const clearListenerError = (key: string) => {
+      setAdminSyncErrors((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    };
+
+    const unsubUsers = subscribeToAllUsers(
+      (nextUsers) => {
+        clearListenerError('users');
+        setAllUsers(nextUsers);
+      },
+      (err) => setListenerError('users', err)
+    );
     const unsubSubs = subscribeToAllSubscriptions(
       (nextSubs) => {
-        setAdminSyncError(null);
+        clearListenerError('subs');
         setAllSubscriptions(nextSubs);
       },
-      handleAdminListenerError
+      (err) => setListenerError('subs', err)
     );
     const unsubStorage = subscribeToStorageAssets(
       (nextAssets) => {
-        setAdminSyncError(null);
+        clearListenerError('storage');
         setStorageAssets(nextAssets);
       },
-      handleAdminListenerError
+      (err) => setListenerError('storage', err)
     );
     void fetchServerAgentRegistrations(currentUser).then((regs) => {
       setServerAgentRegs(regs);
@@ -1178,7 +1215,7 @@ export default function App() {
 
     const unsubAgentRegs = subscribeToAgentRegistrations(
       (nextRegs) => {
-        setAdminSyncError(null);
+        clearListenerError('agentRegs');
         setFirestoreAgentRegs(nextRegs);
       },
       (err) => {
@@ -1190,7 +1227,7 @@ export default function App() {
           console.warn('Firestore agent_registrations listener fallback to server records.');
           return;
         }
-        handleAdminListenerError(err);
+        setListenerError('agentRegs', err);
       }
     );
     setLoadingLiveTvPhones(true);
@@ -1204,6 +1241,7 @@ export default function App() {
 
     const unsubLiveTvPhones = subscribeToLiveTvPhones(
       (entries) => {
+        clearListenerError('liveTvPhones');
         setFirestoreLiveTvPhones(entries);
       },
       (err) => {
@@ -1215,7 +1253,7 @@ export default function App() {
           console.warn('Firestore live_tv_phones listener fallback to server records.');
           return;
         }
-        handleAdminListenerError(err);
+        setListenerError('liveTvPhones', err);
       }
     );
 
@@ -1427,13 +1465,21 @@ export default function App() {
     return tp;
   }, [localVerifiedPasses.timedPass, nowMs]);
 
+  const planAccessTypeMap = useMemo(
+    () => new Map(pricingPlans.map((p) => [p.id, p.accessType])),
+    [pricingPlans]
+  );
+
+  const firestoreActivePlanType = userProfile?.activePlanId
+    ? inferPlanAccessType(userProfile.activePlanId, planAccessTypeMap.get(userProfile.activePlanId))
+    : null;
   const firestoreHasActivePass = Boolean(
     userProfile?.isSubscribed &&
       userProfile.activePlanId &&
       userProfile.activePlanId !== 'none' &&
-      userProfile.activePlanId !== 'per-movie' &&
       userProfile.activePlanId !== 'single-movie' &&
-      userProfile.activePlanId !== 'music-upload' &&
+      firestoreActivePlanType !== 'per-movie' &&
+      firestoreActivePlanType !== 'music-upload' &&
       ((userProfile.passExpiresAtMs ?? 0) === 0 || (userProfile.passExpiresAtMs ?? 0) > nowMs)
   );
 
@@ -1466,7 +1512,7 @@ export default function App() {
     let soonest = 0;
     for (const sub of mergedUserSubscriptions) {
       if (sub.status !== 'active') continue;
-      if (inferPlanAccessType(sub.planId) !== 'per-movie' || !sub.movieId) continue;
+      if (inferPlanAccessType(sub.planId, planAccessTypeMap.get(sub.planId)) !== 'per-movie' || !sub.movieId) continue;
       if (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > now) {
         if (soonest === 0 || sub.expiresAtMs < soonest) {
           soonest = sub.expiresAtMs;
@@ -1481,7 +1527,7 @@ export default function App() {
       }
     }
     return soonest;
-  }, [mergedUserSubscriptions, localVerifiedPasses.perMovieUnlocks]);
+  }, [mergedUserSubscriptions, localVerifiedPasses.perMovieUnlocks, planAccessTypeMap]);
 
   useEffect(() => {
     const nextExpiry =
@@ -1506,17 +1552,18 @@ export default function App() {
 
   const hasActiveTimedExpiry = passExpiresAtMs > 0;
   const activePlanObj = pricingPlans.find((p) => p.id === effectiveActivePlanId);
+  const effectiveActivePlanType = effectiveActivePlanId
+    ? inferPlanAccessType(effectiveActivePlanId, activePlanObj?.accessType)
+    : null;
   const hasFullCatalogPass = Boolean(
     isAdmin ||
       (effectiveIsProfileSubscribed &&
         !hasActiveTimedExpiry &&
         Boolean(effectiveActivePlanId) &&
         effectiveActivePlanId !== 'none' &&
-        effectiveActivePlanId !== 'per-movie' &&
         effectiveActivePlanId !== 'single-movie' &&
-        effectiveActivePlanId !== 'music-upload' &&
-        activePlanObj?.accessType !== 'per-movie' &&
-        activePlanObj?.accessType !== 'music-upload')
+        effectiveActivePlanType !== 'per-movie' &&
+        effectiveActivePlanType !== 'music-upload')
   );
   const hasActiveTimedPass = Boolean(
     !isAdmin &&
@@ -1532,7 +1579,7 @@ export default function App() {
     const maxExpiryByMovie = new Map<string, number>();
 
     for (const sub of mergedUserSubscriptions) {
-      if (inferPlanAccessType(sub.planId) !== 'per-movie' || !sub.movieId) continue;
+      if (inferPlanAccessType(sub.planId, planAccessTypeMap.get(sub.planId)) !== 'per-movie' || !sub.movieId) continue;
       trackedMovieIds.add(sub.movieId);
       if (sub.status !== 'active') continue;
       if (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0) {
@@ -1570,6 +1617,7 @@ export default function App() {
     mergedUserSubscriptions,
     localVerifiedPasses.perMovieUnlocks,
     nowMs,
+    planAccessTypeMap,
   ]);
   const musicUploadExpiresAtMs = Math.max(
     userProfile?.musicUploadExpiresAtMs ?? 0,
@@ -2003,7 +2051,10 @@ export default function App() {
     );
   };
 
-  const handleWatchNowFromReceipt = (receipt: ConfirmedCustomPaymentReceipt) => {
+  const handleWatchNowFromReceipt = (
+    receipt: ConfirmedCustomPaymentReceipt,
+    options?: { autoUnlocked?: boolean }
+  ) => {
     setPendingAutoStartDraft(null);
     setPreferredSubscribePlan(null);
     setConfirmedCustomReceipt(null);
@@ -2013,6 +2064,14 @@ export default function App() {
     const matchedMovie = receipt.movieId
       ? catalogItems.find((item) => item.id === receipt.movieId) ?? null
       : null;
+    if (options?.autoUnlocked) {
+      const targetTitle = matchedMovie?.title || receipt.movieTitle;
+      showUnlockToast(
+        targetTitle
+          ? `Payment confirmed — "${targetTitle}" is unlocked and playing.`
+          : 'Payment confirmed — your pass is active and unlocked.'
+      );
+    }
     if (matchedMovie?.type === 'short' || (activeTab === 'shorts' && !matchedMovie)) {
       setShowOpeningAd(false);
       return;
@@ -2336,9 +2395,18 @@ export default function App() {
               return;
             }
             const matchedPlan = pricingPlansRef.current.find((p) => p.id === data.planId);
-            const resolvedAccessType = data.accessType ?? matchedPlan?.accessType;
+            const resolvedAccessType = inferPlanAccessType(
+              data.planId,
+              data.accessType ?? matchedPlan?.accessType
+            );
             const resolvedDurationMinutes = data.durationMinutes ?? matchedPlan?.durationMinutes;
             const resolvedAmount = data.totalAmount ?? data.amount ?? pricingRef.current[data.planId];
+            const fallbackMovie =
+              resolvedAccessType === 'per-movie' && activeSelectedItem && activeSelectedItem.type !== 'music'
+                ? activeSelectedItem
+                : null;
+            const activationMovieId = data.movieId ?? fallbackMovie?.id ?? undefined;
+            const activationMovieTitle = data.movieTitle ?? fallbackMovie?.title ?? undefined;
             const activation = await activateVerifiedPlanWithFallback(
               currentUser,
               data.planId,
@@ -2346,14 +2414,14 @@ export default function App() {
               resolvedAmount,
               data.paymentId,
               {
-                movieId: data.movieId ?? undefined,
-                movieTitle: data.movieTitle ?? undefined,
+                movieId: activationMovieId,
+                movieTitle: activationMovieTitle,
                 accessType: resolvedAccessType,
                 durationMinutes: resolvedDurationMinutes,
               }
             );
             applyActivatedSubscriptionOptimistic(activation, currentUser);
-            setConfirmedCustomReceipt({
+            const receipt: ConfirmedCustomPaymentReceipt = {
               amount: resolvedAmount ?? 0,
               currency: data.currency || 'UGX',
               planLabel: data.planLabel,
@@ -2362,11 +2430,16 @@ export default function App() {
               planId: data.planId,
               accessType: resolvedAccessType,
               durationMinutes: resolvedDurationMinutes,
-              movieId: data.movieId ?? undefined,
-              movieTitle: data.movieTitle ?? undefined,
-            });
-            setIsSubscribeOpen(true);
+              movieId: activationMovieId,
+              movieTitle: activationMovieTitle,
+            };
             window.history.replaceState({}, document.title, window.location.pathname);
+            if (resolvedAccessType !== 'music-upload') {
+              handleWatchNowFromReceipt(receipt, { autoUnlocked: true });
+              return;
+            }
+            setConfirmedCustomReceipt(receipt);
+            setIsSubscribeOpen(true);
             return;
           }
           if (['FAILED', 'REJECTED', 'CANCELLED', 'TF', 'REVERSED'].includes(data.status.toUpperCase())) return;
@@ -2820,6 +2893,10 @@ export default function App() {
           onRefreshCatalog={refreshServerAgentMovies}
           prices={pricing}
           pricingPlans={pricingPlans}
+          onPricingPlansUpdated={(nextPlans) => {
+            setPricingPlans(nextPlans);
+            persistPricingCache(nextPlans);
+          }}
           siteAppearance={siteAppearance}
           onSaveSiteAppearance={async (settings) => {
             await adminUpdateSiteAppearance(settings, currentUser.uid);
@@ -2871,6 +2948,23 @@ export default function App() {
         }}
         onClose={() => setPendingLiveTvChannel(null)}
       />
+      {unlockToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[90] max-w-[92vw] px-4 py-2.5 rounded-full bg-[#162721] border border-[#2a5440] text-xs font-semibold text-[#a7f3d0] shadow-xl flex items-center gap-2"
+        >
+          <span className="truncate">{unlockToast}</span>
+          <button
+            type="button"
+            onClick={() => setUnlockToast(null)}
+            aria-label="Dismiss notification"
+            className="text-[#a7f3d0]/80 hover:text-white px-1"
+          >
+            ×
+          </button>
+        </div>
+      )}
       <OfflineIndicator />
       </div>
     </div>

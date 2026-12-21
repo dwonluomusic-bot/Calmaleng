@@ -253,6 +253,10 @@ export function DetailModal({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const watchScrollRef = useRef<HTMLDivElement | null>(null);
   const handledAutoPlayNonceRef = useRef(0);
+  const prevCanWatchRef = useRef<{ itemId: string | null; canWatch: boolean }>({
+    itemId: null,
+    canWatch: false,
+  });
   const prepInFlightRef = useRef<{
     prepKey: string;
     promise: Promise<PreparedDownloadTarget>;
@@ -280,6 +284,7 @@ export function DetailModal({
     if (!controlledWatchMode) {
       setInternalWatchMode('full');
     }
+    prevCanWatchRef.current = { itemId: item?.id ?? null, canWatch };
     if (watchScrollRef.current) {
       watchScrollRef.current.scrollTop = 0;
     }
@@ -303,14 +308,33 @@ export function DetailModal({
     }
   }, [autoPlayNonce, item, canWatch, setWatchMode]);
 
-  // Enforce: stop playback immediately if watch access expires or becomes inactive
+  // Enforce: stop playback immediately if watch access expires or becomes inactive,
+  // and auto-start playback when access unlocks while the player modal is open.
   useEffect(() => {
+    const currentItemId = item?.id ?? null;
+    const prev = prevCanWatchRef.current;
+    const justUnlockedSameItem =
+      Boolean(item) &&
+      item?.type !== 'live-tv' &&
+      prev.itemId === currentItemId &&
+      !prev.canWatch &&
+      canWatch;
+    prevCanWatchRef.current = { itemId: currentItemId, canWatch };
+
     if (!canWatch) {
       setIsPlaying(false);
+    } else if (justUnlockedSameItem) {
+      setGateNotice(null);
+      setWatchMode('full');
+      setIsPlaying(true);
+      setPlayTrigger((n) => n + 1);
+      if (audioRef.current && item?.type === 'music') {
+        void audioRef.current.play().catch(() => undefined);
+      }
     } else if (gateNotice === 'watch') {
       setGateNotice(null);
     }
-  }, [canWatch, gateNotice]);
+  }, [canWatch, gateNotice, item, setWatchMode]);
 
   useEffect(() => {
     setDownloadError(null);
