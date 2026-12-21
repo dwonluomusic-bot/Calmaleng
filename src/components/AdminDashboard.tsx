@@ -1665,7 +1665,7 @@ export function AdminDashboard({
     viewers: 'See live viewers right now, what they are watching, top titles, and daily activity.',
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
-    referrals: 'Review verified referral counts and manage 10,000 UGX Mobile Money payout requests.',
+    referrals: 'Review verified referral counts and manage 5,000 UGX Mobile Money payout requests.',
     payments: 'Monitor pass records and manage subscription access.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
     'site-editor': 'Edit site branding, colors, hero, welcome banner, footer contacts, and agent page copy.',

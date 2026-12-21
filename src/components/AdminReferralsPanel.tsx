@@ -264,7 +264,7 @@ export function AdminReferralsPanel() {
       </div>
 
       <p className="text-[11px] text-[#9aa5ba]">
-        Send {(data?.rewardUgx ?? 10000).toLocaleString()} UGX via Mobile Money manually before clicking Mark Paid.
+        Send {(data?.rewardUgx ?? 5000).toLocaleString()} UGX via Mobile Money manually before clicking Mark Paid.
       </p>
     </div>
   );

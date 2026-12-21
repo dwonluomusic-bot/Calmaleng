@@ -9316,7 +9316,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   // ===== REAL REFERRAL REWARDS & PAYOUT REQUESTS =====
   const REFERRALS_FILE = path.join(AGENT_REG_DATA_DIR, 'referrals.json');
   const REFERRAL_TARGET_COUNT = 10;
-  const REFERRAL_REWARD_UGX = 10_000;
+  const REFERRAL_REWARD_UGX = 5_000;
   const MAX_REFERRAL_USERS = 10_000;
 
   type ServerReferralStatus =

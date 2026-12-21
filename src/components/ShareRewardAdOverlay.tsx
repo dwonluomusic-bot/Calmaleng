@@ -175,7 +175,7 @@ export function ShareRewardAdOverlay({
   const handleNativeShare = async () => {
     if (!shareUrl) return;
     setPaused(true);
-    const shareText = `Watch on ${siteName}! Share this link for ${REFERRAL_TARGET_COUNT} people and get ${REFERRAL_REWARD_UGX.toLocaleString()} UGX: ${shareUrl}`;
+    const shareText = `Watch on ${siteName}! Share this link-${REFERRAL_TARGET_COUNT} people and get your ${REFERRAL_REWARD_UGX} UGX: ${shareUrl}`;
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
@@ -203,7 +203,7 @@ export function ShareRewardAdOverlay({
       });
       setSummary(updated);
       setShowClaimForm(false);
-      setClaimSuccess('Payout request submitted. Admin will review and send 10,000 UGX via Mobile Money.');
+      setClaimSuccess('Payout request submitted. Admin will review and send 5,000 UGX via Mobile Money.');
     } catch (err) {
       setClaimError(err instanceof Error ? err.message : 'Unable to submit payout request.');
     } finally {
@@ -331,7 +331,7 @@ export function ShareRewardAdOverlay({
 
           <div className="space-y-0.5 px-0.5">
             <p className="text-[13px] font-bold text-slate-900 leading-snug dark:text-white">
-              Share this link for {targetCount} people and get your {rewardUgx.toLocaleString()} UGX
+              Share this link-{targetCount} people and get your {rewardUgx} UGX
             </p>
             <p className="text-[11px] text-slate-600 leading-snug dark:text-slate-300">
               Verified unique sign-ups only <span aria-hidden="true">·</span> Paid via Mobile Money after admin verification.

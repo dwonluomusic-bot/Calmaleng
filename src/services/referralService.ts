@@ -1,7 +1,7 @@
 import { auth } from '../firebase';
 
 export const REFERRAL_TARGET_COUNT = 10;
-export const REFERRAL_REWARD_UGX = 10000;
+export const REFERRAL_REWARD_UGX = 5000;
 
 export type ReferralPayoutStatus = 'in_progress' | 'eligible' | 'pending_payout' | 'paid' | 'rejected';
 
