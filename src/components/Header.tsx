@@ -71,7 +71,7 @@ export function Header({
               onSubmit={(e) => e.preventDefault()}
               className="order-2 col-start-2 min-w-0 justify-self-end w-full lg:max-w-lg lg:flex-1 lg:justify-self-auto"
             >
-              <label className="relative flex h-8 items-center rounded-full border border-[var(--glass-edge)] bg-[var(--glass-strong)] [background-image:var(--glass-sheen)] backdrop-blur-xl shadow-[0_1px_0_0_rgba(255,255,255,0.92)_inset,0_0_0_1px_rgba(0,0,0,0.06)] transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25 lg:h-9">
+              <label className="relative flex h-8 items-center rounded-full border border-[var(--header-border)] bg-[var(--header-surface)] transition-colors focus-within:border-brand focus-within:bg-[var(--surface-strong)] focus-within:ring-2 focus-within:ring-brand/20 lg:h-9">
                 <Search
                   className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted lg:left-3.5 lg:h-4 lg:w-4"
                   strokeWidth={2.25}
@@ -126,7 +126,7 @@ export function Header({
                 onClick={onSubscribeClick}
                 className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap shadow-xs transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-4 lg:text-xs ${
                   isSubscribed
-                    ? 'border border-[var(--glass-edge)] bg-[var(--surface-strong)] backdrop-blur-md text-foreground hover:bg-[var(--surface-hover)]'
+                    ? 'border border-[var(--header-border)] bg-[var(--header-surface)] text-foreground hover:bg-[var(--header-surface-hover)]'
                     : 'border border-white/35 bg-brand text-white shadow-sm shadow-brand/25 hover:brightness-110'
                 }`}
               >

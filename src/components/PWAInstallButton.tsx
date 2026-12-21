@@ -45,7 +45,7 @@ function InstallGuideModal({
       aria-labelledby="pwa-install-guide-title"
     >
       <div
-        className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] glass-panel-strong bg-background/90 text-foreground border border-glass-edge p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
+        className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] glass-panel-strong text-foreground border border-glass-edge p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -532,13 +532,11 @@ export function PWAInstallPrompt({
             role="region"
             aria-label={`Install ${siteName}`}
             style={{
-              backgroundColor: 'var(--glass-strong)',
-              borderColor: 'color-mix(in srgb, var(--brand, #fb923c) 40%, transparent)',
-              boxShadow: 'var(--shadow-glass)',
+              borderColor: 'color-mix(in srgb, var(--brand, #fb923c) 40%, rgba(255, 255, 255, 0.22))',
             }}
-            className={`pointer-events-auto flex w-full ${
+            className={`glass-panel-strong pointer-events-auto flex w-full ${
               inline ? 'max-w-[420px]' : 'max-w-[380px]'
-            } items-center gap-2.5 rounded-2xl border p-3 pr-3.5 backdrop-blur-xl ${
+            } items-center gap-2.5 rounded-2xl border p-3 pr-3.5 ${
               isClosing ? 'animate-pwa-install-exit' : 'animate-pwa-install-enter'
             }`}
           >

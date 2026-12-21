@@ -39,7 +39,7 @@ export function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl border-t border-[var(--glass-edge)] bg-[var(--glass-strong)] [background-image:var(--glass-sheen)] backdrop-blur-2xl shadow-[0_1px_0_0_rgba(255,255,255,0.95)_inset,0_-10px_30px_-14px_rgba(0,0,0,0.18)] text-[var(--header-fg)] lg:hidden pb-[env(safe-area-inset-bottom)]"
+      className="luo-bottomnav-glass fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-7xl text-[var(--header-fg)] lg:hidden pb-[env(safe-area-inset-bottom)]"
     >
       <div
         className={`mx-auto ${

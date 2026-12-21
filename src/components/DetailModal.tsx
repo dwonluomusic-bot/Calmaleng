@@ -1194,10 +1194,7 @@ export function DetailModal({
     >
       {/* Watch Page Top Bar (Full Mode Only) */}
       {!isMini && (
-        <header
-          className="sticky top-0 z-40 h-12 sm:h-14 backdrop-blur-xl border-b border-subtle px-2 sm:px-6 flex items-center justify-between gap-3"
-          style={{ backgroundColor: 'var(--glass-strong)' }}
-        >
+        <header className="sticky top-0 z-40 h-12 sm:h-14 bg-[var(--header-bg)] text-[var(--header-fg)] border-b border-[var(--header-border)] px-2 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             <button
               type="button"

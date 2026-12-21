@@ -329,7 +329,7 @@ export function PosterGrid({
                 aria-label={`${item.title} · ${durationText || `${item.year} · ${item.genre}`}`}
                 className="group min-w-0 w-full flex flex-col items-center text-center focus:outline-none"
               >
-                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-xl bg-glass border border-glass-edge shadow-[var(--shadow-glass)] backdrop-blur-md transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
+                <div className="relative w-full aspect-[2/3] overflow-hidden rounded-xl bg-surface-strong border border-subtle shadow-[var(--shadow-glass)] transition-all duration-200 group-hover:scale-105 group-hover:border-brand group-focus-visible:border-brand group-active:scale-[0.98]">
                   <ResilientPosterImage
                     src={item.poster}
                     alt={posterLabel}

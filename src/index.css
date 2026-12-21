@@ -7,9 +7,9 @@
   --footer-bg: #ffffff;
   --header-fg: #171717;
   --header-muted: #525252;
-  --header-surface: rgba(255, 255, 255, 0.44);
-  --header-surface-hover: rgba(255, 255, 255, 0.72);
-  --header-border: rgba(255, 255, 255, 0.88);
+  --header-surface: #f5f5f5;
+  --header-surface-hover: #ebebeb;
+  --header-border: rgba(23, 23, 23, 0.1);
   --header-accent-ink: #c2410c;
   --background: #ffffff;
   --foreground: #171717;
@@ -19,15 +19,18 @@
   --brand-foreground: #1f1308;
   --brand-bright: #fed7aa;
   --brand-ink: #c2410c;
-  --surface: rgba(255, 255, 255, 0.42);
-  --surface-strong: rgba(255, 255, 255, 0.64);
-  --surface-hover: rgba(255, 255, 255, 0.8);
+  --surface: #f5f5f5;
+  --surface-strong: #ffffff;
+  --surface-hover: #ebebeb;
   --border-subtle: rgba(23, 23, 23, 0.1);
-  --glass: rgba(255, 255, 255, 0.42);
-  --glass-strong: rgba(255, 255, 255, 0.66);
-  --glass-edge: rgba(255, 255, 255, 0.9);
-  --glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.24) 46%, rgba(255, 255, 255, 0.44) 100%);
-  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.98) inset, 0 -1px 0 0 rgba(0, 0, 0, 0.06) inset, 0 0 0 1px rgba(0, 0, 0, 0.06), 0 16px 38px -16px rgba(0, 0, 0, 0.18), 0 4px 12px -4px rgba(0, 0, 0, 0.07);
+  --glass: #ffffff;
+  --glass-strong: #ffffff;
+  --glass-edge: rgba(23, 23, 23, 0.1);
+  --glass-fg: #171717;
+  --glass-muted: #525252;
+  --glass-sheen: none;
+  --glass-sheen-side: none;
+  --shadow-glass: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
@@ -37,15 +40,18 @@
 
 :root[data-theme-mode="light"] {
   color-scheme: light;
-  --surface: rgba(255, 255, 255, 0.42);
-  --surface-strong: rgba(255, 255, 255, 0.64);
-  --surface-hover: rgba(255, 255, 255, 0.8);
+  --surface: #f5f5f5;
+  --surface-strong: #ffffff;
+  --surface-hover: #ebebeb;
   --border-subtle: rgba(23, 23, 23, 0.1);
-  --glass: rgba(255, 255, 255, 0.42);
-  --glass-strong: rgba(255, 255, 255, 0.66);
-  --glass-edge: rgba(255, 255, 255, 0.9);
-  --glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.24) 46%, rgba(255, 255, 255, 0.44) 100%);
-  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.98) inset, 0 -1px 0 0 rgba(0, 0, 0, 0.06) inset, 0 0 0 1px rgba(0, 0, 0, 0.06), 0 16px 38px -16px rgba(0, 0, 0, 0.18), 0 4px 12px -4px rgba(0, 0, 0, 0.07);
+  --glass: #ffffff;
+  --glass-strong: #ffffff;
+  --glass-edge: rgba(23, 23, 23, 0.1);
+  --glass-fg: #171717;
+  --glass-muted: #525252;
+  --glass-sheen: none;
+  --glass-sheen-side: none;
+  --shadow-glass: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
@@ -53,15 +59,18 @@
 
 :root[data-theme-mode="dark"] {
   color-scheme: dark;
-  --surface: color-mix(in srgb, var(--background) 60%, rgba(255, 255, 255, 0.12));
-  --surface-strong: color-mix(in srgb, var(--background) 54%, rgba(255, 255, 255, 0.18));
-  --surface-hover: color-mix(in srgb, var(--background) 48%, rgba(255, 255, 255, 0.24));
-  --border-subtle: rgba(255, 255, 255, 0.18);
-  --glass: color-mix(in srgb, var(--background) 52%, rgba(255, 255, 255, 0.1));
-  --glass-strong: color-mix(in srgb, var(--background) 64%, rgba(255, 255, 255, 0.15));
-  --glass-edge: rgba(255, 255, 255, 0.28);
-  --glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.1) 100%);
-  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.26) inset, 0 -1px 0 0 rgba(0, 0, 0, 0.28) inset, 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 40px -18px rgba(0, 0, 0, 0.68);
+  --surface: color-mix(in srgb, var(--background) 92%, #ffffff);
+  --surface-strong: color-mix(in srgb, var(--background) 88%, #ffffff);
+  --surface-hover: color-mix(in srgb, var(--background) 82%, #ffffff);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --glass: color-mix(in srgb, var(--background) 90%, #ffffff);
+  --glass-strong: color-mix(in srgb, var(--background) 88%, #ffffff);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-fg: #f8fafc;
+  --glass-muted: #cbd5e1;
+  --glass-sheen: none;
+  --glass-sheen-side: none;
+  --shadow-glass: 0 4px 16px rgba(0, 0, 0, 0.35);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
@@ -110,55 +119,49 @@
   }
 }
 
-/* Clear neutral frosted-glass surface refraction (keeps all theme colors unchanged) */
+/* Solid background layer (no glass gradients or blur) */
 .luo-ambient-backdrop {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background-color: var(--background);
-  background-image:
-    radial-gradient(ellipse 75% 58% at 14% 6%, rgba(255, 255, 255, 0.96) 0%, transparent 58%),
-    radial-gradient(ellipse 68% 54% at 88% 12%, rgba(208, 211, 217, 0.58) 0%, transparent 62%),
-    radial-gradient(ellipse 62% 52% at 12% 88%, rgba(214, 217, 222, 0.54) 0%, transparent 64%),
-    radial-gradient(ellipse 60% 48% at 88% 86%, rgba(255, 255, 255, 0.92) 0%, transparent 60%),
-    linear-gradient(135deg, rgba(242, 243, 245, 0.88) 0%, rgba(255, 255, 255, 0.68) 46%, rgba(232, 234, 238, 0.84) 100%);
+  background-color: var(--background, #ffffff);
+  background-image: none;
 }
 
 :root[data-theme-mode="dark"] .luo-ambient-backdrop {
-  background-image:
-    radial-gradient(ellipse 68% 52% at 12% 4%, rgba(255, 255, 255, 0.14) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 48% at 90% 10%, rgba(255, 255, 255, 0.08) 0%, transparent 64%),
-    radial-gradient(ellipse 56% 46% at 20% 90%, rgba(255, 255, 255, 0.06) 0%, transparent 64%),
-    radial-gradient(ellipse 54% 46% at 86% 94%, rgba(0, 0, 0, 0.32) 0%, transparent 66%);
+  background-color: var(--background);
+  background-image: none;
 }
 
 .glass-panel {
-  background-color: var(--glass);
-  background-image: var(--glass-sheen);
-  border: 1px solid var(--glass-edge);
+  background-color: var(--surface-strong);
+  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-glass);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  backdrop-filter: blur(24px) saturate(165%);
 }
 
 .glass-panel-strong {
-  background-color: var(--glass-strong);
-  background-image: var(--glass-sheen);
-  border: 1px solid var(--glass-edge);
+  background-color: var(--surface-strong);
+  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-glass);
-  -webkit-backdrop-filter: blur(30px) saturate(175%);
-  backdrop-filter: blur(30px) saturate(175%);
 }
 
 .luo-header-glass {
-  background-color: var(--glass);
-  background-image: var(--glass-sheen);
-  border: 1px solid var(--glass-edge);
+  background-color: var(--header-bg);
+  border: 1px solid var(--header-border);
   box-shadow: var(--shadow-glass);
-  -webkit-backdrop-filter: blur(28px) saturate(175%);
-  backdrop-filter: blur(28px) saturate(175%);
+}
+
+.luo-sidebar-glass {
+  background-color: var(--header-bg);
+  border-right: 1px solid var(--header-border);
+}
+
+.luo-bottomnav-glass {
+  background-color: var(--header-bg);
+  border-top: 1px solid var(--header-border);
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.05);
 }
 
 .luo-brand-title {

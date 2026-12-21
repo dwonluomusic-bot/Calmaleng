@@ -405,61 +405,45 @@ export default function App() {
     rootStyle.setProperty('--footer-bg', theme.footerBackgroundColor || navBg);
     rootStyle.setProperty('--header-fg', isLightNav ? '#171717' : '#f8fafc');
     rootStyle.setProperty('--header-muted', isLightNav ? '#525252' : '#cbd5e1');
-    rootStyle.setProperty(
-      '--header-surface',
-      isLightNav ? 'rgba(255, 255, 255, 0.52)' : 'rgba(255, 255, 255, 0.08)'
-    );
-    rootStyle.setProperty(
-      '--header-surface-hover',
-      isLightNav ? 'rgba(255, 255, 255, 0.78)' : 'rgba(255, 255, 255, 0.14)'
-    );
+    rootStyle.setProperty('--header-surface', isLightNav ? '#f5f5f5' : 'rgba(255, 255, 255, 0.08)');
+    rootStyle.setProperty('--header-surface-hover', isLightNav ? '#ebebeb' : 'rgba(255, 255, 255, 0.14)');
     rootStyle.setProperty(
       '--header-border',
-      isLightNav ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.16)'
+      isLightNav ? 'rgba(23, 23, 23, 0.1)' : 'rgba(255, 255, 255, 0.14)'
     );
     rootStyle.setProperty('--header-accent-ink', headerAccentInk);
     rootStyle.setProperty('--background', pageBg);
     rootStyle.setProperty('--foreground', resolvedFg);
     rootStyle.setProperty('--muted', resolvedMuted);
+    rootStyle.setProperty('--glass-fg', resolvedFg);
+    rootStyle.setProperty('--glass-muted', resolvedMuted);
+    rootStyle.setProperty('--glass-sheen', 'none');
+    rootStyle.setProperty('--glass-sheen-side', 'none');
 
     if (isLightBg) {
-      rootStyle.setProperty('--surface', 'rgba(255, 255, 255, 0.42)');
-      rootStyle.setProperty('--surface-strong', 'rgba(255, 255, 255, 0.64)');
-      rootStyle.setProperty('--surface-hover', 'rgba(255, 255, 255, 0.8)');
+      rootStyle.setProperty('--surface', '#f5f5f5');
+      rootStyle.setProperty('--surface-strong', '#ffffff');
+      rootStyle.setProperty('--surface-hover', '#ebebeb');
       rootStyle.setProperty('--border-subtle', 'rgba(23, 23, 23, 0.1)');
-      rootStyle.setProperty('--glass', 'rgba(255, 255, 255, 0.42)');
-      rootStyle.setProperty('--glass-strong', 'rgba(255, 255, 255, 0.66)');
-      rootStyle.setProperty('--glass-edge', 'rgba(255, 255, 255, 0.9)');
-      rootStyle.setProperty(
-        '--glass-sheen',
-        'linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.24) 46%, rgba(255, 255, 255, 0.44) 100%)'
-      );
-      rootStyle.setProperty(
-        '--shadow-glass',
-        '0 1px 0 0 rgba(255, 255, 255, 0.98) inset, 0 -1px 0 0 rgba(0, 0, 0, 0.06) inset, 0 0 0 1px rgba(0, 0, 0, 0.06), 0 16px 38px -16px rgba(0, 0, 0, 0.18), 0 4px 12px -4px rgba(0, 0, 0, 0.07)'
-      );
-      rootStyle.setProperty('--panel', 'rgba(255, 255, 255, 0.42)');
-      rootStyle.setProperty('--navy-surface', 'rgba(255, 255, 255, 0.42)');
-      rootStyle.setProperty('--navy-hover', 'rgba(255, 255, 255, 0.8)');
+      rootStyle.setProperty('--glass', '#ffffff');
+      rootStyle.setProperty('--glass-strong', '#ffffff');
+      rootStyle.setProperty('--glass-edge', 'rgba(23, 23, 23, 0.1)');
+      rootStyle.setProperty('--shadow-glass', '0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04)');
+      rootStyle.setProperty('--panel', '#f5f5f5');
+      rootStyle.setProperty('--navy-surface', '#f5f5f5');
+      rootStyle.setProperty('--navy-hover', '#ebebeb');
     } else {
-      rootStyle.setProperty('--surface', `color-mix(in srgb, ${pageBg} 60%, rgba(255, 255, 255, 0.12))`);
-      rootStyle.setProperty('--surface-strong', `color-mix(in srgb, ${pageBg} 54%, rgba(255, 255, 255, 0.18))`);
-      rootStyle.setProperty('--surface-hover', `color-mix(in srgb, ${pageBg} 48%, rgba(255, 255, 255, 0.24))`);
-      rootStyle.setProperty('--border-subtle', 'rgba(255, 255, 255, 0.18)');
-      rootStyle.setProperty('--glass', `color-mix(in srgb, ${pageBg} 52%, rgba(255, 255, 255, 0.1))`);
-      rootStyle.setProperty('--glass-strong', `color-mix(in srgb, ${pageBg} 64%, rgba(255, 255, 255, 0.15))`);
-      rootStyle.setProperty('--glass-edge', 'rgba(255, 255, 255, 0.28)');
-      rootStyle.setProperty(
-        '--glass-sheen',
-        'linear-gradient(155deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.1) 100%)'
-      );
-      rootStyle.setProperty(
-        '--shadow-glass',
-        '0 1px 0 0 rgba(255, 255, 255, 0.26) inset, 0 -1px 0 0 rgba(0, 0, 0, 0.28) inset, 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 40px -18px rgba(0, 0, 0, 0.68)'
-      );
-      rootStyle.setProperty('--panel', `color-mix(in srgb, ${pageBg} 60%, rgba(255, 255, 255, 0.12))`);
-      rootStyle.setProperty('--navy-surface', `color-mix(in srgb, ${pageBg} 60%, rgba(255, 255, 255, 0.12))`);
-      rootStyle.setProperty('--navy-hover', `color-mix(in srgb, ${pageBg} 48%, rgba(255, 255, 255, 0.24))`);
+      rootStyle.setProperty('--surface', `color-mix(in srgb, ${pageBg} 92%, #ffffff)`);
+      rootStyle.setProperty('--surface-strong', `color-mix(in srgb, ${pageBg} 88%, #ffffff)`);
+      rootStyle.setProperty('--surface-hover', `color-mix(in srgb, ${pageBg} 82%, #ffffff)`);
+      rootStyle.setProperty('--border-subtle', 'rgba(255, 255, 255, 0.14)');
+      rootStyle.setProperty('--glass', `color-mix(in srgb, ${pageBg} 90%, #ffffff)`);
+      rootStyle.setProperty('--glass-strong', `color-mix(in srgb, ${pageBg} 88%, #ffffff)`);
+      rootStyle.setProperty('--glass-edge', 'rgba(255, 255, 255, 0.14)');
+      rootStyle.setProperty('--shadow-glass', '0 4px 16px rgba(0, 0, 0, 0.35)');
+      rootStyle.setProperty('--panel', `color-mix(in srgb, ${pageBg} 92%, #ffffff)`);
+      rootStyle.setProperty('--navy-surface', `color-mix(in srgb, ${pageBg} 92%, #ffffff)`);
+      rootStyle.setProperty('--navy-hover', `color-mix(in srgb, ${pageBg} 82%, #ffffff)`);
     }
   }, [siteAppearance.branding, siteAppearance.theme]);
 
