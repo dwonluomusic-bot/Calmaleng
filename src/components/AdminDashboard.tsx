@@ -58,6 +58,10 @@ import {
   inferAgentAutoTargetsFromGenre,
   MediaType,
 } from '../data/catalog';
+import {
+  autoAssignPartTitleIfNeeded,
+  sortCatalogWithOrderedParts,
+} from '../utils/mediaPart';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
@@ -676,7 +680,7 @@ export function AdminDashboard({
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
     const now = Date.now();
-    return catalog.filter((item) => {
+    const matched = catalog.filter((item) => {
       if (catalogTypeFilter !== 'all' && item.type !== catalogTypeFilter) return false;
       if (catalogHealthFilter === 'broken' && !isCatalogItemBroken(item)) return false;
       if (
@@ -690,6 +694,7 @@ export function AdminDashboard({
       }
       return true;
     });
+    return sortCatalogWithOrderedParts(matched);
   }, [catalog, catalogSearch, catalogTypeFilter, catalogHealthFilter]);
 
   const filteredUsers = useMemo(() => {
@@ -1213,10 +1218,14 @@ export function AdminDashboard({
         }
       }
 
+      const resolvedTitle = editingItem
+        ? formTitle.trim()
+        : autoAssignPartTitleIfNeeded(formTitle, formType, catalog);
+
       const savedPath = await upsertCatalogItem(
         {
           id: editingItem?.id,
-          title: formTitle.trim(),
+          title: resolvedTitle,
           artist: isMusic ? cleanArtist : undefined,
           uploadedBy: editingItem?.uploadedBy ?? adminUid,
           year: resolvedYear,

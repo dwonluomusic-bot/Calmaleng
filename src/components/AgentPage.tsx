@@ -22,6 +22,10 @@ import {
   MediaType,
 } from '../data/catalog';
 import {
+  autoAssignPartTitleIfNeeded,
+  sortCatalogWithOrderedParts,
+} from '../utils/mediaPart';
+import {
   DEFAULT_AGENT_PLAN,
   deleteCatalogItem,
   isAgentPlanIdentity,
@@ -450,9 +454,10 @@ export function AgentPage({
       const autoTargets = inferAgentAutoTargetsFromGenre(cleanGenre);
       const targetSummary = formatTargetsSummary(autoTargets);
 
+      const resolvedTitle = autoAssignPartTitleIfNeeded(cleanTitle, uploadType, catalogItems);
       await upsertCatalogItem(
         {
-          title: cleanTitle,
+          title: resolvedTitle,
           year: parsedYear,
           type: uploadType,
           genre: cleanGenre,
@@ -462,7 +467,7 @@ export function AgentPage({
           cast: [],
           synopsis:
             uploadSynopsis.trim() ||
-            `${cleanTitle} (${parsedYear}) · ${cleanGenre} · Agent Premiere`,
+            `${resolvedTitle} (${parsedYear}) · ${cleanGenre} · Agent Premiere`,
           streamUrl: cleanStream,
           downloadUrl: cleanDownload,
           uploadedBy: currentUser?.uid,
@@ -534,14 +539,14 @@ export function AgentPage({
 
   const agentExclusiveItems = useMemo(
     () =>
-      catalogItems
-        .filter(
+      sortCatalogWithOrderedParts(
+        catalogItems.filter(
           (item) =>
             (item.type === 'movie' || item.type === 'series') &&
             typeof item.agentExclusiveUntilMs === 'number' &&
             item.agentExclusiveUntilMs > nowMs
         )
-        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)),
+      ),
     [catalogItems, nowMs]
   );
 

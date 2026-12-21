@@ -225,6 +225,84 @@ export function getMoviePartsForItem(
   });
 }
 
+export function sortCatalogWithOrderedParts(items: CatalogItem[]): CatalogItem[] {
+  const newestFirst = [...items].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+
+  const groupBuckets = new Map<string, CatalogItem[]>();
+  const firstIndexByKey = new Map<string, number>();
+
+  newestFirst.forEach((item, index) => {
+    if (!isVideoCatalogType(item.type)) return;
+    const key = getNormalizedMovieBaseKey(item.title);
+    if (key.length < 2) return;
+    const bucket = groupBuckets.get(key);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      groupBuckets.set(key, [item]);
+      firstIndexByKey.set(key, index);
+    }
+  });
+
+  const emittedKeys = new Set<string>();
+  const result: CatalogItem[] = [];
+
+  for (let i = 0; i < newestFirst.length; i += 1) {
+    const item = newestFirst[i];
+    if (!isVideoCatalogType(item.type)) {
+      result.push(item);
+      continue;
+    }
+    const key = getNormalizedMovieBaseKey(item.title);
+    const bucket = key.length >= 2 ? groupBuckets.get(key) : undefined;
+    if (!bucket || bucket.length < 2) {
+      result.push(item);
+      continue;
+    }
+    if (emittedKeys.has(key)) continue;
+    if (firstIndexByKey.get(key) !== i) continue;
+
+    emittedKeys.add(key);
+    const orderedParts = [...bucket].sort((a, b) => {
+      const aPart = extractPartNumber(a.title) ?? 0;
+      const bPart = extractPartNumber(b.title) ?? 0;
+      if (aPart !== bPart) return aPart - bPart;
+      return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' });
+    });
+    result.push(...orderedParts);
+  }
+
+  return result;
+}
+
+export function autoAssignPartTitleIfNeeded(
+  title: string,
+  type: CatalogItem['type'],
+  existingItems: CatalogItem[]
+): string {
+  const cleanTitle = title.trim();
+  if (!cleanTitle || !isVideoCatalogType(type)) return cleanTitle;
+  // Keep explicit part numbers entered by the admin (e.g. "Part 1", "Pt 3", "2")
+  if (extractPartNumber(cleanTitle) !== null) return cleanTitle;
+
+  const targetKey = getNormalizedMovieBaseKey(cleanTitle);
+  if (targetKey.length < 2) return cleanTitle;
+
+  const matching = existingItems.filter(
+    (item) => isVideoCatalogType(item.type) && getNormalizedMovieBaseKey(item.title) === targetKey
+  );
+  if (matching.length === 0) return cleanTitle;
+
+  let maxPart = matching.length;
+  for (const item of matching) {
+    const num = extractPartNumber(item.title);
+    if (num !== null && num > maxPart) {
+      maxPart = num;
+    }
+  }
+  return `${extractBaseMovieTitle(cleanTitle)} Part ${maxPart + 1}`;
+}
+
 export function getItemPartCode(item?: Pick<CatalogItem, 'type' | 'title'> | null): string {
   if (!item || !isVideoCatalogType(item.type)) return '';
   return extractPartCode(item.title);

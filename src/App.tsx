@@ -64,6 +64,7 @@ import {
 } from './services/firestoreService';
 import { Header } from './components/Header';
 import { PosterGrid } from './components/PosterGrid';
+import { sortCatalogWithOrderedParts } from './utils/mediaPart';
 import { StarTimesDecoder } from './components/StarTimesDecoder';
 import { AgentPage } from './components/AgentPage';
 import { ShortsFeed } from './components/ShortsFeed';
@@ -77,7 +78,6 @@ import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal'
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay } from './components/OpeningAdOverlay';
-import { ShareRewardAdOverlay } from './components/ShareRewardAdOverlay';
 import { LiveTvPhoneModal } from './components/LiveTvPhoneModal';
 import {
   adminDeleteLiveTvPhone,
@@ -1362,9 +1362,7 @@ export default function App() {
         item.type !== 'live-tv'
     );
     const combinedCore = [...serverOnly, ...mergedBase];
-    const orderedCore = combinedCore.sort(
-      (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
-    );
+    const orderedCore = sortCatalogWithOrderedParts(combinedCore);
 
     const existingIds = new Set(orderedCore.map((item) => item.id));
     const existingTitles = new Set(orderedCore.map((item) => item.title.trim().toUpperCase()));
@@ -2863,24 +2861,6 @@ export default function App() {
           }}
         />
       )}
-      <ShareRewardAdOverlay
-        appReady={!showOpeningAd && isInitialContentReady}
-        user={currentUser}
-        siteName={siteAppearance.branding.siteName}
-        logoUrl={siteAppearance.branding.logoUrl}
-        logoFallbackUrl={siteAppearance.branding.logoFallbackUrl}
-        disabled={
-          isCheckoutRelayFrame ||
-          Boolean(selectedItem) ||
-          activeTab === 'shorts' ||
-          isAdminOpen ||
-          isSubscribeOpen ||
-          isAuthOpen ||
-          isGatewaySetupOpen ||
-          Boolean(pendingLiveTvChannel)
-        }
-        onOpenAuth={() => setIsAuthOpen(true)}
-      />
       <LiveTvPhoneModal
         channel={pendingLiveTvChannel}
         user={currentUser}
