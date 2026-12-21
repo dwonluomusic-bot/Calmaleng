@@ -6955,7 +6955,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           : undefined;
       const cleanPhone =
         typeof reqBody.phone === 'string'
-          ? reqBody.phone.trim().replace(/[^\d+]/g, '').slice(0, 20)
+          ? reqBody.phone.trim().replace(/\D/g, '').slice(0, 20)
           : '';
       if (!isCustomAmount && !selectedPlan) {
         res.status(400).json({ error: 'Invalid payment plan selected.' });

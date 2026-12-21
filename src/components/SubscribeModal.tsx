@@ -68,10 +68,17 @@ function savePhone(value: string): void {
 
 function normalizeUgandaPhone(raw: string): string | null {
   const digits = raw.replace(/\D/g, '');
-  if (/^0(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits.slice(1)}`;
-  if (/^256(7\d{8}|39\d{7})$/.test(digits)) return `+${digits}`;
-  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits}`;
+  if (/^0(7\d{8}|39\d{7})$/.test(digits)) return `256${digits.slice(1)}`;
+  if (/^256(7\d{8}|39\d{7})$/.test(digits)) return digits;
+  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `256${digits}`;
   return null;
+}
+
+function formatLocalClipboardPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (/^256(7\d{8}|39\d{7})$/.test(digits)) return `0${digits.slice(3)}`;
+  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `0${digits}`;
+  return digits;
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -401,7 +408,7 @@ export function SubscribeModal({
                 ? normalizeUgandaPhone(rawSplitPhone) || rawSplitPhone
                 : '';
               if (normalizedSplitPhone) {
-                void copyTextToClipboard(rawSplitPhone);
+                void copyTextToClipboard(formatLocalClipboardPhone(rawSplitPhone));
               }
               const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
                 splitToken: result.nextSplitToken,
@@ -641,7 +648,7 @@ export function SubscribeModal({
 
       if (cleanPhone) {
         savePhone(cleanPhone);
-        void copyTextToClipboard(cleanPhone);
+        void copyTextToClipboard(formatLocalClipboardPhone(cleanPhone));
       }
 
       activePlanIdRef.current = planId;
@@ -821,7 +828,7 @@ export function SubscribeModal({
             src={checkoutUrl}
             title={`${gatewayDisplayName} Checkout`}
             onLoad={() => setIsIframeLoaded(true)}
-            allow="payment *; clipboard-write *"
+            allow="payment *; clipboard-read *; clipboard-write *"
             className="w-full h-full border-0 bg-white"
           />
         </div>
