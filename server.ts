@@ -8325,6 +8325,186 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  // --- Live TV Viewer Phone Numbers ---
+  interface ServerLiveTvPhoneRecord {
+    id: string;
+    userId: string;
+    userEmail: string;
+    displayName: string;
+    phone: string;
+    channelId: string;
+    channelTitle: string;
+    createdAtMs: number;
+  }
+
+  const LIVE_TV_PHONES_FILE = path.join(AGENT_REG_DATA_DIR, 'live-tv-phones.json');
+  const LIVE_TV_PHONE_REGEX = /^[0-9+()\- ]{7,32}$/;
+  const liveTvPhoneRateLimit = new Map<string, { count: number; resetAt: number }>();
+  let liveTvPhoneQueue: Promise<unknown> = Promise.resolve();
+
+  function enqueueLiveTvPhoneOp<T>(task: () => Promise<T>): Promise<T> {
+    const next = liveTvPhoneQueue.then(task, task);
+    liveTvPhoneQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  async function readServerLiveTvPhones(): Promise<ServerLiveTvPhoneRecord[]> {
+    try {
+      const raw = await fs.promises.readFile(LIVE_TV_PHONES_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((item): item is ServerLiveTvPhoneRecord => {
+        if (!item || typeof item !== 'object') return false;
+        const rec = item as Partial<ServerLiveTvPhoneRecord>;
+        return (
+          typeof rec.id === 'string' &&
+          /^[a-zA-Z0-9_-]{1,128}$/.test(rec.id) &&
+          typeof rec.phone === 'string' &&
+          LIVE_TV_PHONE_REGEX.test(rec.phone)
+        );
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function writeServerLiveTvPhones(records: ServerLiveTvPhoneRecord[]): Promise<void> {
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${LIVE_TV_PHONES_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(records.slice(0, 1000), null, 2), 'utf8');
+    await fs.promises.rename(tempPath, LIVE_TV_PHONES_FILE);
+  }
+
+  app.get('/api/live-tv-phones', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const records = await readServerLiveTvPhones();
+      const sorted = [...records].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      res.json({ entries: sorted.slice(0, 500) });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load Live TV phone numbers.',
+      });
+    }
+  });
+
+  app.post('/api/live-tv-phones', async (req: Request, res: Response) => {
+    try {
+      const ipKey = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+      const now = Date.now();
+      const bucket = liveTvPhoneRateLimit.get(ipKey);
+      if (bucket && now < bucket.resetAt) {
+        if (bucket.count >= 25) {
+          res.status(429).json({ error: 'Too many requests. Please try again in a minute.' });
+          return;
+        }
+        bucket.count += 1;
+      } else {
+        liveTvPhoneRateLimit.set(ipKey, { count: 1, resetAt: now + 60_000 });
+        if (liveTvPhoneRateLimit.size > 1000) {
+          for (const [k, v] of liveTvPhoneRateLimit) {
+            if (now >= v.resetAt) liveTvPhoneRateLimit.delete(k);
+          }
+        }
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const phone = typeof body.phone === 'string' ? body.phone.trim().replace(/\s+/g, ' ').slice(0, 32) : '';
+      const digitCount = phone.replace(/\D/g, '').length;
+      if (!LIVE_TV_PHONE_REGEX.test(phone) || digitCount < 7 || digitCount > 15) {
+        res.status(400).json({ error: 'Enter a valid phone number (e.g. 0771 234 567).' });
+        return;
+      }
+
+      const rawChannelId = typeof body.channelId === 'string' ? body.channelId.trim() : 'live-tv';
+      const channelId = rawChannelId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128) || 'live-tv';
+      const channelTitle =
+        typeof body.channelTitle === 'string' && body.channelTitle.trim()
+          ? body.channelTitle.trim().slice(0, 120)
+          : 'Live TV';
+      const requestedId = typeof body.id === 'string' ? body.id.trim() : '';
+      const id = /^[a-zA-Z0-9_-]{1,128}$/.test(requestedId)
+        ? requestedId
+        : `ltv-${now.toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+
+      const authResult = await verifyFirebaseToken(req).catch(() => null);
+      const isMember = Boolean(authResult && authResult.user.signInProvider !== 'anonymous');
+      const userId = isMember && authResult ? authResult.user.uid : 'guest';
+      const userEmail = isMember && authResult ? authResult.user.email.slice(0, 200) : '';
+      const displayName = isMember && authResult
+        ? (authResult.user.displayName || authResult.user.email.split('@')[0] || 'Member').trim().slice(0, 120)
+        : 'Guest Viewer';
+
+      const created: ServerLiveTvPhoneRecord = {
+        id,
+        userId,
+        userEmail,
+        displayName,
+        phone,
+        channelId,
+        channelTitle,
+        createdAtMs: now,
+      };
+
+      await enqueueLiveTvPhoneOp(async () => {
+        const records = await readServerLiveTvPhones();
+        const deduped = records.filter((item) => item.id !== id);
+        deduped.unshift(created);
+        await writeServerLiveTvPhones(deduped);
+      });
+
+      res.status(201).json({ entry: created });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save phone number right now.',
+      });
+    }
+  });
+
+  app.delete('/api/live-tv-phones/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const rawId = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+        res.status(400).json({ error: 'Invalid entry ID.' });
+        return;
+      }
+      await enqueueLiveTvPhoneOp(async () => {
+        const records = await readServerLiveTvPhones();
+        const next = records.filter((item) => item.id !== rawId);
+        if (next.length !== records.length) {
+          await writeServerLiveTvPhones(next);
+        }
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to delete entry.',
+      });
+    }
+  });
+
   type ServerAgentReleaseTarget = 'home' | 'nigerian' | 'action';
 
   interface ServerAgentMovieEpisode {

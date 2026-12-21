@@ -230,10 +230,10 @@ export function ShareRewardAdOverlay({
         if (!showClaimForm) setPaused(false);
       }}
       onFocus={() => setPaused(true)}
-      className="fixed inset-x-3 bottom-20 z-[65] mx-auto max-w-[360px] max-h-[calc(100dvh-6rem)] overflow-y-auto sm:inset-x-auto sm:right-5 sm:bottom-6 sm:w-[384px] sm:max-w-[384px] rounded-2xl border border-[#0057ff]/25 bg-white text-[#0f172a] shadow-[0_24px_60px_-14px_rgba(0,60,190,0.38)] dark:border-[#3b82f6]/35 dark:bg-[#0c1428] dark:text-slate-100"
+      className="fixed inset-x-3 bottom-20 z-[65] mx-auto max-w-[252px] max-h-[calc(100dvh-6rem)] overflow-y-auto sm:inset-x-auto sm:right-5 sm:bottom-6 sm:w-[269px] sm:max-w-[269px] rounded-2xl border border-[#0057ff]/25 bg-white text-[#0f172a] shadow-[0_24px_60px_-14px_rgba(0,60,190,0.38)] dark:border-[#3b82f6]/35 dark:bg-[#0c1428] dark:text-slate-100"
     >
       {/* Hero Banner with integrated timer bar and floating close button */}
-      <div className="relative h-[205px] w-full overflow-hidden bg-gradient-to-br from-[#0073ff] via-[#0057ff] to-[#003ecc]">
+      <div className="relative h-[144px] w-full overflow-hidden bg-gradient-to-br from-[#0073ff] via-[#0057ff] to-[#003ecc]">
         {/* Slim countdown progress line */}
         <div className="absolute inset-x-0 top-0 z-20 h-1 bg-white/25 overflow-hidden">
           <div
@@ -267,23 +267,23 @@ export function ShareRewardAdOverlay({
       </div>
 
       {/* Vibrant electric-blue reward band matching the banner */}
-      <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0057ff] to-[#003ecc] px-4 py-3 text-white">
+      <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#0057ff] to-[#003ecc] px-3 py-2 text-white">
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-white/85 leading-none">
+          <p className="text-[10px] font-medium text-white/85 leading-none">
             Referral Reward <span aria-hidden="true">·</span>{' '}
             {paused || showClaimForm ? 'Paused' : `${secondsLeft}s`}
           </p>
-          <h3 className="mt-1 font-display text-xl font-extrabold tracking-tight text-white leading-none tabular-nums">
+          <h3 className="mt-1 font-display text-base font-extrabold tracking-tight text-white leading-none tabular-nums">
             Earn {rewardUgx.toLocaleString()} UGX
           </h3>
         </div>
-        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ffe600] text-[#082567] shadow-sm">
-          <Gift className="h-5 w-5" aria-hidden="true" />
+        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ffe600] text-[#082567] shadow-sm">
+          <Gift className="h-4 w-4" aria-hidden="true" />
         </span>
       </div>
 
       {/* Clean high-contrast content body */}
-      <div className="p-4 space-y-3">
+      <div className="p-3 space-y-2.5">
         {/* Shareable App Link */}
         <div className="space-y-2">
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 pl-2 dark:border-slate-700/80 dark:bg-slate-900/70">

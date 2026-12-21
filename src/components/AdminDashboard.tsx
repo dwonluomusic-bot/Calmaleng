@@ -141,6 +141,8 @@ import { SiteContentEditor } from './SiteContentEditor';
 import { AdsAndFeaturedManager } from './AdsAndFeaturedManager';
 import { AdminViewersPanel, useAdminViewerStats } from './AdminViewersPanel';
 import { AdminReferralsPanel } from './AdminReferralsPanel';
+import { AdminLiveTvPhonesPanel } from './AdminLiveTvPhonesPanel';
+import type { LiveTvPhoneRecord } from '../services/liveTvPhoneService';
 
 type AdminSection =
   | 'overview'
@@ -149,6 +151,7 @@ type AdminSection =
   | 'storage'
   | 'users'
   | 'viewers'
+  | 'live-tv-phones'
   | 'agents'
   | 'referrals'
   | 'payments'
@@ -167,6 +170,10 @@ interface AdminDashboardProps {
   storageAssets: StorageAssetRecord[];
   agentRegistrations?: AgentRegistrationRecord[];
   onRefreshAgentRegistrations?: () => Promise<void> | void;
+  liveTvPhones?: LiveTvPhoneRecord[];
+  loadingLiveTvPhones?: boolean;
+  onRefreshLiveTvPhones?: () => Promise<void> | void;
+  onDeleteLiveTvPhone?: (entry: LiveTvPhoneRecord) => Promise<void> | void;
   onRefreshCatalog?: () => Promise<void> | void;
   prices: Record<UgandaPlanId, number>;
   pricingPlans: PricingPlan[];
@@ -294,6 +301,10 @@ export function AdminDashboard({
   storageAssets,
   agentRegistrations = [],
   onRefreshAgentRegistrations,
+  liveTvPhones = [],
+  loadingLiveTvPhones = false,
+  onRefreshLiveTvPhones,
+  onDeleteLiveTvPhone,
   onRefreshCatalog,
   prices,
   pricingPlans,
@@ -1635,6 +1646,7 @@ export function AdminDashboard({
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'viewers', label: 'Viewers', icon: Eye },
+    { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
     { id: 'agents', label: 'Agents', icon: UserCheck },
     { id: 'referrals', label: 'Referrals', icon: Gift },
     { id: 'payments', label: 'Payments', icon: CreditCard },
@@ -1651,6 +1663,7 @@ export function AdminDashboard({
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
     viewers: 'See live viewers right now, what they are watching, top titles, and daily activity.',
+    'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
     referrals: 'Review verified referral counts and manage 10,000 UGX Mobile Money payout requests.',
     payments: 'Monitor pass records and manage subscription access.',
@@ -3229,6 +3242,20 @@ export function AdminDashboard({
               loading={viewerStatsState.loading}
               error={viewerStatsState.error}
               onRefresh={viewerStatsState.refresh}
+            />
+          )}
+
+          {/* LIVE TV PHONES SECTION */}
+          {section === 'live-tv-phones' && (
+            <AdminLiveTvPhonesPanel
+              entries={liveTvPhones}
+              loading={loadingLiveTvPhones}
+              onRefresh={onRefreshLiveTvPhones}
+              onDelete={(entry) =>
+                runAction(`Deleting ${entry.phone}...`, async () => {
+                  await onDeleteLiveTvPhone?.(entry);
+                })
+              }
             />
           )}
 

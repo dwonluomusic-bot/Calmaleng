@@ -688,6 +688,27 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidLiveTvPhoneEntry(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userEmail', 'displayName', 'phone',
+          'channelId', 'channelTitle', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'displayName', 'phone',
+          'channelId', 'channelTitle', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 32
+        && data.phone.matches('^[0-9+()\\- ]{7,32}$')
+        && isValidId(data.channelId)
+        && data.channelTitle is string && data.channelTitle.size() >= 1 && data.channelTitle.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -1057,6 +1078,23 @@ service cloud.firestore {
         ]);
 
       allow delete: if isAdmin() && isValidId(registrationId);
+    }
+
+    // --- Live TV Viewer Phone Numbers (Signed-in Create; Admin-Only Read/Delete for PII Isolation) ---
+    match /live_tv_phones/{entryId} {
+      allow get: if isValidId(entryId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isNonAnonymousMember()
+        && isValidId(entryId)
+        && isValidLiveTvPhoneEntry(incoming())
+        && incoming().id == entryId
+        && incoming().userId == request.auth.uid
+        && (!('email' in request.auth.token) || incoming().userEmail == '' || incoming().userEmail.lower() == request.auth.token.email.lower())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(entryId);
     }
   }
 }

@@ -147,7 +147,7 @@ export function OpeningAdOverlay({
       )}
 
       {showWelcomeBanner && customBannerUrl ? (
-        <div className="relative z-10 flex w-full max-w-[360px] sm:max-w-[384px] md:max-w-[920px] flex-col items-center text-center space-y-4">
+        <div className="relative z-10 flex w-full max-w-[252px] sm:max-w-[269px] md:max-w-[644px] flex-col items-center text-center space-y-3">
           <div className="flex items-center gap-2.5">
             <img
               src={logoSrc}
@@ -172,7 +172,7 @@ export function OpeningAdOverlay({
                 welcomeAd?.imageAlt ||
                 `${resolvedSiteName} welcome banner`
               }
-              className="h-[205px] md:h-[445px] max-h-[68dvh] w-full object-contain bg-[#1f140c]"
+              className="h-[144px] md:h-[312px] max-h-[68dvh] w-full object-contain bg-[#1f140c]"
             />
             {(activeWelcomePromo?.title || activeWelcomePromo?.subtitle || linkedCatalogItem || activeWelcomePromo?.linkUrl) && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-subtle bg-surface-strong px-4 py-3.5 text-left">

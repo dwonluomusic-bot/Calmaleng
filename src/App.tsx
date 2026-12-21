@@ -78,6 +78,14 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay } from './components/OpeningAdOverlay';
 import { ShareRewardAdOverlay } from './components/ShareRewardAdOverlay';
+import { LiveTvPhoneModal } from './components/LiveTvPhoneModal';
+import {
+  adminDeleteLiveTvPhone,
+  fetchServerLiveTvPhones,
+  type LiveTvPhoneRecord,
+  readStoredLiveTvPhone,
+  subscribeToLiveTvPhones,
+} from './services/liveTvPhoneService';
 import { trackReferralCode } from './services/referralService';
 import {
   fetchActivePaymentGateway,
@@ -288,6 +296,10 @@ export default function App() {
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
   const [firestoreAgentRegs, setFirestoreAgentRegs] = useState<AgentRegistrationRecord[]>([]);
   const [serverAgentRegs, setServerAgentRegs] = useState<AgentRegistrationRecord[]>([]);
+  const [firestoreLiveTvPhones, setFirestoreLiveTvPhones] = useState<LiveTvPhoneRecord[]>([]);
+  const [serverLiveTvPhones, setServerLiveTvPhones] = useState<LiveTvPhoneRecord[]>([]);
+  const [loadingLiveTvPhones, setLoadingLiveTvPhones] = useState(false);
+  const [pendingLiveTvChannel, setPendingLiveTvChannel] = useState<CatalogItem | null>(null);
   const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
@@ -1181,11 +1193,38 @@ export default function App() {
         handleAdminListenerError(err);
       }
     );
+    setLoadingLiveTvPhones(true);
+    void fetchServerLiveTvPhones(currentUser)
+      .then((entries) => {
+        setServerLiveTvPhones(entries);
+      })
+      .finally(() => {
+        setLoadingLiveTvPhones(false);
+      });
+
+    const unsubLiveTvPhones = subscribeToLiveTvPhones(
+      (entries) => {
+        setFirestoreLiveTvPhones(entries);
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          msg.includes('Missing or insufficient permissions') ||
+          msg.includes('permission-denied')
+        ) {
+          console.warn('Firestore live_tv_phones listener fallback to server records.');
+          return;
+        }
+        handleAdminListenerError(err);
+      }
+    );
+
     return () => {
       unsubUsers();
       unsubSubs();
       unsubStorage();
       unsubAgentRegs();
+      unsubLiveTvPhones();
     };
   }, [authReady, currentUser, isAdmin, isAdminOpen]);
 
@@ -1194,6 +1233,40 @@ export default function App() {
     const regs = await fetchServerAgentRegistrations(currentUser);
     setServerAgentRegs(regs);
   }, [currentUser, isAdmin]);
+
+  const refreshServerLiveTvPhones = useCallback(async () => {
+    if (!currentUser || !isAdmin) return;
+    setLoadingLiveTvPhones(true);
+    try {
+      const entries = await fetchServerLiveTvPhones(currentUser);
+      setServerLiveTvPhones(entries);
+    } finally {
+      setLoadingLiveTvPhones(false);
+    }
+  }, [currentUser, isAdmin]);
+
+  const liveTvPhones = useMemo(() => {
+    const map = new Map<string, LiveTvPhoneRecord>();
+    for (const entry of serverLiveTvPhones) {
+      map.set(entry.id, entry);
+    }
+    for (const entry of firestoreLiveTvPhones) {
+      if (!map.has(entry.id)) {
+        map.set(entry.id, entry);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  }, [serverLiveTvPhones, firestoreLiveTvPhones]);
+
+  const handleDeleteLiveTvPhone = useCallback(
+    async (entry: LiveTvPhoneRecord) => {
+      if (!currentUser || !isAdmin) return;
+      await adminDeleteLiveTvPhone(entry.id, currentUser);
+      setServerLiveTvPhones((prev) => prev.filter((item) => item.id !== entry.id));
+      setFirestoreLiveTvPhones((prev) => prev.filter((item) => item.id !== entry.id));
+    },
+    [currentUser, isAdmin]
+  );
 
   const agentRegistrations = useMemo(() => {
     const map = new Map<string, AgentRegistrationRecord>();
@@ -1676,6 +1749,10 @@ export default function App() {
 
   const handleOpenWatchItem = (item: CatalogItem) => {
     setShowOpeningAd(false);
+    if (item.type === 'live-tv' && !isAdmin && !readStoredLiveTvPhone()) {
+      setPendingLiveTvChannel(item);
+      return;
+    }
     if (item.type === 'short') {
       if (selectedItem && watchMode === 'full') {
         setWatchMode('mini');
@@ -2738,6 +2815,10 @@ export default function App() {
           storageAssets={storageAssets}
           agentRegistrations={agentRegistrations}
           onRefreshAgentRegistrations={refreshServerAgentRegistrations}
+          liveTvPhones={liveTvPhones}
+          loadingLiveTvPhones={loadingLiveTvPhones}
+          onRefreshLiveTvPhones={refreshServerLiveTvPhones}
+          onDeleteLiveTvPhone={handleDeleteLiveTvPhone}
           onRefreshCatalog={refreshServerAgentMovies}
           prices={pricing}
           pricingPlans={pricingPlans}
@@ -2795,9 +2876,20 @@ export default function App() {
           isAdminOpen ||
           isSubscribeOpen ||
           isAuthOpen ||
-          isGatewaySetupOpen
+          isGatewaySetupOpen ||
+          Boolean(pendingLiveTvChannel)
         }
         onOpenAuth={() => setIsAuthOpen(true)}
+      />
+      <LiveTvPhoneModal
+        channel={pendingLiveTvChannel}
+        user={currentUser}
+        onSuccess={(channel) => {
+          setPendingLiveTvChannel(null);
+          setSelectedItem(channel);
+          setWatchMode('full');
+        }}
+        onClose={() => setPendingLiveTvChannel(null)}
       />
       <OfflineIndicator />
       </div>

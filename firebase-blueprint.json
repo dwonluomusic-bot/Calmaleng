@@ -809,6 +809,78 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LiveTvPhoneEntry": {
+      "title": "LiveTvPhoneEntry",
+      "description": "Phone number submitted by a viewer before watching Live TV, viewable strictly by admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "URL-safe unique document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the signed-in viewer.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Account email address of the viewer if available.",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the viewer if available.",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "Viewer mobile phone number.",
+          "minLength": 7,
+          "maxLength": 32,
+          "pattern": "^[0-9+()\\- ]{7,32}$"
+        },
+        "channelId": {
+          "type": "string",
+          "description": "Catalog ID of the Live TV channel the viewer opened.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelTitle": {
+          "type": "string",
+          "description": "Display title of the Live TV channel the viewer opened.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userEmail",
+        "displayName",
+        "phone",
+        "channelId",
+        "channelTitle",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -847,6 +919,10 @@
     "/agent_registrations/{registrationId}": {
       "schema": { "$ref": "#/entities/AgentRegistration" },
       "description": "Submitted agent registrations containing contact PII; created by signed-in members with an active Agent subscription (status 'pending') and reviewed/managed by admins."
+    },
+    "/live_tv_phones/{entryId}": {
+      "schema": { "$ref": "#/entities/LiveTvPhoneEntry" },
+      "description": "Viewer phone numbers submitted before watching Live TV; strictly readable and deletable by admins only (PII isolated)."
     }
   }
 }

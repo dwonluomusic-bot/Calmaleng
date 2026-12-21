@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Copy, Zap, Star, Crown, Music, Play, ExternalLink } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Music, Play, ExternalLink } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -230,7 +230,6 @@ export function SubscribeModal({
   const [modalStep, setModalStep] = useState<'plans' | 'phone'>('plans');
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [phone, setPhone] = useState(() => readSavedPhone());
-  const [phoneCopied, setPhoneCopied] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
@@ -276,7 +275,6 @@ export function SubscribeModal({
     setIsWaitingForPayment(false);
     setOrderToken(null);
     setProviderReference(undefined);
-    setPhoneCopied(false);
     setError('');
     if (typeof window !== 'undefined') {
       window.sessionStorage.removeItem('calmaleng-pending-payment');
@@ -398,9 +396,16 @@ export function SubscribeModal({
             setError('');
 
             try {
+              const rawSplitPhone = phoneRef.current.trim();
+              const normalizedSplitPhone = rawSplitPhone
+                ? normalizeUgandaPhone(rawSplitPhone) || rawSplitPhone
+                : '';
+              if (normalizedSplitPhone) {
+                void copyTextToClipboard(rawSplitPhone);
+              }
               const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
                 splitToken: result.nextSplitToken,
-                phone: phoneRef.current.trim() || undefined,
+                phone: normalizedSplitPhone || undefined,
               });
               const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
               splitTokenRef.current = resolvedSplitToken;
@@ -603,15 +608,6 @@ export function SubscribeModal({
     return () => window.removeEventListener('message', handleFrameMessage);
   }, [isOpen, orderToken, checkPendingPayment]);
 
-  const handleCopyPhone = useCallback(async (rawPhone: string) => {
-    const clean = rawPhone.trim();
-    if (!clean) return;
-    const copied = await copyTextToClipboard(clean);
-    if (copied) {
-      setPhoneCopied(true);
-    }
-  }, []);
-
   const startCheckoutForPlan = useCallback(
     async (planId: UgandaPlanId) => {
       const chosenPlan = plans.find((p) => p.id === planId);
@@ -645,6 +641,7 @@ export function SubscribeModal({
 
       if (cleanPhone) {
         savePhone(cleanPhone);
+        void copyTextToClipboard(cleanPhone);
       }
 
       activePlanIdRef.current = planId;
@@ -762,24 +759,6 @@ export function SubscribeModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {phone.trim() && (
-              <button
-                type="button"
-                onClick={() => void handleCopyPhone(phone)}
-                title={`Copy phone number for ${gatewayDisplayName}`}
-                className="h-9 px-3 rounded-full bg-[#1c1c22] hover:bg-[#27272f] border border-[#eab308]/60 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors tabular-nums"
-              >
-                {phoneCopied ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-brand-bright shrink-0" />
-                )}
-                <span className="max-w-[115px] truncate">{phone.trim()}</span>
-                <span className="text-[10px] text-brand-bright font-semibold">
-                  {phoneCopied ? 'Copied' : 'Copy'}
-                </span>
-              </button>
-            )}
             <a
               href={checkoutUrl}
               target="_blank"
