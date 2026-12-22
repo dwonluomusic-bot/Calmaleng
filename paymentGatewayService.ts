@@ -591,7 +591,12 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     .trim()
     .slice(0, 100);
   const mode = credentials.mode;
-  const cleanPhoneNumber = (phone || '').trim().replace(/\D/g, '').slice(0, 20);
+  const rawPhoneDigits = (phone || '').trim().replace(/\D/g, '').slice(0, 20);
+  const cleanPhoneNumber = /^256(7\d{8}|39\d{7})$/.test(rawPhoneDigits)
+    ? `0${rawPhoneDigits.slice(3)}`
+    : /^(7\d{8}|39\d{7})$/.test(rawPhoneDigits)
+    ? `0${rawPhoneDigits}`
+    : rawPhoneDigits;
 
   const base = pesapalBase(mode);
   const token = await pesapalAccessToken(credentials);

@@ -43,8 +43,6 @@ import {
 } from '../utils/mediaDuration';
 import { ResilientPosterImage } from './ResilientPosterImage';
 import { YouTubeVideoPlayer } from './YouTubeVideoPlayer';
-import { PlayInVlcButton } from './PlayInVlcButton';
-import { isVlcCompatibleUrl } from '../utils/vlcPlayer';
 
 export type WatchDisplayMode = 'full' | 'mini';
 
@@ -1746,22 +1744,6 @@ export function DetailModal({
                     )}
                   </div>
                 )}
-
-                {canWatch &&
-                  !isAudioOnlyMusic &&
-                  !isLiveTv &&
-                  (isResolvingProxyStream || isVlcCompatibleUrl(effectivePlayerStreamUrl)) && (
-                    <PlayInVlcButton
-                      streamUrl={effectivePlayerStreamUrl}
-                      title={
-                        currentEpForStream
-                          ? `${item.title} - P${currentEpForStream.number}`
-                          : item.title
-                      }
-                      isLoading={isResolvingProxyStream && !effectivePlayerStreamUrl}
-                      onBeforeOpen={() => setIsPlaying(false)}
-                    />
-                  )}
 
                 <button
                   type="button"

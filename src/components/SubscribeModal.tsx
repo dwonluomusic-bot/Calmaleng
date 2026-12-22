@@ -409,15 +409,15 @@ export function SubscribeModal({
 
             try {
               const rawSplitPhone = phoneRef.current.trim();
-              const normalizedSplitPhone = rawSplitPhone
-                ? normalizeUgandaPhone(rawSplitPhone) || rawSplitPhone
+              const localSplitPhone = rawSplitPhone
+                ? formatLocalClipboardPhone(rawSplitPhone)
                 : '';
-              if (normalizedSplitPhone) {
-                void copyTextToClipboard(formatLocalClipboardPhone(rawSplitPhone));
+              if (localSplitPhone) {
+                void copyTextToClipboard(localSplitPhone);
               }
               const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
                 splitToken: result.nextSplitToken,
-                phone: normalizedSplitPhone || undefined,
+                phone: localSplitPhone || undefined,
               });
               const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
               splitTokenRef.current = resolvedSplitToken;
@@ -654,11 +654,11 @@ export function SubscribeModal({
         setError('Enter a valid Uganda mobile number (e.g. 0771 234 567 or 0751 234 567).');
         return;
       }
-      const checkoutPhone = normalizedUgandaPhone || cleanPhone;
+      const checkoutPhone = cleanPhone ? formatLocalClipboardPhone(cleanPhone) : '';
 
-      if (cleanPhone) {
+      if (checkoutPhone) {
         savePhone(cleanPhone);
-        void copyTextToClipboard(formatLocalClipboardPhone(cleanPhone));
+        void copyTextToClipboard(checkoutPhone);
       }
 
       activePlanIdRef.current = planId;
@@ -776,6 +776,16 @@ export function SubscribeModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {phone.trim() && (
+              <button
+                type="button"
+                onClick={() => void copyTextToClipboard(formatLocalClipboardPhone(phone))}
+                title="Copy phone number to paste into Pesapal"
+                className="h-9 px-3 rounded-full bg-[#1c1c22] hover:bg-[#27272f] border border-white/15 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 transition-colors shrink-0 tabular-nums"
+              >
+                <span>{formatLocalClipboardPhone(phone)}</span>
+              </button>
+            )}
             <a
               href={checkoutUrl}
               target="_blank"

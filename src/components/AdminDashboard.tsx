@@ -34,6 +34,7 @@ import {
   Sparkles,
   AlertTriangle,
   Database,
+  Tv,
 } from 'lucide-react';
 import {
   type AgentReleaseTarget,
@@ -129,6 +130,7 @@ import type { LiveTvPhoneRecord } from '../services/liveTvPhoneService';
 type AdminSection =
   | 'overview'
   | 'catalog'
+  | 'live-tv'
   | 'storage'
   | 'users'
   | 'live-tv-phones'
@@ -291,9 +293,12 @@ export function AdminDashboard({
   syncError,
   onClose,
 }: AdminDashboardProps) {
-  const [section, setSection] = useState<AdminSection>(initialCreateType ? 'catalog' : 'overview');
+  const [section, setSection] = useState<AdminSection>(
+    initialCreateType === 'live-tv' ? 'live-tv' : initialCreateType ? 'catalog' : 'overview'
+  );
   const viewerStatsState = useAdminViewerStats(section === 'overview');
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [liveTvSearch, setLiveTvSearch] = useState('');
   const [catalogTypeFilter, setCatalogTypeFilter] = useState<'all' | MediaType>('all');
   const [catalogHealthFilter, setCatalogHealthFilter] = useState<'all' | 'broken' | 'agent-exclusive'>('all');
   const [userSearch, setUserSearch] = useState('');
@@ -508,6 +513,7 @@ export function AdminDashboard({
     const subscribedUsersCount = users.filter((u) => u.isSubscribed).length;
 
     return {
+      catalogCount: moviesCount + seriesCount + shortsCount + musicCount,
       moviesCount,
       seriesCount,
       shortsCount,
@@ -557,6 +563,7 @@ export function AdminDashboard({
     const q = catalogSearch.trim().toLowerCase();
     const now = Date.now();
     const matched = catalog.filter((item) => {
+      if (item.type === 'live-tv') return false;
       if (catalogTypeFilter !== 'all' && item.type !== catalogTypeFilter) return false;
       if (catalogHealthFilter === 'broken' && !isCatalogItemBroken(item)) return false;
       if (
@@ -572,6 +579,23 @@ export function AdminDashboard({
     });
     return sortCatalogWithOrderedParts(matched);
   }, [catalog, catalogSearch, catalogTypeFilter, catalogHealthFilter]);
+
+  const filteredLiveTvChannels = useMemo(() => {
+    const q = liveTvSearch.trim().toLowerCase();
+    const matched = catalog.filter((item) => {
+      if (item.type !== 'live-tv') return false;
+      if (
+        q &&
+        !item.title.toLowerCase().includes(q) &&
+        !item.genre.toLowerCase().includes(q) &&
+        !(item.streamUrl ?? '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    return sortCatalogWithOrderedParts(matched);
+  }, [catalog, liveTvSearch]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -720,7 +744,13 @@ export function AdminDashboard({
     setFormYear('2026');
     setFormType(resolvedPreset);
     setFormGenre(
-      resolvedPreset === 'short' ? 'Shorts' : resolvedPreset === 'music' ? 'Music' : 'Action'
+      resolvedPreset === 'short'
+        ? 'Shorts'
+        : resolvedPreset === 'music'
+        ? 'Music'
+        : resolvedPreset === 'live-tv'
+        ? 'Live TV'
+        : 'Action'
     );
     setFormDuration(resolvedPreset === 'music' ? 'Audio' : '');
     setFormRating(
@@ -750,8 +780,12 @@ export function AdminDashboard({
 
   useEffect(() => {
     if (initialCreateType) {
-      setSection('catalog');
-      setCatalogTypeFilter(initialCreateType);
+      if (initialCreateType === 'live-tv') {
+        setSection('live-tv');
+      } else {
+        setSection('catalog');
+        setCatalogTypeFilter(initialCreateType);
+      }
       openCreateForm(initialCreateType);
     }
   }, [initialCreateType]);
@@ -1460,6 +1494,7 @@ export function AdminDashboard({
   const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog', icon: Film },
+    { id: 'live-tv', label: 'Live TV', icon: Tv },
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
@@ -1472,6 +1507,7 @@ export function AdminDashboard({
   const sectionDescriptions: Record<AdminSection, string> = {
     overview: 'A live snapshot of your catalog, members, viewers, and Uganda pass sales.',
     catalog: 'Publish and maintain the films and series available to your audience.',
+    'live-tv': 'Manage live TV channels separately from the movie catalog.',
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
@@ -1569,11 +1605,11 @@ export function AdminDashboard({
             )}
             <button
               type="button"
-              onClick={openCreateForm}
+              onClick={() => openCreateForm(section === 'live-tv' ? 'live-tv' : 'movie')}
               className="h-9 px-3.5 rounded-full bg-[#fb923c] text-[#1f1308] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Title</span>
+              <span>{section === 'live-tv' ? 'Add Channel' : 'Add Title'}</span>
             </button>
             <button
               type="button"
@@ -1669,11 +1705,20 @@ export function AdminDashboard({
                 <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f]">
                   <p className="text-xs text-[#8e98ad]">Catalog Titles</p>
                   <p className="text-2xl font-bold text-white tabular-nums mt-1">
-                    {catalog.length}
+                    {stats.catalogCount}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
                     {stats.moviesCount} Nigerians · {stats.seriesCount} Action · {stats.shortsCount} shorts · {stats.musicCount} music
                   </p>
+                  {stats.liveTvCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSection('live-tv')}
+                      className="text-[11px] text-[#fdba74] hover:text-white mt-1 tabular-nums transition-colors"
+                    >
+                      {stats.liveTvCount} live TV channel{stats.liveTvCount === 1 ? '' : 's'} (separate)
+                    </button>
+                  )}
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f]">
@@ -2616,6 +2661,148 @@ export function AdminDashboard({
                         <tr>
                           <td colSpan={5} className="py-10 text-center text-[#7c869a]">
                             No users registered yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* LIVE TV CHANNELS SECTION */}
+          {section === 'live-tv' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-[#7c869a] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={liveTvSearch}
+                    onChange={(e) => setLiveTvSearch(e.target.value)}
+                    placeholder="Search live TV channels by name, genre, or link..."
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#050505] border border-[#222222] text-sm text-white placeholder:text-[#6d778a]"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[#8e98ad] tabular-nums">
+                    {stats.liveTvCount} channel{stats.liveTvCount === 1 ? '' : 's'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openCreateForm('live-tv')}
+                    className="h-10 px-4 rounded-full bg-[#fb923c] hover:bg-[#fdba74] text-[#1f1308] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Live TV Channel</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#0a0a0a] text-[#7c869a] border-b border-[#1f1f1f]">
+                      <tr>
+                        <th className="py-2.5 px-4 font-medium">Channel</th>
+                        <th className="py-2.5 px-4 font-medium">Category</th>
+                        <th className="py-2.5 px-4 font-medium">Stream Link</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1c1c1c]">
+                      {filteredLiveTvChannels.map((channel) => (
+                        <tr key={channel.id} className="hover:bg-[#141414]/60">
+                          <td className="py-2.5 px-4">
+                            <div className="flex items-center gap-3">
+                              <ResilientPosterImage
+                                src={channel.poster}
+                                alt={channel.title}
+                                className="w-12 h-8 rounded object-cover bg-[#050505] shrink-0"
+                                fallback={
+                                  <div className="w-12 h-8 rounded bg-[#050505] border border-[#222222] flex items-center justify-center shrink-0">
+                                    <Tv className="w-3.5 h-3.5 text-[#6d778a]" />
+                                  </div>
+                                }
+                              />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-white truncate max-w-[200px] sm:max-w-xs">
+                                  {channel.title}
+                                </p>
+                                <p className="text-[11px] text-[#7c869a] tabular-nums">
+                                  {channel.rating || 'LIVE'} · {channel.duration || 'Live Stream'}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 text-[#b7c0d1]">{channel.genre || 'Live TV'}</td>
+                          <td className="py-2.5 px-4">
+                            {channel.streamUrl ? (
+                              <span className="text-[#8e98ad] truncate block max-w-[220px] font-mono text-[11px]">
+                                {channel.streamUrl}
+                              </span>
+                            ) : (
+                              <span className="text-[#fca5a5] text-[11px]">Missing link</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditForm(channel)}
+                                aria-label={`Edit ${channel.title}`}
+                                className="h-9 px-2.5 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] text-white inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Edit</span>
+                              </button>
+
+                              {confirmDeleteId === channel.id ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      runAction('Deleting channel...', async () => {
+                                        await deleteCatalogItem(channel.id, adminUid);
+                                        await onRefreshCatalog?.();
+                                        setConfirmDeleteId(null);
+                                      })
+                                    }
+                                    className="h-9 px-2.5 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white font-semibold"
+                                  >
+                                    Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    aria-label={`Cancel deleting ${channel.title}`}
+                                    className="h-9 px-2.5 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] text-[#b7c0d1]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(channel.id)}
+                                  aria-label={`Delete ${channel.title}`}
+                                  className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#3a1f26] text-[#fca5a5] inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span className="hidden sm:inline">Delete</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredLiveTvChannels.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-10 px-4 text-center text-[#7c869a]">
+                            {liveTvSearch.trim()
+                              ? 'No live TV channels match your search.'
+                              : 'No live TV channels yet. Add your first live channel to manage it separately from the movie catalog.'}
                           </td>
                         </tr>
                       )}
@@ -3927,7 +4114,11 @@ export function AdminDashboard({
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold text-white">
-                {editingItem ? `Edit ${editingItem.title}` : 'Add Movie or Series'}
+                {editingItem
+                  ? `Edit ${editingItem.title}`
+                  : formType === 'live-tv'
+                  ? 'Add Live TV Channel'
+                  : 'Add Movie or Series'}
               </h3>
               <button
                 type="button"
@@ -3971,44 +4162,51 @@ export function AdminDashboard({
 
               <div>
                 <label className="block text-xs text-[#9aa5ba] mb-1">Type</label>
-                <select
-                  value={formType}
-                  onChange={(e) => {
-                    const next = e.target.value as MediaType;
-                    setFormType(next);
-                    if (next === 'music') {
-                      if (!formGenre || formGenre === 'Action' || formGenre === 'Shorts') setFormGenre('Music');
-                      if (!formDuration || formDuration === '1h 45m') setFormDuration('Audio');
-                      if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
-                        setFormRating('FREE');
+                {formType === 'live-tv' ? (
+                  <div className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-sm text-[#fdba74] flex items-center gap-2">
+                    <Tv className="w-4 h-4 shrink-0" />
+                    <span>Live TV Channel</span>
+                  </div>
+                ) : (
+                  <select
+                    value={formType}
+                    onChange={(e) => {
+                      const next = e.target.value as MediaType;
+                      setFormType(next);
+                      if (next === 'music') {
+                        if (!formGenre || formGenre === 'Action' || formGenre === 'Shorts') setFormGenre('Music');
+                        if (!formDuration || formDuration === '1h 45m') setFormDuration('Audio');
+                        if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
+                          setFormRating('FREE');
+                        }
+                      } else if (next === 'short') {
+                        if (formDuration === 'Audio') setFormDuration('');
+                        if (!formGenre || formGenre === 'Action' || formGenre === 'Music') setFormGenre('Shorts');
+                        if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
+                          setFormRating('FREE');
+                        }
+                      } else if (next === 'live-tv') {
+                        if (formDuration === 'Audio') setFormDuration('');
+                        if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Live TV');
+                        if (!formRating || formRating === 'PG-13' || formRating === 'FREE') {
+                          setFormRating('LIVE');
+                        }
+                      } else {
+                        if (formDuration === 'Audio') setFormDuration('');
+                        if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Action');
+                        if (!formRating || formRating === 'FREE' || formRating === 'LIVE') {
+                          setFormRating('PG-13');
+                        }
                       }
-                    } else if (next === 'short') {
-                      if (formDuration === 'Audio') setFormDuration('');
-                      if (!formGenre || formGenre === 'Action' || formGenre === 'Music') setFormGenre('Shorts');
-                      if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
-                        setFormRating('FREE');
-                      }
-                    } else if (next === 'live-tv') {
-                      if (formDuration === 'Audio') setFormDuration('');
-                      if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Action');
-                      if (!formRating || formRating === 'PG-13' || formRating === 'FREE') {
-                        setFormRating('LIVE');
-                      }
-                    } else {
-                      if (formDuration === 'Audio') setFormDuration('');
-                      if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Action');
-                      if (!formRating || formRating === 'FREE' || formRating === 'LIVE') {
-                        setFormRating('PG-13');
-                      }
-                    }
-                  }}
-                  className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-sm text-white"
-                >
-                  <option value="movie">Movie</option>
-                  <option value="series">Series</option>
-                  <option value="short">Short Video (2-min Preview)</option>
-                  <option value="music">Music (Audio Only)</option>
-                </select>
+                    }}
+                    className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-sm text-white"
+                  >
+                    <option value="movie">Movie</option>
+                    <option value="series">Series</option>
+                    <option value="short">Short Video (2-min Preview)</option>
+                    <option value="music">Music (Audio Only)</option>
+                  </select>
+                )}
               </div>
 
               {formType === 'music' && (
