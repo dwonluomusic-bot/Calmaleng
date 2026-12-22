@@ -1261,7 +1261,7 @@ export function DetailModal({
         className={
           isMini
             ? 'flex items-center relative'
-            : isTheater && !isAudioOnlyMusic
+            : !isAudioOnlyMusic
             ? 'w-full pb-12'
             : 'max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-5 pb-12'
         }
@@ -1270,8 +1270,6 @@ export function DetailModal({
           className={
             isMini
               ? 'flex items-center w-full'
-              : isTheater && !isAudioOnlyMusic
-              ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
               : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-x-6 gap-y-5 items-start'
           }
         >
@@ -1284,9 +1282,7 @@ export function DetailModal({
                   : 'w-28 aspect-video shrink-0 bg-black relative overflow-hidden'
                 : isAudioOnlyMusic
                 ? 'lg:col-start-1 lg:row-start-1 relative w-full rounded-xl bg-[#121216] overflow-hidden border border-subtle shadow-sm'
-                : isTheater
-                ? 'lg:col-span-2 w-full bg-black border-b border-subtle'
-                : 'lg:col-start-1 lg:row-start-1 w-full aspect-video bg-black rounded-2xl sm:rounded-[24px] overflow-hidden border border-subtle shadow-md'
+                : 'lg:col-span-2 w-full bg-black border-b border-subtle'
             }
           >
             {isAudioOnlyMusic ? (
@@ -1352,9 +1348,11 @@ export function DetailModal({
             ) : (
               <div
                 className={
-                  !isMini && isTheater
-                    ? 'max-w-[min(1400px,calc(76dvh*16/9))] mx-auto w-full aspect-video max-h-[76dvh]'
-                    : 'w-full h-full'
+                  isMini
+                    ? 'w-full h-full'
+                    : isTheater
+                    ? 'w-full h-[calc(100dvh-3.5rem)] min-h-[240px]'
+                    : 'mx-auto w-full aspect-video max-h-[calc(100dvh-3.5rem)] max-w-[calc((100dvh-3.5rem)*16/9)]'
                 }
               >
                 <YouTubeVideoPlayer
@@ -1583,7 +1581,7 @@ export function DetailModal({
           {!isMini && (
             <div
               className={
-                isTheater && !isAudioOnlyMusic
+                !isAudioOnlyMusic
                   ? 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4 px-3 sm:px-6 lg:pr-0 lg:pl-6 max-w-4xl lg:max-w-none w-full'
                   : 'lg:col-start-1 lg:row-start-2 min-w-0 space-y-4'
               }
@@ -1905,7 +1903,7 @@ export function DetailModal({
           {!isMini && (
             <aside
               className={
-                isTheater && !isAudioOnlyMusic
+                !isAudioOnlyMusic
                   ? 'lg:col-start-2 lg:row-start-2 space-y-5 px-3 sm:px-6 lg:pl-0 lg:pr-6'
                   : 'lg:col-start-2 lg:row-start-1 lg:row-span-2 space-y-5'
               }

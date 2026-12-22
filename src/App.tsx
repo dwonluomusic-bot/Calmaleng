@@ -210,6 +210,7 @@ export default function App() {
   showOpeningAdRef.current = showOpeningAd;
   const isAdminOpenRef = useRef(isAdminOpen);
   isAdminOpenRef.current = isAdminOpen;
+  const isMediaWatchActiveRef = useRef(false);
   const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -641,6 +642,7 @@ export default function App() {
       isPlaying = false;
       removeGestureListeners();
       stopWebAudio();
+      audioEl.muted = true;
       audioEl.pause();
       try {
         audioEl.currentTime = 0;
@@ -658,7 +660,9 @@ export default function App() {
 
     const handleNativePlay = () => {
       if (disposed) return;
-      if (showOpeningAdRef.current || postOpenAudioDoneRef.current) {
+      if (showOpeningAdRef.current || postOpenAudioDoneRef.current || isMediaWatchActiveRef.current) {
+        audioEl.muted = true;
+        audioEl.pause();
         return;
       }
       isPlaying = true;
@@ -695,7 +699,8 @@ export default function App() {
         webAudioStarting ||
         isPlaying ||
         showOpeningAdRef.current ||
-        postOpenAudioDoneRef.current
+        postOpenAudioDoneRef.current ||
+        isMediaWatchActiveRef.current
       ) {
         return false;
       }
@@ -717,6 +722,7 @@ export default function App() {
           isPlaying ||
           showOpeningAdRef.current ||
           postOpenAudioDoneRef.current ||
+          isMediaWatchActiveRef.current ||
           (!audioEl.paused && !audioEl.ended) ||
           ctx.state !== 'running'
         ) {
@@ -756,6 +762,7 @@ export default function App() {
         isPlaying ||
         postOpenAudioDoneRef.current ||
         showOpeningAdRef.current ||
+        isMediaWatchActiveRef.current ||
         autoRetryCount >= 4
       ) {
         return;
@@ -769,7 +776,13 @@ export default function App() {
     };
 
     const startPlayback = (fromGesture: boolean) => {
-      if (disposed || showOpeningAdRef.current || postOpenAudioDoneRef.current || isPlaying) {
+      if (
+        disposed ||
+        showOpeningAdRef.current ||
+        postOpenAudioDoneRef.current ||
+        isMediaWatchActiveRef.current ||
+        isPlaying
+      ) {
         return;
       }
       if (!audioEl.paused && !audioEl.ended) {
@@ -861,7 +874,12 @@ export default function App() {
     };
 
     function handleUserGesture(event: Event) {
-      if (disposed || postOpenAudioDoneRef.current || isPlaying) {
+      if (
+        disposed ||
+        postOpenAudioDoneRef.current ||
+        isMediaWatchActiveRef.current ||
+        isPlaying
+      ) {
         removeGestureListeners();
         return;
       }
@@ -942,6 +960,7 @@ export default function App() {
         isPlaying ||
         showOpeningAdRef.current ||
         postOpenAudioDoneRef.current ||
+        isMediaWatchActiveRef.current ||
         document.visibilityState === 'hidden'
       ) {
         return;
@@ -995,7 +1014,20 @@ export default function App() {
   }, [isCheckoutRelayFrame, resolvedSoundtrackSrc]);
 
   useEffect(() => {
-    if (isCheckoutRelayFrame || !resolvedSoundtrackSrc || postOpenAudioDoneRef.current) {
+    const isWatching = Boolean(selectedItem || pendingLiveTvChannel || activeTab === 'shorts');
+    isMediaWatchActiveRef.current = isWatching;
+    if (isWatching) {
+      stopPostOpenAudioRef.current();
+    }
+  }, [selectedItem, pendingLiveTvChannel, activeTab]);
+
+  useEffect(() => {
+    if (
+      isCheckoutRelayFrame ||
+      !resolvedSoundtrackSrc ||
+      postOpenAudioDoneRef.current ||
+      isMediaWatchActiveRef.current
+    ) {
       return;
     }
     if (!showOpeningAd) {
@@ -1794,6 +1826,8 @@ export default function App() {
   };
 
   const handleOpenWatchItem = (item: CatalogItem) => {
+    isMediaWatchActiveRef.current = true;
+    stopPostOpenAudioRef.current();
     setShowOpeningAd(false);
     if (item.type === 'live-tv' && !isAdmin && !readStoredLiveTvPhone()) {
       setPendingLiveTvChannel(item);
