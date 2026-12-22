@@ -44,6 +44,11 @@ import {
 import { formatPlaybackClock } from '../utils/mediaDuration';
 import { getItemPartCode, isVideoCatalogType } from '../utils/mediaPart';
 import { ResilientPosterImage } from './ResilientPosterImage';
+import {
+  downloadVlcPlaylist,
+  isVlcCompatibleUrl,
+  openStreamInVlc,
+} from '../utils/vlcPlayer';
 
 interface HlsQualityOption {
   index: number;
@@ -1536,14 +1541,31 @@ export function YouTubeVideoPlayer({
       {!isMini && streamError && canWatch && (hasDirectVideo || hasHlsStream) && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/80 p-5 text-center">
           <p className="text-sm font-semibold text-white">{streamError}</p>
-          <button
-            type="button"
-            onClick={onRetryStream}
-            className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-brand px-5 text-xs font-semibold text-brand-foreground hover:brightness-110"
-          >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Retry Stream</span>
-          </button>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={onRetryStream}
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-brand px-5 text-xs font-semibold text-brand-foreground hover:brightness-110"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Retry Stream</span>
+            </button>
+            {isVlcCompatibleUrl(resolvedStreamUrl) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onPlayingChange(false);
+                  openStreamInVlc(
+                    resolvedStreamUrl,
+                    currentEp ? `${item.title} - P${currentEp.number}` : item.title
+                  );
+                }}
+                className="inline-flex h-11 items-center gap-1.5 rounded-full border border-[#ff8800]/60 bg-[#ff8800]/15 px-5 text-xs font-semibold text-[#ffb366] hover:bg-[#ff8800]/25"
+              >
+                <span>Play in VLC</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -2204,6 +2226,44 @@ export function YouTubeVideoPlayer({
                               <Download className="w-3.5 h-3.5 text-slate-300" />
                             )}
                           </button>
+                        )}
+
+                        {canWatch && !isLiveTv && isVlcCompatibleUrl(resolvedStreamUrl) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onPlayingChange(false);
+                                openStreamInVlc(
+                                  resolvedStreamUrl,
+                                  currentEp ? `${item.title} - P${currentEp.number}` : item.title
+                                );
+                                setIsMoreOpen(false);
+                                wakeControls();
+                              }}
+                              className="w-full min-h-[40px] px-3 rounded-xl text-xs text-[#ffb366] hover:bg-white/10 flex items-center justify-between transition-colors"
+                            >
+                              <span>Play in VLC Player</span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#ff8800]/20 text-[#ff8800]">
+                                VLC
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                downloadVlcPlaylist(
+                                  resolvedStreamUrl,
+                                  currentEp ? `${item.title} - P${currentEp.number}` : item.title
+                                );
+                                setIsMoreOpen(false);
+                                wakeControls();
+                              }}
+                              className="w-full min-h-[40px] px-3 rounded-xl text-xs text-white hover:bg-white/10 flex items-center justify-between transition-colors"
+                            >
+                              <span>Download .m3u for VLC</span>
+                              <Download className="w-3.5 h-3.5 text-[#ff8800]" />
+                            </button>
+                          </>
                         )}
 
                         {!isFullscreen && (
