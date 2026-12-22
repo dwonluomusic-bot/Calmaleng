@@ -1414,6 +1414,10 @@ function resolveUploadExtension(rawFilename: string, contentTypeHeader: unknown,
     'video/quicktime': '.mov',
     'video/x-m4v': '.m4v',
     'video/ogg': '.ogg',
+    'video/mpeg': '.mpg',
+    'video/mpg': '.mpg',
+    'video/x-mpeg': '.mpg',
+    'video/mp2t': '.ts',
   };
   return videoMap[mime] || '';
 }
@@ -2358,6 +2362,97 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     if (allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
       res.setHeader('Vary', 'Origin');
+    }
+    if (
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      (ext === '.mpg' || ext === '.mpeg' || ext === '.m2p' || ext === '.m2v' || ext === '.vob')
+    ) {
+      const requestedName = decodeURIComponent(req.path).replace(/^\/+/, '');
+      const localPath = path.resolve(UPLOADS_DIR, requestedName);
+      if (
+        localPath.startsWith(UPLOADS_DIR + path.sep) &&
+        fs.existsSync(localPath) &&
+        fs.statSync(localPath).isFile()
+      ) {
+        const mp4Name = `${path.basename(localPath, ext)}.mp4`;
+        if (req.method === 'HEAD') {
+          res.status(200);
+          res.setHeader('Content-Type', 'video/mp4');
+          res.setHeader('Content-Disposition', `inline; filename="${mp4Name}"`);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.end();
+          return;
+        }
+        const ffmpegBin = [
+          (process.env.FFMPEG_PATH || '').trim(),
+          '/usr/bin/ffmpeg',
+          '/usr/local/bin/ffmpeg',
+          '/bin/ffmpeg',
+        ].find((p) => p && fs.existsSync(p)) || 'ffmpeg';
+        const ffmpeg = spawn(
+          ffmpegBin,
+          [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-fflags',
+            '+genpts',
+            '-err_detect',
+            'ignore_err',
+            '-i',
+            localPath,
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-vf',
+            'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '24',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-ac',
+            '2',
+            '-movflags',
+            'frag_keyframe+empty_moov+default_base_moof',
+            '-f',
+            'mp4',
+            'pipe:1',
+          ],
+          { stdio: ['ignore', 'pipe', 'ignore'] }
+        );
+        res.on('close', () => {
+          if (!res.writableEnded && !ffmpeg.killed) ffmpeg.kill('SIGKILL');
+        });
+        let sentHeaders = false;
+        ffmpeg.stdout.once('data', (chunk: Buffer) => {
+          sentHeaders = true;
+          res.status(200);
+          res.setHeader('Content-Type', 'video/mp4');
+          res.setHeader('Content-Disposition', `inline; filename="${mp4Name}"`);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'private, no-store');
+          if (!res.writableEnded) res.write(chunk);
+          ffmpeg.stdout.pipe(res);
+        });
+        ffmpeg.on('error', () => {
+          if (!sentHeaders && !res.headersSent) next();
+          else if (!res.writableEnded) res.end();
+        });
+        ffmpeg.on('close', () => {
+          if (!sentHeaders && !res.headersSent) next();
+          else if (!res.writableEnded) res.end();
+        });
+        return;
+      }
     }
     next();
   });
@@ -4753,6 +4848,80 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             filename: outName,
             size: normalized.size,
           };
+        }
+        if (mediaKind === 'video') {
+          const mpgExts = new Set(['.mpg', '.mpeg', '.m2p', '.m2v', '.vob']);
+          let shouldConvertUpload = mpgExts.has(ext.toLowerCase());
+          if (!shouldConvertUpload) {
+            try {
+              const fh = await fs.promises.open(tempPath, 'r');
+              try {
+                const headBuf = Buffer.alloc(512);
+                const { bytesRead } = await fh.read(headBuf, 0, 512, 0);
+                shouldConvertUpload = isMpegMagicBytes(headBuf.subarray(0, bytesRead));
+              } finally {
+                await fh.close();
+              }
+            } catch {
+              // Ignore sniff error and proceed with normal finalize
+            }
+          }
+          if (shouldConvertUpload) {
+            const mp4Name = `${fileToken}.mp4`;
+            const mp4Path = path.resolve(UPLOADS_DIR, mp4Name);
+            if (!mp4Path.startsWith(UPLOADS_DIR + path.sep)) {
+              await fs.promises.unlink(tempPath).catch(() => undefined);
+              throw new Error('Invalid finalized upload path.');
+            }
+            const ffmpegBin = resolveServerFfmpegBin();
+            await execFileAsync(
+              ffmpegBin,
+              [
+                '-y',
+                '-hide_banner',
+                '-loglevel',
+                'error',
+                '-fflags',
+                '+genpts',
+                '-err_detect',
+                'ignore_err',
+                '-i',
+                tempPath,
+                '-map',
+                '0:v:0',
+                '-map',
+                '0:a:0?',
+                '-vf',
+                'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+                '-c:v',
+                'libx264',
+                '-preset',
+                'veryfast',
+                '-crf',
+                '23',
+                '-pix_fmt',
+                'yuv420p',
+                '-c:a',
+                'aac',
+                '-b:a',
+                '128k',
+                '-ac',
+                '2',
+                '-movflags',
+                '+faststart',
+                mp4Path,
+              ],
+              { timeout: 10 * 60 * 1000 }
+            );
+            await fs.promises.unlink(tempPath).catch(() => undefined);
+            const stat = await fs.promises.stat(mp4Path);
+            return {
+              url: `/uploads/${mp4Name}`,
+              filename: mp4Name,
+              size: stat.size,
+              convertedToMp4: true,
+            };
+          }
         }
         await fs.promises.rename(tempPath, finalPath);
         return {

@@ -699,7 +699,7 @@ export function AgentPage({
                     </span>
                     <input
                       type="file"
-                      accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg,.mp4,.webm,.mov,.m4v"
+                      accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg,video/mpeg,.mp4,.webm,.mov,.m4v,.mpg,.mpeg"
                       disabled={videoUploadPct !== null}
                       onChange={(e) => void handleVideoFileSelect(e)}
                       className="sr-only"

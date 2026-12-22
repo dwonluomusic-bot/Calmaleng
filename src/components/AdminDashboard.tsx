@@ -124,6 +124,7 @@ import {
   AdminUserEditModal,
 } from './AdminRecordModals';
 import { DriveToMp4Button } from './DriveToMp4Button';
+import { DriveMp4BatchConverter } from './DriveMp4BatchConverter';
 import { buildGoogleDriveMp4Path, isMpgVideoUrl } from '../utils/googleDriveMp4';
 import { ResilientPosterImage } from './ResilientPosterImage';
 import {
@@ -2294,6 +2295,11 @@ export function AdminDashboard({
           {/* CATALOG MANAGEMENT SECTION */}
           {section === 'catalog' && (
             <div className="space-y-4">
+              <DriveMp4BatchConverter
+                catalog={catalog}
+                onRefreshCatalog={onRefreshCatalog}
+                compact
+              />
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="relative flex-1 max-w-sm">
                   <Search className="w-4 h-4 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2691,7 +2697,7 @@ export function AdminDashboard({
                     </span>
                     <input
                       type="file"
-                      accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                      accept="video/mp4,video/webm,video/quicktime,video/ogg,video/mpeg,.m4v,.mpg,.mpeg"
                       className="sr-only"
                       disabled={Boolean(uploadStatus)}
                       onChange={(e) =>
@@ -5150,7 +5156,7 @@ export function AdminDashboard({
                       </span>
                       <input
                         type="file"
-                        accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                        accept="video/mp4,video/webm,video/quicktime,video/ogg,video/mpeg,.m4v,.mpg,.mpeg"
                         className="sr-only"
                         disabled={Boolean(uploadStatus)}
                         onChange={(e) =>
@@ -5288,7 +5294,7 @@ export function AdminDashboard({
                             </span>
                             <input
                               type="file"
-                              accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                              accept="video/mp4,video/webm,video/quicktime,video/ogg,video/mpeg,.m4v,.mpg,.mpeg"
                               className="sr-only"
                               onChange={(e) =>
                                 void handleFileUpload(
@@ -5359,7 +5365,7 @@ export function AdminDashboard({
                             </span>
                             <input
                               type="file"
-                              accept="video/mp4,video/webm,video/quicktime,video/ogg,.m4v"
+                              accept="video/mp4,video/webm,video/quicktime,video/ogg,video/mpeg,.m4v,.mpg,.mpeg"
                               className="sr-only"
                               onChange={(e) =>
                                 void handleFileUpload(e, 'video', `ep-dl-${idx}`, (url) => {
