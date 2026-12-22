@@ -854,10 +854,13 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
 
     const existing = snap.data() as UserProfile;
     if (isVerifiedAdmin && existing.role !== 'admin') {
-      await updateDoc(userRef, {
+      const promotePatch: Record<string, unknown> = {
         role: 'admin',
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (!Array.isArray(existing.watchlist)) promotePatch.watchlist = [];
+      if (!Array.isArray(existing.downloads)) promotePatch.downloads = [];
+      await updateDoc(userRef, promotePatch);
     }
     return isVerifiedAdmin;
   } catch (error) {
@@ -1959,11 +1962,13 @@ export async function adminGrantUserPass(
     } else {
       const nextPassExpiresAtMs =
         accessType === 'timed'
-          ? expiresAtMs
+          ? Math.round(expiresAtMs)
           : accessType === 'all-movies'
           ? 0
-          : typeof targetUser.passExpiresAtMs === 'number' && targetUser.passExpiresAtMs >= 0
-          ? targetUser.passExpiresAtMs
+          : typeof targetUser.passExpiresAtMs === 'number' &&
+            Number.isFinite(targetUser.passExpiresAtMs) &&
+            targetUser.passExpiresAtMs >= 0
+          ? Math.round(targetUser.passExpiresAtMs)
           : 0;
       batch.update(doc(db, 'users', targetUser.uid), {
         ...backfillPatch,
@@ -1987,8 +1992,12 @@ export async function adminRevokeUserMusicUploadPass(targetUser: UserProfile) {
     const userSubsSnap = await getDocs(
       query(collection(db, 'subscriptions'), where('userId', '==', targetUser.uid))
     );
+    const backfillPatch: Record<string, unknown> = {};
+    if (!Array.isArray(targetUser.watchlist)) backfillPatch.watchlist = [];
+    if (!Array.isArray(targetUser.downloads)) backfillPatch.downloads = [];
     const batch = writeBatch(db);
     batch.update(doc(db, 'users', targetUser.uid), {
+      ...backfillPatch,
       musicUploadExpiresAtMs: 0,
       updatedAt: serverTimestamp(),
     });
