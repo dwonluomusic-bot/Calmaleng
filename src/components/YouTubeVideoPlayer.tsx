@@ -1323,7 +1323,7 @@ export function YouTubeVideoPlayer({
                 onStreamError('Unable to load video stream.');
               }
             }}
-            className="w-full h-full object-contain bg-black"
+            className={`w-full h-full ${isFullscreen ? 'object-contain' : 'object-cover'} bg-black`}
           />
         )
       ) : canWatch && hasExternalStream && (isPlaying || isLiveTv) ? (
@@ -1365,7 +1365,7 @@ export function YouTubeVideoPlayer({
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             referrerPolicy="no-referrer-when-downgrade"
             allowFullScreen
-            className="w-full h-full border-0 bg-black"
+            className="block w-full h-full border-0 bg-black"
           />
         )
       ) : isGuideOnlyLiveTv ? (

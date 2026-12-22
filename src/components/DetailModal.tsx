@@ -42,8 +42,7 @@ import {
   probeMediaDurationFromUrl,
 } from '../utils/mediaDuration';
 import { ResilientPosterImage } from './ResilientPosterImage';
-import { GoogleDriveMoviePlayer } from './GoogleDriveMoviePlayer';
-import { parseGoogleDriveUrl } from '../utils/googleDriveUrl';
+import { YouTubeVideoPlayer } from './YouTubeVideoPlayer';
 
 export type WatchDisplayMode = 'full' | 'mini';
 
@@ -243,7 +242,6 @@ export function DetailModal({
   const [streamRetryNonce, setStreamRetryNonce] = useState(0);
   const [forceProxySourceKey, setForceProxySourceKey] = useState<string | null>(null);
   const [embedFallbackSourceKey, setEmbedFallbackSourceKey] = useState<string | null>(null);
-  const [driveDirectStreamKey, setDriveDirectStreamKey] = useState<string | null>(null);
   const [useDriveAudioFallback, setUseDriveAudioFallback] = useState(false);
   const [confirmDeleteMusic, setConfirmDeleteMusic] = useState(false);
   const [isDeletingMusic, setIsDeletingMusic] = useState(false);
@@ -387,32 +385,19 @@ export function DetailModal({
       (canUseDownloadAsStream(epDownloadCandidate) ? epDownloadCandidate : '') ||
       (canUseDownloadAsStream(itemDownloadCandidate) ? itemDownloadCandidate : '');
 
-  const driveSource = useMemo(
-    () => (isAudioOnlyMusic ? null : parseGoogleDriveUrl(resolvedStreamUrl)),
-    [isAudioOnlyMusic, resolvedStreamUrl]
-  );
   const isGoogleDriveMovieLink = Boolean(
     isVideoTitle &&
       !isAudioOnlyMusic &&
       resolvedStreamUrl &&
-      (Boolean(driveSource) ||
-        Boolean(extractGoogleDriveFileId(resolvedStreamUrl)) ||
+      (Boolean(extractGoogleDriveFileId(resolvedStreamUrl)) ||
         isGoogleDriveFileUrl(resolvedStreamUrl) ||
         isGoogleDriveFolderUrl(resolvedStreamUrl))
   );
   const directFallbackSourceKey = `${item?.id ?? ''}|${activeEpisode}|${user?.uid ?? 'anon'}|${resolvedStreamUrl}`;
-  const isDriveDirectModeActive = Boolean(
-    driveSource &&
-      driveSource.kind === 'file' &&
-      user &&
-      driveDirectStreamKey === directFallbackSourceKey
-  );
-  const isDriveEmbedMode = Boolean(driveSource && !isDriveDirectModeActive);
   const isEmbedFallbackActive = Boolean(
     isVideoTitle &&
       !isAudioOnlyMusic &&
       resolvedStreamUrl &&
-      !isDriveEmbedMode &&
       (embedFallbackSourceKey === directFallbackSourceKey ||
         (!user &&
           canWatch &&
@@ -422,7 +407,6 @@ export function DetailModal({
   const isForcedProxyForDirect = Boolean(
     user &&
       resolvedStreamUrl &&
-      !driveSource &&
       isDirectVideoFile(resolvedStreamUrl) &&
       forceProxySourceKey === directFallbackSourceKey
   );
@@ -433,13 +417,12 @@ export function DetailModal({
       Boolean(user) &&
       resolvedStreamUrl &&
       !isHlsStream(resolvedStreamUrl) &&
-      (isDriveDirectModeActive ||
-        isForcedProxyForDirect ||
-        (!driveSource &&
-          !isDirectVideoFile(resolvedStreamUrl) &&
-          !isYouTubeVideoUrl(resolvedStreamUrl) &&
-          !isYouTubeChannelLiveUrl(resolvedStreamUrl) &&
-          !isVimeoVideoUrl(resolvedStreamUrl)))
+      (isForcedProxyForDirect ||
+        (!isDirectVideoFile(resolvedStreamUrl) &&
+          (isGoogleDriveMovieLink ||
+            (!isYouTubeVideoUrl(resolvedStreamUrl) &&
+              !isYouTubeChannelLiveUrl(resolvedStreamUrl) &&
+              !isVimeoVideoUrl(resolvedStreamUrl)))))
   );
   const proxyStreamSourceKey = `${item?.id ?? ''}|${activeEpisode}|${user?.uid ?? 'anon'}|${resolvedStreamUrl}|${streamRetryNonce}`;
   const effectivePlayerStreamUrl = needsProxyStreamResolution
@@ -451,7 +434,6 @@ export function DetailModal({
   const hasHlsStream = Boolean(
     !isAudioOnlyMusic &&
       !isEmbedFallbackActive &&
-      !isDriveEmbedMode &&
       !needsProxyStreamResolution &&
       resolvedStreamUrl &&
       isHlsStream(resolvedStreamUrl)
@@ -459,30 +441,18 @@ export function DetailModal({
   const hasDirectVideo = Boolean(
     !isAudioOnlyMusic &&
       !isEmbedFallbackActive &&
-      !isDriveEmbedMode &&
       (needsProxyStreamResolution ||
         (resolvedStreamUrl && isDirectVideoFile(resolvedStreamUrl)))
   );
   const hasExternalStream = Boolean(
     !isAudioOnlyMusic &&
       resolvedStreamUrl &&
-      (isDriveEmbedMode ||
-        isEmbedFallbackActive ||
+      (isEmbedFallbackActive ||
         (!needsProxyStreamResolution &&
           !isGoogleDriveMovieLink &&
           !hasDirectVideo &&
           !hasHlsStream))
   );
-  const playerPlaybackMode: 'drive-embed' | 'direct' | 'hls' | 'embed' | 'preview' =
-    isDriveEmbedMode
-      ? 'drive-embed'
-      : hasHlsStream
-      ? 'hls'
-      : hasDirectVideo
-      ? 'direct'
-      : hasExternalStream
-      ? 'embed'
-      : 'preview';
   const needsLiveChannelResolution = Boolean(
     hasExternalStream && isYouTubeChannelLiveUrl(resolvedStreamUrl)
   );
@@ -630,14 +600,10 @@ export function DetailModal({
         const message =
           err instanceof Error ? err.message : 'Unable to stream this video right now.';
         setResolvedProxyStream(null);
-        // Automatically fall back to Google Drive / embedded player for any valid http(s) link
+        // Automatically fall back to the embedded player for any valid http(s) link
         if (resolvedStreamUrl && /^https?:\/\//i.test(resolvedStreamUrl)) {
           setStreamError(null);
-          if (driveSource) {
-            setDriveDirectStreamKey(null);
-          } else {
-            setEmbedFallbackSourceKey(directFallbackSourceKey);
-          }
+          setEmbedFallbackSourceKey(directFallbackSourceKey);
           return;
         }
         setStreamError(message);
@@ -1387,11 +1353,11 @@ export function DetailModal({
               <div
                 className={
                   !isMini && isTheater
-                    ? 'max-w-[1400px] mx-auto w-full aspect-video max-h-[76dvh]'
+                    ? 'max-w-[min(1400px,calc(76dvh*16/9))] mx-auto w-full aspect-video max-h-[76dvh]'
                     : 'w-full h-full'
                 }
               >
-                <GoogleDriveMoviePlayer
+                <YouTubeVideoPlayer
                   item={item}
                   currentEp={currentEpForStream}
                   episodes={item.episodes}
@@ -1408,24 +1374,19 @@ export function DetailModal({
                   }}
                   movieParts={sameMovieParts}
                   upNextItems={upNextItems}
+                  moreVideosItems={moreVideosItems}
                   onSelectUpNextItem={(nextItem) => {
                     setWatchMode('full');
                     onSelectItem?.(nextItem);
                   }}
-                  sourceUrl={resolvedStreamUrl}
+                  unlockedMovies={unlockedMovies}
+                  resolvedDurations={resolvedDurations}
+                  layoutVariant="cinematic"
+                  viewerName={user?.displayName || user?.email?.split('@')[0] || 'Viewer'}
                   resolvedStreamUrl={effectivePlayerStreamUrl}
-                  driveSource={driveSource}
-                  playbackMode={playerPlaybackMode}
-                  canSwitchDriveMode={Boolean(driveSource && driveSource.kind === 'file' && user)}
-                  onSwitchDriveMode={(mode) => {
-                    setStreamError(null);
-                    setEmbedFallbackSourceKey(null);
-                    if (mode === 'direct') {
-                      setDriveDirectStreamKey(directFallbackSourceKey);
-                    } else {
-                      setDriveDirectStreamKey(null);
-                    }
-                  }}
+                  hasDirectVideo={hasDirectVideo}
+                  hasHlsStream={hasHlsStream}
+                  hasExternalStream={hasExternalStream}
                   isResolvingStream={isResolvingProxyStream}
                   needsLiveChannelResolution={needsLiveChannelResolution}
                   resolvedLiveEmbedUrl={resolvedLiveEmbedUrl}
@@ -1438,14 +1399,11 @@ export function DetailModal({
                       !isAudioOnlyMusic &&
                       needsProxyStreamResolution &&
                       resolvedStreamUrl &&
-                      /^https?:\/\//i.test(resolvedStreamUrl)
+                      /^https?:\/\//i.test(resolvedStreamUrl) &&
+                      embedFallbackSourceKey !== directFallbackSourceKey
                     ) {
                       setStreamError(null);
-                      if (driveSource) {
-                        setDriveDirectStreamKey(null);
-                      } else if (embedFallbackSourceKey !== directFallbackSourceKey) {
-                        setEmbedFallbackSourceKey(directFallbackSourceKey);
-                      }
+                      setEmbedFallbackSourceKey(directFallbackSourceKey);
                       return;
                     }
                     setStreamError(msg);
@@ -1456,7 +1414,6 @@ export function DetailModal({
                     if (
                       !user ||
                       !resolvedStreamUrl ||
-                      driveSource ||
                       !isDirectVideoFile(resolvedStreamUrl) ||
                       forceProxySourceKey === directFallbackSourceKey
                     ) {
