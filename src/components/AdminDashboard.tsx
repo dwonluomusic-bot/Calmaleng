@@ -27,14 +27,11 @@ import {
   Eye,
   EyeOff,
   Music,
-  Compass,
   UserCheck,
   Phone,
-  Palette,
   Star,
   ArrowUp,
   ArrowDown,
-  Megaphone,
   Sparkles,
   AlertTriangle,
   Database,
@@ -42,7 +39,6 @@ import {
   Unlock,
   KeyRound,
   Clock,
-  Gift,
 } from 'lucide-react';
 import {
   EmailAuthProvider,
@@ -123,8 +119,6 @@ import {
   AdminSubscriptionModal,
   AdminUserEditModal,
 } from './AdminRecordModals';
-import { DriveToMp4Button } from './DriveToMp4Button';
-import { DriveMp4BatchConverter } from './DriveMp4BatchConverter';
 import { buildGoogleDriveMp4Path, isMpgVideoUrl } from '../utils/googleDriveMp4';
 import { ResilientPosterImage } from './ResilientPosterImage';
 import {
@@ -143,28 +137,20 @@ import {
   testSavedPaymentGatewayCredentials,
   type PaymentGatewayAdminStatus,
 } from '../services/paymentGatewayService';
-import { SiteAppearanceSettings as NavigationSettingsPanel } from './SiteAppearanceSettings';
-import { SiteContentEditor } from './SiteContentEditor';
-import { AdsAndFeaturedManager } from './AdsAndFeaturedManager';
 import { AdminViewersPanel, useAdminViewerStats } from './AdminViewersPanel';
-import { AdminReferralsPanel } from './AdminReferralsPanel';
 import { AdminLiveTvPhonesPanel } from './AdminLiveTvPhonesPanel';
 import type { LiveTvPhoneRecord } from '../services/liveTvPhoneService';
 
 type AdminSection =
   | 'overview'
   | 'catalog'
-  | 'ads-featured'
   | 'storage'
   | 'users'
   | 'viewers'
   | 'live-tv-phones'
   | 'agents'
-  | 'referrals'
   | 'payments'
   | 'pricing'
-  | 'site-editor'
-  | 'navigation'
   | 'settings';
 
 interface AdminDashboardProps {
@@ -325,15 +311,7 @@ export function AdminDashboard({
   onClose,
 }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>(initialCreateType ? 'catalog' : 'overview');
-  const [siteEditorInitialTab, setSiteEditorInitialTab] = useState<'brand' | 'home' | 'welcome' | 'footer' | 'agent' | undefined>(undefined);
   const viewerStatsState = useAdminViewerStats(section === 'overview' || section === 'viewers');
-  const availableGenres = useMemo(
-    () =>
-      Array.from(new Set(catalog.map((item) => item.genre.trim()).filter(Boolean))).sort((a, b) =>
-        a.localeCompare(b)
-      ),
-    [catalog]
-  );
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogTypeFilter, setCatalogTypeFilter] = useState<'all' | MediaType>('all');
   const [catalogHealthFilter, setCatalogHealthFilter] = useState<'all' | 'broken' | 'agent-exclusive'>('all');
@@ -759,7 +737,7 @@ export function AdminDashboard({
   }, []);
 
   useEffect(() => {
-    if (section === 'storage' || section === 'ads-featured' || isFormOpen) {
+    if (section === 'storage' || isFormOpen) {
       void refreshStorageDiscovery();
     }
   }, [section, isFormOpen]);
@@ -1682,34 +1660,26 @@ export function AdminDashboard({
   const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog', icon: Film },
-    { id: 'ads-featured', label: 'Ads & Featured', icon: Megaphone },
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'viewers', label: 'Viewers', icon: Eye },
     { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
     { id: 'agents', label: 'Agents', icon: UserCheck },
-    { id: 'referrals', label: 'Referrals', icon: Gift },
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
-    { id: 'site-editor', label: 'Site Editor', icon: Palette },
-    { id: 'navigation', label: 'Navigation', icon: Compass },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   const sectionDescriptions: Record<AdminSection, string> = {
     overview: 'A live snapshot of your catalog, members, viewers, and Uganda pass sales.',
     catalog: 'Publish and maintain the films and series available to your audience.',
-    'ads-featured': 'Add promotional banner ads, customize the Welcome splash, and curate Featured Hero slides.',
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
     viewers: 'See live viewers right now, what they are watching, top titles, and daily activity.',
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
-    referrals: 'Review verified referral counts and manage 5,000 UGX Mobile Money payout requests.',
     payments: 'Monitor pass records and manage subscription access.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
-    'site-editor': 'Edit site branding, colors, hero, welcome banner, footer contacts, and agent page copy.',
-    navigation: 'Add, rename, choose icons, reorder, or delete bottom navigation buttons.',
     settings: 'Configure payment services and secure provider credentials.',
   };
 
@@ -1976,10 +1946,7 @@ export function AdminDashboard({
               <span className="text-[#6d778a] hidden sm:inline">{brandSiteName}</span>
               <span className="text-[#3a465e] hidden sm:inline">/</span>
               <span className="font-semibold text-white truncate capitalize">
-                {brandAdminSubtitle} ·{' '}
-                {section === 'ads-featured'
-                  ? 'Ads & Featured'
-                  : section.replace('-', ' ')}
+                {brandAdminSubtitle} · {section.replace(/-/g, ' ')}
               </span>
             </div>
 
@@ -2048,11 +2015,7 @@ export function AdminDashboard({
                 {brandSiteName} · Admin
               </p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight text-white capitalize sm:text-3xl">
-                {section === 'site-editor'
-                  ? 'Site Editor'
-                  : section === 'ads-featured'
-                  ? 'Ads & Featured'
-                  : section}
+                {section.replace(/-/g, ' ')}
               </h1>
             </div>
             <p className="max-w-xl text-sm leading-relaxed text-[#9aa5ba]">
@@ -2161,7 +2124,7 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
                 <div className="p-4 rounded-xl bg-[#332114] border border-[#4a311f] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <p className="text-xs text-[#8e98ad] flex items-center gap-1.5">
@@ -2202,28 +2165,6 @@ export function AdminDashboard({
                   >
                     <UserCheck className="w-3.5 h-3.5 text-[#fdba74]" />
                     <span>View Agents</span>
-                  </button>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#332114] border border-[#4a311f] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs text-[#8e98ad]">Ads &amp; Featured Hero</p>
-                    <p className="text-xl font-bold text-white tabular-nums mt-0.5">
-                      {(siteAppearance.promoAds ?? []).filter((a) => a.active).length} active ads ·{' '}
-                      <span className="text-xs font-medium text-[#fdba74]">
-                        {(siteAppearance.featuredSlides ?? []).filter((s) => s.active).length +
-                          (siteAppearance.homeSections?.featuredCatalogIds?.length ?? 0)}{' '}
-                        featured
-                      </span>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectSection('ads-featured')}
-                    className="h-9 px-4 rounded-full bg-[#2c1e14] hover:bg-[#3d2a1c] border border-[#6b472d] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
-                  >
-                    <Megaphone className="w-3.5 h-3.5 text-[#fdba74]" />
-                    <span>Manage Ads &amp; Featured</span>
                   </button>
                 </div>
               </div>
@@ -2295,11 +2236,6 @@ export function AdminDashboard({
           {/* CATALOG MANAGEMENT SECTION */}
           {section === 'catalog' && (
             <div className="space-y-4">
-              <DriveMp4BatchConverter
-                catalog={catalog}
-                onRefreshCatalog={onRefreshCatalog}
-                compact
-              />
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="relative flex-1 max-w-sm">
                   <Search className="w-4 h-4 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -3307,9 +3243,6 @@ export function AdminDashboard({
             />
           )}
 
-          {/* REFERRALS & PAYOUTS SECTION */}
-          {section === 'referrals' && <AdminReferralsPanel />}
-
           {/* AGENT REGISTRATIONS SECTION */}
           {section === 'agents' && (
             <div className="space-y-4">
@@ -4174,39 +4107,6 @@ export function AdminDashboard({
                 </div>
               </form>
             </div>
-          )}
-
-          {section === 'ads-featured' && (
-            <AdsAndFeaturedManager
-              settings={siteAppearance}
-              catalog={catalog}
-              storageAssets={mergedStorageAssets}
-              uploadProviderChoice={uploadBackendChoice}
-              onSave={onSaveSiteAppearance}
-              onOpenWelcomeEditor={() => {
-                setSiteEditorInitialTab('welcome');
-                selectSection('site-editor');
-              }}
-            />
-          )}
-
-          {section === 'site-editor' && (
-            <SiteContentEditor
-              settings={siteAppearance}
-              catalog={catalog}
-              storageAssets={mergedStorageAssets}
-              uploadProviderChoice={uploadBackendChoice}
-              initialTab={siteEditorInitialTab}
-              onSave={onSaveSiteAppearance}
-            />
-          )}
-
-          {section === 'navigation' && (
-            <NavigationSettingsPanel
-              settings={siteAppearance}
-              availableGenres={availableGenres}
-              onSave={onSaveSiteAppearance}
-            />
           )}
 
           {section === 'settings' && (
@@ -5126,18 +5026,6 @@ export function AdminDashboard({
                   }
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
-                {formType !== 'music' && (
-                  <DriveToMp4Button
-                    url={formStreamUrl}
-                    variant="dark"
-                    onConverted={(mp4Path) => {
-                      setFormStreamUrl(mp4Path);
-                      if (!formDownloadUrl.trim() || formDownloadUrl.trim() === formStreamUrl.trim()) {
-                        setFormDownloadUrl(mp4Path);
-                      }
-                    }}
-                  />
-                )}
               </div>
 
               {formType === 'movie' && (
@@ -5177,11 +5065,6 @@ export function AdminDashboard({
                     onChange={(e) => setFormDownloadUrl(e.target.value)}
                     placeholder="https://.../movie.mp4 or /api/media/r2?..."
                     className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
-                  />
-                  <DriveToMp4Button
-                    url={formDownloadUrl}
-                    variant="dark"
-                    onConverted={(mp4Path) => setFormDownloadUrl(mp4Path)}
                   />
                 </div>
               )}
@@ -5318,29 +5201,6 @@ export function AdminDashboard({
                               }
                             />
                           </label>
-                        </div>
-                        <div className="sm:col-span-2 flex flex-wrap gap-2">
-                          <DriveToMp4Button
-                            url={ep.streamUrl ?? ''}
-                            variant="dark"
-                            compact
-                            onConverted={(mp4Path) => {
-                              setFormEpisodes((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                        ...item,
-                                        streamUrl: mp4Path,
-                                        downloadUrl:
-                                          !item.downloadUrl || item.downloadUrl === item.streamUrl
-                                            ? mp4Path
-                                            : item.downloadUrl,
-                                      }
-                                    : item
-                                )
-                              );
-                            }}
-                          />
                         </div>
 
                         <div className="flex items-center gap-1.5">

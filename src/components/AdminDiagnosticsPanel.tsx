@@ -29,7 +29,6 @@ import {
   type SubscriptionRecord,
   type UserProfile,
 } from '../services/firestoreService';
-import { DriveMp4BatchConverter } from './DriveMp4BatchConverter';
 
 export function isCatalogItemBroken(item: CatalogItem): boolean {
   const missingPoster =
@@ -447,11 +446,6 @@ export function AdminDiagnosticsPanel({
           </div>
         )}
       </div>
-
-      <DriveMp4BatchConverter
-        catalog={catalog}
-        onRefreshCatalog={onRefreshCatalog}
-      />
 
       {/* Emergency Full Site Appearance Reset */}
       <div className="pt-3 border-t border-[#4a311f] flex flex-wrap items-center justify-between gap-3">
