@@ -125,7 +125,13 @@ import {
 } from '../services/paymentGatewayService';
 import { useAdminViewerStats } from './AdminViewersPanel';
 import { AdminLiveTvPhonesPanel } from './AdminLiveTvPhonesPanel';
+import { AdminFailedPaymentsPanel } from './AdminFailedPaymentsPanel';
 import type { LiveTvPhoneRecord } from '../services/liveTvPhoneService';
+import {
+  deleteFailedPayment,
+  fetchFailedPayments,
+  type FailedPaymentRecord,
+} from '../services/failedPaymentService';
 
 type AdminSection =
   | 'overview'
@@ -136,6 +142,7 @@ type AdminSection =
   | 'live-tv-phones'
   | 'agents'
   | 'payments'
+  | 'failed-payments'
   | 'pricing'
   | 'settings';
 
@@ -314,6 +321,34 @@ export function AdminDashboard({
   const [copiedAgentPhoneId, setCopiedAgentPhoneId] = useState<string | null>(null);
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'active' | 'paused' | 'revoked'>('all');
   const [paymentSearch, setPaymentSearch] = useState('');
+  const [failedPayments, setFailedPayments] = useState<FailedPaymentRecord[]>([]);
+  const [loadingFailedPayments, setLoadingFailedPayments] = useState(false);
+  const [failedPaymentsError, setFailedPaymentsError] = useState<string | null>(null);
+
+  const loadFailedPayments = async () => {
+    setLoadingFailedPayments(true);
+    setFailedPaymentsError(null);
+    try {
+      const entries = await fetchFailedPayments();
+      setFailedPayments(entries);
+    } catch (err) {
+      setFailedPaymentsError(
+        err instanceof Error ? err.message : 'Unable to load failed payment attempts.'
+      );
+    } finally {
+      setLoadingFailedPayments(false);
+    }
+  };
+
+  useEffect(() => {
+    if (section === 'failed-payments' || section === 'payments') {
+      void loadFailedPayments();
+    }
+  }, [section]);
+
+  useEffect(() => {
+    void loadFailedPayments();
+  }, []);
 
   // Storage File Manager State
   const [storageSearch, setStorageSearch] = useState('');
@@ -1509,6 +1544,7 @@ export function AdminDashboard({
     { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
     { id: 'agents', label: 'Agents', icon: UserCheck },
     { id: 'payments', label: 'Payments', icon: CreditCard },
+    { id: 'failed-payments', label: 'Failed Payments', icon: AlertTriangle },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -1522,6 +1558,7 @@ export function AdminDashboard({
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
     payments: 'Monitor pass records and manage subscription access.',
+    'failed-payments': 'Track users whose subscription payments failed along with their phone numbers.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
     settings: 'Configure payment services and secure provider credentials.',
   };
@@ -1571,7 +1608,12 @@ export function AdminDashboard({
                   }`}
                 >
                   <Icon className={`w-4 h-4 ${active ? 'text-[#fdba74]' : ''}`} />
-                  <span>{label}</span>
+                  <span className="flex-1 text-left truncate">{label}</span>
+                  {id === 'failed-payments' && failedPayments.length > 0 && (
+                    <span className="text-[11px] font-semibold tabular-nums text-[#fca5a5]">
+                      {failedPayments.length}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -3052,6 +3094,16 @@ export function AdminDashboard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {failedPayments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => selectSection('failed-payments')}
+                      className="h-9 px-3.5 rounded-full bg-[#25171c] border border-rose-500/30 hover:border-rose-400 text-[#fca5a5] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Failed ({failedPayments.length})</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSubscriptionModalState({ open: true, subscription: null })}
@@ -3218,6 +3270,22 @@ export function AdminDashboard({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* FAILED PAYMENTS SECTION */}
+          {section === 'failed-payments' && (
+            <AdminFailedPaymentsPanel
+              entries={failedPayments}
+              loading={loadingFailedPayments}
+              error={failedPaymentsError}
+              onRefresh={loadFailedPayments}
+              onDelete={(entry) =>
+                runAction(`Deleting failed payment record...`, async () => {
+                  await deleteFailedPayment(entry.id);
+                  setFailedPayments((curr) => curr.filter((item) => item.id !== entry.id));
+                })
+              }
+            />
           )}
 
           {/* PRICING MANAGEMENT SECTION */}

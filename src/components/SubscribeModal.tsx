@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Music, Play, ExternalLink, Phone } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Music, Play, ExternalLink } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -14,24 +14,8 @@ import {
   type CheckoutPlanId,
   type ClientSplitPaymentProgress,
 } from '../services/paymentGatewayService';
+import { reportFailedPayment } from '../services/failedPaymentService';
 import { extractPartCode } from '../utils/mediaPart';
-
-const PAYMENT_SUPPORT_PHONE = '0783018655';
-const PAYMENT_SUPPORT_TEL_URI = `tel:${PAYMENT_SUPPORT_PHONE}`;
-
-function initiateSupportCall(): void {
-  if (typeof document === 'undefined') return;
-  try {
-    const link = document.createElement('a');
-    link.href = PAYMENT_SUPPORT_TEL_URI;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  } catch {
-    // Browser blocked automatic tel: navigation; visible Call button remains available.
-  }
-}
 
 export interface ConfirmedCustomPaymentReceipt {
   amount: number;
@@ -272,13 +256,6 @@ export function SubscribeModal({
   const splitTokenRef = useRef<string | null>(null);
   const activePlanIdRef = useRef<CheckoutPlanId>('single-movie');
   const phoneRef = useRef(phone);
-  const autoCalledFailureKeyRef = useRef<string | null>(null);
-
-  const triggerFailureSupportCall = useCallback((failureKey: string) => {
-    if (autoCalledFailureKeyRef.current === failureKey) return;
-    autoCalledFailureKeyRef.current = failureKey;
-    initiateSupportCall();
-  }, []);
   const targetMovieRef = useRef(targetMovie);
   const resolvedSelectedMovieRef = useRef<{ id: string; title: string } | null>(null);
   const onActivateRef = useRef(onActivate);
@@ -479,10 +456,23 @@ export function SubscribeModal({
               const totalTarget = result.splitProgress?.totalAmount ?? result.totalAmount ?? 0;
               const ccy = result.currency || 'UGX';
               const reason = err instanceof Error ? err.message : 'Unable to start the next installment.';
+              const splitPlan = plansRef.current.find((p) => p.id === activePlanIdRef.current);
+              void reportFailedPayment({
+                phone: phoneRef.current.trim(),
+                planId: result.planId || activePlanIdRef.current,
+                planLabel: result.planLabel || splitPlan?.label || 'Subscription Pass',
+                amount: totalTarget || splitPlan?.priceUgx || 0,
+                currency: ccy,
+                stage: 'split',
+                status: 'SPLIT_FAILED',
+                reason: `Paid ${formatAmountText(paidSoFar)} of ${formatAmountText(totalTarget)} ${ccy}. ${reason}`,
+                movieId: result.movieId ?? resolvedSelectedMovieRef.current?.id,
+                movieTitle: result.movieTitle ?? resolvedSelectedMovieRef.current?.title,
+                reference: reference || token,
+              });
               setError(
                 `Paid ${formatAmountText(paidSoFar)} of ${formatAmountText(totalTarget)} ${ccy}. ${reason}`
               );
-              triggerFailureSupportCall(`split:${token}:${reason}`);
             } finally {
               setIsAdvancingSplit(false);
             }
@@ -552,11 +542,24 @@ export function SubscribeModal({
         const normalizedStatus = result.status.toUpperCase();
         if (['FAILED', 'REJECTED', 'CANCELLED', 'TIMEOUT', 'EXPIRED', 'TF', 'REVERSED'].includes(normalizedStatus)) {
           completedTokensRef.current.add(token);
+          const failedPlan = plansRef.current.find((p) => p.id === (result.planId || activePlanIdRef.current));
+          const failureMessage =
+            'The payment was not completed. You can try again or contact support if you were charged.';
+          void reportFailedPayment({
+            phone: phoneRef.current.trim(),
+            planId: result.planId || activePlanIdRef.current,
+            planLabel: result.planLabel || failedPlan?.label || 'Subscription Pass',
+            amount: result.totalAmount ?? result.amount ?? failedPlan?.priceUgx ?? 0,
+            currency: result.currency || 'UGX',
+            stage: 'verify',
+            status: normalizedStatus,
+            reason: `Payment verification returned status ${normalizedStatus}.`,
+            movieId: result.movieId ?? resolvedSelectedMovieRef.current?.id,
+            movieTitle: result.movieTitle ?? resolvedSelectedMovieRef.current?.title,
+            reference: reference || result.paymentId || token,
+          });
           clearPendingCheckoutState();
-          setError(
-            'The payment was not completed. You can try again or contact support if you were charged.'
-          );
-          triggerFailureSupportCall(`verify:${token}:${normalizedStatus}`);
+          setError(failureMessage);
           return true;
         }
         return false;
@@ -733,9 +736,20 @@ export function SubscribeModal({
           })
         );
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to start this payment.';
-        setError(msg);
-        triggerFailureSupportCall(`start:${Date.now()}:${msg}`);
+        const message = err instanceof Error ? err.message : 'Unable to start this payment.';
+        void reportFailedPayment({
+          phone: cleanPhone,
+          planId: chosenPlan.id,
+          planLabel: chosenPlan.label,
+          amount: chosenPlan.priceUgx,
+          currency: 'UGX',
+          stage: 'start',
+          status: 'START_FAILED',
+          reason: message,
+          movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : undefined,
+          movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : undefined,
+        });
+        setError(message);
       } finally {
         setIsLoading(false);
       }
@@ -882,15 +896,8 @@ export function SubscribeModal({
         </div>
 
         {error && (
-          <div className="px-4 py-2.5 bg-[#121216] border-t border-white/10 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="px-4 py-2.5 bg-[#121216] border-t border-white/10 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shrink-0">
             <p className="text-xs text-rose-400" role="alert">{error}</p>
-            <a
-              href={PAYMENT_SUPPORT_TEL_URI}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-brand px-3.5 text-xs font-semibold text-brand-foreground hover:brightness-110 whitespace-nowrap shrink-0"
-            >
-              <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Call {PAYMENT_SUPPORT_PHONE}</span>
-            </a>
           </div>
         )}
       </div>
@@ -1277,18 +1284,7 @@ export function SubscribeModal({
                   payment{phone ? ` for ${phone}` : ''}. Keep this window open while we confirm your transaction.
                 </p>
               </div>
-              {error && (
-                <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 space-y-2.5">
-                  <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error}</p>
-                  <a
-                    href={PAYMENT_SUPPORT_TEL_URI}
-                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-brand px-4 text-xs font-semibold text-brand-foreground hover:brightness-110"
-                  >
-                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Call {PAYMENT_SUPPORT_PHONE} Now</span>
-                  </a>
-                </div>
-              )}
+              {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error}</p>}
               <button
                 type="button"
                 onClick={() => {
@@ -1433,20 +1429,7 @@ export function SubscribeModal({
               </div>
             )}
 
-            {(gatewayError || error) && (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 space-y-2.5">
-                <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error || gatewayError}</p>
-                {error && (
-                  <a
-                    href={PAYMENT_SUPPORT_TEL_URI}
-                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-brand px-4 text-xs font-semibold text-brand-foreground hover:brightness-110"
-                  >
-                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Call {PAYMENT_SUPPORT_PHONE} Now</span>
-                  </a>
-                )}
-              </div>
-            )}
+            {(gatewayError || error) && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error || gatewayError}</p>}
 
             {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
               <div className="rounded-2xl glass-panel p-3.5 flex items-center justify-between gap-3">

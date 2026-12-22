@@ -9332,6 +9332,276 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  type ServerFailedPaymentStage = 'start' | 'split' | 'verify';
+
+  interface ServerFailedPaymentRecord {
+    id: string;
+    userId: string;
+    userEmail: string;
+    displayName: string;
+    phone: string;
+    planId: string;
+    planLabel: string;
+    amount: number;
+    currency: string;
+    stage: ServerFailedPaymentStage;
+    status: string;
+    reason: string;
+    movieId?: string;
+    movieTitle?: string;
+    reference?: string;
+    createdAtMs: number;
+  }
+
+  const FAILED_PAYMENTS_FILE = path.join(AGENT_REG_DATA_DIR, 'failed-payments.json');
+  const MAX_FAILED_PAYMENTS = 500;
+  const FAILED_PAYMENT_PHONE_REGEX = /^[0-9+()\- ]{7,32}$/;
+  const failedPaymentIpRateLimit = new Map<string, { count: number; resetAt: number }>();
+  const failedPaymentUserRateLimit = new Map<string, { count: number; resetAt: number }>();
+  let failedPaymentQueue: Promise<unknown> = Promise.resolve();
+
+  function enqueueFailedPaymentOp<T>(task: () => Promise<T>): Promise<T> {
+    const next = failedPaymentQueue.then(task, task);
+    failedPaymentQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  function sanitizePlainText(raw: unknown, maxLen: number): string {
+    if (typeof raw !== 'string') return '';
+    return raw
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, maxLen);
+  }
+
+  function checkRateBucket(
+    map: Map<string, { count: number; resetAt: number }>,
+    key: string,
+    maxPerMinute: number,
+    now: number
+  ): boolean {
+    const bucket = map.get(key);
+    if (bucket && now < bucket.resetAt) {
+      if (bucket.count >= maxPerMinute) return false;
+      bucket.count += 1;
+      return true;
+    }
+    map.set(key, { count: 1, resetAt: now + 60_000 });
+    if (map.size > 1000) {
+      for (const [k, v] of map) {
+        if (now >= v.resetAt) map.delete(k);
+      }
+    }
+    return true;
+  }
+
+  async function readServerFailedPayments(): Promise<ServerFailedPaymentRecord[]> {
+    try {
+      const raw = await fs.promises.readFile(FAILED_PAYMENTS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((item): item is ServerFailedPaymentRecord => {
+        if (!item || typeof item !== 'object') return false;
+        const rec = item as Partial<ServerFailedPaymentRecord>;
+        return typeof rec.id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(rec.id);
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async function writeServerFailedPayments(records: ServerFailedPaymentRecord[]): Promise<void> {
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${FAILED_PAYMENTS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(
+      tempPath,
+      JSON.stringify(records.slice(0, MAX_FAILED_PAYMENTS), null, 2),
+      'utf8'
+    );
+    await fs.promises.rename(tempPath, FAILED_PAYMENTS_FILE);
+  }
+
+  app.get('/api/failed-payments', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const records = await readServerFailedPayments();
+      const sorted = [...records].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      res.json({ entries: sorted.slice(0, MAX_FAILED_PAYMENTS) });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load failed payments.',
+      });
+    }
+  });
+
+  app.post('/api/failed-payments', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (authResult.user.signInProvider === 'anonymous') {
+        res.status(403).json({ error: 'Signed-in account required.' });
+        return;
+      }
+
+      const now = Date.now();
+      const ipKey = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+      if (
+        !checkRateBucket(failedPaymentIpRateLimit, ipKey, 20, now) ||
+        !checkRateBucket(failedPaymentUserRateLimit, authResult.user.uid, 15, now)
+      ) {
+        res.status(429).json({ error: 'Too many requests. Please try again in a minute.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+        string,
+        unknown
+      >;
+      const rawPhone = sanitizePlainText(body.phone, 32);
+      const phoneDigits = rawPhone.replace(/\D/g, '').length;
+      const phone =
+        rawPhone && FAILED_PAYMENT_PHONE_REGEX.test(rawPhone) && phoneDigits >= 7 && phoneDigits <= 15
+          ? rawPhone
+          : '';
+
+      const rawPlanId = sanitizePlainText(body.planId, 80);
+      const planId = rawPlanId.replace(/[^a-zA-Z0-9_-]/g, '-') || 'unknown';
+      const planLabel = sanitizePlainText(body.planLabel, 120) || 'Subscription Pass';
+      const rawAmount = typeof body.amount === 'number' ? body.amount : Number(body.amount);
+      const amount =
+        Number.isFinite(rawAmount) && rawAmount >= 0 && rawAmount <= 100_000_000 ? rawAmount : 0;
+      const rawCurrency = sanitizePlainText(body.currency, 6)
+        .toUpperCase()
+        .replace(/[^A-Z]/g, '');
+      const currency = rawCurrency.length >= 3 ? rawCurrency : 'UGX';
+      const stage: ServerFailedPaymentStage =
+        body.stage === 'split' || body.stage === 'verify' ? body.stage : 'start';
+      const status =
+        sanitizePlainText(body.status, 32)
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '') || 'FAILED';
+      const reason = sanitizePlainText(body.reason, 280);
+      const rawMovieId = sanitizePlainText(body.movieId, 128).replace(/[^a-zA-Z0-9_-]/g, '-');
+      const movieTitle = sanitizePlainText(body.movieTitle, 160);
+      const reference = sanitizePlainText(body.reference, 128).replace(/[^a-zA-Z0-9_.:-]/g, '');
+
+      const userId = authResult.user.uid;
+      const userEmail = authResult.user.email.slice(0, 200);
+      const displayName = (
+        authResult.user.displayName ||
+        authResult.user.email.split('@')[0] ||
+        'Member'
+      )
+        .trim()
+        .slice(0, 120);
+
+      const id = `fpay-${now.toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+      const created: ServerFailedPaymentRecord = {
+        id,
+        userId,
+        userEmail,
+        displayName,
+        phone,
+        planId,
+        planLabel,
+        amount,
+        currency,
+        stage,
+        status,
+        reason,
+        ...(rawMovieId ? { movieId: rawMovieId } : {}),
+        ...(movieTitle ? { movieTitle } : {}),
+        ...(reference ? { reference } : {}),
+        createdAtMs: now,
+      };
+
+      const saved = await enqueueFailedPaymentOp(async () => {
+        const records = await readServerFailedPayments();
+        const dedupeWindowMs = 10 * 60_000;
+        if (reference) {
+          const existingIdx = records.findIndex(
+            (item) =>
+              item.userId === userId &&
+              item.reference === reference &&
+              item.stage === stage &&
+              item.status === status &&
+              now - (item.createdAtMs || 0) < dedupeWindowMs
+          );
+          if (existingIdx >= 0) {
+            const existing = records[existingIdx];
+            const updated: ServerFailedPaymentRecord = {
+              ...existing,
+              phone: phone || existing.phone,
+              reason: reason || existing.reason,
+              createdAtMs: now,
+            };
+            records.splice(existingIdx, 1);
+            records.unshift(updated);
+            await writeServerFailedPayments(records);
+            return updated;
+          }
+        }
+        records.unshift(created);
+        await writeServerFailedPayments(records);
+        return created;
+      });
+
+      res.status(201).json({ entry: saved });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to record failed payment.',
+      });
+    }
+  });
+
+  app.delete('/api/failed-payments/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required.' });
+        return;
+      }
+      const rawId = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+        res.status(400).json({ error: 'Invalid entry ID.' });
+        return;
+      }
+      await enqueueFailedPaymentOp(async () => {
+        const records = await readServerFailedPayments();
+        const next = records.filter((item) => item.id !== rawId);
+        if (next.length !== records.length) {
+          await writeServerFailedPayments(next);
+        }
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to delete failed payment entry.',
+      });
+    }
+  });
+
   type ServerAgentReleaseTarget = 'home' | 'nigerian' | 'action';
 
   interface ServerAgentMovieEpisode {
