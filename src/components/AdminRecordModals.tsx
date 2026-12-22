@@ -136,7 +136,7 @@ export function AdminUserEditModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#332114] border border-[#234068] p-5 sm:p-6 space-y-4 shadow-2xl"
+        className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#0a0a0a] border border-[#2b2b2b] p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -151,7 +151,7 @@ export function AdminUserEditModal({
             type="button"
             onClick={onClose}
             aria-label="Close edit user modal"
-            className="w-8 h-8 rounded-full bg-[#332114] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-full bg-[#0a0a0a] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -169,7 +169,7 @@ export function AdminUserEditModal({
               maxLength={100}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             />
           </div>
 
@@ -182,7 +182,7 @@ export function AdminUserEditModal({
               value={isRootAdmin ? 'admin' : role}
               disabled={isRootAdmin}
               onChange={(e) => setRole(e.target.value as 'user' | 'admin')}
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white disabled:opacity-60"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white disabled:opacity-60"
             >
               <option value="user">Member (User)</option>
               <option value="admin">Admin</option>
@@ -191,7 +191,7 @@ export function AdminUserEditModal({
         </div>
 
         {/* Subscription & Pass Controls */}
-        <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#222d40] space-y-3">
+        <div className="p-3.5 rounded-xl bg-[#050505] border border-[#222222] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
               <input
@@ -223,7 +223,7 @@ export function AdminUserEditModal({
                   onClose();
                 })
               }
-              className="h-8 px-3 rounded-lg bg-[#3f2919] hover:bg-[#4d321f] border border-[#2c3a54] text-[11px] font-medium text-[#fdba74] inline-flex items-center gap-1.5"
+              className="h-8 px-3 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-[11px] font-medium text-[#fdba74] inline-flex items-center gap-1.5"
             >
               <RefreshCw className="w-3 h-3" />
               <span>Sync from Payments</span>
@@ -251,7 +251,7 @@ export function AdminUserEditModal({
                     if (matched) setActivePlanLabel(matched.label);
                   }
                 }}
-                className="w-full h-9 px-2.5 rounded-lg bg-[#332114] border border-[#242d3e] text-xs text-white"
+                className="w-full h-9 px-2.5 rounded-lg bg-[#0a0a0a] border border-[#222222] text-xs text-white"
               >
                 <option value="none">none (No Pass)</option>
                 {pricingPlans.map((p) => (
@@ -278,7 +278,7 @@ export function AdminUserEditModal({
                 value={activePlanLabel}
                 onChange={(e) => setActivePlanLabel(e.target.value)}
                 placeholder="e.g. All Movies · Admin Fix"
-                className="w-full h-9 px-2.5 rounded-lg bg-[#332114] border border-[#242d3e] text-xs text-white"
+                className="w-full h-9 px-2.5 rounded-lg bg-[#0a0a0a] border border-[#222222] text-xs text-white"
               />
             </div>
           </div>
@@ -299,7 +299,7 @@ export function AdminUserEditModal({
                     key={preset.label}
                     type="button"
                     onClick={() => applyPassPresetHours(preset.hours)}
-                    className="px-2 py-0.5 rounded bg-[#3f2919] hover:bg-[#4d321f] text-[10px] font-medium text-[#fdba74]"
+                    className="px-2 py-0.5 rounded bg-[#141414] hover:bg-[#1f1f1f] text-[10px] font-medium text-[#fdba74]"
                   >
                     {preset.label}
                   </button>
@@ -333,11 +333,11 @@ export function AdminUserEditModal({
               type="datetime-local"
               value={passExpiryInput}
               onChange={(e) => setPassExpiryInput(e.target.value)}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#332114] border border-[#242d3e] text-xs text-white"
+              className="w-full h-9 px-2.5 rounded-lg bg-[#0a0a0a] border border-[#222222] text-xs text-white"
             />
           </div>
 
-          <div className="space-y-1.5 pt-2 border-t border-[#1c2536]">
+          <div className="space-y-1.5 pt-2 border-t border-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="edit-user-music-expiry" className="text-[11px] text-[#9aa5ba]">
                 Artist Music Upload Pass Expiry
@@ -348,7 +348,7 @@ export function AdminUserEditModal({
                   onClick={() =>
                     setMusicExpiryInput(toLocalDateTimeValue(Date.now() + 60 * 24 * 3600 * 1000))
                   }
-                  className="px-2 py-0.5 rounded bg-[#3f2919] text-[10px] font-medium text-[#fdba74]"
+                  className="px-2 py-0.5 rounded bg-[#141414] text-[10px] font-medium text-[#fdba74]"
                 >
                   +2 Months
                 </button>
@@ -366,13 +366,13 @@ export function AdminUserEditModal({
               type="datetime-local"
               value={musicExpiryInput}
               onChange={(e) => setMusicExpiryInput(e.target.value)}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#332114] border border-[#242d3e] text-xs text-white"
+              className="w-full h-9 px-2.5 rounded-lg bg-[#0a0a0a] border border-[#222222] text-xs text-white"
             />
           </div>
         </div>
 
         {/* Individual Unlocked Movies */}
-        <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#222d40] space-y-2.5">
+        <div className="p-3.5 rounded-xl bg-[#050505] border border-[#222222] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-white">
               Unlocked Single Movies ({unlockedMovies.length})
@@ -394,7 +394,7 @@ export function AdminUserEditModal({
               value={movieSearch}
               onChange={(e) => setMovieSearch(e.target.value)}
               placeholder="Search movies/series to unlock or lock..."
-              className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#332114] border border-[#242d3e] text-[11px] text-white"
+              className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#0a0a0a] border border-[#222222] text-[11px] text-white"
             />
           </div>
           <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -406,7 +406,7 @@ export function AdminUserEditModal({
                   className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center gap-2 cursor-pointer transition-colors ${
                     checked
                       ? 'bg-[#fb923c]/15 border-[#fdba74]/60 text-[#fdba74]'
-                      : 'bg-[#332114] border-[#4a311f] text-[#9aa5ba] hover:text-white'
+                      : 'bg-[#0a0a0a] border-[#1f1f1f] text-[#9aa5ba] hover:text-white'
                   }`}
                 >
                   <input
@@ -463,7 +463,7 @@ export function AdminUserEditModal({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="h-8 px-2.5 rounded-lg bg-[#3f2919] text-[#b7c0d1] text-xs"
+                  className="h-8 px-2.5 rounded-lg bg-[#141414] text-[#b7c0d1] text-xs"
                 >
                   Cancel
                 </button>
@@ -481,11 +481,11 @@ export function AdminUserEditModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#4a311f]">
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#1f1f1f]">
           <button
             type="button"
             onClick={onClose}
-            className="h-10 px-4 rounded-full bg-[#3f2919] hover:bg-[#4d321f] text-xs font-medium text-[#b7c0d1]"
+            className="h-10 px-4 rounded-full bg-[#141414] hover:bg-[#1f1f1f] text-xs font-medium text-[#b7c0d1]"
           >
             Cancel
           </button>
@@ -564,7 +564,7 @@ export function AdminAgentModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-[#332114] border border-[#234068] p-5 sm:p-6 space-y-4 shadow-2xl"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-[#0a0a0a] border border-[#2b2b2b] p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -579,7 +579,7 @@ export function AdminAgentModal({
             type="button"
             onClick={onClose}
             aria-label="Close agent modal"
-            className="w-8 h-8 rounded-full bg-[#332114] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-full bg-[#0a0a0a] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -598,7 +598,7 @@ export function AdminAgentModal({
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="e.g. Okello Moses"
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             />
           </div>
 
@@ -615,7 +615,7 @@ export function AdminAgentModal({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="0783018655"
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             />
           </div>
 
@@ -631,7 +631,7 @@ export function AdminAgentModal({
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="e.g. Gulu, Lira, Kampala"
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             />
           </div>
 
@@ -646,7 +646,7 @@ export function AdminAgentModal({
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
               placeholder="Optional shop name"
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             />
           </div>
 
@@ -658,7 +658,7 @@ export function AdminAgentModal({
               id="agent-status"
               value={status}
               onChange={(e) => setStatus(e.target.value as AgentRegistrationStatus)}
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             >
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
@@ -677,16 +677,16 @@ export function AdminAgentModal({
               value={userEmail}
               onChange={(e) => setUserEmail(e.target.value)}
               placeholder="agent@example.com"
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             />
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#4a311f]">
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f1f1f]">
           <button
             type="button"
             onClick={onClose}
-            className="h-10 px-4 rounded-full bg-[#3f2919] hover:bg-[#4d321f] text-xs font-medium text-[#b7c0d1]"
+            className="h-10 px-4 rounded-full bg-[#141414] hover:bg-[#1f1f1f] text-xs font-medium text-[#b7c0d1]"
           >
             Cancel
           </button>
@@ -815,7 +815,7 @@ export function AdminSubscriptionModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-[#332114] border border-[#234068] p-5 sm:p-6 space-y-4 shadow-2xl"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-[#0a0a0a] border border-[#2b2b2b] p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -832,7 +832,7 @@ export function AdminSubscriptionModal({
             type="button"
             onClick={onClose}
             aria-label="Close payment modal"
-            className="w-8 h-8 rounded-full bg-[#332114] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-full bg-[#0a0a0a] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -848,7 +848,7 @@ export function AdminSubscriptionModal({
                 id="sub-user-select"
                 value={selectedUid}
                 onChange={(e) => setSelectedUid(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
               >
                 {users.map((u) => (
                   <option key={u.uid} value={u.uid}>
@@ -868,7 +868,7 @@ export function AdminSubscriptionModal({
                 id="sub-plan-select"
                 value={planId}
                 onChange={(e) => handleSelectPlan(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
               >
                 {pricingPlans.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -889,7 +889,7 @@ export function AdminSubscriptionModal({
                 id="sub-status-select"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as 'active' | 'paused' | 'revoked')}
-                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
               >
                 <option value="active">Active</option>
                 <option value="paused">Paused</option>
@@ -908,7 +908,7 @@ export function AdminSubscriptionModal({
                 maxLength={80}
                 value={planLabel}
                 onChange={(e) => setPlanLabel(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
               />
             </div>
 
@@ -923,7 +923,7 @@ export function AdminSubscriptionModal({
                 min={1}
                 value={amountUgx}
                 onChange={(e) => setAmountUgx(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white tabular-nums"
+                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white tabular-nums"
               />
             </div>
           </div>
@@ -937,7 +937,7 @@ export function AdminSubscriptionModal({
                 id="sub-movie-select"
                 value={movieId}
                 onChange={(e) => setMovieId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
               >
                 <option value="">Select title...</option>
                 {selectableMovies.map((item) => (
@@ -967,16 +967,16 @@ export function AdminSubscriptionModal({
               type="datetime-local"
               value={expiresAtInput}
               onChange={(e) => setExpiresAtInput(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
             />
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#4a311f]">
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f1f1f]">
           <button
             type="button"
             onClick={onClose}
-            className="h-10 px-4 rounded-full bg-[#3f2919] hover:bg-[#4d321f] text-xs font-medium text-[#b7c0d1]"
+            className="h-10 px-4 rounded-full bg-[#141414] hover:bg-[#1f1f1f] text-xs font-medium text-[#b7c0d1]"
           >
             Cancel
           </button>

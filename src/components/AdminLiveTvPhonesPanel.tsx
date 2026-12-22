@@ -67,15 +67,15 @@ export function AdminLiveTvPhonesPanel({
     <div className="space-y-4">
       {/* KPI Row */}
       <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-2xl bg-[#27190f] border border-[#4a311f] p-4">
+        <div className="rounded-2xl bg-[#0a0a0a] border border-[#1f1f1f] p-4">
           <p className="text-[11px] uppercase tracking-wider text-[#9aa5ba]">Total Entries</p>
           <p className="mt-1 text-2xl font-bold text-white tabular-nums">{entries.length}</p>
         </div>
-        <div className="rounded-2xl bg-[#27190f] border border-[#4a311f] p-4">
+        <div className="rounded-2xl bg-[#0a0a0a] border border-[#1f1f1f] p-4">
           <p className="text-[11px] uppercase tracking-wider text-[#9aa5ba]">Unique Numbers</p>
           <p className="mt-1 text-2xl font-bold text-[#fdba74] tabular-nums">{uniquePhoneCount}</p>
         </div>
-        <div className="rounded-2xl bg-[#27190f] border border-[#4a311f] p-4">
+        <div className="rounded-2xl bg-[#0a0a0a] border border-[#1f1f1f] p-4">
           <p className="text-[11px] uppercase tracking-wider text-[#9aa5ba]">Guest Viewers</p>
           <p className="mt-1 text-2xl font-bold text-white tabular-nums">{guestCount}</p>
         </div>
@@ -90,7 +90,7 @@ export function AdminLiveTvPhonesPanel({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by phone, channel, name, or email..."
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#332114] border border-[#222d40] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
+            className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#0a0a0a] border border-[#222222] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
           />
         </div>
 
@@ -99,7 +99,7 @@ export function AdminLiveTvPhonesPanel({
             type="button"
             disabled={loading}
             onClick={() => void onRefresh()}
-            className="h-9 px-3.5 rounded-xl bg-[#332114] border border-[#4a311f] hover:border-[#fdba74] text-xs font-medium text-white inline-flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-60"
+            className="h-9 px-3.5 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] hover:border-[#fdba74] text-xs font-medium text-white inline-flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -108,10 +108,10 @@ export function AdminLiveTvPhonesPanel({
       </div>
 
       {/* Table */}
-      <div className="rounded-xl bg-[#332114] border border-[#4a311f] overflow-hidden">
+      <div className="rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#291a0f] text-[#7c869a] border-b border-[#4a311f]">
+            <thead className="bg-[#0a0a0a] text-[#7c869a] border-b border-[#1f1f1f]">
               <tr>
                 <th className="py-2.5 px-4 font-medium">Viewer</th>
                 <th className="py-2.5 px-4 font-medium">Phone Number</th>
@@ -120,14 +120,14 @@ export function AdminLiveTvPhonesPanel({
                 <th className="py-2.5 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1c2536]">
+            <tbody className="divide-y divide-[#1c1c1c]">
               {filtered.map((item) => {
                 const isGuest = !item.userId || item.userId === 'guest';
                 const dateLabel = item.createdAtMs
                   ? new Date(item.createdAtMs).toLocaleString()
                   : 'Just now';
                 return (
-                  <tr key={item.id} className="hover:bg-[#172030]/60">
+                  <tr key={item.id} className="hover:bg-[#141414]/60">
                     <td className="py-3 px-4">
                       <p className="font-semibold text-white">
                         {item.displayName || (isGuest ? 'Guest Viewer' : 'Member')}
@@ -148,7 +148,7 @@ export function AdminLiveTvPhonesPanel({
                         <button
                           type="button"
                           onClick={() => handleCopy(item)}
-                          className="p-1 rounded-md text-[#7c869a] hover:text-white hover:bg-[#4a311f] transition-colors"
+                          className="p-1 rounded-md text-[#7c869a] hover:text-white hover:bg-[#1f1f1f] transition-colors"
                           title="Copy phone number"
                           aria-label={`Copy ${item.phone}`}
                         >

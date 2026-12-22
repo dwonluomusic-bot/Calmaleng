@@ -199,7 +199,7 @@ export function AdminDiagnosticsPanel({
   };
 
   return (
-    <section className="rounded-xl bg-[#332114] border border-[#4a311f] p-4 sm:p-5 space-y-4">
+    <section className="rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] p-4 sm:p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <div
@@ -252,7 +252,7 @@ export function AdminDiagnosticsPanel({
                 );
               })
             }
-            className="h-9 px-3.5 rounded-full bg-[#2c1e14] hover:bg-[#3d2a1c] border border-[#6b472d] text-xs font-medium text-white inline-flex items-center gap-1.5"
+            className="h-9 px-3.5 rounded-full bg-[#111111] hover:bg-[#1c1c1c] border border-[#2b2b2b] text-xs font-medium text-white inline-flex items-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5 text-[#fdba74]" />
             <span>Sync Catalog</span>
@@ -271,7 +271,7 @@ export function AdminDiagnosticsPanel({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {diagnostics.orphanedHeroIds.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#6b472d] flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-[#050505] border border-[#2b2b2b] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 text-[#fdba74] shrink-0" />
@@ -307,7 +307,7 @@ export function AdminDiagnosticsPanel({
         )}
 
         {diagnostics.expiredAgentItems.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#6b472d] flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-[#050505] border border-[#2b2b2b] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 text-[#fdba74] shrink-0" />
@@ -334,7 +334,7 @@ export function AdminDiagnosticsPanel({
         )}
 
         {diagnostics.brokenCatalogItems.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#6b472d] flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-[#050505] border border-[#2b2b2b] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Film className="w-3.5 h-3.5 text-[#fca5a5] shrink-0" />
@@ -347,7 +347,7 @@ export function AdminDiagnosticsPanel({
             <button
               type="button"
               onClick={onJumpToCatalogBroken}
-              className="h-8 px-3 rounded-lg bg-[#3f2919] hover:bg-[#4d321f] border border-[#2c3a54] text-white text-xs font-semibold shrink-0"
+              className="h-8 px-3 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-white text-xs font-semibold shrink-0"
             >
               Inspect Titles
             </button>
@@ -355,7 +355,7 @@ export function AdminDiagnosticsPanel({
         )}
 
         {diagnostics.unindexedAssets.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#6b472d] flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-[#050505] border border-[#2b2b2b] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <HardDrive className="w-3.5 h-3.5 text-[#fdba74] shrink-0" />
@@ -381,7 +381,7 @@ export function AdminDiagnosticsPanel({
               <button
                 type="button"
                 onClick={onJumpToStorage}
-                className="h-8 px-2.5 rounded-lg bg-[#3f2919] text-[#b7c0d1] text-xs"
+                className="h-8 px-2.5 rounded-lg bg-[#141414] text-[#b7c0d1] text-xs"
               >
                 Open
               </button>
@@ -390,7 +390,7 @@ export function AdminDiagnosticsPanel({
         )}
 
         {diagnostics.desyncedUsers.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#6b472d] flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-[#050505] border border-[#2b2b2b] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
@@ -418,7 +418,7 @@ export function AdminDiagnosticsPanel({
         )}
 
         {diagnostics.dismissedDefaultsCount > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#0e151f] border border-[#6b472d] flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-[#050505] border border-[#2b2b2b] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <RotateCcw className="w-3.5 h-3.5 text-[#fdba74] shrink-0" />
@@ -439,7 +439,7 @@ export function AdminDiagnosticsPanel({
                   setNotice('Restored all hidden built-in Kampala songs.');
                 })
               }
-              className="h-8 px-3 rounded-lg bg-[#3f2919] hover:bg-[#4d321f] border border-[#2c3a54] text-white text-xs font-semibold shrink-0"
+              className="h-8 px-3 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-white text-xs font-semibold shrink-0"
             >
               Restore All
             </button>
@@ -448,7 +448,7 @@ export function AdminDiagnosticsPanel({
       </div>
 
       {/* Emergency Full Site Appearance Reset */}
-      <div className="pt-3 border-t border-[#4a311f] flex flex-wrap items-center justify-between gap-3">
+      <div className="pt-3 border-t border-[#1f1f1f] flex flex-wrap items-center justify-between gap-3">
         <p className="text-[11px] text-[#7c869a]">
           Need to undo broken layout, theme, or navigation edits? Reset all site appearance to factory defaults.
         </p>
@@ -470,7 +470,7 @@ export function AdminDiagnosticsPanel({
             <button
               type="button"
               onClick={() => setConfirmResetAppearance(false)}
-              className="h-8 px-3 rounded-lg bg-[#3f2919] text-[#b7c0d1] text-xs"
+              className="h-8 px-3 rounded-lg bg-[#141414] text-[#b7c0d1] text-xs"
             >
               Cancel
             </button>
@@ -479,7 +479,7 @@ export function AdminDiagnosticsPanel({
           <button
             type="button"
             onClick={() => setConfirmResetAppearance(true)}
-            className="h-8 px-3 rounded-lg bg-[#2c1e14] hover:bg-[#3d2a1c] border border-[#6b472d] text-[11px] font-medium text-[#b7c0d1] inline-flex items-center gap-1.5"
+            className="h-8 px-3 rounded-lg bg-[#111111] hover:bg-[#1c1c1c] border border-[#2b2b2b] text-[11px] font-medium text-[#b7c0d1] inline-flex items-center gap-1.5"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Reset Site Appearance Defaults</span>
