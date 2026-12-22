@@ -41,6 +41,7 @@ import type { CheckoutPlanId } from '../services/paymentGatewayService';
 import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { formatMediaDuration, probeMediaDurationFromFile, probeMediaDurationFromUrl } from '../utils/mediaDuration';
 import { ResilientPosterImage } from './ResilientPosterImage';
+import { DriveToMp4Button } from './DriveToMp4Button';
 import { DEFAULT_AGENT_PAGE_SETTINGS, type AgentPageSettings } from '../data/siteAppearance';
 
 interface AgentPageProps {
@@ -714,20 +715,33 @@ export function AgentPage({
                   </div>
                 )}
                 <input
-                  type="url"
+                  type="text"
                   maxLength={1000}
                   value={uploadStreamUrl}
                   onChange={(e) => setUploadStreamUrl(e.target.value)}
                   placeholder="Stream URL (https:// or uploaded path)"
                   className="w-full h-10 px-3 rounded-xl border border-subtle bg-surface-strong text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-brand"
                 />
+                <DriveToMp4Button
+                  url={uploadStreamUrl}
+                  onConverted={(mp4Path) => {
+                    setUploadStreamUrl(mp4Path);
+                    if (!uploadDownloadUrl.trim() || uploadDownloadUrl.trim() === uploadStreamUrl.trim()) {
+                      setUploadDownloadUrl(mp4Path);
+                    }
+                  }}
+                />
                 <input
-                  type="url"
+                  type="text"
                   maxLength={1000}
                   value={uploadDownloadUrl}
                   onChange={(e) => setUploadDownloadUrl(e.target.value)}
                   placeholder="Download URL (optional, defaults to Stream URL)"
                   className="w-full h-10 px-3 rounded-xl border border-subtle bg-surface-strong text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-brand"
+                />
+                <DriveToMp4Button
+                  url={uploadDownloadUrl}
+                  onConverted={(mp4Path) => setUploadDownloadUrl(mp4Path)}
                 />
               </div>
 

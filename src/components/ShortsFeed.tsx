@@ -54,7 +54,7 @@ function writeStoredWatchedSeconds(map: Record<string, number>): void {
 
 function isDirectVideoFile(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith('/uploads/')) return true;
+  if (url.startsWith('/uploads/') || url.startsWith('/api/media/drive-mp4/')) return true;
   if (url.startsWith('/api/media/r2/')) {
     return /\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(url);
   }

@@ -109,7 +109,12 @@ export function isDirectAudioUrl(url: string): boolean {
 
 export function isDirectMediaUrl(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith('/uploads/') || url.startsWith('/api/media/r2/') || url.startsWith('/audio/')) {
+  if (
+    url.startsWith('/uploads/') ||
+    url.startsWith('/api/media/r2/') ||
+    url.startsWith('/api/media/drive-mp4/') ||
+    url.startsWith('/audio/')
+  ) {
     return !/\.m3u8(\?.*)?$/i.test(url);
   }
   try {

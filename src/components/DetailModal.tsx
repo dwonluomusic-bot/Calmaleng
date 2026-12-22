@@ -76,7 +76,7 @@ interface DetailModalProps {
 
 function isDirectVideoFile(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith('/uploads/')) return true;
+  if (url.startsWith('/uploads/') || url.startsWith('/api/media/drive-mp4/')) return true;
   if (url.startsWith('/api/media/r2/')) {
     return /\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(url);
   }
@@ -951,7 +951,8 @@ export function DetailModal({
           parsedInput.origin === window.location.origin &&
           (parsedInput.pathname.startsWith('/uploads/') ||
             parsedInput.pathname.startsWith('/audio/') ||
-            parsedInput.pathname.startsWith('/api/media/r2/'));
+            parsedInput.pathname.startsWith('/api/media/r2/') ||
+            parsedInput.pathname.startsWith('/api/media/drive-mp4/'));
 
         if (isSameOriginLocalPath && parsedInput) {
           let href = rawUrl;

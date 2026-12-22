@@ -2520,6 +2520,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     filename: string;
     contentType: string;
     cookieHeader?: string;
+    sourceExt?: string;
+    forceTranscodeToMp4?: boolean;
     exp: number;
   }
 
@@ -2744,19 +2746,100 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     return null;
   }
 
+  function extractFilenameFromContentDisposition(contentDisposition: string | null): string | null {
+    if (!contentDisposition) return null;
+    const utfMatch = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^";\r\n]+)/i.exec(contentDisposition);
+    if (utfMatch?.[1]) {
+      try {
+        return decodeURIComponent(utfMatch[1].trim());
+      } catch {
+        return utfMatch[1].trim();
+      }
+    }
+    const quotedMatch = /filename\s*=\s*"([^"\r\n]+)"/i.exec(contentDisposition);
+    if (quotedMatch?.[1]) return quotedMatch[1].trim();
+    const bareMatch = /filename\s*=\s*([^";\r\n]+)/i.exec(contentDisposition);
+    return bareMatch?.[1]?.trim() || null;
+  }
+
+  function isMpegMagicBytes(head: Buffer): boolean {
+    if (head.length < 4) return false;
+    // Exclude standard MP4/MOV ftyp boxes
+    if (head.length >= 8 && head.subarray(4, 8).toString('ascii') === 'ftyp') {
+      return false;
+    }
+    // MPEG Program Stream (pack header 0x000001BA) or MPEG Video Elementary Stream (0x000001B3)
+    if (head[0] === 0x00 && head[1] === 0x00 && head[2] === 0x01 && (head[3] === 0xba || head[3] === 0xb3)) {
+      return true;
+    }
+    // MPEG Transport Stream (188-byte packets with 0x47 sync byte)
+    if (head.length >= 377 && head[0] === 0x47 && head[188] === 0x47 && head[376] === 0x47) {
+      return true;
+    }
+    // M2TS Transport Stream (192-byte packets with 0x47 sync byte at offset 4)
+    if (head.length >= 389 && head[4] === 0x47 && head[196] === 0x47 && head[388] === 0x47) {
+      return true;
+    }
+    return false;
+  }
+
+  function isMpgExtOrMime(ext: string, contentType: string, filename?: string | null, rawUrl?: string | null): boolean {
+    const lowerExt = (ext || '').toLowerCase();
+    const lowerMime = (contentType || '').toLowerCase().split(';')[0].trim();
+    if (
+      lowerExt === '.mpg' ||
+      lowerExt === '.mpeg' ||
+      lowerExt === '.m2p' ||
+      lowerExt === '.m2v' ||
+      lowerExt === '.vob' ||
+      lowerExt === '.ts' ||
+      lowerExt === '.m2ts' ||
+      lowerExt === '.mts'
+    ) {
+      return true;
+    }
+    if (
+      lowerMime === 'video/mpeg' ||
+      lowerMime === 'video/mpg' ||
+      lowerMime === 'video/x-mpeg' ||
+      lowerMime === 'video/x-mpg' ||
+      lowerMime === 'video/mpeg2' ||
+      lowerMime === 'video/mp2t' ||
+      lowerMime === 'video/mp2p'
+    ) {
+      return true;
+    }
+    if (filename && /\.(mpg|mpeg|m2p|m2v|vob|m2ts|mts)$/i.test(filename.trim())) {
+      return true;
+    }
+    if (rawUrl && /\.(mpg|mpeg|m2p|m2v|vob)(?:[?#]|$)/i.test(rawUrl.trim())) {
+      return true;
+    }
+    return false;
+  }
+
+  function replaceVideoExtWithMp4(rawName: string): string {
+    const cleaned = rawName.trim();
+    if (!cleaned) return 'wanluomovies-video.mp4';
+    if (cleaned.toLowerCase().endsWith('.mp4')) return cleaned;
+    const replaced = cleaned.replace(
+      /\.(mpg|mpeg|m2p|m2v|vob|ts|m2ts|mts|mkv|avi|wmv|flv|f4v|asf|divx|mov|3gp|3g2)$/i,
+      '.mp4'
+    );
+    return replaced.toLowerCase().endsWith('.mp4') ? replaced : `${replaced}.mp4`;
+  }
+
   function inferDownloadExtFromHeadersAndUrl(
     contentDisposition: string | null,
     resolvedUrl: string,
     contentType: string,
     mediaKind: 'video' | 'audio'
   ): string {
-    if (contentDisposition) {
-      const fnMatch = /filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i.exec(contentDisposition);
-      if (fnMatch?.[1]) {
-        const ext = path.extname(fnMatch[1].trim()).toLowerCase();
-        if (ALLOWED_VIDEO_EXTS.has(ext) || ALLOWED_AUDIO_EXTS.has(ext) || ext === '.mkv') {
-          return ext;
-        }
+    const cdFilename = extractFilenameFromContentDisposition(contentDisposition);
+    if (cdFilename) {
+      const ext = path.extname(cdFilename).toLowerCase();
+      if (ALLOWED_VIDEO_EXTS.has(ext) || ALLOWED_AUDIO_EXTS.has(ext) || ext === '.mkv') {
+        return ext;
       }
     }
     try {
@@ -2776,6 +2859,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       'video/x-m4v': '.m4v',
       'video/x-matroska': '.mkv',
       'video/ogg': '.ogg',
+      'video/mpeg': '.mpg',
+      'video/mpg': '.mpg',
+      'video/x-mpeg': '.mpg',
+      'video/x-mpg': '.mpg',
+      'video/mpeg2': '.mpg',
+      'video/mp2t': '.ts',
+      'video/mp2p': '.mpg',
+      'video/x-msvideo': '.avi',
+      'video/avi': '.avi',
+      'video/x-flv': '.flv',
+      'video/x-ms-wmv': '.wmv',
       'audio/mpeg': '.mp3',
       'audio/mp3': '.mp3',
       'audio/mp4': '.m4a',
@@ -2903,6 +2997,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     contentType: string;
     ext: string;
     cookieHeader?: string;
+    originalFilename?: string;
+    isMpg?: boolean;
   }
 
   const resolvedExternalTargetCache = new Map<
@@ -3058,22 +3154,41 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
                 (confirmedProbe.upstream.ok || confirmedProbe.upstream.status === 206) &&
                 !confirmedIsHtml
               ) {
-                const ext = inferDownloadExtFromHeadersAndUrl(
+                const cdName = extractFilenameFromContentDisposition(
+                  confirmedProbe.upstream.headers.get('content-disposition')
+                );
+                let ext = inferDownloadExtFromHeadersAndUrl(
                   confirmedProbe.upstream.headers.get('content-disposition'),
                   confirmedProbe.finalUrl,
                   confirmedProbe.contentType,
                   mediaKind
                 );
-                const resolvedMime = normalizeMediaContentType(
+                let resolvedMime = normalizeMediaContentType(
                   confirmedProbe.contentType,
                   ext,
                   mediaKind
                 );
-                await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
+                let isMpg =
+                  mediaKind === 'video' &&
+                  isMpgExtOrMime(ext, resolvedMime, cdName, rawUrl);
+                if (!isMpg && mediaKind === 'video' && confirmedProbe.upstream.body) {
+                  const sniff = await readStreamWithLimit(confirmedProbe.upstream.body, 512).catch(
+                    () => ({ buffer: Buffer.alloc(0), truncated: false })
+                  );
+                  if (isMpegMagicBytes(sniff.buffer)) {
+                    isMpg = true;
+                    ext = '.mpg';
+                    resolvedMime = 'video/mpeg';
+                  }
+                } else {
+                  await confirmedProbe.upstream.body?.cancel().catch(() => undefined);
+                }
                 return cacheAndReturn({
                   resolvedUrl: confirmedProbe.finalUrl,
                   contentType: resolvedMime,
                   ext,
+                  isMpg,
+                  ...(cdName ? { originalFilename: cdName } : {}),
                   ...(confirmedProbe.cookieHeader
                     ? { cookieHeader: confirmedProbe.cookieHeader }
                     : {}),
@@ -3115,22 +3230,41 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               (extractedProbe.upstream.ok || extractedProbe.upstream.status === 206) &&
               !extractedIsHtml
             ) {
-              const ext = inferDownloadExtFromHeadersAndUrl(
+              const cdName = extractFilenameFromContentDisposition(
+                extractedProbe.upstream.headers.get('content-disposition')
+              );
+              let ext = inferDownloadExtFromHeadersAndUrl(
                 extractedProbe.upstream.headers.get('content-disposition'),
                 extractedProbe.finalUrl,
                 extractedProbe.contentType,
                 mediaKind
               );
-              const resolvedMime = normalizeMediaContentType(
+              let resolvedMime = normalizeMediaContentType(
                 extractedProbe.contentType,
                 ext,
                 mediaKind
               );
-              await extractedProbe.upstream.body?.cancel().catch(() => undefined);
+              let isMpg =
+                mediaKind === 'video' &&
+                isMpgExtOrMime(ext, resolvedMime, cdName, rawUrl);
+              if (!isMpg && mediaKind === 'video' && extractedProbe.upstream.body) {
+                const sniff = await readStreamWithLimit(extractedProbe.upstream.body, 512).catch(
+                  () => ({ buffer: Buffer.alloc(0), truncated: false })
+                );
+                if (isMpegMagicBytes(sniff.buffer)) {
+                  isMpg = true;
+                  ext = '.mpg';
+                  resolvedMime = 'video/mpeg';
+                }
+              } else {
+                await extractedProbe.upstream.body?.cancel().catch(() => undefined);
+              }
               return cacheAndReturn({
                 resolvedUrl: extractedProbe.finalUrl,
                 contentType: resolvedMime,
                 ext,
+                isMpg,
+                ...(cdName ? { originalFilename: cdName } : {}),
                 ...(extractedProbe.cookieHeader
                   ? { cookieHeader: extractedProbe.cookieHeader }
                   : {}),
@@ -3158,18 +3292,37 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           );
         }
 
-        const ext = inferDownloadExtFromHeadersAndUrl(
+        const cdName = extractFilenameFromContentDisposition(
+          probe.upstream.headers.get('content-disposition')
+        );
+        let ext = inferDownloadExtFromHeadersAndUrl(
           probe.upstream.headers.get('content-disposition'),
           probe.finalUrl,
           probe.contentType,
           mediaKind
         );
-        const resolvedMime = normalizeMediaContentType(probe.contentType, ext, mediaKind);
-        await probe.upstream.body?.cancel().catch(() => undefined);
+        let resolvedMime = normalizeMediaContentType(probe.contentType, ext, mediaKind);
+        let isMpg =
+          mediaKind === 'video' &&
+          isMpgExtOrMime(ext, resolvedMime, cdName, rawUrl);
+        if (!isMpg && mediaKind === 'video' && probe.upstream.body) {
+          const sniff = await readStreamWithLimit(probe.upstream.body, 512).catch(
+            () => ({ buffer: Buffer.alloc(0), truncated: false })
+          );
+          if (isMpegMagicBytes(sniff.buffer)) {
+            isMpg = true;
+            ext = '.mpg';
+            resolvedMime = 'video/mpeg';
+          }
+        } else {
+          await probe.upstream.body?.cancel().catch(() => undefined);
+        }
         return cacheAndReturn({
           resolvedUrl: probe.finalUrl,
           contentType: resolvedMime,
           ext,
+          isMpg,
+          ...(cdName ? { originalFilename: cdName } : {}),
           ...(probe.cookieHeader ? { cookieHeader: probe.cookieHeader } : {}),
         });
       } catch (err) {
@@ -3220,11 +3373,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
 
         const resolved = await resolveExternalDownloadTarget(rawUrl, mediaKind);
+        const convertMpgToMp4 = mediaKind === 'video' && Boolean(resolved.isMpg);
+        const outputExt = convertMpgToMp4 ? '.mp4' : resolved.ext;
+        const outputMime = convertMpgToMp4 ? 'video/mp4' : resolved.contentType;
         const safeName = sanitizeDownloadFilename(
-          rawFilename,
-          mediaKind === 'audio' ? `wanluomovies-audio${resolved.ext}` : `wanluomovies-movie${resolved.ext}`,
-          resolved.ext
+          convertMpgToMp4 && rawFilename ? replaceVideoExtWithMp4(rawFilename) : rawFilename,
+          mediaKind === 'audio' ? `wanluomovies-audio${outputExt}` : `wanluomovies-movie${outputExt}`,
+          outputExt
         );
+        const driveId = extractGoogleDriveFileId(rawUrl);
 
         const ticket = createSignedDownloadTicket({
           uid: authResult.user.uid,
@@ -3233,7 +3390,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           mediaKind,
           disposition: 'attachment',
           filename: safeName,
-          contentType: resolved.contentType,
+          contentType: outputMime,
+          sourceExt: resolved.ext,
+          ...(convertMpgToMp4 ? { forceTranscodeToMp4: true } : {}),
           ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
             ? { cookieHeader: resolved.cookieHeader }
             : {}),
@@ -3242,6 +3401,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.json({
           downloadUrl: `/api/media/proxy-download?ticket=${encodeURIComponent(ticket)}`,
           filename: safeName,
+          contentType: outputMime,
+          convertedToMp4: convertMpgToMp4,
+          ...(driveId
+            ? {
+                mp4Path: `/api/media/drive-mp4/${encodeURIComponent(driveId)}.mp4`,
+              }
+            : {}),
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to prepare video download.';
@@ -3285,11 +3451,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
 
         const resolved = await resolveExternalDownloadTarget(rawUrl, 'video');
+        const convertMpgToMp4 = Boolean(resolved.isMpg);
+        const outputExt = convertMpgToMp4 ? '.mp4' : resolved.ext;
+        const outputMime = convertMpgToMp4 ? 'video/mp4' : resolved.contentType;
         const safeName = sanitizeDownloadFilename(
-          rawFilename,
-          `wanluomovies-stream${resolved.ext}`,
-          resolved.ext
+          convertMpgToMp4 && rawFilename ? replaceVideoExtWithMp4(rawFilename) : rawFilename,
+          `wanluomovies-stream${outputExt}`,
+          outputExt
         );
+        const driveId = extractGoogleDriveFileId(rawUrl);
 
         const ticket = createSignedDownloadTicket(
           {
@@ -3299,7 +3469,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             mediaKind: 'video',
             disposition: 'inline',
             filename: safeName,
-            contentType: resolved.contentType,
+            contentType: outputMime,
+            sourceExt: resolved.ext,
+            ...(convertMpgToMp4 ? { forceTranscodeToMp4: true } : {}),
             ...(resolved.cookieHeader && resolved.cookieHeader.length <= 4096
               ? { cookieHeader: resolved.cookieHeader }
               : {}),
@@ -3309,7 +3481,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
         res.json({
           streamUrl: `/api/media/proxy-stream?ticket=${encodeURIComponent(ticket)}`,
-          contentType: resolved.contentType,
+          contentType: outputMime,
+          convertedToMp4: convertMpgToMp4,
+          ...(driveId
+            ? {
+                mp4Path: `/api/media/drive-mp4/${encodeURIComponent(driveId)}.mp4`,
+              }
+            : {}),
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to prepare video stream.';
@@ -3364,9 +3542,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       const wantTranscode =
-        expectedDisposition === 'inline' &&
         payload.mediaKind !== 'audio' &&
-        req.query.transcode === '1';
+        (Boolean(payload.forceTranscodeToMp4) ||
+          (expectedDisposition === 'inline' && req.query.transcode === '1'));
 
       const rangeHeader =
         !wantTranscode &&
@@ -3486,7 +3664,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         'video/x-m4v',
         'video/x-dv',
       ]);
-      const filenameExt = path.extname(payload.filename || '').toLowerCase();
+      const filenameExt = (payload.sourceExt || path.extname(payload.filename || '')).toLowerCase();
       const nonNativeVideoExts = new Set([
         '.mkv',
         '.avi',
@@ -3498,6 +3676,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         '.mts',
         '.mpg',
         '.mpeg',
+        '.m2p',
+        '.m2v',
         '.3gp',
         '.3g2',
         '.vob',
@@ -3505,14 +3685,24 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         '.divx',
         '.mov',
       ]);
-      const shouldTranscodeInline =
-        expectedDisposition === 'inline' &&
+      const isSourceMpg = isMpgExtOrMime(
+        filenameExt,
+        streamResult.contentType || effectiveContentType,
+        payload.filename,
+        payload.originalUrl
+      );
+      const shouldTranscodeToMp4 =
         payload.mediaKind !== 'audio' &&
         req.method !== 'HEAD' &&
         Boolean(streamResult.upstream.body) &&
         (wantTranscode ||
-          unsupportedBrowserVideoMimes.has(effectiveContentType) ||
-          nonNativeVideoExts.has(filenameExt));
+          isSourceMpg ||
+          (expectedDisposition === 'inline' &&
+            (unsupportedBrowserVideoMimes.has(effectiveContentType) ||
+              nonNativeVideoExts.has(filenameExt))));
+      const outputFilename = shouldTranscodeToMp4
+        ? replaceVideoExtWithMp4(payload.filename)
+        : payload.filename;
 
       const resolveFfmpegBin = (): string | null => {
         const candidates = [
@@ -3531,7 +3721,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return 'ffmpeg';
       };
 
-      const encodedStar = encodeRfc3986(payload.filename);
+      const encodedStar = encodeRfc3986(outputFilename);
       const sendDirectPassthrough = async (targetResult: typeof streamResult) => {
         if (res.headersSent || streamAbortController.signal.aborted) return;
         res.status(targetResult.upstream.status);
@@ -3540,7 +3730,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader(
           'Content-Disposition',
-          `${expectedDisposition}; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`
+          `${expectedDisposition}; filename="${outputFilename}"; filename*=UTF-8''${encodedStar}`
         );
         const passthroughLen = targetResult.upstream.headers.get('content-length');
         if (passthroughLen) res.setHeader('Content-Length', passthroughLen);
@@ -3566,13 +3756,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         passthroughStream.pipe(res);
       };
 
-      if (shouldTranscodeInline && streamResult.upstream.body) {
+      if (shouldTranscodeToMp4 && streamResult.upstream.body) {
         const ffmpegBin = resolveFfmpegBin();
         let sourceResult = streamResult;
         if (sourceResult.upstream.status === 206) {
           await sourceResult.upstream.body?.cancel().catch(() => undefined);
-          sourceResult = await openExternalMediaStream(payload.url, {
-            cookieHeader: payload.cookieHeader,
+          sourceResult = await openExternalMediaStream(activeSourceUrl, {
+            cookieHeader: activeCookieHeader,
             connectTimeoutMs: 35000,
             signal: streamAbortController.signal,
           });
@@ -3645,7 +3835,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           res.setHeader('Cache-Control', 'private, no-store');
           res.setHeader(
             'Content-Disposition',
-            `inline; filename="${payload.filename}"; filename*=UTF-8''${encodedStar}`
+            `${expectedDisposition}; filename="${outputFilename}"; filename*=UTF-8''${encodedStar}`
           );
         };
 
@@ -3668,9 +3858,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           nodeStream.destroy();
           if (!sentHeaders && !res.headersSent && !streamAbortController.signal.aborted) {
             fellBackToDirect = true;
-            void openExternalMediaStream(payload.url, {
+            void openExternalMediaStream(activeSourceUrl, {
               rangeHeader,
-              cookieHeader: payload.cookieHeader,
+              cookieHeader: activeCookieHeader,
               connectTimeoutMs: 35000,
               signal: streamAbortController.signal,
             })
@@ -3750,6 +3940,469 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
   app.get('/api/media/proxy-stream', (req: Request, res: Response) => {
     void handleProxiedMediaRequest(req, res, 'inline');
+  });
+
+  function resolveServerFfmpegBin(): string {
+    const candidates = [
+      (process.env.FFMPEG_PATH || '').trim(),
+      '/usr/bin/ffmpeg',
+      '/usr/local/bin/ffmpeg',
+      '/bin/ffmpeg',
+    ].filter(Boolean);
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate)) return candidate;
+      } catch {
+        // Continue checking remaining candidates
+      }
+    }
+    return 'ffmpeg';
+  }
+
+  function extractValidatedDriveTarget(req: Request): {
+    fileId: string;
+    resourceKey: string;
+    driveUrl: string;
+  } | null {
+    const rawParam = typeof req.params.fileIdWithExt === 'string' ? req.params.fileIdWithExt.trim() : '';
+    const rawIdQuery = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+    const rawUrlQuery = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const rawRkQuery = typeof req.query.resourcekey === 'string' ? req.query.resourcekey.trim() : '';
+
+    let fileId = '';
+    let resourceKey = /^[a-zA-Z0-9_-]{4,120}$/.test(rawRkQuery) ? rawRkQuery : '';
+
+    if (rawParam) {
+      fileId = rawParam.replace(/\.mp4$/i, '');
+    } else if (rawIdQuery) {
+      fileId = rawIdQuery.replace(/\.mp4$/i, '');
+    } else if (rawUrlQuery) {
+      const extracted = extractGoogleDriveFileId(rawUrlQuery);
+      if (extracted) {
+        fileId = extracted;
+        try {
+          const parsedRk = new URL(rawUrlQuery).searchParams.get('resourcekey') || '';
+          if (!resourceKey && /^[a-zA-Z0-9_-]{4,120}$/.test(parsedRk)) {
+            resourceKey = parsedRk;
+          }
+        } catch {
+          // Ignore malformed resourcekey URL
+        }
+      }
+    }
+
+    if (!fileId || !/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
+      return null;
+    }
+
+    const driveUrl = `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view${
+      resourceKey ? `?resourcekey=${encodeURIComponent(resourceKey)}` : ''
+    }`;
+    return { fileId, resourceKey, driveUrl };
+  }
+
+  // Convert any Google Drive file link (especially .mpg/.mpeg) to a permanent playable .mp4 path
+  app.post(
+    '/api/media/convert-drive-link',
+    express.json({ limit: '16kb' }),
+    securityShield.bodyInspectionMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const authResult = await verifyFirebaseToken(req);
+        if (!authResult) {
+          res.status(401).json({ error: 'Please log in to convert a Google Drive video link.' });
+          return;
+        }
+        if (authResult.user.signInProvider === 'anonymous') {
+          res.status(403).json({ error: 'Please log in with Google or email to convert links.' });
+          return;
+        }
+
+        const body = (req.body || {}) as { url?: unknown };
+        const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+        if (!rawUrl || rawUrl.length > 1500) {
+          res.status(400).json({ error: 'Paste a valid Google Drive video link.' });
+          return;
+        }
+        if (isGoogleDriveFolderUrl(rawUrl)) {
+          res.status(400).json({ error: 'That is a Google Drive folder link. Paste a direct video file link.' });
+          return;
+        }
+
+        const fileId = extractGoogleDriveFileId(rawUrl);
+        if (!fileId) {
+          res.status(400).json({ error: 'Only Google Drive file links can be converted with this tool.' });
+          return;
+        }
+
+        let resourceKey = '';
+        try {
+          const parsedRk = new URL(rawUrl).searchParams.get('resourcekey') || '';
+          if (/^[a-zA-Z0-9_-]{4,120}$/.test(parsedRk)) {
+            resourceKey = parsedRk;
+          }
+        } catch {
+          resourceKey = '';
+        }
+
+        const canonicalDriveUrl = `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view${
+          resourceKey ? `?resourcekey=${encodeURIComponent(resourceKey)}` : ''
+        }`;
+        const resolved = await resolveExternalDownloadTarget(canonicalDriveUrl, 'video', {
+          bypassCache: false,
+        });
+
+        const mp4Path = `/api/media/drive-mp4/${encodeURIComponent(fileId)}.mp4${
+          resourceKey ? `?resourcekey=${encodeURIComponent(resourceKey)}` : ''
+        }`;
+        const requestBase = resolvePublicOrigin(req);
+        const mp4Url = requestBase ? `${requestBase}${mp4Path}` : mp4Path;
+
+        const nonNativeVideoExts = new Set([
+          '.mkv',
+          '.avi',
+          '.wmv',
+          '.flv',
+          '.f4v',
+          '.ts',
+          '.m2ts',
+          '.mts',
+          '.mpg',
+          '.mpeg',
+          '.m2p',
+          '.m2v',
+          '.3gp',
+          '.3g2',
+          '.vob',
+          '.asf',
+          '.divx',
+          '.mov',
+        ]);
+        const isMpg = Boolean(resolved.isMpg);
+        const willTranscodeToMp4 = isMpg || nonNativeVideoExts.has((resolved.ext || '').toLowerCase());
+
+        res.json({
+          fileId,
+          mp4Path,
+          mp4Url,
+          originalFilename: resolved.originalFilename || `drive-video${resolved.ext || '.mp4'}`,
+          detectedExt: resolved.ext || '.mp4',
+          detectedContentType: resolved.contentType || 'video/mp4',
+          isMpg,
+          willTranscodeToMp4,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to convert Google Drive link.';
+        const status =
+          message.includes('private') || message.includes('quota')
+            ? 502
+            : message.includes('folder') || message.includes('Invalid')
+            ? 400
+            : 502;
+        res.status(status).json({ error: message });
+      }
+    }
+  );
+
+  async function handleGoogleDriveMp4Request(req: Request, res: Response): Promise<void> {
+    if (isCrossSiteMediaLeech(req)) {
+      res.status(403).json({ error: 'Cross-site media streaming is blocked.' });
+      return;
+    }
+
+    const target = extractValidatedDriveTarget(req);
+    if (!target) {
+      res.status(400).json({ error: 'Invalid Google Drive video link or file ID.' });
+      return;
+    }
+
+    const streamAbortController = new AbortController();
+    let activeNodeStream: Readable | null = null;
+    let activeFfmpeg: ChildProcessByStdio<import('stream').Writable, import('stream').Readable, null> | null = null;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        streamAbortController.abort();
+        activeNodeStream?.destroy();
+        if (activeFfmpeg && !activeFfmpeg.killed) {
+          activeFfmpeg.kill('SIGKILL');
+        }
+      }
+    });
+
+    const isDownload = req.query.download === '1';
+    const disposition: 'attachment' | 'inline' = isDownload ? 'attachment' : 'inline';
+    const requestedName = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+
+    try {
+      const resolved = await resolveExternalDownloadTarget(target.driveUrl, 'video');
+      const outputFilename = sanitizeDownloadFilename(
+        requestedName ? replaceVideoExtWithMp4(requestedName) : replaceVideoExtWithMp4(resolved.originalFilename || `wanluomovies-${target.fileId}.mp4`),
+        `wanluomovies-${target.fileId}.mp4`,
+        '.mp4'
+      );
+      const encodedStar = encodeRfc3986(outputFilename);
+
+      if (req.method === 'HEAD') {
+        res.status(200);
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader(
+          'Content-Disposition',
+          `${disposition}; filename="${outputFilename}"; filename*=UTF-8''${encodedStar}`
+        );
+        res.end();
+        return;
+      }
+
+      const nonNativeVideoExts = new Set([
+        '.mkv',
+        '.avi',
+        '.wmv',
+        '.flv',
+        '.f4v',
+        '.ts',
+        '.m2ts',
+        '.mts',
+        '.mpg',
+        '.mpeg',
+        '.m2p',
+        '.m2v',
+        '.3gp',
+        '.3g2',
+        '.vob',
+        '.asf',
+        '.divx',
+        '.mov',
+      ]);
+      const forceTranscode =
+        req.query.transcode === '1' ||
+        Boolean(resolved.isMpg) ||
+        nonNativeVideoExts.has((resolved.ext || '').toLowerCase());
+
+      const rangeHeader =
+        !forceTranscode &&
+        typeof req.headers.range === 'string' &&
+        /^bytes=\d*-\d*$/i.test(req.headers.range)
+          ? req.headers.range
+          : undefined;
+
+      let activeSourceUrl = resolved.resolvedUrl;
+      let activeCookieHeader = resolved.cookieHeader;
+
+      let streamResult = await openExternalMediaStream(activeSourceUrl, {
+        rangeHeader,
+        cookieHeader: activeCookieHeader,
+        connectTimeoutMs: 35000,
+        signal: streamAbortController.signal,
+      });
+
+      const needsRefresh =
+        streamResult.contentType.includes('text/html') ||
+        streamResult.contentType.includes('application/xhtml+xml') ||
+        streamResult.upstream.status === 400 ||
+        streamResult.upstream.status === 401 ||
+        streamResult.upstream.status === 403 ||
+        streamResult.upstream.status === 410;
+
+      if (needsRefresh) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        const refreshed = await resolveExternalDownloadTarget(target.driveUrl, 'video', {
+          bypassCache: true,
+        });
+        activeSourceUrl = refreshed.resolvedUrl;
+        activeCookieHeader = refreshed.cookieHeader;
+        streamResult = await openExternalMediaStream(activeSourceUrl, {
+          rangeHeader,
+          cookieHeader: activeCookieHeader,
+          connectTimeoutMs: 35000,
+          signal: streamAbortController.signal,
+        });
+      }
+
+      if (
+        streamResult.contentType.includes('text/html') ||
+        streamResult.contentType.includes('application/xhtml+xml')
+      ) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        res.status(502).json({
+          error: 'This Google Drive link returned a webpage instead of a video. Make sure it is shared with "Anyone with the link".',
+        });
+        return;
+      }
+
+      if (!streamResult.upstream.ok && streamResult.upstream.status !== 206) {
+        const status = streamResult.upstream.status;
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        res.status(status === 404 ? 404 : 502).json({
+          error: `Google Drive returned status ${status}.`,
+        });
+        return;
+      }
+
+      if (!streamResult.upstream.body) {
+        res.status(502).json({ error: 'Google Drive returned an empty video stream.' });
+        return;
+      }
+
+      const startFfmpegTranscode = (sourceNodeStream: Readable) => {
+        const ffmpegBin = resolveServerFfmpegBin();
+        const ffmpeg = spawn(
+          ffmpegBin,
+          [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-fflags',
+            '+genpts',
+            '-err_detect',
+            'ignore_err',
+            '-analyzeduration',
+            '20M',
+            '-probesize',
+            '20M',
+            '-i',
+            'pipe:0',
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-vf',
+            'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '24',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-ac',
+            '2',
+            '-movflags',
+            'frag_keyframe+empty_moov+default_base_moof',
+            '-f',
+            'mp4',
+            'pipe:1',
+          ],
+          { stdio: ['pipe', 'pipe', 'ignore'] }
+        );
+        activeFfmpeg = ffmpeg;
+        activeNodeStream = sourceNodeStream;
+
+        let sentHeaders = false;
+        const sendHeaders = () => {
+          if (sentHeaders || res.headersSent) return;
+          sentHeaders = true;
+          res.status(200);
+          res.setHeader('Content-Type', 'video/mp4');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'private, no-store');
+          res.setHeader(
+            'Content-Disposition',
+            `${disposition}; filename="${outputFilename}"; filename*=UTF-8''${encodedStar}`
+          );
+        };
+
+        ffmpeg.stdin.on('error', () => undefined);
+        sourceNodeStream.on('error', () => {
+          if (!ffmpeg.killed) ffmpeg.kill('SIGKILL');
+          if (!res.headersSent) res.status(502).end();
+          else res.end();
+        });
+        ffmpeg.stdout.once('data', (firstChunk: Buffer) => {
+          sendHeaders();
+          if (!res.writableEnded) res.write(firstChunk);
+          ffmpeg.stdout.pipe(res);
+        });
+        ffmpeg.on('error', () => {
+          sourceNodeStream.destroy();
+          if (!res.headersSent) {
+            res.status(502).json({ error: 'Video conversion tool (ffmpeg) is unavailable.' });
+          } else if (!res.writableEnded) {
+            res.end();
+          }
+        });
+        ffmpeg.on('close', () => {
+          if (!sentHeaders && !res.headersSent && !streamAbortController.signal.aborted) {
+            res.status(502).json({ error: 'Unable to convert this Google Drive video to MP4.' });
+          } else if (!res.writableEnded) {
+            res.end();
+          }
+        });
+
+        sourceNodeStream.pipe(ffmpeg.stdin);
+      };
+
+      if (forceTranscode) {
+        if (streamResult.upstream.status === 206) {
+          await streamResult.upstream.body.cancel().catch(() => undefined);
+          streamResult = await openExternalMediaStream(activeSourceUrl, {
+            cookieHeader: activeCookieHeader,
+            connectTimeoutMs: 35000,
+            signal: streamAbortController.signal,
+          });
+          if (!streamResult.upstream.ok || !streamResult.upstream.body) {
+            await streamResult.upstream.body?.cancel().catch(() => undefined);
+            res.status(502).json({ error: 'Unable to open Google Drive video for MP4 conversion.' });
+            return;
+          }
+        }
+        const nodeStream = Readable.fromWeb(
+          streamResult.upstream.body as unknown as NodeWebReadableStream
+        );
+        startFfmpegTranscode(nodeStream);
+        return;
+      }
+
+      // Direct passthrough with byte-range seeking for native MP4/WebM Google Drive files
+      res.status(streamResult.upstream.status);
+      res.setHeader(
+        'Content-Type',
+        streamResult.contentType && streamResult.contentType.startsWith('video/')
+          ? streamResult.contentType
+          : 'video/mp4'
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader(
+        'Content-Disposition',
+        `${disposition}; filename="${outputFilename}"; filename*=UTF-8''${encodedStar}`
+      );
+      const len = streamResult.upstream.headers.get('content-length');
+      if (len) res.setHeader('Content-Length', len);
+      const range = streamResult.upstream.headers.get('content-range');
+      if (range) res.setHeader('Content-Range', range);
+      res.setHeader('Accept-Ranges', streamResult.upstream.headers.get('accept-ranges') || 'bytes');
+
+      const nodeStream = Readable.fromWeb(
+        streamResult.upstream.body as unknown as NodeWebReadableStream
+      );
+      activeNodeStream = nodeStream;
+      nodeStream.on('error', () => {
+        if (!res.headersSent) res.status(502).end();
+        else res.end();
+      });
+      nodeStream.pipe(res);
+    } catch (err) {
+      if (!res.headersSent && !streamAbortController.signal.aborted) {
+        const message = err instanceof Error ? err.message : 'Unable to play Google Drive MP4 stream.';
+        res.status(502).json({ error: message });
+      }
+    }
+  }
+
+  app.get('/api/media/drive-mp4/:fileIdWithExt', (req: Request, res: Response) => {
+    void handleGoogleDriveMp4Request(req, res);
+  });
+
+  app.get('/api/media/drive-mp4', (req: Request, res: Response) => {
+    void handleGoogleDriveMp4Request(req, res);
   });
 
   interface ChunkUploadHeaders {

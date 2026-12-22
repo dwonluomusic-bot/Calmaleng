@@ -123,6 +123,8 @@ import {
   AdminSubscriptionModal,
   AdminUserEditModal,
 } from './AdminRecordModals';
+import { DriveToMp4Button } from './DriveToMp4Button';
+import { buildGoogleDriveMp4Path, isMpgVideoUrl } from '../utils/googleDriveMp4';
 import { ResilientPosterImage } from './ResilientPosterImage';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
@@ -1152,6 +1154,15 @@ export function AdminDashboard({
         setErrorBanner(err instanceof Error ? err.message : 'Music requires an audio-only file or link.');
         return;
       }
+    } else {
+      const convertIfMpgDrive = (raw: string): string => {
+        if (raw && isMpgVideoUrl(raw)) {
+          return buildGoogleDriveMp4Path(raw) || raw;
+        }
+        return raw;
+      };
+      resolvedStreamUrl = convertIfMpgDrive(resolvedStreamUrl);
+      resolvedDownloadUrl = convertIfMpgDrive(resolvedDownloadUrl);
     }
 
     const cleanArtist = formArtist.trim();
@@ -1250,7 +1261,20 @@ export function AdminDashboard({
           synopsis: formSynopsis.trim() || fallbackSynopsis,
           streamUrl: resolvedStreamUrl,
           downloadUrl: resolvedDownloadUrl,
-          episodes: formType === 'series' ? formEpisodes : undefined,
+          episodes:
+            formType === 'series'
+              ? formEpisodes.map((ep) => ({
+                  ...ep,
+                  streamUrl:
+                    ep.streamUrl && isMpgVideoUrl(ep.streamUrl)
+                      ? buildGoogleDriveMp4Path(ep.streamUrl) || ep.streamUrl
+                      : ep.streamUrl,
+                  downloadUrl:
+                    ep.downloadUrl && isMpgVideoUrl(ep.downloadUrl)
+                      ? buildGoogleDriveMp4Path(ep.downloadUrl) || ep.downloadUrl
+                      : ep.downloadUrl,
+                }))
+              : undefined,
           clearAgentExclusive: shouldClearAgentExclusive,
           agentExclusiveUntilMs: nextAgentExclusiveUntilMs,
           agentAutoTargets: nextAgentAutoTargets,
@@ -5096,6 +5120,18 @@ export function AdminDashboard({
                   }
                   className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
                 />
+                {formType !== 'music' && (
+                  <DriveToMp4Button
+                    url={formStreamUrl}
+                    variant="dark"
+                    onConverted={(mp4Path) => {
+                      setFormStreamUrl(mp4Path);
+                      if (!formDownloadUrl.trim() || formDownloadUrl.trim() === formStreamUrl.trim()) {
+                        setFormDownloadUrl(mp4Path);
+                      }
+                    }}
+                  />
+                )}
               </div>
 
               {formType === 'movie' && (
@@ -5135,6 +5171,11 @@ export function AdminDashboard({
                     onChange={(e) => setFormDownloadUrl(e.target.value)}
                     placeholder="https://.../movie.mp4 or /api/media/r2?..."
                     className="w-full h-10 px-3 rounded-xl bg-[#0e151f] border border-[#242d3e] text-xs text-white"
+                  />
+                  <DriveToMp4Button
+                    url={formDownloadUrl}
+                    variant="dark"
+                    onConverted={(mp4Path) => setFormDownloadUrl(mp4Path)}
                   />
                 </div>
               )}
@@ -5271,6 +5312,29 @@ export function AdminDashboard({
                               }
                             />
                           </label>
+                        </div>
+                        <div className="sm:col-span-2 flex flex-wrap gap-2">
+                          <DriveToMp4Button
+                            url={ep.streamUrl ?? ''}
+                            variant="dark"
+                            compact
+                            onConverted={(mp4Path) => {
+                              setFormEpisodes((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        streamUrl: mp4Path,
+                                        downloadUrl:
+                                          !item.downloadUrl || item.downloadUrl === item.streamUrl
+                                            ? mp4Path
+                                            : item.downloadUrl,
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                          />
                         </div>
 
                         <div className="flex items-center gap-1.5">

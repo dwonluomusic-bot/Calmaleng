@@ -299,6 +299,7 @@ export function sanitizeMediaUrl(raw?: string | null): string {
     trimmed.startsWith('/assets/') ||
     trimmed.startsWith('/src/assets/') ||
     trimmed.startsWith('/api/media/r2/') ||
+    trimmed.startsWith('/api/media/drive-mp4/') ||
     trimmed.startsWith('/api/media/poster-proxy')
   ) {
     return trimmed.slice(0, 1000);

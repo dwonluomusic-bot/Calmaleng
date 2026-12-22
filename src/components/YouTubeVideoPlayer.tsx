@@ -374,7 +374,8 @@ export function YouTubeVideoPlayer({
   const [transcodeFallbackSource, setTranscodeFallbackSource] = useState<string | null>(null);
   const isUsingTranscode = Boolean(
     resolvedStreamUrl &&
-      resolvedStreamUrl.startsWith('/api/media/proxy-stream') &&
+      (resolvedStreamUrl.startsWith('/api/media/proxy-stream') ||
+        resolvedStreamUrl.startsWith('/api/media/drive-mp4/')) &&
       !resolvedStreamUrl.includes('transcode=1') &&
       transcodeFallbackSource === `${resolvedStreamUrl}|${streamRetryNonce}`
   );
@@ -1260,7 +1261,9 @@ export function YouTubeVideoPlayer({
             onError={(e) => {
               setIsBuffering(false);
               if (hasHlsStream || !resolvedStreamUrl) return;
-              const isProxied = resolvedStreamUrl.startsWith('/api/media/proxy-stream');
+              const isProxied =
+                resolvedStreamUrl.startsWith('/api/media/proxy-stream') ||
+                resolvedStreamUrl.startsWith('/api/media/drive-mp4/');
               if (!isProxied && onDirectVideoErrorFallback?.()) {
                 return;
               }
