@@ -19,6 +19,7 @@ import {
 import type { CatalogItem } from '../data/catalog';
 import { sanitizeMediaUrl } from '../services/firestoreService';
 import { formatPlaybackClock } from '../utils/mediaDuration';
+import { parseGoogleDriveUrl } from '../utils/googleDriveUrl';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
 const FREE_SHORT_LIMIT_SECONDS = 120;
@@ -115,12 +116,9 @@ function toShortEmbedUrl(url: string, muted: boolean): string {
         return `https://player.vimeo.com/video/${vid}?autoplay=1&muted=${muteParam}&loop=1`;
       }
     }
-    if (host === 'drive.google.com' || host === 'drive.usercontent.google.com') {
-      const fileMatch = /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
-      const id = fileMatch?.[1] || parsed.searchParams.get('id');
-      if (id) {
-        return `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
-      }
+    const drive = parseGoogleDriveUrl(url);
+    if (drive) {
+      return drive.previewUrl;
     }
     if (host === 'streamable.com' || host === 'www.streamable.com') {
       const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];

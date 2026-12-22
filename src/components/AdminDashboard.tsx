@@ -260,6 +260,12 @@ function draftToPlan(draft: PricingPlanDraft): PricingPlan {
   };
 }
 
+function isMusicCatalogEntry(item: CatalogItem): boolean {
+  if (item.type === 'music') return true;
+  const g = (item.genre || '').trim().toLowerCase();
+  return g === 'music video' || g === 'music videos';
+}
+
 function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -500,12 +506,16 @@ export function AdminDashboard({
     };
   }, [isFormOpen, formType, formStreamUrl, formDownloadUrl, formDuration]);
 
+  const movieCatalog = useMemo(
+    () => catalog.filter((c) => !isMusicCatalogEntry(c)),
+    [catalog]
+  );
+
   const stats = useMemo(() => {
-    const moviesCount = catalog.filter((c) => c.type === 'movie').length;
-    const seriesCount = catalog.filter((c) => c.type === 'series').length;
-    const shortsCount = catalog.filter((c) => c.type === 'short').length;
-    const liveTvCount = catalog.filter((c) => c.type === 'live-tv').length;
-    const musicCount = catalog.filter((c) => c.type === 'music').length;
+    const moviesCount = movieCatalog.filter((c) => c.type === 'movie').length;
+    const seriesCount = movieCatalog.filter((c) => c.type === 'series').length;
+    const shortsCount = movieCatalog.filter((c) => c.type === 'short').length;
+    const liveTvCount = movieCatalog.filter((c) => c.type === 'live-tv').length;
     const activeSubs = subscriptions.filter((s) => s.status === 'active');
     const totalRevenueUgx = subscriptions
       .filter((s) => s.status !== 'revoked')
@@ -513,17 +523,16 @@ export function AdminDashboard({
     const subscribedUsersCount = users.filter((u) => u.isSubscribed).length;
 
     return {
-      catalogCount: moviesCount + seriesCount + shortsCount + musicCount,
+      catalogCount: moviesCount + seriesCount + shortsCount,
       moviesCount,
       seriesCount,
       shortsCount,
       liveTvCount,
-      musicCount,
       activeSubsCount: activeSubs.length,
       totalRevenueUgx,
       subscribedUsersCount,
     };
-  }, [catalog, subscriptions, users]);
+  }, [movieCatalog, subscriptions, users]);
 
   const tierBreakdown = useMemo(() => {
     const knownPlanIds = new Set(pricingPlans.map((p) => p.id));
@@ -562,7 +571,7 @@ export function AdminDashboard({
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
     const now = Date.now();
-    const matched = catalog.filter((item) => {
+    const matched = movieCatalog.filter((item) => {
       if (item.type === 'live-tv') return false;
       if (catalogTypeFilter !== 'all' && item.type !== catalogTypeFilter) return false;
       if (catalogHealthFilter === 'broken' && !isCatalogItemBroken(item)) return false;
@@ -578,7 +587,7 @@ export function AdminDashboard({
       return true;
     });
     return sortCatalogWithOrderedParts(matched);
-  }, [catalog, catalogSearch, catalogTypeFilter, catalogHealthFilter]);
+  }, [movieCatalog, catalogSearch, catalogTypeFilter, catalogHealthFilter]);
 
   const filteredLiveTvChannels = useMemo(() => {
     const q = liveTvSearch.trim().toLowerCase();
@@ -784,9 +793,9 @@ export function AdminDashboard({
         setSection('live-tv');
       } else {
         setSection('catalog');
-        setCatalogTypeFilter(initialCreateType);
+        setCatalogTypeFilter(initialCreateType === 'music' ? 'all' : initialCreateType);
       }
-      openCreateForm(initialCreateType);
+      openCreateForm(initialCreateType === 'music' ? 'movie' : initialCreateType);
     }
   }, [initialCreateType]);
 
@@ -1708,7 +1717,7 @@ export function AdminDashboard({
                     {stats.catalogCount}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
-                    {stats.moviesCount} Nigerians · {stats.seriesCount} Action · {stats.shortsCount} shorts · {stats.musicCount} music
+                    {stats.moviesCount} Nigerians · {stats.seriesCount} Action · {stats.shortsCount} shorts
                   </p>
                   {stats.liveTvCount > 0 && (
                     <button
@@ -1831,7 +1840,7 @@ export function AdminDashboard({
 
               <AdminDiagnosticsPanel
                 adminUid={adminUid}
-                catalog={catalog}
+                catalog={movieCatalog}
                 users={users}
                 subscriptions={subscriptions}
                 storageAssets={mergedStorageAssets}
@@ -1887,7 +1896,7 @@ export function AdminDashboard({
                     </button>
                   )}
                   <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] self-start">
-                    {(['all', 'movie', 'series', 'short', 'music'] as const).map((typeOpt) => (
+                    {(['all', 'movie', 'series', 'short'] as const).map((typeOpt) => (
                       <button
                         key={typeOpt}
                         type="button"
@@ -1904,9 +1913,7 @@ export function AdminDashboard({
                           ? 'Nigerians'
                           : typeOpt === 'series'
                           ? 'Action'
-                          : typeOpt === 'short'
-                          ? 'Shorts'
-                          : 'Music'}
+                          : 'Shorts'}
                       </button>
                     ))}
                   </div>
@@ -4204,7 +4211,6 @@ export function AdminDashboard({
                     <option value="movie">Movie</option>
                     <option value="series">Series</option>
                     <option value="short">Short Video (2-min Preview)</option>
-                    <option value="music">Music (Audio Only)</option>
                   </select>
                 )}
               </div>
@@ -4522,7 +4528,7 @@ export function AdminDashboard({
                   placeholder={
                     formType === 'music'
                       ? 'https://.../song.mp3 or upload audio above'
-                      : 'https://... (YouTube, MP4, stream URL) or /api/media/r2?...'
+                      : 'https://drive.google.com/file/d/... (Google Drive, YouTube, MP4, or stream URL)'
                   }
                   className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
                 />
