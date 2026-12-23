@@ -78,33 +78,73 @@ export function Header({
   };
 
   return (
-    <div className="sticky top-0 z-40 w-full px-2 pt-[max(6px,env(safe-area-inset-top))] sm:px-4 lg:px-6 lg:pt-2">
+    <div className="sticky top-0 z-40 w-full">
       <header
-        className="luo-header-glass relative mx-auto w-full max-w-7xl rounded-full px-3 py-1.5 text-[var(--header-fg)] transition-all lg:px-4 lg:py-2"
+        className="relative w-full border-b border-white/15 bg-black pt-[max(6px,env(safe-area-inset-top))] pb-1.5 text-white shadow-lg transition-all lg:pt-2 lg:pb-2"
       >
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2 lg:gap-4">
-          {/* Left: Circular Black Logo + WANLUOMOVIES Brand Name */}
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-1.5 px-3 sm:gap-2 sm:px-4 lg:gap-4 lg:px-6">
+          {/* Left: Logo + WANLUOMOVIES Brand Name */}
           <button
             type="button"
             onClick={onLogoClick}
-            className="group flex min-w-0 shrink items-center gap-1.5 rounded-full bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-2"
+            className="group flex h-9 min-w-0 shrink items-center gap-1.5 rounded-full bg-transparent transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-2 lg:h-10"
             aria-label={`${siteName} home`}
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-brand/45 bg-slate-950/90 p-1 shadow-sm shadow-brand/25 lg:h-10 lg:w-10">
-              <img
-                src={logoSrc}
-                onError={(event) => {
-                  event.currentTarget.onerror = null;
-                  event.currentTarget.src = logoFallback;
-                }}
-                alt={`${siteName} logo`}
-                decoding="async"
-                className="h-full w-full shrink-0 object-contain bg-transparent animate-header-logo-wobble"
-              />
-            </span>
-            <span className="racer-header-title truncate text-[clamp(7.2px,1.92vw,12px)] font-extrabold uppercase leading-[1.1] tracking-[0.05em]">
-              WANLUOMOVIES
-            </span>
+            <img
+              src={logoSrc}
+              onError={(event) => {
+                event.currentTarget.onerror = null;
+                event.currentTarget.src = logoFallback;
+              }}
+              alt={`${siteName} logo`}
+              decoding="async"
+              className="h-8 w-8 shrink-0 object-contain bg-transparent animate-header-logo-wobble lg:h-9 lg:w-9"
+            />
+            <svg
+              viewBox="0 0 440 64"
+              preserveAspectRatio="xMinYMid meet"
+              role="img"
+              aria-label="WANLUOMOVIES"
+              className="block h-[20px] w-auto max-w-[148px] shrink-0 sm:h-[23px] sm:max-w-[185px] lg:h-[26px] lg:max-w-[220px]"
+            >
+              <defs>
+                <linearGradient id="wanluo-color-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#fff71a" />
+                  <stop offset="46%" stopColor="#ffd012" />
+                  <stop offset="100%" stopColor="#ff7c0f" />
+                </linearGradient>
+              </defs>
+              {/* Deep maroon 3D inner extrusion */}
+              <text
+                x="14"
+                y="46.8"
+                fontSize="41"
+                letterSpacing="1.6"
+                fill="#4a0000"
+                stroke="#4a0000"
+                strokeWidth="9"
+                strokeLinejoin="round"
+                paintOrder="stroke fill"
+                className="color-effect-text"
+              >
+                WANLUOMOVIES
+              </text>
+              {/* Crimson border + glossy yellow-to-orange fill */}
+              <text
+                x="14"
+                y="45"
+                fontSize="41"
+                letterSpacing="1.6"
+                fill="url(#wanluo-color-fill)"
+                stroke="#b80000"
+                strokeWidth="7.5"
+                strokeLinejoin="round"
+                paintOrder="stroke fill"
+                className="color-effect-text"
+              >
+                WANLUOMOVIES
+              </text>
+            </svg>
           </button>
 
           {/* Right: Search Icon + Subscribe/Admin + Profile/Login */}
@@ -119,8 +159,8 @@ export function Header({
                 title="Search"
                 className={`relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:w-9 ${
                   isSearchOpen || hasSearchQuery
-                    ? 'border-brand bg-brand/15 text-brand-ink'
-                    : 'border-[var(--header-border)] bg-[var(--header-surface)] text-foreground hover:bg-[var(--header-surface-hover)]'
+                    ? 'border-brand bg-brand/25 text-brand-bright'
+                    : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
                 }`}
               >
                 <Search className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
@@ -139,9 +179,9 @@ export function Header({
                 onClick={onAdminClick}
                 aria-label="Open Admin Dashboard"
                 title="Admin Dashboard"
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-brand/45 bg-[var(--surface-strong)] px-2.5 text-[11px] font-semibold text-foreground whitespace-nowrap shadow-xs transition-colors hover:bg-[var(--surface-hover)] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-3.5 lg:text-xs"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-brand/60 bg-white/10 px-2.5 text-[11px] font-semibold text-white whitespace-nowrap shadow-xs transition-colors hover:bg-white/20 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-3.5 lg:text-xs"
               >
-                <Shield className="h-3.5 w-3.5 text-brand-ink" aria-hidden="true" />
+                <Shield className="h-3.5 w-3.5 text-brand-bright" aria-hidden="true" />
                 <span>Admin</span>
               </button>
             ) : (
@@ -150,7 +190,7 @@ export function Header({
                 onClick={onSubscribeClick}
                 className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap shadow-xs transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-4 lg:text-xs ${
                   isSubscribed
-                    ? 'border border-[var(--header-border)] bg-[var(--header-surface)] text-foreground hover:bg-[var(--header-surface-hover)]'
+                    ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
                     : 'border border-white/35 bg-brand text-white shadow-sm shadow-brand/25 hover:brightness-110'
                 }`}
               >
@@ -172,8 +212,8 @@ export function Header({
               title={userEmail ? `Profile · ${userEmail}` : 'Login'}
               className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 ${
                 userEmail
-                  ? 'w-8 border border-brand bg-brand/15 text-xs font-bold uppercase text-brand-ink lg:w-9'
-                  : 'w-8 border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-foreground hover:bg-[var(--surface-hover)] lg:w-auto lg:px-3.5 lg:text-xs lg:font-semibold'
+                  ? 'w-8 border border-brand bg-brand/25 text-xs font-bold uppercase text-brand-bright lg:w-9'
+                  : 'w-8 border border-white/20 bg-white/10 text-white hover:bg-white/20 lg:w-auto lg:px-3.5 lg:text-xs lg:font-semibold'
               }`}
             >
               {userEmail ? (
@@ -195,7 +235,7 @@ export function Header({
           ref={searchContainerRef}
           role="search"
           onSubmit={(e) => e.preventDefault()}
-          className="mx-auto mt-1.5 w-full max-w-7xl"
+          className="mx-auto mt-1.5 w-full max-w-7xl px-2 sm:px-4 lg:px-6"
         >
           <label className="luo-header-glass relative flex h-10 items-center rounded-full border border-brand bg-[var(--surface-strong)] ring-2 ring-brand/20 shadow-md transition-all lg:h-11">
             <Search
