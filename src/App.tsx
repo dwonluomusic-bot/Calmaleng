@@ -385,7 +385,8 @@ export default function App() {
     const b = parseInt(hex.slice(4, 6), 16) || 60;
     const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     const brandFg = lum > 0.55 ? '#1f1308' : '#ffffff';
-    const pageBg = theme.backgroundColor || '#ffffff';
+    const rawPageBg = theme.backgroundColor || '#f0f5fc';
+    const pageBg = rawPageBg.toLowerCase() === '#ffffff' ? '#f0f5fc' : rawPageBg;
     const pageHex = pageBg.replace('#', '');
     const pr = parseInt(pageHex.slice(0, 2), 16);
     const pg = parseInt(pageHex.slice(2, 4), 16);
@@ -396,7 +397,10 @@ export default function App() {
         : (0.299 * pr + 0.587 * pg + 0.114 * pb) / 255;
     const isLightBg = pageLum > 0.6;
 
-    const navBg = theme.headerBackgroundColor || '#ffffff';
+    const rawNavBg = theme.headerBackgroundColor || '#f0f5fc';
+    const navBg = rawNavBg.toLowerCase() === '#ffffff' ? '#f0f5fc' : rawNavBg;
+    const rawFooterBg = theme.footerBackgroundColor || navBg;
+    const footerBg = rawFooterBg.toLowerCase() === '#ffffff' ? '#f0f5fc' : rawFooterBg;
     const navHex = navBg.replace('#', '');
     const nr = parseInt(navHex.slice(0, 2), 16);
     const ng = parseInt(navHex.slice(2, 4), 16);
@@ -408,14 +412,20 @@ export default function App() {
     const isLightNav = navLum > 0.6;
 
     const resolvedFg = isLightBg
-      ? theme.foregroundColor && theme.foregroundColor !== '#f8fafc' && theme.foregroundColor !== '#f3f4f6'
+      ? theme.foregroundColor &&
+        theme.foregroundColor !== '#f8fafc' &&
+        theme.foregroundColor !== '#f3f4f6' &&
+        theme.foregroundColor.toLowerCase() !== '#171717'
         ? theme.foregroundColor
-        : '#171717'
+        : '#1e293b'
       : '#f3f4f6';
     const resolvedMuted = isLightBg
-      ? theme.mutedColor && theme.mutedColor !== '#cbd5e1' && theme.mutedColor !== '#9ca3af'
+      ? theme.mutedColor &&
+        theme.mutedColor !== '#cbd5e1' &&
+        theme.mutedColor !== '#9ca3af' &&
+        theme.mutedColor.toLowerCase() !== '#525252'
         ? theme.mutedColor
-        : '#525252'
+        : '#52637a'
       : '#a1a9b8';
     const brandInk = isLightBg
       ? lum > 0.55
@@ -440,14 +450,14 @@ export default function App() {
     rootStyle.setProperty('--brand-ink', brandInk);
     rootStyle.setProperty('--brand-bright', `color-mix(in srgb, ${theme.brandColor} 38%, #ffffff)`);
     rootStyle.setProperty('--header-bg', navBg);
-    rootStyle.setProperty('--footer-bg', theme.footerBackgroundColor || navBg);
-    rootStyle.setProperty('--header-fg', isLightNav ? '#171717' : '#f8fafc');
-    rootStyle.setProperty('--header-muted', isLightNav ? '#525252' : '#cbd5e1');
-    rootStyle.setProperty('--header-surface', isLightNav ? '#f5f5f5' : 'rgba(255, 255, 255, 0.08)');
-    rootStyle.setProperty('--header-surface-hover', isLightNav ? '#ebebeb' : 'rgba(255, 255, 255, 0.14)');
+    rootStyle.setProperty('--footer-bg', footerBg);
+    rootStyle.setProperty('--header-fg', isLightNav ? '#1e293b' : '#f8fafc');
+    rootStyle.setProperty('--header-muted', isLightNav ? '#52637a' : '#cbd5e1');
+    rootStyle.setProperty('--header-surface', isLightNav ? '#e6eef9' : 'rgba(255, 255, 255, 0.08)');
+    rootStyle.setProperty('--header-surface-hover', isLightNav ? '#dbe6f6' : 'rgba(255, 255, 255, 0.14)');
     rootStyle.setProperty(
       '--header-border',
-      isLightNav ? 'rgba(23, 23, 23, 0.1)' : 'rgba(255, 255, 255, 0.14)'
+      isLightNav ? '#d8e3f5' : 'rgba(255, 255, 255, 0.14)'
     );
     rootStyle.setProperty('--header-accent-ink', headerAccentInk);
     rootStyle.setProperty('--background', pageBg);
@@ -459,17 +469,17 @@ export default function App() {
     rootStyle.setProperty('--glass-sheen-side', 'none');
 
     if (isLightBg) {
-      rootStyle.setProperty('--surface', '#f5f5f5');
-      rootStyle.setProperty('--surface-strong', '#ffffff');
-      rootStyle.setProperty('--surface-hover', '#ebebeb');
-      rootStyle.setProperty('--border-subtle', 'rgba(23, 23, 23, 0.1)');
-      rootStyle.setProperty('--glass', '#ffffff');
-      rootStyle.setProperty('--glass-strong', '#ffffff');
-      rootStyle.setProperty('--glass-edge', 'rgba(23, 23, 23, 0.1)');
-      rootStyle.setProperty('--shadow-glass', '0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04)');
-      rootStyle.setProperty('--panel', '#f5f5f5');
-      rootStyle.setProperty('--navy-surface', '#f5f5f5');
-      rootStyle.setProperty('--navy-hover', '#ebebeb');
+      rootStyle.setProperty('--surface', '#e6eef9');
+      rootStyle.setProperty('--surface-strong', '#f8fbff');
+      rootStyle.setProperty('--surface-hover', '#dbe6f6');
+      rootStyle.setProperty('--border-subtle', '#d8e3f5');
+      rootStyle.setProperty('--glass', '#f8fbff');
+      rootStyle.setProperty('--glass-strong', '#f8fbff');
+      rootStyle.setProperty('--glass-edge', '#d8e3f5');
+      rootStyle.setProperty('--shadow-glass', '0 3px 12px -4px rgba(91, 116, 204, 0.2)');
+      rootStyle.setProperty('--panel', '#e6eef9');
+      rootStyle.setProperty('--navy-surface', '#e6eef9');
+      rootStyle.setProperty('--navy-hover', '#dbe6f6');
     } else {
       rootStyle.setProperty('--surface', `color-mix(in srgb, ${pageBg} 92%, #ffffff)`);
       rootStyle.setProperty('--surface-strong', `color-mix(in srgb, ${pageBg} 88%, #ffffff)`);
@@ -2511,7 +2521,7 @@ export default function App() {
     return (
       <div
         className="relative min-h-dvh w-full text-foreground flex items-center justify-center p-6 font-sans"
-        style={{ backgroundColor: 'var(--background, #ffffff)' }}
+        style={{ backgroundColor: 'var(--background, #f0f5fc)' }}
       >
         <div className="luo-ambient-backdrop" aria-hidden="true" />
         <div className="relative z-10 glass-panel-strong max-w-sm w-full rounded-2xl p-6 text-center space-y-3">
@@ -2532,9 +2542,24 @@ export default function App() {
         '--app-font-sans': SITE_FONT_PRESETS[siteAppearance.fontStyle].body,
         '--app-font-display': SITE_FONT_PRESETS[siteAppearance.fontStyle].display,
         '--brand': siteAppearance.theme.brandColor,
-        '--background': siteAppearance.theme.backgroundColor,
-        '--header-bg': siteAppearance.theme.headerBackgroundColor,
-        '--footer-bg': siteAppearance.theme.footerBackgroundColor || siteAppearance.theme.headerBackgroundColor,
+        '--background':
+          (siteAppearance.theme.backgroundColor || '#f0f5fc').toLowerCase() === '#ffffff'
+            ? '#f0f5fc'
+            : siteAppearance.theme.backgroundColor || '#f0f5fc',
+        '--header-bg':
+          (siteAppearance.theme.headerBackgroundColor || '#f0f5fc').toLowerCase() === '#ffffff'
+            ? '#f0f5fc'
+            : siteAppearance.theme.headerBackgroundColor || '#f0f5fc',
+        '--footer-bg':
+          (
+            siteAppearance.theme.footerBackgroundColor ||
+            siteAppearance.theme.headerBackgroundColor ||
+            '#f0f5fc'
+          ).toLowerCase() === '#ffffff'
+            ? '#f0f5fc'
+            : siteAppearance.theme.footerBackgroundColor ||
+              siteAppearance.theme.headerBackgroundColor ||
+              '#f0f5fc',
       } as CSSProperties}
     >
       <div className="luo-ambient-backdrop" aria-hidden="true" />

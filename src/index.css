@@ -3,34 +3,34 @@
 
 :root {
   color-scheme: light;
-  --header-bg: #ffffff;
-  --footer-bg: #ffffff;
-  --header-fg: #171717;
-  --header-muted: #525252;
-  --header-surface: #f5f5f5;
-  --header-surface-hover: #ebebeb;
-  --header-border: rgba(23, 23, 23, 0.1);
+  --header-bg: #f0f5fc;
+  --footer-bg: #f0f5fc;
+  --header-fg: #1e293b;
+  --header-muted: #52637a;
+  --header-surface: #e6eef9;
+  --header-surface-hover: #dbe6f6;
+  --header-border: #d8e3f5;
   --header-accent-ink: #c2410c;
-  --background: #ffffff;
-  --foreground: #171717;
-  --muted: #525252;
+  --background: #f0f5fc;
+  --foreground: #1e293b;
+  --muted: #52637a;
   --brand: #fb923c;
   --brand-secondary: #fdba74;
   --brand-foreground: #1f1308;
   --brand-bright: #fed7aa;
   --brand-ink: #c2410c;
-  --surface: #f5f5f5;
-  --surface-strong: #ffffff;
-  --surface-hover: #ebebeb;
-  --border-subtle: rgba(23, 23, 23, 0.1);
-  --glass: #ffffff;
-  --glass-strong: #ffffff;
-  --glass-edge: rgba(23, 23, 23, 0.1);
-  --glass-fg: #171717;
-  --glass-muted: #525252;
+  --surface: #e6eef9;
+  --surface-strong: #f8fbff;
+  --surface-hover: #dbe6f6;
+  --border-subtle: #d8e3f5;
+  --glass: #f8fbff;
+  --glass-strong: #f8fbff;
+  --glass-edge: #d8e3f5;
+  --glass-fg: #1e293b;
+  --glass-muted: #52637a;
   --glass-sheen: none;
   --glass-sheen-side: none;
-  --shadow-glass: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-glass: 0 3px 12px -4px rgba(91, 116, 204, 0.2);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
@@ -40,18 +40,18 @@
 
 :root[data-theme-mode="light"] {
   color-scheme: light;
-  --surface: #f5f5f5;
-  --surface-strong: #ffffff;
-  --surface-hover: #ebebeb;
-  --border-subtle: rgba(23, 23, 23, 0.1);
-  --glass: #ffffff;
-  --glass-strong: #ffffff;
-  --glass-edge: rgba(23, 23, 23, 0.1);
-  --glass-fg: #171717;
-  --glass-muted: #525252;
+  --surface: #e6eef9;
+  --surface-strong: #f8fbff;
+  --surface-hover: #dbe6f6;
+  --border-subtle: #d8e3f5;
+  --glass: #f8fbff;
+  --glass-strong: #f8fbff;
+  --glass-edge: #d8e3f5;
+  --glass-fg: #1e293b;
+  --glass-muted: #52637a;
   --glass-sheen: none;
   --glass-sheen-side: none;
-  --shadow-glass: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-glass: 0 3px 12px -4px rgba(91, 116, 204, 0.2);
   --panel: var(--surface);
   --navy-surface: var(--surface);
   --navy-hover: var(--surface-hover);
@@ -126,7 +126,7 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background-color: var(--background, #ffffff);
+  background-color: var(--background, #f0f5fc);
   background-image: none;
 }
 
@@ -161,7 +161,7 @@
 .luo-bottomnav-glass {
   background-color: var(--header-bg);
   border-top: 1px solid var(--header-border);
-  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 -2px 10px rgba(91, 116, 204, 0.12);
 }
 
 .luo-brand-title {
@@ -172,12 +172,6 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-}
-
-.color-effect-text {
-  font-family: 'Baloo 2', var(--app-font-display, 'Plus Jakarta Sans'), sans-serif;
-  font-weight: 800;
-  text-transform: uppercase;
 }
 
 .font-display {

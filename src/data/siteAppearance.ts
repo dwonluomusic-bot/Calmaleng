@@ -204,11 +204,11 @@ export const DEFAULT_SITE_BRANDING: SiteBrandingSettings = {
 
 export const DEFAULT_SITE_THEME: SiteThemeSettings = {
   brandColor: '#fb923c',
-  backgroundColor: '#ffffff',
-  foregroundColor: '#171717',
-  mutedColor: '#525252',
-  headerBackgroundColor: '#ffffff',
-  footerBackgroundColor: '#ffffff',
+  backgroundColor: '#f0f5fc',
+  foregroundColor: '#1e293b',
+  mutedColor: '#52637a',
+  headerBackgroundColor: '#f0f5fc',
+  footerBackgroundColor: '#f0f5fc',
 };
 
 export const DEFAULT_WELCOME_AD: WelcomeAdSettings = {
@@ -313,7 +313,7 @@ export const SITE_FONT_PRESETS: Record<SiteFontStyle, { label: string; body: str
 
 export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings }> = [
   {
-    name: 'Full White & Light Orange',
+    name: 'Ice Blue & Orange',
     theme: { ...DEFAULT_SITE_THEME },
   },
   {
