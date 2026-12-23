@@ -50,8 +50,20 @@ import {
   createReplayGuard,
   createSecurityShield,
   getAllowedCorsOrigin,
+  getClientIp,
   isCrossSiteMediaLeech,
 } from './serverSecurity.ts';
+import {
+  claimInitialAdminLockPassword,
+  clearAdminLockFailures,
+  getAdminLockConfigStatus,
+  getAdminLockoutState,
+  issueAdminUnlockToken,
+  recordAdminLockFailure,
+  validateAdminLockPasswordInput,
+  verifyAdminLockPassword,
+  verifyAdminUnlockToken,
+} from './adminLockService.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
 dotenv.config({ override: false });
@@ -10793,6 +10805,128 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({ record: toAdminReferralRecord(record) });
     } catch {
       res.status(500).json({ error: 'Unable to update referral payout status.' });
+    }
+  });
+
+  app.get('/api/admin/lock/status', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
+      const clientIp = getClientIp(req);
+      const config = getAdminLockConfigStatus();
+      const lockout = getAdminLockoutState(authResult.user.uid, clientIp);
+      const providedToken =
+        typeof req.headers['x-admin-unlock-token'] === 'string'
+          ? req.headers['x-admin-unlock-token']
+          : null;
+      const unlocked =
+        config.mode === 'configured' &&
+        verifyAdminUnlockToken(providedToken, authResult.user.uid);
+      res.json({
+        mode: config.mode,
+        source: config.source,
+        unlocked,
+        failedAttempts: lockout.failedAttempts,
+        maxAttempts: lockout.maxAttempts,
+        remainingAttempts: lockout.remainingAttempts,
+        lockedUntilMs: lockout.lockedUntilMs,
+        retryAfterSeconds: lockout.retryAfterSeconds,
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to check admin lock status.' });
+    }
+  });
+
+  app.post('/api/admin/lock/setup', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
+      const body = (req.body || {}) as { password?: unknown; confirmPassword?: unknown };
+      const validated = validateAdminLockPasswordInput(body.password);
+      if (!validated.valid || !validated.value) {
+        res.status(400).json({ error: validated.error || 'Invalid password.' });
+        return;
+      }
+      if (typeof body.confirmPassword !== 'string' || body.confirmPassword !== validated.value) {
+        res.status(400).json({ error: 'Passwords do not match.' });
+        return;
+      }
+      const claimResult = await claimInitialAdminLockPassword(validated.value);
+      if (!claimResult.ok) {
+        res.status(claimResult.status).json({ error: claimResult.error });
+        return;
+      }
+      clearAdminLockFailures(authResult.user.uid, getClientIp(req));
+      const { unlockToken, expiresAtMs } = issueAdminUnlockToken(authResult.user.uid);
+      res.json({
+        unlockToken,
+        expiresAtMs,
+        mode: 'configured',
+        source: claimResult.source,
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to save admin lock password.' });
+    }
+  });
+
+  app.post('/api/admin/lock/verify', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
+      const clientIp = getClientIp(req);
+      const config = getAdminLockConfigStatus();
+      if (config.mode === 'setup_required') {
+        res.status(409).json({
+          error: 'No admin lock password is configured yet. Complete setup first.',
+          mode: 'setup_required',
+        });
+        return;
+      }
+      const currentLockout = getAdminLockoutState(authResult.user.uid, clientIp);
+      if (currentLockout.lockedUntilMs && currentLockout.lockedUntilMs > Date.now()) {
+        res.setHeader('Retry-After', String(currentLockout.retryAfterSeconds));
+        res.status(429).json({
+          error: 'Too many failed attempts. Please wait before trying again.',
+          ...currentLockout,
+        });
+        return;
+      }
+      const body = (req.body || {}) as { password?: unknown };
+      const validated = validateAdminLockPasswordInput(body.password);
+      if (!validated.valid || !validated.value) {
+        res.status(400).json({ error: validated.error || 'Enter your admin lock password.' });
+        return;
+      }
+      const check = verifyAdminLockPassword(validated.value);
+      if (!check.matched) {
+        const nextLockout = recordAdminLockFailure(authResult.user.uid, clientIp);
+        if (nextLockout.lockedUntilMs && nextLockout.lockedUntilMs > Date.now()) {
+          res.setHeader('Retry-After', String(nextLockout.retryAfterSeconds));
+          res.status(429).json({
+            error: 'Too many failed attempts. Admin unlock is locked for 5 minutes.',
+            ...nextLockout,
+          });
+          return;
+        }
+        res.status(401).json({
+          error: 'Incorrect admin lock password.',
+          ...nextLockout,
+        });
+        return;
+      }
+      clearAdminLockFailures(authResult.user.uid, clientIp);
+      const { unlockToken, expiresAtMs } = issueAdminUnlockToken(authResult.user.uid);
+      res.json({
+        unlockToken,
+        expiresAtMs,
+        mode: 'configured',
+        source: check.source,
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to verify admin lock password.' });
     }
   });
 

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useEffect, type CSSProperties } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CATALOG_ITEMS,
   CatalogItem,
@@ -74,6 +74,7 @@ import { DetailModal, type WatchDisplayMode } from './components/DetailModal';
 import { SubscribeModal, type AutoStartCheckoutDraft, type ConfirmedCustomPaymentReceipt } from './components/SubscribeModal';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
+import { AdminLockModal } from './components/AdminLockModal';
 import { InitialGatewaySetupModal } from './components/InitialGatewaySetupModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
@@ -192,7 +193,15 @@ export default function App() {
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
+  const [adminUnlockToken, setAdminUnlockToken] = useState<string | null>(null);
+  const [isAdminLockOpen, setIsAdminLockOpen] = useState(false);
+  const [pendingOpenAdmin, setPendingOpenAdmin] = useState(false);
+  const [pendingAdminCreateType, setPendingAdminCreateType] = useState<MediaType | null>(null);
   const [adminInitialCatalogType, setAdminInitialCatalogType] = useState<MediaType | null>(null);
+  const authInitializedRef = useRef(false);
+  const lastSignedInUidRef = useRef<string | null>(null);
+  const freshLoginUidRef = useRef<string | null>(null);
   const [focusedShortId, setFocusedShortId] = useState<string | null>(null);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
   const isCheckoutRelayFrame =
@@ -1078,6 +1087,14 @@ export default function App() {
         setLocalVerifiedPasses(EMPTY_LOCAL_VERIFIED_PASSES);
         setIsAdmin(false);
         setIsAdminOpen(false);
+        setIsAdminUnlocked(false);
+        setAdminUnlockToken(null);
+        setIsAdminLockOpen(false);
+        setPendingOpenAdmin(false);
+        setPendingAdminCreateType(null);
+        freshLoginUidRef.current = null;
+        lastSignedInUidRef.current = null;
+        authInitializedRef.current = true;
         setAllUsers([]);
         setAllSubscriptions([]);
         setStorageAssets([]);
@@ -1086,6 +1103,21 @@ export default function App() {
         setAdminSyncErrors({});
         return;
       }
+      const isFreshSignIn =
+        authInitializedRef.current && lastSignedInUidRef.current !== user.uid;
+      if (lastSignedInUidRef.current !== user.uid) {
+        setIsAdminUnlocked(false);
+        setAdminUnlockToken(null);
+        setIsAdminOpen(false);
+        setIsAdminLockOpen(false);
+        setPendingOpenAdmin(false);
+        setPendingAdminCreateType(null);
+      }
+      if (isFreshSignIn) {
+        freshLoginUidRef.current = user.uid;
+      }
+      authInitializedRef.current = true;
+      lastSignedInUidRef.current = user.uid;
       setLocalVerifiedPasses(readLocalVerifiedPasses(user.uid));
 
       let isAdminUser = Boolean(user.emailVerified && isBootstrappedAdminEmail(user.email));
@@ -1182,6 +1214,11 @@ export default function App() {
       setIsAdmin(adminFlag);
       if (!adminFlag) {
         setIsAdminOpen(false);
+        setIsAdminUnlocked(false);
+        setAdminUnlockToken(null);
+        setIsAdminLockOpen(false);
+        setPendingOpenAdmin(false);
+        setPendingAdminCreateType(null);
         setAllUsers([]);
         setAllSubscriptions([]);
         setStorageAssets([]);
@@ -1196,9 +1233,38 @@ export default function App() {
     };
   }, [authReady, currentUser]);
 
-  // Admin-only listeners for Users & Uganda Payments ledger (active only when AdminDashboard is open)
+  // Automatically prompt admin lock right after a fresh email or Google admin sign-in
   useEffect(() => {
-    if (!authReady || !currentUser || !isAdmin || !isAdminOpen) {
+    if (!authReady || !currentUser || !isAdmin || isAdminUnlocked) return;
+    if (freshLoginUidRef.current !== currentUser.uid) return;
+    freshLoginUidRef.current = null;
+    setIsAuthOpen(false);
+    setPendingAdminCreateType(null);
+    setPendingOpenAdmin(true);
+    setIsAdminLockOpen(true);
+  }, [authReady, currentUser, isAdmin, isAdminUnlocked]);
+
+  const requestOpenAdmin = useCallback(
+    (createType: MediaType | null) => {
+      if (!currentUser || !isAdmin) return;
+      if (selectedItem && watchMode === 'full') {
+        setWatchMode('mini');
+      }
+      if (isAdminUnlocked) {
+        setAdminInitialCatalogType(createType);
+        setIsAdminOpen(true);
+        return;
+      }
+      setPendingAdminCreateType(createType);
+      setPendingOpenAdmin(true);
+      setIsAdminLockOpen(true);
+    },
+    [currentUser, isAdmin, isAdminUnlocked, selectedItem, watchMode]
+  );
+
+  // Admin-only listeners for Users & Uganda Payments ledger (active only when AdminDashboard is open & unlocked)
+  useEffect(() => {
+    if (!authReady || !currentUser || !isAdmin || !isAdminUnlocked || !isAdminOpen) {
       setAdminSyncErrors({});
       return;
     }
@@ -1296,7 +1362,7 @@ export default function App() {
       unsubAgentRegs();
       unsubLiveTvPhones();
     };
-  }, [authReady, currentUser, isAdmin, isAdminOpen]);
+  }, [authReady, currentUser, isAdmin, isAdminUnlocked, isAdminOpen]);
 
   const refreshServerAgentRegistrations = useCallback(async () => {
     if (!currentUser || !isAdmin) return;
@@ -2544,13 +2610,7 @@ export default function App() {
         onLogoClick={handleResetFilters}
         onSubscribeClick={() => handleOpenSubscribe()}
         onLoginClick={() => setIsAuthOpen(true)}
-        onAdminClick={() => {
-          if (selectedItem && watchMode === 'full') {
-            setWatchMode('mini');
-          }
-          setAdminInitialCatalogType(null);
-          setIsAdminOpen(true);
-        }}
+        onAdminClick={() => requestOpenAdmin(null)}
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
         userEmail={currentUser?.email ?? null}
@@ -2611,10 +2671,7 @@ export default function App() {
               watchlist={watchlist}
               onToggleWatchlist={handleToggleWatchlist}
               onRequireSubscribe={(shortItem) => handleOpenSubscribe(shortItem)}
-              onOpenAdminUploadShort={() => {
-                setAdminInitialCatalogType('short');
-                setIsAdminOpen(true);
-              }}
+              onOpenAdminUploadShort={() => requestOpenAdmin('short')}
               onClearSearch={() => setSearchQuery('')}
               onBrowseMovies={handleResetFilters}
             />
@@ -2655,6 +2712,7 @@ export default function App() {
                     isSubscribeOpen ||
                     isAuthOpen ||
                     isAdminOpen ||
+                    isAdminLockOpen ||
                     isGatewaySetupOpen
                   }
                 />
@@ -2877,7 +2935,13 @@ export default function App() {
             console.error('Failed to refresh admin profile:', err);
           }
         }}
-        onOpenAdmin={() => setIsAdminOpen(true)}
+        onAuthSuccess={(signedInUser) => {
+          freshLoginUidRef.current = signedInUser.uid;
+          setIsAdminUnlocked(false);
+          setAdminUnlockToken(null);
+          setIsAdminOpen(false);
+        }}
+        onOpenAdmin={() => requestOpenAdmin(null)}
         onClose={() => {
           if (!currentUser && typeof window !== 'undefined') {
             window.sessionStorage.removeItem('calmaleng-pending-checkout');
@@ -2909,7 +2973,40 @@ export default function App() {
         onClose={() => setIsGatewaySetupOpen(false)}
       />
 
-      {isAdmin && isAdminOpen && currentUser && (
+      <AdminLockModal
+        isOpen={isAdmin && isAdminLockOpen && Boolean(currentUser)}
+        adminEmail={currentUser?.email ?? null}
+        currentUnlockToken={adminUnlockToken}
+        onUnlocked={(token) => {
+          setAdminUnlockToken(token);
+          setIsAdminUnlocked(true);
+          setIsAdminLockOpen(false);
+          if (pendingOpenAdmin) {
+            if (selectedItem && watchMode === 'full') {
+              setWatchMode('mini');
+            }
+            setAdminInitialCatalogType(pendingAdminCreateType);
+            setIsAdminOpen(true);
+          }
+          setPendingOpenAdmin(false);
+          setPendingAdminCreateType(null);
+        }}
+        onCancel={() => {
+          setIsAdminLockOpen(false);
+          setPendingOpenAdmin(false);
+          setPendingAdminCreateType(null);
+        }}
+        onSignOut={async () => {
+          setIsAdminLockOpen(false);
+          setIsAdminUnlocked(false);
+          setAdminUnlockToken(null);
+          setIsAdminOpen(false);
+          setPendingOpenAdmin(false);
+          setPendingAdminCreateType(null);
+          await signOut(auth).catch(() => undefined);
+        }}
+      />
+      {isAdmin && isAdminUnlocked && isAdminOpen && currentUser && (
         <AdminDashboard
           adminUid={currentUser.uid}
           adminEmail={currentUser.email ?? ''}
