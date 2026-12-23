@@ -9,9 +9,12 @@ const DEFAULT_PRODUCER_CONTACTS: FooterContactItem[] = [
   { name: 'Producer Tommis Brown', phone: '0786037459' },
 ];
 
-function sanitizeTelHref(phone: string): string {
-  const digits = phone.replace(/[^\d+]/g, '');
-  return digits ? `tel:${digits}` : 'tel:0783018655';
+function buildWhatsAppHref(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return 'https://wa.me/256783018655';
+  if (/^0\d{9}$/.test(digits)) return `https://wa.me/256${digits.slice(1)}`;
+  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `https://wa.me/256${digits}`;
+  return `https://wa.me/${digits}`;
 }
 
 function buildHalfTrack(contacts: FooterContactItem[]): FooterContactItem[] {
@@ -38,9 +41,11 @@ export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
         className="inline-flex shrink-0 items-center"
       >
         <a
-          href={sanitizeTelHref(contact.phone)}
+          href={buildWhatsAppHref(contact.phone)}
+          target="_blank"
+          rel="noopener noreferrer"
           tabIndex={isClone ? -1 : undefined}
-          aria-label={`Call ${contact.name} on ${contact.phone}`}
+          aria-label={`Chat with ${contact.name} on WhatsApp (${contact.phone})`}
           className="inline-flex min-h-[32px] items-center gap-1.5 rounded px-2.5 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-bright"
         >
           <img

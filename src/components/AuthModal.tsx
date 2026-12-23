@@ -54,7 +54,6 @@ interface AuthModalProps {
   onOpenDownloads?: () => void;
   onProfileNameUpdated?: (nextName: string) => void;
   onVerificationRefreshed?: (user: User) => Promise<void>;
-  onAuthSuccess?: (user: User) => void;
   onOpenAdmin: () => void;
   onClose: () => void;
 }
@@ -131,7 +130,6 @@ export function AuthModal({
   onOpenDownloads,
   onProfileNameUpdated,
   onVerificationRefreshed,
-  onAuthSuccess,
   onOpenAdmin,
   onClose,
 }: AuthModalProps) {
@@ -210,8 +208,7 @@ export function AuthModal({
     setIsLoading(true);
     try {
       if (authMode === 'login') {
-        const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-        onAuthSuccess?.(cred.user);
+        await signInWithEmailAndPassword(auth, cleanEmail, password);
         onClose();
       } else {
         const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
@@ -221,7 +218,6 @@ export function AuthModal({
           void updateUserDisplayName(cred.user.uid, cleanName).catch(() => undefined);
         }
         void sendEmailVerification(cred.user).catch(() => undefined);
-        onAuthSuccess?.(cred.user);
         onClose();
       }
     } catch (err) {
@@ -238,8 +234,7 @@ export function AuthModal({
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(auth, provider);
-      onAuthSuccess?.(cred.user);
+      await signInWithPopup(auth, provider);
       onClose();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
