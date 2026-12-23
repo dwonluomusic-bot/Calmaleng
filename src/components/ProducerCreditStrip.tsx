@@ -49,11 +49,10 @@ export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
           className="inline-flex min-h-[32px] items-center gap-1.5 rounded px-2.5 transition-[filter,transform] duration-150 hover:brightness-115 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-bright"
         >
           <img
-            src="/images/contact-gold-icon.png"
+            src="/assets/aistudio/ddddddddddddddddd_92dbd961.png"
             alt=""
             aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className="h-4 w-4 sm:h-[18px] sm:w-[18px] shrink-0 object-contain"
+            className="h-5 w-5 sm:h-[22px] sm:w-[22px] shrink-0 rounded-full object-contain"
           />
           <span className="hero-marquee-text inline-flex items-baseline gap-2">
             <span>{contact.name}</span>

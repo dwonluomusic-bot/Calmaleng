@@ -5,6 +5,7 @@ import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAp
 interface HeaderProps {
   branding?: SiteBrandingSettings;
   onLogoClick: () => void;
+  onLiveTvClick?: () => void;
   onSubscribeClick: () => void;
   onLoginClick: () => void;
   onAdminClick: () => void;
@@ -19,6 +20,7 @@ interface HeaderProps {
 export function Header({
   branding = DEFAULT_SITE_BRANDING,
   onLogoClick,
+  onLiveTvClick,
   onSubscribeClick,
   onLoginClick,
   onAdminClick,
@@ -44,24 +46,41 @@ export function Header({
         className="relative w-full border-b border-[#d8e3f5] bg-[#f0f5fc] pt-[max(6px,env(safe-area-inset-top))] pb-1.5 text-slate-800 shadow-[0_6px_18px_-8px_rgba(91,116,204,0.28)] transition-all lg:pt-2 lg:pb-2"
       >
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:gap-5 lg:px-6">
-          {/* Left: Logo */}
-          <button
-            type="button"
-            onClick={onLogoClick}
-            className="group flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black p-1 shadow-sm ring-1 ring-black/10 transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6b86cf] sm:h-9 sm:w-9 lg:h-10 lg:w-10"
-            aria-label={`${siteName} home`}
-          >
-            <img
-              src={logoSrc}
-              onError={(event) => {
-                event.currentTarget.onerror = null;
-                event.currentTarget.src = logoFallback;
-              }}
-              alt={`${siteName} logo`}
-              decoding="async"
-              className="h-full w-full shrink-0 object-contain animate-header-logo-wobble"
-            />
-          </button>
+          {/* Left: Logo + Live TV badge */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={onLogoClick}
+              className="group flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black p-1 shadow-sm ring-1 ring-black/10 transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6b86cf] sm:h-9 sm:w-9 lg:h-10 lg:w-10"
+              aria-label={`${siteName} home`}
+            >
+              <img
+                src={logoSrc}
+                onError={(event) => {
+                  event.currentTarget.onerror = null;
+                  event.currentTarget.src = logoFallback;
+                }}
+                alt={`${siteName} logo`}
+                decoding="async"
+                className="h-full w-full shrink-0 object-contain animate-header-logo-wobble"
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={onLiveTvClick ?? onLogoClick}
+              aria-label="Open Live TV"
+              title="Live TV"
+              className="flex h-8 w-[50px] shrink-0 items-center justify-center overflow-hidden rounded-md transition-[transform,opacity] hover:opacity-80 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6b86cf] sm:h-9 sm:w-[66px] lg:h-10 lg:w-[74px]"
+            >
+              <img
+                src="/assets/aistudio/live-tv-logo-free-vector_0a77ed25.jpg"
+                alt="Live TV"
+                decoding="async"
+                className="aspect-square w-full scale-[1.24] object-contain mix-blend-multiply"
+              />
+            </button>
+          </div>
 
           {/* Center: Minimal pill search bar matching the header color */}
           {onSearchChange && (

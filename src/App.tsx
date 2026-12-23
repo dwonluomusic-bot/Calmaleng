@@ -2191,6 +2191,24 @@ export default function App() {
     setShowDownloadedOnly(false);
   };
 
+  const handleOpenLiveTv = () => {
+    const liveTvItem = siteAppearance.navigationItems.find(
+      (item) => item.actionType === 'live-tv'
+    );
+    if (liveTvItem) {
+      handleSelectNavigationItem(liveTvItem);
+      return;
+    }
+    if (selectedItem && watchMode === 'full') {
+      setWatchMode('mini');
+    }
+    setShowWatchlistOnly(false);
+    setShowDownloadedOnly(false);
+    setActiveTab('live-tv');
+    setActiveNavItemId('startimes');
+    setSelectedGenre('All');
+  };
+
   const catalogById = useMemo(
     () => new Map(catalogItems.map((item) => [item.id, item])),
     [catalogItems]
@@ -2567,6 +2585,7 @@ export default function App() {
       <Header
         branding={siteAppearance.branding}
         onLogoClick={handleResetFilters}
+        onLiveTvClick={handleOpenLiveTv}
         onSubscribeClick={() => handleOpenSubscribe()}
         onLoginClick={() => setIsAuthOpen(true)}
         onAdminClick={() => {
