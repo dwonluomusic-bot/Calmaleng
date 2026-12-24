@@ -241,6 +241,7 @@ export function SubscribeModal({
   const [modalStep, setModalStep] = useState<'plans' | 'phone'>('plans');
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [phone, setPhone] = useState(() => readSavedPhone());
+  const [selectedNetwork, setSelectedNetwork] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
@@ -256,6 +257,7 @@ export function SubscribeModal({
   const splitTokenRef = useRef<string | null>(null);
   const activePlanIdRef = useRef<CheckoutPlanId>('single-movie');
   const phoneRef = useRef(phone);
+  const selectedNetworkRef = useRef(selectedNetwork);
   const targetMovieRef = useRef(targetMovie);
   const resolvedSelectedMovieRef = useRef<{ id: string; title: string } | null>(null);
   const onActivateRef = useRef(onActivate);
@@ -269,11 +271,23 @@ export function SubscribeModal({
   } | null>(null);
   const completedTokensRef = useRef<Set<string>>(new Set());
   phoneRef.current = phone;
+  selectedNetworkRef.current = selectedNetwork;
   targetMovieRef.current = targetMovie;
   onActivateRef.current = onActivate;
   onWatchNowRef.current = onWatchNow;
   plansRef.current = plans;
   providerReferenceRef.current = providerReference;
+
+  useEffect(() => {
+    const networks = activeGateway?.networks || [];
+    if (networks.length === 0) {
+      setSelectedNetwork('');
+      return;
+    }
+    if (!networks.some((item) => item.id === selectedNetwork)) {
+      setSelectedNetwork(networks[0].id);
+    }
+  }, [activeGateway?.id, activeGateway?.networks, selectedNetwork]);
 
   const clearPendingCheckoutState = useCallback(() => {
     pollControllerRef.current?.abort();
@@ -419,6 +433,7 @@ export function SubscribeModal({
               const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
                 splitToken: result.nextSplitToken,
                 phone: localSplitPhone || undefined,
+                network: selectedNetworkRef.current || undefined,
               });
               const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
               splitTokenRef.current = resolvedSplitToken;
@@ -678,12 +693,23 @@ export function SubscribeModal({
         return;
       }
       const cleanPhone = phone.trim();
+      const gatewayLabel = activeGateway.name || 'the payment gateway';
+      if (activeGateway.phoneRequired && !cleanPhone) {
+        setError(`Enter your mobile money phone number to pay with ${gatewayLabel}.`);
+        return;
+      }
       const normalizedUgandaPhone = cleanPhone ? normalizeUgandaPhone(cleanPhone) : null;
       if (cleanPhone && !normalizedUgandaPhone) {
         setError('Enter a valid Uganda mobile number (e.g. 0771 234 567 or 0751 234 567).');
         return;
       }
       const checkoutPhone = cleanPhone ? formatLocalClipboardPhone(cleanPhone) : '';
+      const resolvedNetwork =
+        activeGateway.networks.length > 0
+          ? selectedNetwork || activeGateway.networks[0].id
+          : activeGateway.id === 'airtel'
+          ? 'airtel'
+          : undefined;
 
       if (checkoutPhone) {
         savePhone(cleanPhone);
@@ -700,6 +726,7 @@ export function SubscribeModal({
       try {
         const payment = await startPaymentGatewayCheckout(planId, {
           phone: checkoutPhone || undefined,
+          network: resolvedNetwork,
           movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : undefined,
           movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : undefined,
         });
@@ -760,6 +787,7 @@ export function SubscribeModal({
       activeGateway,
       gatewayError,
       phone,
+      selectedNetwork,
       resolvedSelectedMovie,
       onRequireAuth,
     ]
@@ -779,7 +807,7 @@ export function SubscribeModal({
   const formattedActivePrice = currentPassPlan
     ? `${formatAmountText(activeAmount)} ${activeCurrency}`
     : 'Unavailable';
-  const gatewayDisplayName = activeGateway?.name || 'Pesapal';
+  const gatewayDisplayName = activeGateway?.name || 'Payment Gateway';
   const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
   if (checkoutUrl) {
@@ -822,7 +850,7 @@ export function SubscribeModal({
               <button
                 type="button"
                 onClick={() => void copyTextToClipboard(formatLocalClipboardPhone(phone))}
-                title="Copy phone number to paste into Pesapal"
+                title={`Copy phone number to paste into ${gatewayDisplayName}`}
                 className="h-9 px-3 rounded-full bg-[#1c1c22] hover:bg-[#27272f] border border-white/15 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 transition-colors shrink-0 tabular-nums"
               >
                 <span>{formatLocalClipboardPhone(phone)}</span>
@@ -1112,7 +1140,15 @@ export function SubscribeModal({
           )}
 
           <p className="text-[11px] sm:text-xs text-center text-muted pt-1">
-            Powered by {gatewayDisplayName} &bull; MTN MoMo, Airtel Money &amp; cards accepted
+            {activeGateway
+              ? `Powered by ${gatewayDisplayName} \u2022 ${
+                  activeGateway.id === 'airtel'
+                    ? 'Airtel Money Uganda'
+                    : activeGateway.checkoutMode === 'push'
+                    ? 'Mobile money prompt'
+                    : 'MTN MoMo, Airtel Money & cards accepted'
+                }`
+              : 'Mobile money & card payments accepted'}
           </p>
         </div>
       </div>
@@ -1277,7 +1313,7 @@ export function SubscribeModal({
                   </p>
                 </div>
                 <p className="text-xs leading-relaxed text-muted">
-                  Pesapal is verifying your{' '}
+                  {gatewayDisplayName} is verifying your{' '}
                   {splitProgress
                     ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
                     : formattedActivePrice}{' '}
@@ -1403,15 +1439,47 @@ export function SubscribeModal({
 
             {user && activeGateway && (
               <div className="space-y-3">
+                {activeGateway.networks.length > 1 && (
+                  <div className="space-y-1.5">
+                    <span className="block text-xs sm:text-sm font-semibold text-foreground">
+                      Mobile Money Network
+                    </span>
+                    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Mobile money network">
+                      {activeGateway.networks.map((item) => {
+                        const isPicked = (selectedNetwork || activeGateway.networks[0].id) === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isPicked}
+                            onClick={() => {
+                              setError('');
+                              setSelectedNetwork(item.id);
+                            }}
+                            className={`h-10 rounded-xl border text-xs font-semibold transition-colors ${
+                              isPicked
+                                ? 'border-brand bg-brand/15 text-foreground'
+                                : 'border-subtle bg-surface text-muted hover:text-foreground'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label htmlFor="payment-phone" className="block text-xs sm:text-sm font-semibold text-foreground">
-                    Uganda Mobile Money Number (optional)
+                    Uganda Mobile Money Number ({activeGateway.phoneRequired ? 'required' : 'optional'})
                   </label>
                   <input
                     id="payment-phone"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel-national"
+                    required={activeGateway.phoneRequired}
                     value={phone}
                     onChange={(event) => {
                       const next = event.target.value;
@@ -1419,11 +1487,17 @@ export function SubscribeModal({
                       setPhone(next);
                       savePhone(next);
                     }}
-                    placeholder="e.g. 0771 234 567"
+                    placeholder={
+                      activeGateway.id === 'airtel'
+                        ? 'e.g. 0751 234 567'
+                        : 'e.g. 0771 234 567'
+                    }
                     className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-subtle bg-surface-strong px-3.5 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums shadow-sm focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"
                   />
                   <p className="text-xs text-muted mt-1.5">
-                    Prefills your phone number inside Pesapal checkout for MTN MoMo or Airtel Money.
+                    {activeGateway.checkoutMode === 'push'
+                      ? `We will send a payment approval prompt from ${gatewayDisplayName} to this number.`
+                      : `Prefills your phone number inside ${gatewayDisplayName} checkout for mobile money payments.`}
                   </p>
                 </div>
               </div>

@@ -1730,7 +1730,7 @@ export default function App() {
     gatewayVaultHydratedForUidRef.current = currentUser.uid;
     void fetchPaymentGatewayAdminStatus()
       .then(async (status) => {
-        if (status.activeGateway === 'pesapal' || status.configured?.pesapal) {
+        if (status.activeGateway || Object.values(status.configured || {}).some(Boolean)) {
           const [gateway] = await Promise.all([
             fetchActivePaymentGateway().catch(() => null),
             refreshGatewaySetupState(),
@@ -2530,10 +2530,18 @@ export default function App() {
   }, []);
 
   const embeddedReturnGatewayName = useMemo(() => {
-    if (typeof window === 'undefined') return 'Pesapal';
-    const gw = new URLSearchParams(window.location.search).get('payment_gateway') || '';
-    return gw === 'pesapal' ? 'Pesapal' : 'Pesapal';
-  }, []);
+    if (typeof window === 'undefined') return 'Payment Gateway';
+    const gw = (new URLSearchParams(window.location.search).get('payment_gateway') || '').trim().toLowerCase();
+    if (gw === 'pesapal') return 'Pesapal';
+    if (gw === 'airtel') return 'Airtel Money';
+    if (activePaymentGateway?.id === gw && activePaymentGateway.name) {
+      return activePaymentGateway.name;
+    }
+    if (!gw) return activePaymentGateway?.name || 'Payment Gateway';
+    return gw
+      .replace(/[-_]+/g, ' ')
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+  }, [activePaymentGateway]);
 
   if (isEmbeddedPaymentReturn) {
     return (

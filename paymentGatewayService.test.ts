@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
+  assertSafeCustomGatewayUrl,
   clearGatewayMaxAmountCache,
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
@@ -20,6 +21,7 @@ import {
   resolveGatewayDefinition,
   startGatewayPayment,
   testGatewayCredentials,
+  validateCustomGatewayDefinitionInput,
   verifySignedPaymentOrder,
   verifySignedSplitPaymentSession,
   type GatewayCredentialStore,
@@ -92,18 +94,18 @@ describe('Pesapal gateway credentials', () => {
     );
   });
 
-  it('performs read-only Pesapal token validation and rejects non-Pesapal providers', async () => {
+  it('performs read-only Pesapal token validation and rejects unknown providers', async () => {
     stubFetch([json({ token: 'token' })]);
     const probe = await probeGatewayCredentials('pesapal', pesapalCredentials());
     assert.ok(probe.latencyMs >= 1);
 
     await assert.rejects(
       testGatewayCredentials('nardopay', { apiKey: 'np_test' }),
-      /Only Pesapal payment gateway is supported/i
+      /not supported/i
     );
     await assert.rejects(
       testGatewayCredentials('mtn', { apiKey: 'mtn_test' }),
-      /Only Pesapal payment gateway is supported/i
+      /not supported/i
     );
   });
 
@@ -505,5 +507,267 @@ describe('Pesapal payment verification and vault security', () => {
     };
     assert.equal(hasConfiguredGatewayCredentials(configuredStore), true);
     assert.equal(isInitialGatewaySetupUnlocked(configuredStore, ''), false);
+
+    const airtelStore: GatewayCredentialStore = {
+      activeGateway: 'airtel',
+      credentials: { airtel: { clientId: 'cid', clientSecret: 'csec', mode: 'live' } },
+      validatedAt: { airtel: '2026-12-20T12:00:00.000Z' },
+      gateways: [],
+    };
+    assert.equal(hasConfiguredGatewayCredentials(airtelStore), true);
+    assert.equal(isInitialGatewaySetupUnlocked(airtelStore, ''), false);
+  });
+});
+
+describe('Airtel Money Uganda gateway', () => {
+  it('resolves, trims, validates, starts push checkout, and checks transaction status', async () => {
+    const airtelDef = resolveGatewayDefinition('airtel');
+    assert.ok(airtelDef);
+    assert.equal(airtelDef.checkoutMode, 'push');
+    assert.equal(airtelDef.phoneRequired, true);
+
+    const normalized = normalizeGatewayCredentials(
+      { clientId: '  airtel-id \n', clientSecret: '\tairtel-secret  ' },
+      airtelDef
+    );
+    assert.equal(normalized.clientId, 'airtel-id');
+    assert.equal(normalized.clientSecret, 'airtel-secret');
+    assert.equal(normalized.mode, 'live');
+
+    let pushBody: {
+      subscriber?: { country?: string; currency?: string; msisdn?: string };
+      transaction?: { amount?: number; id?: string };
+    } = {};
+    let pushUrl = '';
+
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.includes('/auth/oauth2/token')) {
+        return json({ access_token: 'airtel-access-token' });
+      }
+      if (url.includes('/merchant/v1/payments/')) {
+        pushUrl = url;
+        pushBody = JSON.parse(String(init?.body || '{}'));
+        return json({
+          data: { transaction: { id: 'airtel-txn-001', status: 'Pending' } },
+          status: { success: true, message: 'Success.' },
+        });
+      }
+      if (url.includes('/standard/v1/payments/airtel-txn-001')) {
+        return json({
+          data: { transaction: { id: 'airtel-txn-001', status: 'TS', amount: 5000, currency: 'UGX' } },
+          status: { success: true },
+        });
+      }
+      throw new Error(`Unexpected Airtel URL: ${url}`);
+    }) as typeof fetch;
+
+    await assert.doesNotReject(testGatewayCredentials('airtel', normalized, airtelDef));
+
+    const started = await startGatewayPayment({
+      provider: 'airtel',
+      credentials: normalized,
+      amountUgx: 5000,
+      currency: 'UGX',
+      email: 'member@calmaleng.net',
+      displayName: 'Member User',
+      phone: '0751 234 567',
+      reference,
+      callbackUrl: 'https://app.example/?payment_order=tok',
+      ipnUrl: 'https://app.example/api/ipn',
+    });
+    assert.equal(pushUrl, 'https://openapi.airtel.africa/merchant/v1/payments/');
+    assert.equal(started.mode, 'push');
+    assert.equal(started.providerReference, 'airtel-txn-001');
+    assert.equal(pushBody.subscriber?.country, 'UG');
+    assert.equal(pushBody.subscriber?.currency, 'UGX');
+    assert.equal(pushBody.subscriber?.msisdn, '751234567');
+    assert.equal(pushBody.transaction?.amount, 5000);
+
+    const status = await queryGatewayPayment('airtel', normalized, 'airtel-txn-001', airtelDef);
+    assert.equal(status.verified, true);
+    assert.equal(status.status, 'COMPLETED');
+    assert.equal(status.amount, 5000);
+    assert.equal(status.currency, 'UGX');
+
+    const order = {
+      ...makeOrder(),
+      provider: 'airtel',
+      providerReference: 'airtel-txn-001',
+      amountUgx: 5000,
+      currency: 'UGX',
+    };
+    assert.equal(isGatewayPaymentVerified(order, status), true);
+
+    stubFetch([
+      json({ access_token: 'airtel-access-token' }),
+      json({ data: { transaction: { id: 'airtel-txn-002', status: 'TF' } } }),
+    ]);
+    const failed = await queryGatewayPayment('airtel', normalized, 'airtel-txn-002', airtelDef);
+    assert.equal(failed.verified, false);
+    assert.equal(failed.status, 'FAILED');
+
+    stubFetch([
+      json({ access_token: 'airtel-access-token' }),
+      json({ data: { transaction: { id: 'airtel-txn-003', status: 'TA' } } }),
+    ]);
+    const pending = await queryGatewayPayment('airtel', normalized, 'airtel-txn-003', airtelDef);
+    assert.equal(pending.verified, false);
+    assert.equal(pending.status, 'PENDING');
+  });
+
+  it('requires a phone number for Airtel Money checkout', async () => {
+    await assert.rejects(
+      startGatewayPayment({
+        provider: 'airtel',
+        credentials: { clientId: 'cid', clientSecret: 'csec', mode: 'sandbox' },
+        amountUgx: 2000,
+        currency: 'UGX',
+        email: 'member@calmaleng.net',
+        displayName: 'Member User',
+        reference,
+        callbackUrl: 'https://app.example/?payment_order=tok',
+        ipnUrl: 'https://app.example/api/ipn',
+      }),
+      /phone number/i
+    );
+  });
+});
+
+describe('Custom payment gateways', () => {
+  it('validates custom gateway definitions and blocks reserved IDs or insecure URLs', async () => {
+    const valid = validateCustomGatewayDefinitionInput({
+      name: 'Flutterwave Test',
+      description: 'Hosted card & mobile money.',
+      checkoutMode: 'redirect',
+      phoneRequired: false,
+      networks: 'none',
+      fields: [
+        { id: 'secretKey', label: 'Secret key', type: 'password', optional: false },
+        { id: 'mode', label: 'Environment', type: 'environment', optional: false },
+      ],
+      customConfig: {
+        initializeUrl: 'https://api.flutterwave.com/v3/payments',
+        statusUrl: 'https://api.flutterwave.com/v3/transactions/{{reference}}/verify',
+        healthUrl: '',
+        statusMethod: 'GET',
+        authScheme: 'bearer',
+        authHeaderName: '',
+        credentialField: 'secretKey',
+        secondaryCredentialField: '',
+        redirectUrlPath: 'data.link',
+        referencePath: 'data.tx_ref',
+        statusPath: 'data.status',
+        successValues: 'successful,completed',
+        amountPath: 'data.amount',
+        currencyPath: 'data.currency',
+      },
+    });
+    assert.equal(valid.id, 'flutterwave-test');
+    assert.equal(valid.kind, 'custom');
+
+    assert.throws(
+      () =>
+        validateCustomGatewayDefinitionInput({
+          id: 'pesapal',
+          name: 'Spoofed Pesapal',
+          checkoutMode: 'redirect',
+          phoneRequired: false,
+          networks: 'none',
+          fields: [{ id: 'secretKey', label: 'Secret', type: 'password' }],
+          customConfig: valid.customConfig!,
+        }),
+      /reserved|already exists/i
+    );
+
+    await assert.rejects(assertSafeCustomGatewayUrl('http://api.example.com/pay'), /HTTPS/i);
+    await assert.rejects(assertSafeCustomGatewayUrl('https://localhost/pay'), /private|local|blocked/i);
+    await assert.rejects(assertSafeCustomGatewayUrl('https://127.0.0.1/pay'), /private|local|blocked/i);
+    await assert.rejects(assertSafeCustomGatewayUrl('https://169.254.169.254/latest/meta-data/'), /private|local|blocked/i);
+    await assert.rejects(assertSafeCustomGatewayUrl('https://10.0.0.1/internal'), /private|local|blocked/i);
+  });
+
+  it('starts and verifies custom redirect and push payments with auth headers', async () => {
+    const customDef = validateCustomGatewayDefinitionInput({
+      id: 'acme-pay',
+      name: 'Acme Pay',
+      checkoutMode: 'redirect',
+      phoneRequired: false,
+      networks: 'mtn-airtel',
+      fields: [{ id: 'apiKey', label: 'API key', type: 'password', optional: false }],
+      customConfig: {
+        initializeUrl: 'https://1.1.1.1/api/v1/init',
+        statusUrl: 'https://1.1.1.1/api/v1/status/{{reference}}',
+        healthUrl: '',
+        statusMethod: 'GET',
+        authScheme: 'bearer',
+        authHeaderName: '',
+        credentialField: 'apiKey',
+        secondaryCredentialField: '',
+        redirectUrlPath: 'data.checkout_url',
+        referencePath: 'data.reference',
+        statusPath: 'data.status',
+        successValues: 'paid,completed',
+        amountPath: 'data.amount',
+        currencyPath: 'data.currency',
+      },
+    });
+
+    let authHeader = '';
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      authHeader = headers.get('authorization') || '';
+      if (url.includes('/init')) {
+        return json({
+          data: {
+            reference: 'acme-ref-123',
+            checkout_url: 'https://1.1.1.1/checkout/acme-ref-123',
+          },
+        });
+      }
+      if (url.includes('/status/acme-ref-123')) {
+        return json({
+          data: {
+            reference: 'acme-ref-123',
+            status: 'paid',
+            amount: 3000,
+            currency: 'UGX',
+          },
+        });
+      }
+      throw new Error(`Unexpected custom URL: ${url}`);
+    }) as typeof fetch;
+
+    const started = await startGatewayPayment({
+      provider: customDef.id,
+      gateway: customDef,
+      credentials: { apiKey: 'sk_test_123' },
+      amountUgx: 3000,
+      currency: 'UGX',
+      email: 'member@calmaleng.net',
+      displayName: 'Member User',
+      phone: '0772123456',
+      network: 'mtn',
+      reference,
+      callbackUrl: 'https://app.example/?payment_order=tok',
+      ipnUrl: 'https://app.example/api/ipn',
+    });
+    assert.equal(authHeader, 'Bearer sk_test_123');
+    assert.equal(started.mode, 'redirect');
+    assert.equal(started.providerReference, 'acme-ref-123');
+    assert.equal(started.redirectUrl, 'https://1.1.1.1/checkout/acme-ref-123');
+
+    const status = await queryGatewayPayment(
+      customDef.id,
+      { apiKey: 'sk_test_123' },
+      'acme-ref-123',
+      customDef
+    );
+    assert.equal(status.verified, true);
+    assert.equal(status.status, 'PAID');
+    assert.equal(status.amount, 3000);
+    assert.equal(status.currency, 'UGX');
+    assert.equal(status.reference, 'acme-ref-123');
   });
 });

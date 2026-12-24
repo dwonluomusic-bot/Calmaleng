@@ -248,6 +248,47 @@ export async function disconnectPaymentGatewayCredentials(
   await readJson(response, 'Unable to disconnect payment gateway credentials.');
 }
 
+export async function createCustomPaymentGateway(payload: {
+  id?: string;
+  name: string;
+  description?: string;
+  checkoutMode: 'redirect' | 'push';
+  phoneRequired: boolean;
+  networks: 'none' | 'mtn-airtel';
+  fields: PaymentGatewayDefinition['fields'];
+  customConfig: NonNullable<PaymentGatewayDefinition['customConfig']>;
+}): Promise<{ gateway: PaymentGatewayDefinition; gateways: PaymentGatewayDefinition[] }> {
+  const response = await fetchWithAuthRetry(
+    '/api/admin/payment-gateways',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Log in as an admin to add a payment gateway.'
+  );
+  return readJson<{ gateway: PaymentGatewayDefinition; gateways: PaymentGatewayDefinition[] }>(
+    response,
+    'Unable to add payment gateway.'
+  );
+}
+
+export async function deleteCustomPaymentGateway(
+  provider: PaymentGatewayId
+): Promise<{ deleted: boolean; id: string; activeGateway: PaymentGatewayId | null }> {
+  const response = await fetchWithAuthRetry(
+    `/api/admin/payment-gateways/${encodeURIComponent(provider)}`,
+    {
+      method: 'DELETE',
+    },
+    'Log in as an admin to remove a payment gateway.'
+  );
+  return readJson<{ deleted: boolean; id: string; activeGateway: PaymentGatewayId | null }>(
+    response,
+    'Unable to remove payment gateway.'
+  );
+}
+
 export async function fetchActivePaymentGateway(): Promise<ActivePaymentGateway | null> {
   const response = await fetch('/api/payments/config');
   const data = await readJson<{ gateway: ActivePaymentGateway | null }>(response, 'Payment settings are unavailable.');
@@ -258,6 +299,7 @@ export async function startPaymentGatewayCheckout(
   planId: CheckoutPlanId,
   details: {
     phone?: string;
+    network?: string;
     movieId?: string;
     movieTitle?: string;
     customAmount?: number;

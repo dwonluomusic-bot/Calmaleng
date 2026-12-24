@@ -23,6 +23,7 @@ import {
   type PaymentGatewayId,
 } from './src/data/paymentGateways.ts';
 import {
+  assertSafeCustomGatewayUrl,
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
@@ -38,6 +39,7 @@ import {
   readGatewayStore,
   resolveGatewayDefinition,
   testGatewayCredentials,
+  validateCustomGatewayDefinitionInput,
   verifySignedPaymentOrder,
   verifySignedSplitPaymentSession,
   writeGatewayStore,
@@ -6337,8 +6339,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       validatedAt: params.validatedAt,
       updatedBy: params.adminUid,
     };
-    if (params.gateway.kind === 'preset') {
-      mutableFields.presetProvider = params.gateway.presetProvider;
+    if (params.gateway.kind === 'custom' && params.gateway.customConfig) {
+      mutableFields.customConfig = params.gateway.customConfig;
     }
 
     if (existingDoc) {
@@ -6422,23 +6424,52 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       firestoreGetDoc('settings', 'payment', idToken),
     ]);
 
-    const mergedGateways = [...BUILTIN_GATEWAY_DEFINITIONS];
-    let dirty = store.gateways.length > 0;
-    store.gateways = [];
+    const mergedGateways: PaymentGatewayDefinition[] = [...BUILTIN_GATEWAY_DEFINITIONS];
+    const customById = new Map<string, PaymentGatewayDefinition>();
+    for (const existingCustom of store.gateways) {
+      if (existingCustom.kind === 'custom' && existingCustom.customConfig) {
+        customById.set(existingCustom.id, existingCustom);
+      }
+    }
+    let dirty = false;
 
     for (const rawDoc of fsGateways) {
-      const id = typeof rawDoc.id === 'string' ? rawDoc.id : '';
-      if (id !== 'pesapal') continue;
-      const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
-      if (validatedAt && !store.validatedAt.pesapal) {
-        store.validatedAt.pesapal = validatedAt;
-        dirty = true;
+      const id = typeof rawDoc.id === 'string' ? rawDoc.id.trim() : '';
+      if (!id) continue;
+      if (isPresetProviderId(id)) {
+        const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
+        if (validatedAt && !store.validatedAt[id]) {
+          store.validatedAt[id] = validatedAt;
+          dirty = true;
+        }
+        continue;
+      }
+      if (rawDoc.kind === 'custom' && rawDoc.customConfig && typeof rawDoc.customConfig === 'object') {
+        try {
+          const customDef = validateCustomGatewayDefinitionInput(rawDoc, Array.from(customById.values()));
+          customById.set(customDef.id, customDef);
+          const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
+          if (validatedAt && !store.validatedAt[customDef.id]) {
+            store.validatedAt[customDef.id] = validatedAt;
+            dirty = true;
+          }
+        } catch {
+          // Skip malformed Firestore gateway doc
+        }
       }
     }
 
+    const nextCustomList = Array.from(customById.values());
+    if (nextCustomList.length !== store.gateways.length || nextCustomList.some((g, i) => store.gateways[i]?.id !== g.id)) {
+      store.gateways = nextCustomList;
+      dirty = true;
+    }
+    mergedGateways.push(...nextCustomList);
+
     for (const secretDoc of fsSecrets) {
-      const id = typeof secretDoc.id === 'string' ? secretDoc.id : '';
-      if (id !== 'pesapal' || store.credentials.pesapal) continue;
+      const id = typeof secretDoc.id === 'string' ? secretDoc.id.trim() : '';
+      if (!id || store.credentials[id]) continue;
+      if (!resolveGatewayDefinition(id, mergedGateways)) continue;
       if (
         secretDoc.algorithm === 'aes-256-gcm' &&
         typeof secretDoc.iv === 'string' &&
@@ -6447,20 +6478,29 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       ) {
         const decrypted = decryptGatewaySecretEnvelope(secretDoc as unknown as EncryptedSecretEnvelope);
         if (decrypted) {
-          store.credentials.pesapal = decrypted;
-          store.validatedAt.pesapal ||= new Date().toISOString();
+          store.credentials[id] = decrypted;
+          store.validatedAt[id] ||= new Date().toISOString();
           dirty = true;
         }
       }
     }
 
-    if (store.activeGateway && store.activeGateway !== 'pesapal') {
+    if (store.activeGateway && !resolveGatewayDefinition(store.activeGateway, mergedGateways)) {
       store.activeGateway = null;
       dirty = true;
     }
-    if (!store.activeGateway && store.credentials.pesapal && store.validatedAt.pesapal) {
-      store.activeGateway = 'pesapal';
+    const fsActiveId =
+      typeof fsPaymentSettings?.activeGatewayId === 'string' ? fsPaymentSettings.activeGatewayId.trim() : '';
+    if (!store.activeGateway && fsActiveId && store.credentials[fsActiveId] && store.validatedAt[fsActiveId]) {
+      store.activeGateway = fsActiveId;
       dirty = true;
+    }
+    if (!store.activeGateway) {
+      const firstReady = mergedGateways.find((g) => store.credentials[g.id] && store.validatedAt[g.id]);
+      if (firstReady) {
+        store.activeGateway = firstReady.id;
+        dirty = true;
+      }
     }
 
     if (dirty) {
@@ -6553,27 +6593,39 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   }
 
   function toPublicActiveGateway(details: PaymentGatewayDefinition) {
+    const networks =
+      details.networks === 'mtn-airtel'
+        ? [
+            { id: 'mtn', label: 'MTN MoMo' },
+            { id: 'airtel', label: 'Airtel Money' },
+          ]
+        : details.id === 'airtel'
+        ? [{ id: 'airtel', label: 'Airtel Money' }]
+        : [];
     return {
       id: details.id,
       name: details.name,
       checkoutMode: details.checkoutMode,
       phoneRequired: details.phoneRequired,
-      networks: [],
+      networks,
     };
   }
 
   app.get('/api/payments/config', async (_req: Request, res: Response) => {
     try {
       let activeGateway: PaymentGatewayId | null = null;
+      let storeGateways: PaymentGatewayDefinition[] = [];
       let hasStoreCreds = false;
       try {
         const store = await readGatewayStore();
+        storeGateways = store.gateways;
         if (
-          store.activeGateway === 'pesapal' &&
-          store.credentials.pesapal &&
-          store.validatedAt.pesapal
+          store.activeGateway &&
+          store.credentials[store.activeGateway] &&
+          store.validatedAt[store.activeGateway] &&
+          resolveGatewayDefinition(store.activeGateway, store.gateways)
         ) {
-          activeGateway = 'pesapal';
+          activeGateway = store.activeGateway;
           hasStoreCreds = true;
         }
       } catch {
@@ -6587,7 +6639,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
       }
 
-      const details = activeGateway ? resolveGatewayDefinition(activeGateway) : undefined;
+      const details = activeGateway ? resolveGatewayDefinition(activeGateway, storeGateways) : undefined;
       res.json({
         gateway: details ? toPublicActiveGateway(details) : null,
       });
@@ -6626,9 +6678,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       getPesapalCredentialState().catch(() => ({ credentials: null, source: 'none' as const })),
     ]);
     const rawFsActiveId =
-      typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId : '';
-    const fsActiveId = rawFsActiveId === 'pesapal' ? 'pesapal' : '';
-    const storeActiveId = store.activeGateway === 'pesapal' ? 'pesapal' : null;
+      typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId.trim() : '';
+    const fsActiveId =
+      rawFsActiveId && resolveGatewayDefinition(rawFsActiveId, store.gateways) ? rawFsActiveId : '';
+    const storeActiveId =
+      store.activeGateway && resolveGatewayDefinition(store.activeGateway, store.gateways)
+        ? store.activeGateway
+        : null;
     const envActiveFallback = pesapalState.credentials ? 'pesapal' : '';
     const unlocked = isInitialGatewaySetupUnlocked(store, fsActiveId || envActiveFallback);
     return {
@@ -6722,28 +6778,44 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const { store, allGateways, fsGateways, fsSecrets, fsPaymentSettings } = hydrated;
       const rawFsActiveId =
         typeof fsPaymentSettings?.activeGatewayId === 'string'
-          ? fsPaymentSettings.activeGatewayId
+          ? fsPaymentSettings.activeGatewayId.trim()
           : '';
-      const fsActiveId = rawFsActiveId === 'pesapal' ? 'pesapal' : '';
+      const fsActiveId =
+        rawFsActiveId && resolveGatewayDefinition(rawFsActiveId, allGateways) ? rawFsActiveId : '';
       const fsConfiguredIds = new Set(
         fsGateways
-          .filter((docItem) => docItem.configured === true && docItem.id === 'pesapal')
+          .filter((docItem) => docItem.configured === true && typeof docItem.id === 'string')
           .map((docItem) => String(docItem.id))
       );
       const fsSecretIds = new Set(
         fsSecrets
-          .filter((docItem) => docItem.id === 'pesapal')
+          .filter((docItem) => typeof docItem.id === 'string')
           .map((docItem) => String(docItem.id))
       );
       const pesapalState = await getPesapalCredentialState();
-      const pesapalConfigured = Boolean(
-        (store.credentials.pesapal && store.validatedAt.pesapal) || pesapalState.credentials
-      );
-      const configured = { pesapal: pesapalConfigured };
-      const staleConfigured =
-        !pesapalConfigured && (fsConfiguredIds.has('pesapal') || fsSecretIds.has('pesapal') || fsActiveId === 'pesapal')
-          ? ['pesapal']
-          : [];
+      const configured: Record<string, boolean> = {};
+      const staleConfigured: string[] = [];
+      const validatedAt: Record<string, string> = {};
+
+      for (const gw of allGateways) {
+        const isPesapalEnv = gw.id === 'pesapal' && Boolean(pesapalState.credentials);
+        const isStoreReady = Boolean(store.credentials[gw.id] && store.validatedAt[gw.id]);
+        const isReady = isStoreReady || isPesapalEnv;
+        configured[gw.id] = isReady;
+        if (store.validatedAt[gw.id]) {
+          validatedAt[gw.id] = store.validatedAt[gw.id];
+        }
+        if (!isReady && (fsConfiguredIds.has(gw.id) || fsSecretIds.has(gw.id) || fsActiveId === gw.id)) {
+          staleConfigured.push(gw.id);
+        }
+      }
+
+      const activeGateway =
+        (store.activeGateway && configured[store.activeGateway] ? store.activeGateway : null) ||
+        (fsActiveId && configured[fsActiveId] ? fsActiveId : null) ||
+        allGateways.find((g) => configured[g.id])?.id ||
+        null;
+
       const persistentKeyConfigured = Boolean(
         (process.env.GATEWAY_SECRETS_KEY || '').trim() ||
           ((process.env.SUPABASE_URL || '').trim() &&
@@ -6751,11 +6823,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       );
 
       res.json({
-        activeGateway: pesapalConfigured ? 'pesapal' : null,
+        activeGateway,
         configured,
         staleConfigured,
         persistentKeyConfigured,
-        validatedAt: store.validatedAt.pesapal ? { pesapal: store.validatedAt.pesapal } : {},
+        validatedAt,
         gateways: allGateways,
       });
     } catch (err) {
@@ -6764,22 +6836,123 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  app.post('/api/admin/payment-gateways', async (req: Request, res: Response) => {
+    try {
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const gatewayDef = validateCustomGatewayDefinitionInput(body, store.gateways);
+
+      if (gatewayDef.customConfig) {
+        await assertSafeCustomGatewayUrl(gatewayDef.customConfig.initializeUrl);
+        await assertSafeCustomGatewayUrl(
+          gatewayDef.customConfig.statusUrl.replaceAll('{{reference}}', 'probe')
+        );
+        if (gatewayDef.customConfig.healthUrl) {
+          await assertSafeCustomGatewayUrl(gatewayDef.customConfig.healthUrl);
+        }
+      }
+
+      const nextCustom = store.gateways.filter((g) => g.id !== gatewayDef.id);
+      nextCustom.push(gatewayDef);
+      store.gateways = nextCustom;
+      await writeGatewayStore(store, authResult.user.uid);
+      await syncGatewayDocToFirestore({
+        gateway: gatewayDef,
+        configured: Boolean(store.credentials[gatewayDef.id] && store.validatedAt[gatewayDef.id]),
+        validatedAt: store.validatedAt[gatewayDef.id] || '',
+        adminUid: authResult.user.uid,
+        idToken: authResult.idToken,
+      });
+
+      const merged = [
+        ...BUILTIN_GATEWAY_DEFINITIONS,
+        ...store.gateways,
+      ];
+      res.status(201).json({
+        gateway: gatewayDef,
+        gateways: merged.length ? merged : allGateways,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to add payment gateway.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.delete('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
+    try {
+      const authResult = await requireVerifiedGatewayAdmin(req, res);
+      if (!authResult) return;
+      const provider = String(req.params.provider || '').trim();
+      if (isPresetProviderId(provider)) {
+        res.status(400).json({ error: 'Built-in gateways cannot be deleted. Disconnect keys instead.' });
+        return;
+      }
+      const { store, fsPaymentSettings } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+      const exists = store.gateways.some((g) => g.id === provider);
+      if (!exists) {
+        res.status(404).json({ error: 'Custom payment gateway not found.' });
+        return;
+      }
+      store.gateways = store.gateways.filter((g) => g.id !== provider);
+      delete store.credentials[provider];
+      delete store.validatedAt[provider];
+      const fsActiveId =
+        typeof fsPaymentSettings?.activeGatewayId === 'string'
+          ? fsPaymentSettings.activeGatewayId
+          : '';
+      const wasActive = store.activeGateway === provider || fsActiveId === provider;
+      if (store.activeGateway === provider) {
+        store.activeGateway = null;
+      }
+      await writeGatewayStore(store, authResult.user.uid);
+      const tasks: Array<Promise<void>> = [
+        firestoreDeleteDoc('payment_gateway_secrets', provider, authResult.idToken),
+        firestoreDeleteDoc('payment_gateways', provider, authResult.idToken),
+      ];
+      if (wasActive) {
+        const existingPaymentDoc = await firestoreGetDoc('settings', 'payment', authResult.idToken);
+        const clearFields = {
+          activeGatewayId: '',
+          activeGatewayName: '',
+          updatedBy: authResult.user.uid,
+        };
+        tasks.push(
+          firestoreCommitWrite({
+            collectionPath: 'settings',
+            docId: 'payment',
+            fields: clearFields,
+            timestampFields: ['updatedAt'],
+            updateMaskFields: existingPaymentDoc ? Object.keys(clearFields) : undefined,
+            idToken: authResult.idToken,
+          })
+        );
+      }
+      await Promise.all(tasks);
+      res.json({ deleted: true, id: provider, activeGateway: store.activeGateway });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to delete custom payment gateway.';
+      res.status(400).json({ error: message });
+    }
+  });
+
   app.put('/api/admin/payment-gateways/active', async (req: Request, res: Response) => {
     try {
       const authResult = await requireVerifiedGatewayAdmin(req, res);
       if (!authResult) return;
-      const provider = String((req.body as { provider?: unknown })?.provider || '');
+      const provider = String((req.body as { provider?: unknown })?.provider || '').trim();
       const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
       if (!gatewayDef) {
-        res.status(400).json({ error: 'Only Pesapal payment gateway is supported.' });
+        res.status(400).json({ error: 'Selected payment gateway was not found.' });
         return;
       }
       let credentials =
         store.credentials[provider] && store.validatedAt[provider]
           ? store.credentials[provider]
           : undefined;
-      if (!credentials) {
+      if (!credentials && provider === 'pesapal') {
         const pesapalState = await getPesapalCredentialState();
         if (pesapalState.credentials) {
           credentials = {
@@ -6790,7 +6963,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
       }
       if (!credentials) {
-        res.status(400).json({ error: 'Save and validate Pesapal credentials before activating.' });
+        res.status(400).json({ error: `Save and validate ${gatewayDef.name} credentials before activating.` });
         return;
       }
       await testGatewayCredentials(provider, credentials, gatewayDef);
@@ -6816,7 +6989,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       ]);
       res.json({ activeGateway: provider });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to activate Pesapal.';
+      const message = err instanceof Error ? err.message : 'Unable to activate payment gateway.';
       res.status(400).json({ error: message });
     }
   });
@@ -6907,11 +7080,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           res.status(403).json({ error: 'Verified admin access is required to test saved credentials.' });
           return;
         }
-      }
-
-      if (!isPresetProviderId(provider)) {
-        res.status(400).json({ error: 'Only Pesapal payment gateway is supported.' });
-        return;
+        if (!isPresetProviderId(provider)) {
+          res.status(403).json({ error: 'Verified admin access is required for custom payment gateways.' });
+          return;
+        }
       }
 
       const hydrated = verifiedAdmin
@@ -6920,14 +7092,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const allGateways = hydrated ? hydrated.allGateways : BUILTIN_GATEWAY_DEFINITIONS;
       const gatewayDef = resolveGatewayDefinition(provider, allGateways);
       if (!gatewayDef) {
-        res.status(400).json({ error: 'Pesapal gateway configuration is unavailable.' });
+        res.status(400).json({ error: 'Selected payment gateway configuration is unavailable.' });
         return;
       }
 
       if (useSaved && hydrated) {
-        let savedCredentials = hydrated.store.credentials.pesapal;
+        let savedCredentials = hydrated.store.credentials[provider];
         let credentialSource: 'admin' | 'environment' | 'none' = savedCredentials ? 'admin' : 'none';
-        if (!savedCredentials) {
+        if (!savedCredentials && provider === 'pesapal') {
           const pesapalState = await getPesapalCredentialState();
           if (pesapalState.credentials) {
             savedCredentials = {
@@ -6939,10 +7111,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           }
         }
         if (!savedCredentials) {
-          res.status(400).json({ error: 'No saved credentials found for Pesapal. Enter your keys first.' });
+          res.status(400).json({ error: `No saved credentials found for ${gatewayDef.name}. Enter your keys first.` });
           return;
         }
-        const probe = await probeGatewayCredentials('pesapal', savedCredentials, gatewayDef);
+        const probe = await probeGatewayCredentials(provider, savedCredentials, gatewayDef);
         res.json({
           valid: true,
           initialSetup: false,
@@ -6954,14 +7126,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!body.credentials || typeof body.credentials !== 'object' || Array.isArray(body.credentials)) {
-        res.status(400).json({ error: 'Enter your Pesapal credentials to validate.' });
+        res.status(400).json({ error: `Enter your ${gatewayDef.name} credentials to validate.` });
         return;
       }
       const cleanCredentials = normalizeGatewayCredentials(
         body.credentials as Record<string, string>,
         gatewayDef
       );
-      const probe = await probeGatewayCredentials('pesapal', cleanCredentials, gatewayDef);
+      const probe = await probeGatewayCredentials(provider, cleanCredentials, gatewayDef);
       res.json({
         valid: true,
         initialSetup: !verifiedAdmin,
@@ -6969,7 +7141,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         latencyMs: probe.latencyMs,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to validate Pesapal credentials.';
+      const message = err instanceof Error ? err.message : 'Unable to validate gateway credentials.';
       res.status(400).json({ error: message });
     }
   }
@@ -6985,28 +7157,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       };
       const rawCredentials = bodyPayload?.credentials;
       const mergeExistingRequested = bodyPayload?.mergeExisting === true;
+      const shouldActivate = bodyPayload?.activate === true;
       if (!rawCredentials || typeof rawCredentials !== 'object' || Array.isArray(rawCredentials)) {
-        res.status(400).json({ error: 'Pesapal credentials are required.' });
-        return;
-      }
-
-      if (!isPresetProviderId(provider)) {
-        if (!verifiedAdmin) {
-          const setupState = await getFirstTimeGatewaySetupState();
-          if (!setupState.unlocked) {
-            sendLockedSetupRejection(res, authResult);
-            return;
-          }
-        }
-        res.status(400).json({ error: 'Only Pesapal payment gateway is supported.' });
+        res.status(400).json({ error: 'Gateway credentials are required.' });
         return;
       }
 
       if (verifiedAdmin && authResult) {
         const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-        const gatewayDef = resolveGatewayDefinition('pesapal', allGateways);
+        const gatewayDef = resolveGatewayDefinition(provider, allGateways);
         if (!gatewayDef) {
-          res.status(400).json({ error: 'Pesapal gateway configuration is unavailable.' });
+          res.status(400).json({ error: 'Selected payment gateway configuration is unavailable.' });
           return;
         }
         const incomingNormalized = normalizeGatewayCredentials(
@@ -7016,9 +7177,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         let credentials = incomingNormalized;
         if (mergeExistingRequested) {
           const existingBase: PaymentGatewayCredentials = {
-            ...(store.credentials.pesapal || {}),
+            ...(store.credentials[provider] || {}),
           };
-          if (!existingBase.consumerKey || !existingBase.consumerSecret) {
+          if (provider === 'pesapal' && (!existingBase.consumerKey || !existingBase.consumerSecret)) {
             const pesapalState = await getPesapalCredentialState();
             if (pesapalState.credentials) {
               existingBase.consumerKey = existingBase.consumerKey || pesapalState.credentials.consumerKey;
@@ -7035,21 +7196,23 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             }
           }
           credentials = normalizeGatewayCredentials(merged, gatewayDef);
-        } else if (store.credentials.pesapal) {
+        } else if (store.credentials[provider]) {
           for (const field of gatewayDef.fields) {
-            if (field.optional && !credentials[field.id] && store.credentials.pesapal?.[field.id]) {
-              credentials[field.id] = store.credentials.pesapal[field.id];
+            if (field.optional && !credentials[field.id] && store.credentials[provider]?.[field.id]) {
+              credentials[field.id] = store.credentials[provider][field.id];
             }
           }
         }
-        await testGatewayCredentials('pesapal', credentials, gatewayDef);
+        await testGatewayCredentials(provider, credentials, gatewayDef);
         const validatedAt = new Date().toISOString();
-        store.credentials.pesapal = credentials;
-        store.validatedAt.pesapal = validatedAt;
-        const autoActivated = store.activeGateway !== 'pesapal';
-        store.activeGateway = 'pesapal';
+        store.credentials[provider] = credentials;
+        store.validatedAt[provider] = validatedAt;
+        const autoActivated = shouldActivate || !store.activeGateway;
+        if (autoActivated) {
+          store.activeGateway = provider;
+        }
         await writeGatewayStore(store, authResult.user.uid);
-        await Promise.all([
+        const syncTasks: Array<Promise<void>> = [
           syncGatewayDocToFirestore({
             gateway: gatewayDef,
             configured: true,
@@ -7058,31 +7221,46 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             idToken: authResult.idToken,
           }),
           syncEncryptedSecretToFirestore({
-            gatewayId: 'pesapal',
+            gatewayId: provider,
             credentials,
             adminUid: authResult.user.uid,
             idToken: authResult.idToken,
           }),
-          syncActiveGatewaySummaryToFirestore({
-            gateway: gatewayDef,
-            adminUid: authResult.user.uid,
-            idToken: authResult.idToken,
-          }),
-        ]);
+        ];
+        if (store.activeGateway === provider) {
+          syncTasks.push(
+            syncActiveGatewaySummaryToFirestore({
+              gateway: gatewayDef,
+              adminUid: authResult.user.uid,
+              idToken: authResult.idToken,
+            })
+          );
+        }
+        await Promise.all(syncTasks);
         res.json({
           saved: true,
           configured: true,
           validatedAt,
-          activeGateway: 'pesapal',
+          activeGateway: store.activeGateway,
           autoActivated,
           unlocked: false,
         });
         return;
       }
 
-      const gatewayDef = resolveGatewayDefinition('pesapal', BUILTIN_GATEWAY_DEFINITIONS);
+      if (!isPresetProviderId(provider)) {
+        const setupState = await getFirstTimeGatewaySetupState();
+        if (!setupState.unlocked) {
+          sendLockedSetupRejection(res, authResult);
+          return;
+        }
+        res.status(403).json({ error: 'Verified admin access is required to configure custom payment gateways.' });
+        return;
+      }
+
+      const gatewayDef = resolveGatewayDefinition(provider, BUILTIN_GATEWAY_DEFINITIONS);
       if (!gatewayDef) {
-        res.status(400).json({ error: 'Pesapal gateway configuration is unavailable.' });
+        res.status(400).json({ error: 'Payment gateway configuration is unavailable.' });
         return;
       }
 
@@ -7102,11 +7280,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         if (!currentState.unlocked) {
           return { locked: true as const };
         }
-        await testGatewayCredentials('pesapal', credentials, gatewayDef);
+        await testGatewayCredentials(provider, credentials, gatewayDef);
         const validatedAt = new Date().toISOString();
-        currentState.store.credentials.pesapal = credentials;
-        currentState.store.validatedAt.pesapal = validatedAt;
-        currentState.store.activeGateway = 'pesapal';
+        currentState.store.credentials[provider] = credentials;
+        currentState.store.validatedAt[provider] = validatedAt;
+        currentState.store.activeGateway = provider;
         await writeGatewayStore(
           currentState.store,
           authResult?.user.uid || 'initial-setup'
@@ -7114,7 +7292,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return {
           locked: false as const,
           validatedAt,
-          activeGateway: 'pesapal' as const,
+          activeGateway: provider,
         };
       });
 
@@ -7132,7 +7310,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         unlocked: false,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to save Pesapal credentials.';
+      const message = err instanceof Error ? err.message : 'Unable to save gateway credentials.';
       res.status(400).json({ error: message });
     }
   }
@@ -7161,16 +7339,19 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       const displayName = authResult.user.displayName || 'Member User';
       let provider: PaymentGatewayId | null = null;
       let credentials: PaymentGatewayCredentials | null = null;
+      let storeGateways: PaymentGatewayDefinition[] = [];
 
       try {
         const store = await readGatewayStore();
+        storeGateways = store.gateways;
         if (
-          store.activeGateway === 'pesapal' &&
-          store.credentials.pesapal &&
-          store.validatedAt.pesapal
+          store.activeGateway &&
+          store.credentials[store.activeGateway] &&
+          store.validatedAt[store.activeGateway] &&
+          resolveGatewayDefinition(store.activeGateway, store.gateways)
         ) {
-          provider = 'pesapal';
-          credentials = store.credentials.pesapal;
+          provider = store.activeGateway;
+          credentials = store.credentials[store.activeGateway];
         }
       } catch {
         // Fallback to environment credentials
@@ -7192,7 +7373,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!provider || !credentials) {
-        res.status(503).json({ error: 'Pesapal payment gateway is not configured. Ask an admin to add Pesapal keys.' });
+        res.status(503).json({ error: 'No payment gateway is configured. Ask an admin to connect Pesapal, Airtel Money, or a custom gateway.' });
         return;
       }
       const body = req.body as {
@@ -7207,9 +7388,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         movieId?: unknown;
         movieTitle?: unknown;
       };
-      const details = resolveGatewayDefinition(provider);
+      const details = resolveGatewayDefinition(provider, storeGateways);
       if (!details) {
-        res.status(503).json({ error: 'Pesapal payment gateway is unavailable.' });
+        res.status(503).json({ error: 'Selected payment gateway is unavailable.' });
+        return;
+      }
+      if (details.phoneRequired && !(typeof body.phone === 'string' && body.phone.trim())) {
+        res.status(400).json({ error: `Enter your mobile money phone number to pay with ${details.name}.` });
         return;
       }
       const origin = resolvePublicOrigin(req);
@@ -7350,6 +7535,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               displayName,
               customerId: uid,
               phone: typeof body.phone === 'string' ? body.phone : undefined,
+              network:
+                body.network === 'airtel' || details.id === 'airtel'
+                  ? 'airtel'
+                  : body.network === 'mtn'
+                  ? 'mtn'
+                  : undefined,
               reference,
               callbackUrl,
               ipnUrl: `${origin}/api/pesapal/ipn`,
@@ -7509,7 +7700,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
       }
       if (!credentials) {
-        res.status(503).json({ error: 'Pesapal credentials are unavailable.' });
+        res.status(503).json({ error: `${gatewayDef?.name || 'Payment gateway'} credentials are unavailable.` });
         return;
       }
       const status = await queryGatewayPayment(

@@ -50,11 +50,21 @@ export function InitialGatewaySetupModal({
   onSetupComplete,
   onClose,
 }: InitialGatewaySetupModalProps) {
+  const availableGateways = useMemo(() => {
+    const presets = (gateways || []).filter((item) => item.kind === 'preset');
+    return presets.length > 0 ? presets : BUILTIN_GATEWAY_DEFINITIONS;
+  }, [gateways]);
+
+  const [selectedGatewayId, setSelectedGatewayId] = useState<string>(
+    () => availableGateways[0]?.id || 'pesapal'
+  );
+
   const selectedGateway = useMemo(
     () =>
-      gateways?.find((item) => item.id === 'pesapal') ||
+      availableGateways.find((item) => item.id === selectedGatewayId) ||
+      availableGateways[0] ||
       BUILTIN_GATEWAY_DEFINITIONS[0],
-    [gateways]
+    [availableGateways, selectedGatewayId]
   );
 
   const [draft, setDraft] = useState<PaymentGatewayCredentials>(() =>
@@ -78,6 +88,17 @@ export function InitialGatewaySetupModal({
   }, [isOpen, selectedGateway]);
 
   if (!isOpen) return null;
+
+  const handleSelectGateway = (gatewayId: string) => {
+    if (gatewayId === selectedGateway.id) return;
+    const next = availableGateways.find((item) => item.id === gatewayId);
+    if (!next) return;
+    setSelectedGatewayId(next.id);
+    setDraft(buildInitialDraft(next));
+    setRevealedFields({});
+    setError(null);
+    setNotice(null);
+  };
 
   const validateMissingField = () => {
     const normalized = normalizeDraft(selectedGateway, draft);
@@ -133,6 +154,8 @@ export function InitialGatewaySetupModal({
   };
 
   const isLockedOut = !isUnlocked && !isAdmin && !completedGatewayName;
+  const checkoutModeLabel =
+    selectedGateway.checkoutMode === 'push' ? 'Mobile money push prompt' : 'Hosted checkout';
 
   return (
     <div
@@ -149,18 +172,20 @@ export function InitialGatewaySetupModal({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-bright">
-              {isAdmin && !isUnlocked ? 'Admin Gateway Setup · Pesapal' : 'First-time setup · Pesapal'}
+              {isAdmin && !isUnlocked
+                ? `Admin Gateway Setup · ${selectedGateway.name}`
+                : `First-time setup · ${selectedGateway.name}`}
             </p>
             <h2
               id="initial-gateway-setup-title"
               className="font-display text-xl font-bold text-white mt-1"
             >
-              Connect Pesapal API
+              Connect {selectedGateway.name} API
             </h2>
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
               {isAdmin && !isUnlocked
-                ? 'Validate and automatically activate Pesapal for live checkout.'
-                : 'Add your Pesapal Consumer Key and Consumer Secret without logging in. Once verified and saved, Pesapal activates automatically and locks public setup.'}
+                ? `Validate and automatically activate ${selectedGateway.name} for live checkout.`
+                : `Choose Pesapal or Airtel Money and add your API credentials without logging in. Once verified and saved, it activates automatically and locks public setup.`}
             </p>
           </div>
           <button
@@ -181,8 +206,8 @@ export function InitialGatewaySetupModal({
                 <p className="text-sm font-semibold text-white">Setup is locked for visitors</p>
                 <p className="text-xs leading-relaxed text-slate-300">
                   {activeGatewayName
-                    ? `${activeGatewayName} is currently active. Log in with your admin account to update Pesapal credentials.`
-                    : 'Pesapal is already configured. Log in with your admin account to update Pesapal credentials.'}
+                    ? `${activeGatewayName} is currently active. Log in with your admin account to manage payment gateways.`
+                    : 'A payment gateway is already configured. Log in with your admin account to manage payment gateways.'}
                 </p>
               </div>
             </div>
@@ -228,13 +253,40 @@ export function InitialGatewaySetupModal({
           </div>
         ) : (
           <form onSubmit={handleSave} className="space-y-4">
+            {availableGateways.length > 1 && (
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Select payment gateway">
+                {availableGateways.map((gateway) => {
+                  const isActive = gateway.id === selectedGateway.id;
+                  return (
+                    <button
+                      key={gateway.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      onClick={() => handleSelectGateway(gateway.id)}
+                      className={`rounded-xl border p-3 text-left transition-colors ${
+                        isActive
+                          ? 'border-brand-bright bg-[#162235] text-white'
+                          : 'border-[#222b3d] bg-[#0f1622] text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold">{gateway.name}</p>
+                      <p className="text-[11px] text-[#8e98ad] mt-0.5 line-clamp-2">
+                        {gateway.checkoutMode === 'push' ? 'Mobile money push' : 'Hosted checkout'}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="rounded-xl border border-[#222b3d] bg-[#0f1622] p-4 space-y-3.5">
               <div>
                 <h3 className="text-sm font-semibold text-white">
-                  Pesapal API credentials
+                  {selectedGateway.name} API credentials
                 </h3>
                 <p className="text-[11px] text-[#8e98ad] mt-0.5">
-                  Hosted checkout · Read-only verification before saving
+                  {checkoutModeLabel} · Read-only verification before saving
                 </p>
               </div>
 

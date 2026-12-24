@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
   isPresetProviderId,
+  slugifyGatewayId,
+  type CustomGatewayConfig,
+  type GatewayFieldDefinition,
   type PaymentGatewayCredentials,
   type PaymentGatewayDefinition,
   type PaymentGatewayId,
@@ -146,6 +151,7 @@ let cachedPesapalIpn: { url: string; base: string; id: string } | null = null;
 
 const GATEWAY_FIELDS: Record<PresetProviderId, string[]> = {
   pesapal: ['consumerKey', 'consumerSecret'],
+  airtel: ['clientId', 'clientSecret'],
 };
 
 const VAULT_DIR = process.env.VERCEL
@@ -224,16 +230,268 @@ function encryptStore(store: GatewayCredentialStore): string {
   });
 }
 
+function isValidGatewayIdFormat(id: string): boolean {
+  return /^[a-z0-9][a-z0-9_-]{1,62}$/.test(id);
+}
+
+function isBlockedIpAddress(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!ip) return true;
+  if (ip.startsWith('::ffff:')) {
+    return isBlockedIpAddress(ip.slice('::ffff:'.length));
+  }
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    );
+  }
+  if (net.isIPv6(ip)) {
+    return (
+      ip === '::' ||
+      ip === '::1' ||
+      ip.startsWith('fe8') ||
+      ip.startsWith('fe9') ||
+      ip.startsWith('fea') ||
+      ip.startsWith('feb') ||
+      ip.startsWith('fc') ||
+      ip.startsWith('fd') ||
+      ip.startsWith('ff')
+    );
+  }
+  return true;
+}
+
+function isBlockedPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '::' ||
+    host === '::1' ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('::ffff:')
+  ) {
+    return true;
+  }
+  if (net.isIP(host)) {
+    return isBlockedIpAddress(host);
+  }
+  return !host.includes('.');
+}
+
+export async function assertSafeCustomGatewayUrl(rawUrl: string): Promise<URL> {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 500) {
+    throw new Error('Gateway endpoint URL must be between 8 and 500 characters.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Enter a valid https:// URL for the gateway endpoint.');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Gateway endpoint URLs must use https://.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Gateway endpoint URLs cannot contain embedded credentials.');
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (isBlockedPrivateHost(host)) {
+    throw new Error('Private or local network URLs are not allowed for payment gateways.');
+  }
+  if (!net.isIP(host)) {
+    const records = await dns.lookup(host, { all: true }).catch(() => []);
+    if (records.length === 0) {
+      throw new Error(`Unable to resolve host "${host}". Check the gateway URL.`);
+    }
+    for (const record of records) {
+      if (isBlockedIpAddress(record.address)) {
+        throw new Error('Gateway URL resolves to a restricted network address.');
+      }
+    }
+  }
+  return parsed;
+}
+
+export function validateCustomGatewayDefinitionInput(
+  raw: Record<string, unknown>,
+  existingCustomGateways: PaymentGatewayDefinition[] = []
+): PaymentGatewayDefinition {
+  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+  if (name.length < 1 || name.length > 80) {
+    throw new Error('Enter a gateway name (1–80 characters).');
+  }
+  const description = typeof raw.description === 'string' ? raw.description.trim().slice(0, 240) : '';
+  const requestedId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().toLowerCase() : slugifyGatewayId(name);
+  if (!isValidGatewayIdFormat(requestedId)) {
+    throw new Error('Gateway ID must start with a letter or number and contain only lowercase letters, numbers, hyphens, or underscores.');
+  }
+  if (isPresetProviderId(requestedId) || requestedId === 'custom') {
+    throw new Error(`"${requestedId}" is reserved for a built-in provider. Choose a different name or ID.`);
+  }
+  const checkoutMode = raw.checkoutMode === 'push' ? 'push' : 'redirect';
+  const phoneRequired = raw.phoneRequired === true || checkoutMode === 'push';
+  const networks = raw.networks === 'mtn-airtel' ? 'mtn-airtel' : 'none';
+
+  const rawFields = Array.isArray(raw.fields) ? raw.fields : [];
+  const fields: GatewayFieldDefinition[] = [];
+  const seenFieldIds = new Set<string>();
+  for (const item of rawFields.slice(0, 8)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawFid = typeof rec.id === 'string' ? rec.id.trim() : '';
+    const fid = rawFid.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 48);
+    const label = typeof rec.label === 'string' ? rec.label.trim().slice(0, 64) : '';
+    const type =
+      rec.type === 'password' || rec.type === 'environment' || rec.type === 'text' ? rec.type : 'text';
+    if (!fid || !label || seenFieldIds.has(fid)) continue;
+    seenFieldIds.add(fid);
+    fields.push({ id: fid, label, type, optional: rec.optional === true });
+  }
+  if (fields.length === 0) {
+    throw new Error('Add at least one credential field for this gateway.');
+  }
+
+  const rawCfg = (raw.customConfig && typeof raw.customConfig === 'object' ? raw.customConfig : {}) as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const initializeUrl = str(rawCfg.initializeUrl, 500);
+  const statusUrl = str(rawCfg.statusUrl, 500);
+  const healthUrl = str(rawCfg.healthUrl, 500);
+  const statusMethod = rawCfg.statusMethod === 'POST' ? 'POST' : 'GET';
+  const authScheme =
+    rawCfg.authScheme === 'x-api-key' ||
+    rawCfg.authScheme === 'basic' ||
+    rawCfg.authScheme === 'custom-header' ||
+    rawCfg.authScheme === 'bearer'
+      ? rawCfg.authScheme
+      : 'bearer';
+  const authHeaderName = str(rawCfg.authHeaderName, 64);
+  const credentialField = str(rawCfg.credentialField, 64);
+  const secondaryCredentialField = str(rawCfg.secondaryCredentialField, 64);
+
+  if (!/^https:\/\/[^\s]+$/.test(initializeUrl) || initializeUrl.length < 8) {
+    throw new Error('Initialize URL must be a valid https:// URL.');
+  }
+  if (!/^https:\/\/[^\s]+$/.test(statusUrl) || statusUrl.length < 8) {
+    throw new Error('Status check URL must be a valid https:// URL.');
+  }
+  if (healthUrl && !/^https:\/\/[^\s]+$/.test(healthUrl)) {
+    throw new Error('Health check URL must be blank or a valid https:// URL.');
+  }
+  if (authScheme === 'custom-header' && !/^[a-zA-Z0-9-]{2,64}$/.test(authHeaderName)) {
+    throw new Error('Enter a valid HTTP header name (e.g. X-Merchant-Key) for custom header auth.');
+  }
+  if (!credentialField || !fields.some((f) => f.id === credentialField)) {
+    throw new Error('Select a valid primary credential field.');
+  }
+  if (secondaryCredentialField && !fields.some((f) => f.id === secondaryCredentialField)) {
+    throw new Error('Selected secondary credential field does not exist in this gateway.');
+  }
+
+  const customConfig: CustomGatewayConfig = {
+    initializeUrl,
+    statusUrl,
+    healthUrl,
+    statusMethod,
+    authScheme,
+    authHeaderName,
+    credentialField,
+    secondaryCredentialField,
+    redirectUrlPath: str(rawCfg.redirectUrlPath, 120),
+    referencePath: str(rawCfg.referencePath, 120),
+    statusPath: str(rawCfg.statusPath, 120),
+    successValues: str(rawCfg.successValues, 120) || 'completed,success,successful,paid',
+    amountPath: str(rawCfg.amountPath, 120),
+    currencyPath: str(rawCfg.currencyPath, 120),
+  };
+
+  if (existingCustomGateways.some((g) => g.id === requestedId && g.kind !== 'custom')) {
+    throw new Error('Cannot overwrite a built-in payment gateway.');
+  }
+
+  return {
+    id: requestedId,
+    name,
+    description: description || `${checkoutMode === 'push' ? 'Mobile money push' : 'Hosted checkout'} via ${name}.`,
+    kind: 'custom',
+    presetProvider: 'custom',
+    checkoutMode,
+    phoneRequired,
+    networks,
+    fields,
+    customConfig,
+    isBuiltIn: false,
+  };
+}
+
+function sanitizeStoredCustomGateway(raw: unknown): PaymentGatewayDefinition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  if (rec.kind !== 'custom') return null;
+  try {
+    return validateCustomGatewayDefinitionInput(rec);
+  } catch {
+    return null;
+  }
+}
+
 function normalizeStore(parsed: Partial<GatewayCredentialStore> & { consumerKey?: string; consumerSecret?: string }): GatewayCredentialStore {
   if (parsed.credentials && typeof parsed.credentials === 'object') {
-    const pesapalCreds = parsed.credentials.pesapal;
-    const pesapalValidated = parsed.validatedAt?.pesapal;
-    return {
-      activeGateway: parsed.activeGateway === 'pesapal' ? 'pesapal' : null,
-      credentials: pesapalCreds ? { pesapal: { ...pesapalCreds } } : {},
-      validatedAt: pesapalValidated ? { pesapal: pesapalValidated } : {},
-      gateways: [],
-    };
+    const credentials: Record<string, PaymentGatewayCredentials> = {};
+    for (const [id, creds] of Object.entries(parsed.credentials)) {
+      if (!isValidGatewayIdFormat(id) || !creds || typeof creds !== 'object' || Array.isArray(creds)) continue;
+      const cleanCreds: PaymentGatewayCredentials = {};
+      for (const [k, v] of Object.entries(creds)) {
+        if (typeof v === 'string') cleanCreds[k] = v;
+      }
+      if (Object.keys(cleanCreds).length > 0) {
+        credentials[id] = cleanCreds;
+      }
+    }
+    const validatedAt: Record<string, string> = {};
+    if (parsed.validatedAt && typeof parsed.validatedAt === 'object') {
+      for (const [id, ts] of Object.entries(parsed.validatedAt)) {
+        if (isValidGatewayIdFormat(id) && typeof ts === 'string' && ts.trim()) {
+          validatedAt[id] = ts.trim();
+        }
+      }
+    }
+    const gateways: PaymentGatewayDefinition[] = [];
+    const seenIds = new Set<string>();
+    if (Array.isArray(parsed.gateways)) {
+      for (const gw of parsed.gateways) {
+        const clean = sanitizeStoredCustomGateway(gw);
+        if (clean && !seenIds.has(clean.id)) {
+          seenIds.add(clean.id);
+          gateways.push(clean);
+        }
+      }
+    }
+    const activeGateway =
+      typeof parsed.activeGateway === 'string' && isValidGatewayIdFormat(parsed.activeGateway)
+        ? parsed.activeGateway
+        : null;
+    return { activeGateway, credentials, validatedAt, gateways };
   }
   if (parsed.consumerKey && parsed.consumerSecret) {
     return {
@@ -321,7 +579,7 @@ export async function readGatewayStore(): Promise<GatewayCredentialStore> {
             activeGateway: decrypted.activeGateway,
             credentials: { ...decrypted.credentials },
             validatedAt: { ...decrypted.validatedAt },
-            gateways: [],
+            gateways: decrypted.gateways.map((g) => ({ ...g })),
           };
         }
       }
@@ -332,7 +590,7 @@ export async function readGatewayStore(): Promise<GatewayCredentialStore> {
       activeGateway: memoryStoreFallback.activeGateway,
       credentials: { ...memoryStoreFallback.credentials },
       validatedAt: { ...memoryStoreFallback.validatedAt },
-      gateways: [],
+      gateways: memoryStoreFallback.gateways.map((g) => ({ ...g })),
     };
   }
 
@@ -351,12 +609,7 @@ export async function readGatewayStore(): Promise<GatewayCredentialStore> {
 }
 
 export async function writeGatewayStore(store: GatewayCredentialStore, updatedBy: string): Promise<void> {
-  const normalized: GatewayCredentialStore = {
-    activeGateway: store.activeGateway === 'pesapal' ? 'pesapal' : null,
-    credentials: store.credentials.pesapal ? { pesapal: { ...store.credentials.pesapal } } : {},
-    validatedAt: store.validatedAt.pesapal ? { pesapal: store.validatedAt.pesapal } : {},
-    gateways: [],
-  };
+  const normalized = normalizeStore(store);
   const config = getSupabaseServiceConfig();
   if (!config) {
     memoryStoreFallback = normalized;
@@ -389,7 +642,12 @@ export async function writeGatewayStore(store: GatewayCredentialStore, updatedBy
 }
 
 export function hasConfiguredGatewayCredentials(store: GatewayCredentialStore): boolean {
-  return Boolean(store.credentials.pesapal && store.validatedAt.pesapal);
+  for (const id of Object.keys(store.credentials)) {
+    if (store.credentials[id] && store.validatedAt[id]) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function isInitialGatewaySetupUnlocked(
@@ -397,17 +655,26 @@ export function isInitialGatewaySetupUnlocked(
   firestoreActiveGatewayId?: string | null
 ): boolean {
   if (hasConfiguredGatewayCredentials(store)) return false;
-  if (typeof firestoreActiveGatewayId === 'string' && firestoreActiveGatewayId.trim() === 'pesapal') {
-    return false;
+  if (typeof firestoreActiveGatewayId === 'string') {
+    const clean = firestoreActiveGatewayId.trim();
+    if (clean === 'pesapal' || clean === 'airtel') {
+      return false;
+    }
+    if (store.gateways.some((g) => g.id === clean)) {
+      return false;
+    }
   }
   return true;
 }
 
 export function resolveGatewayDefinition(
   providerId: string,
-  _extraGateways?: PaymentGatewayDefinition[]
+  extraGateways?: PaymentGatewayDefinition[]
 ): PaymentGatewayDefinition | undefined {
-  return BUILTIN_GATEWAY_DEFINITIONS.find((gateway) => gateway.id === providerId);
+  return (
+    BUILTIN_GATEWAY_DEFINITIONS.find((gateway) => gateway.id === providerId) ||
+    extraGateways?.find((gateway) => gateway.id === providerId)
+  );
 }
 
 export function normalizeGatewayCredentials(
@@ -429,24 +696,39 @@ export function normalizeGatewayCredentials(
 
 function validateCredentials(
   provider: PaymentGatewayId,
-  credentials: PaymentGatewayCredentials
+  credentials: PaymentGatewayCredentials,
+  gatewayDef?: PaymentGatewayDefinition
 ): void {
-  if (!isPresetProviderId(provider)) {
-    throw new Error('Only Pesapal payment gateway is supported.');
+  const isCustom = gatewayDef?.kind === 'custom' && Boolean(gatewayDef.customConfig);
+  if (!isPresetProviderId(provider) && !isCustom) {
+    throw new Error('This payment gateway is not supported.');
   }
   for (const [key, value] of Object.entries(credentials)) {
     if (typeof value !== 'string') throw new Error('Credential values must be text.');
     if (value.length > 2048) throw new Error(`Credential field ${key} is too long.`);
   }
-  const requiredFields = GATEWAY_FIELDS[provider];
-  const missing = requiredFields.filter((field) => !credentials[field]?.trim());
-  if (missing.length) throw new Error('Complete every required credential field.');
+  if (isCustom && gatewayDef) {
+    const missing = gatewayDef.fields.filter(
+      (field) => field.type !== 'environment' && !field.optional && !credentials[field.id]?.trim()
+    );
+    if (missing.length) {
+      throw new Error(`Complete required credential field: ${missing[0].label}.`);
+    }
+  } else if (isPresetProviderId(provider)) {
+    const requiredFields = GATEWAY_FIELDS[provider];
+    const missing = requiredFields.filter((field) => !credentials[field]?.trim());
+    if (missing.length) throw new Error('Complete every required credential field.');
+  }
   if (credentials.mode && !['live', 'sandbox'].includes(credentials.mode)) {
     throw new Error('Choose either live or sandbox mode.');
   }
 }
 
-function safeCheckoutRedirect(provider: PaymentGatewayId, rawUrl: unknown): string {
+function safeCheckoutRedirect(
+  provider: PaymentGatewayId,
+  rawUrl: unknown,
+  gatewayDef?: PaymentGatewayDefinition
+): string {
   if (typeof rawUrl !== 'string') throw new Error(`${provider} did not return a checkout URL.`);
   let parsed: URL;
   try {
@@ -455,8 +737,15 @@ function safeCheckoutRedirect(provider: PaymentGatewayId, rawUrl: unknown): stri
     throw new Error(`${provider} returned an invalid checkout URL.`);
   }
   const host = parsed.hostname.toLowerCase();
-  const allowed = host === 'pesapal.com' || host.endsWith('.pesapal.com');
-  if (parsed.protocol !== 'https:' || !allowed || parsed.username || parsed.password) {
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error(`${provider} returned an unsafe checkout URL.`);
+  }
+  if (provider === 'pesapal') {
+    const allowed = host === 'pesapal.com' || host.endsWith('.pesapal.com');
+    if (!allowed) {
+      throw new Error(`${provider} returned an unsafe checkout URL.`);
+    }
+  } else if (gatewayDef?.kind === 'custom' && isBlockedPrivateHost(host)) {
     throw new Error(`${provider} returned an unsafe checkout URL.`);
   }
   return parsed.toString();
@@ -545,6 +834,138 @@ async function pesapalAccessToken(credentials: PaymentGatewayCredentials): Promi
   return String(data.token);
 }
 
+function airtelBase(mode: string | undefined): string {
+  return mode === 'sandbox' ? 'https://openapiuat.airtel.africa' : 'https://openapi.airtel.africa';
+}
+
+function normalizeAirtelCountry(raw: string | undefined): string {
+  const cleaned = (raw || 'UG').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(cleaned) ? cleaned : 'UG';
+}
+
+function normalizeAirtelMsisdn(phone: string, country: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (country === 'UG') {
+    if (/^256(7\d{8}|39\d{7})$/.test(digits)) return digits.slice(3);
+    if (/^0(7\d{8}|39\d{7})$/.test(digits)) return digits.slice(1);
+    if (/^(7\d{8}|39\d{7})$/.test(digits)) return digits;
+    throw new Error('Enter a valid Airtel Money Uganda phone number (e.g. 0751 234 567 or 0701 234 567).');
+  }
+  if (digits.length < 7 || digits.length > 15) {
+    throw new Error('Enter a valid mobile money phone number.');
+  }
+  return digits.replace(/^0+/, '');
+}
+
+async function airtelAccessToken(credentials: PaymentGatewayCredentials): Promise<string> {
+  const base = airtelBase(credentials.mode);
+  const { response, data } = await jsonRequest(`${base}/auth/oauth2/token`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: credentials.clientId,
+      client_secret: credentials.clientSecret,
+      grant_type: 'client_credentials',
+    }),
+  });
+  const token = data.access_token || data.data?.access_token;
+  if (!response.ok || !token) {
+    throw providerError('airtel', response.status, data);
+  }
+  return String(token);
+}
+
+function safeDotPathGet(obj: unknown, pathExpr: string): unknown {
+  const clean = pathExpr.trim();
+  if (!clean) return undefined;
+  const parts = clean.split('.').filter(Boolean);
+  let current: unknown = obj;
+  for (const part of parts) {
+    if (part === '__proto__' || part === 'constructor' || part === 'prototype') {
+      return undefined;
+    }
+    if (current === null || typeof current !== 'object') return undefined;
+    if (!Object.prototype.hasOwnProperty.call(current, part)) return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}
+
+function buildCustomAuthHeaders(
+  cfg: CustomGatewayConfig,
+  credentials: PaymentGatewayCredentials
+): Record<string, string> {
+  const primary = (credentials[cfg.credentialField] || '').trim();
+  const secondary = cfg.secondaryCredentialField ? (credentials[cfg.secondaryCredentialField] || '').trim() : '';
+  if (!primary) throw new Error('Primary gateway credential is missing.');
+
+  if (cfg.authScheme === 'x-api-key') {
+    return { 'X-API-Key': primary };
+  }
+  if (cfg.authScheme === 'basic') {
+    const encoded = Buffer.from(`${primary}:${secondary}`, 'utf8').toString('base64');
+    return { Authorization: `Basic ${encoded}` };
+  }
+  if (cfg.authScheme === 'custom-header') {
+    const headerName = cfg.authHeaderName.trim();
+    if (!/^[a-zA-Z0-9-]{2,64}$/.test(headerName)) {
+      throw new Error('Custom authentication header name is invalid.');
+    }
+    return { [headerName]: primary };
+  }
+  return { Authorization: `Bearer ${primary}` };
+}
+
+async function customGatewayJsonRequest(
+  rawUrl: string,
+  init: RequestInit
+): Promise<{ response: Response; data: Record<string, any> }> {
+  const validated = await assertSafeCustomGatewayUrl(rawUrl);
+  const response = await fetch(validated.toString(), {
+    ...init,
+    redirect: 'manual',
+    signal: init.signal ?? AbortSignal.timeout(12000),
+  });
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error('Custom gateway endpoint must not redirect to another URL.');
+  }
+  const text = await response.text();
+  let data: Record<string, any> = {};
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      data = parsed as Record<string, any>;
+    }
+  } catch {
+    const trimmed = text.trim();
+    if (!response.ok && trimmed) {
+      data = { _rawErrorText: trimmed.slice(0, 240) };
+    }
+  }
+  return { response, data };
+}
+
+async function testCustomGatewayCredentials(
+  gatewayDef: PaymentGatewayDefinition,
+  credentials: PaymentGatewayCredentials
+): Promise<void> {
+  const cfg = gatewayDef.customConfig;
+  if (!cfg) throw new Error('Custom gateway configuration is missing.');
+  const authHeaders = buildCustomAuthHeaders(cfg, credentials);
+  await assertSafeCustomGatewayUrl(cfg.initializeUrl);
+  await assertSafeCustomGatewayUrl(cfg.statusUrl.replaceAll('{{reference}}', 'health-check-probe'));
+
+  if (cfg.healthUrl) {
+    const { response, data } = await customGatewayJsonRequest(cfg.healthUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json', ...authHeaders },
+    });
+    if (response.status === 401 || response.status === 403 || response.status >= 500) {
+      throw providerError(gatewayDef.name, response.status, data);
+    }
+  }
+}
+
 export async function probeGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials,
@@ -564,8 +985,20 @@ export async function testGatewayCredentials(
 ): Promise<void> {
   const resolved = gatewayDef || resolveGatewayDefinition(provider);
   const cleanCredentials = normalizeGatewayCredentials(credentials, resolved);
-  validateCredentials(provider, cleanCredentials);
-  await pesapalAccessToken(cleanCredentials);
+  validateCredentials(provider, cleanCredentials, resolved);
+  if (provider === 'pesapal') {
+    await pesapalAccessToken(cleanCredentials);
+    return;
+  }
+  if (provider === 'airtel') {
+    await airtelAccessToken(cleanCredentials);
+    return;
+  }
+  if (resolved?.kind === 'custom') {
+    await testCustomGatewayCredentials(resolved, cleanCredentials);
+    return;
+  }
+  throw new Error('This payment gateway is not supported.');
 }
 
 async function registerPesapalIpn(token: string, ipnUrl: string, base: string): Promise<string> {
@@ -581,9 +1014,11 @@ async function registerPesapalIpn(token: string, ipnUrl: string, base: string): 
 }
 
 export async function startGatewayPayment(input: GatewayPaymentInput): Promise<GatewayPaymentStart> {
-  const { provider, credentials, email, displayName, phone, reference, callbackUrl, ipnUrl } = input;
-  if (!isPresetProviderId(provider)) {
-    throw new Error('Only Pesapal payment gateway is supported.');
+  const { provider, gateway, credentials, email, displayName, phone, network, reference, callbackUrl, ipnUrl } = input;
+  const resolved = gateway || resolveGatewayDefinition(provider);
+  const isCustom = resolved?.kind === 'custom' && Boolean(resolved.customConfig);
+  if (!isPresetProviderId(provider) && !isCustom) {
+    throw new Error('This payment gateway is not supported.');
   }
   const amountValue = normalizePaymentAmount(input.amountUgx);
   const currency = normalizePaymentCurrency(input.currency);
@@ -597,6 +1032,107 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     : /^(7\d{8}|39\d{7})$/.test(rawPhoneDigits)
     ? `0${rawPhoneDigits}`
     : rawPhoneDigits;
+
+  if (provider === 'airtel') {
+    const country = normalizeAirtelCountry(credentials.country);
+    const airtelCurrency = normalizePaymentCurrency(credentials.currency || currency);
+    if (!phone || !phone.trim()) {
+      throw new Error('Enter your Airtel Money phone number to approve payment.');
+    }
+    const msisdn = normalizeAirtelMsisdn(phone, country);
+    const base = airtelBase(mode);
+    const token = await airtelAccessToken(credentials);
+    const txnId = reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || `WL${Date.now()}`;
+    const { response, data } = await jsonRequest(`${base}/merchant/v1/payments/`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Country': country,
+        'X-Currency': airtelCurrency,
+      },
+      body: JSON.stringify({
+        reference: description.slice(0, 64),
+        subscriber: {
+          country,
+          currency: airtelCurrency,
+          msisdn,
+        },
+        transaction: {
+          amount: amountValue,
+          country,
+          currency: airtelCurrency,
+          id: txnId,
+        },
+      }),
+    });
+    const statusObj = (data.status && typeof data.status === 'object' ? data.status : {}) as Record<string, unknown>;
+    const success = statusObj.success !== false;
+    const providerTxId =
+      typeof data.data?.transaction?.id === 'string' && data.data.transaction.id.trim()
+        ? data.data.transaction.id.trim()
+        : txnId;
+    if (!response.ok || !success) {
+      const msg =
+        typeof statusObj.message === 'string' && statusObj.message.trim()
+          ? statusObj.message.trim()
+          : '';
+      throw providerError('airtel', response.status, msg ? { ...data, message: msg } : data);
+    }
+    return {
+      providerReference: providerTxId,
+      mode: 'push',
+    };
+  }
+
+  if (isCustom && resolved?.customConfig) {
+    const cfg = resolved.customConfig;
+    const authHeaders = buildCustomAuthHeaders(cfg, credentials);
+    const { response, data } = await customGatewayJsonRequest(cfg.initializeUrl, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        reference,
+        amount: amountValue,
+        currency,
+        description,
+        email,
+        name: displayName,
+        ...(cleanPhoneNumber ? { phone: cleanPhoneNumber, msisdn: cleanPhoneNumber } : {}),
+        ...(network ? { network } : {}),
+        callback_url: callbackUrl,
+        webhook_url: ipnUrl,
+      }),
+    });
+    if (!response.ok) {
+      throw providerError(resolved.name, response.status, data);
+    }
+    const rawRef = cfg.referencePath ? safeDotPathGet(data, cfg.referencePath) : undefined;
+    const providerReference =
+      typeof rawRef === 'string' && rawRef.trim()
+        ? rawRef.trim()
+        : typeof rawRef === 'number'
+        ? String(rawRef)
+        : reference;
+
+    if (resolved.checkoutMode === 'redirect') {
+      const rawRedirect = cfg.redirectUrlPath ? safeDotPathGet(data, cfg.redirectUrlPath) : undefined;
+      return {
+        providerReference,
+        redirectUrl: safeCheckoutRedirect(resolved.name, rawRedirect, resolved),
+        mode: 'redirect',
+      };
+    }
+    return {
+      providerReference,
+      mode: 'push',
+    };
+  }
 
   const base = pesapalBase(mode);
   const token = await pesapalAccessToken(credentials);
@@ -627,7 +1163,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
   }
   return {
     providerReference: String(data.order_tracking_id),
-    redirectUrl: safeCheckoutRedirect(provider, data.redirect_url),
+    redirectUrl: safeCheckoutRedirect(provider, data.redirect_url, resolved),
     mode: 'redirect',
   };
 }
@@ -769,11 +1305,109 @@ export async function queryGatewayPayment(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials,
   providerReference: string,
-  _gatewayDef?: PaymentGatewayDefinition
+  gatewayDef?: PaymentGatewayDefinition
 ): Promise<GatewayPaymentStatus> {
-  if (!isPresetProviderId(provider)) {
-    throw new Error('Only Pesapal payment gateway is supported.');
+  const resolved = gatewayDef || resolveGatewayDefinition(provider);
+  const isCustom = resolved?.kind === 'custom' && Boolean(resolved.customConfig);
+  if (!isPresetProviderId(provider) && !isCustom) {
+    throw new Error('This payment gateway is not supported.');
   }
+
+  if (provider === 'airtel') {
+    const country = normalizeAirtelCountry(credentials.country);
+    const currency = normalizePaymentCurrency(credentials.currency);
+    const base = airtelBase(credentials.mode);
+    const token = await airtelAccessToken(credentials);
+    const { response, data } = await jsonRequest(
+      `${base}/standard/v1/payments/${encodeURIComponent(providerReference)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          'X-Country': country,
+          'X-Currency': currency,
+        },
+      }
+    );
+    if (!response.ok) {
+      if ([404, 409].includes(response.status)) {
+        return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
+      }
+      throw providerError('airtel', response.status, data);
+    }
+    const tx = (data.data?.transaction && typeof data.data.transaction === 'object'
+      ? data.data.transaction
+      : {}) as Record<string, unknown>;
+    const rawStatus = String(tx.status || '').toUpperCase();
+    const mappedStatus =
+      rawStatus === 'TS'
+        ? 'COMPLETED'
+        : rawStatus === 'TF'
+        ? 'FAILED'
+        : rawStatus === 'TA' || rawStatus === 'TIP' || !rawStatus
+        ? 'PENDING'
+        : rawStatus;
+    const rawAmount = tx.amount;
+    const parsedAmount = rawAmount !== undefined && rawAmount !== null ? Number(rawAmount) : null;
+    const txId = typeof tx.id === 'string' && tx.id.trim() ? tx.id.trim() : providerReference;
+    return {
+      verified: rawStatus === 'TS',
+      status: mappedStatus,
+      amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
+      currency: typeof tx.currency === 'string' && tx.currency.trim() ? tx.currency.trim().toUpperCase() : currency,
+      reference: txId,
+    };
+  }
+
+  if (isCustom && resolved?.customConfig) {
+    const cfg = resolved.customConfig;
+    const authHeaders = buildCustomAuthHeaders(cfg, credentials);
+    const url = cfg.statusUrl.includes('{{reference}}')
+      ? cfg.statusUrl.replaceAll('{{reference}}', encodeURIComponent(providerReference))
+      : cfg.statusUrl;
+    const init: RequestInit =
+      cfg.statusMethod === 'POST'
+        ? {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              ...authHeaders,
+            },
+            body: JSON.stringify({ reference: providerReference }),
+          }
+        : {
+            method: 'GET',
+            headers: { Accept: 'application/json', ...authHeaders },
+          };
+    const { response, data } = await customGatewayJsonRequest(url, init);
+    if (!response.ok) {
+      if ([404, 409].includes(response.status)) {
+        return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
+      }
+      throw providerError(resolved.name, response.status, data);
+    }
+    const rawStatus = cfg.statusPath ? safeDotPathGet(data, cfg.statusPath) : undefined;
+    const statusText = String(rawStatus || 'PENDING').trim().toUpperCase();
+    const successSet = new Set(
+      cfg.successValues
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const rawAmount = cfg.amountPath ? safeDotPathGet(data, cfg.amountPath) : undefined;
+    const numAmount = rawAmount !== undefined && rawAmount !== null ? Number(rawAmount) : null;
+    const rawCurrency = cfg.currencyPath ? safeDotPathGet(data, cfg.currencyPath) : undefined;
+    const rawRef = cfg.referencePath ? safeDotPathGet(data, cfg.referencePath) : undefined;
+    return {
+      verified: successSet.has(statusText),
+      status: statusText || 'PENDING',
+      amount: numAmount !== null && Number.isFinite(numAmount) ? numAmount : null,
+      currency: typeof rawCurrency === 'string' && rawCurrency.trim() ? rawCurrency.trim().toUpperCase() : null,
+      reference: typeof rawRef === 'string' && rawRef.trim() ? rawRef.trim() : typeof rawRef === 'number' ? String(rawRef) : null,
+    };
+  }
+
   const base = pesapalBase(credentials.mode);
   const token = await pesapalAccessToken(credentials);
   const { response, data } = await jsonRequest(
