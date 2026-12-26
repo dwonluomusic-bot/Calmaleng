@@ -52,9 +52,11 @@ function isTransientConnectionError(error: unknown): boolean {
   );
 }
 
-async function verifyFirestoreRestReachable(): Promise<boolean> {
+type FirestoreReachability = 'ok' | 'service-disabled' | 'unreachable';
+
+async function verifyFirestoreRestReachable(): Promise<FirestoreReachability> {
   if (!firebaseConfig.projectId || !firebaseConfig.apiKey || typeof fetch !== 'function') {
-    return false;
+    return 'unreachable';
   }
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer =
@@ -72,14 +74,26 @@ async function verifyFirestoreRestReachable(): Promise<boolean> {
       cache: 'no-store',
       signal: controller?.signal,
     });
-    if (res.status === 200) return true;
+    if (res.status === 200) return 'ok';
+    const body = (await res.text().catch(() => '')).toLowerCase();
     if (res.status === 404) {
-      const body = await res.text().catch(() => '');
-      return !body.toLowerCase().includes('does not exist');
+      return body.includes('does not exist') ? 'service-disabled' : 'ok';
     }
-    return false;
+    if (res.status === 403) {
+      if (body.includes('missing or insufficient permissions')) {
+        return 'ok';
+      }
+      if (
+        body.includes('permission denied on the service') ||
+        body.includes('service_disabled') ||
+        body.includes('access_denied')
+      ) {
+        return 'service-disabled';
+      }
+    }
+    return 'unreachable';
   } catch {
-    return false;
+    return 'unreachable';
   } finally {
     if (timer !== null && typeof window !== 'undefined') {
       window.clearTimeout(timer);
@@ -141,8 +155,12 @@ async function testConnection() {
       lastError.message.toLowerCase().includes('the client is offline') &&
       (typeof navigator === 'undefined' || navigator.onLine !== false)
     ) {
-      const restReachable = await verifyFirestoreRestReachable();
-      if (!restReachable) {
+      const reachability = await verifyFirestoreRestReachable();
+      if (reachability === 'service-disabled') {
+        console.warn(
+          `Cloud Firestore database "${databaseId}" is not yet enabled or accessible for project "${firebaseConfig.projectId}". Create the database and publish firestore.rules in Firebase Console.`
+        );
+      } else if (reachability === 'unreachable') {
         console.error('Please check your Firebase configuration or network connection.');
       }
     }

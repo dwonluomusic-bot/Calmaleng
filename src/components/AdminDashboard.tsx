@@ -79,9 +79,11 @@ import {
   fetchR2StorageObjects,
   fetchServerStorageFiles,
   getPosterProxyUrl,
+  importMigrationSnapshot,
   isExternalHttpUrl,
   isGoogleDriveFolderUrl,
   listFirebaseStorageObjects,
+  MIGRATION_SNAPSHOT_META,
   normalizeGoogleDrivePosterUrl,
   PlanAccessType,
   PricingPlan,
@@ -366,6 +368,8 @@ export function AdminDashboard({
 
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [migrationNotice, setMigrationNotice] = useState<string | null>(null);
+  const [importingSnapshot, setImportingSnapshot] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Pricing Editor State
@@ -880,7 +884,7 @@ export function AdminDashboard({
   const formatAdminActionError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err || 'Operation failed');
     const rulesHint =
-      'Publish the updated firestore.rules in Firebase Console -> project "wanluo-movies" -> Firestore Database -> database "ai-studio-calmaleng-0483c875-56b1-4696-8a55-95ce65df6eb1" -> Rules, then refresh.';
+      'Publish firestore.rules in Firebase Console -> project "wanluo-movies-9169b" -> Firestore Database -> database "ai-studio-calmaleng-a25a80a4-6a02-4aff-8a40-786ecdb066ea" -> Rules, then refresh.';
     try {
       const parsed = JSON.parse(raw) as {
         error?: string;
@@ -914,7 +918,7 @@ export function AdminDashboard({
       );
       const target =
         matchedCollections.length > 0 ? ` [${matchedCollections.join(', ')}]` : '';
-      return `Firestore denied access${target} (Missing or insufficient permissions). Make sure the database dropdown is set to "ai-studio-calmaleng-0483c875-56b1-4696-8a55-95ce65df6eb1" (not "(default)"), then ${rulesHint}`;
+      return `Firestore denied access${target} (Missing or insufficient permissions). Make sure Cloud Firestore "ai-studio-calmaleng-a25a80a4-6a02-4aff-8a40-786ecdb066ea" is active in "wanluo-movies-9169b", then ${rulesHint}`;
     }
     return raw;
   };
@@ -928,6 +932,22 @@ export function AdminDashboard({
       setErrorBanner(formatAdminActionError(err));
     } finally {
       setBusyMessage(null);
+    }
+  };
+
+  const handleImportMigrationSnapshot = async () => {
+    if (!isRootOwner || importingSnapshot) return;
+    setMigrationNotice(null);
+    setImportingSnapshot(true);
+    try {
+      await runAction('Importing catalog and settings...', async () => {
+        const result = await importMigrationSnapshot(adminUid);
+        setMigrationNotice(
+          `Imported ${result.catalogCreated} new and ${result.catalogUpdated} updated catalog titles plus ${result.settingsImported} settings documents into wanluo-movies-9169b.`
+        );
+      });
+    } finally {
+      setImportingSnapshot(false);
     }
   };
 
@@ -1780,6 +1800,48 @@ export function AdminDashboard({
                   <X className="w-4 h-4" />
                 </button>
               )}
+            </div>
+          )}
+
+          {migrationNotice && (
+            <div className="p-3.5 rounded-xl bg-[#0e241b] border border-[#34d399]/40 text-xs text-[#a7f3d0] flex items-center justify-between gap-3">
+              <span>{migrationNotice}</span>
+              <button
+                type="button"
+                onClick={() => setMigrationNotice(null)}
+                className="text-white/70 hover:text-white"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {isRootOwner && (!isCatalogSeeded || section === 'overview') && (
+            <div className="p-4 rounded-xl bg-[#111111] border border-[#38bdf8]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-white">
+                  Import public catalog &amp; settings from {MIGRATION_SNAPSHOT_META.sourceProjectId}
+                </p>
+                <p className="text-xs text-[#9aa5ba] mt-0.5">
+                  Copy {MIGRATION_SNAPSHOT_META.catalogCount} movies and {MIGRATION_SNAPSHOT_META.settingsCount} public settings records into wanluo-movies-9169b (ai-studio-calmaleng-a25a80a4-6a02-4aff-8a40-786ecdb066ea). Safe to re-run without duplicates.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={importingSnapshot}
+                onClick={() => {
+                  void handleImportMigrationSnapshot();
+                }}
+                className="h-10 px-4 rounded-full bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-60 text-[#0b1726] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>
+                  {importingSnapshot
+                    ? 'Importing...'
+                    : `Import ${MIGRATION_SNAPSHOT_META.catalogCount} titles & settings`}
+                </span>
+              </button>
             </div>
           )}
 

@@ -1,0 +1,282 @@
+{
+  "sourceProjectId": "wanluo-movies",
+  "sourceDatabaseId": "ai-studio-calmaleng-0483c875-56b1-4696-8a55-95ce65df6eb1",
+  "capturedAt": "2026-12-26T05:21:53.650Z",
+  "catalog": [
+    {
+      "id": "crocodile-island",
+      "title": "CROCODILE ISLAND",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Action",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1cr2cdEUytzTk6Cx-RfxKQoCII9rWOInK&sz=w1600",
+      "cast": [],
+      "synopsis": "Crocodile island (2026) · Action",
+      "streamUrl": "https://drive.google.com/file/d/1OaY8CqCg8L0kd3IVo5OH1UzL6JaXJyhA/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "princess-cinderella-3",
+      "title": "PRINCESS CINDERELLA 3",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1SFaPVRRUU2wvUC0gGeHNWecxjT6PpzPG&sz=w1600",
+      "cast": [],
+      "synopsis": "Princess cinderella 3 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1Y5fCD4MAmYyDZODftdm3Dg_zVP7t3xak/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "the-ghost-bride-2",
+      "title": "THE GHOST BRIDE 2",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "48m",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1ZzFxcdQdj2tIcO3VAvDsrMyrqnNFSr8D&sz=w1600",
+      "cast": [],
+      "synopsis": "The ghost bride 2 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1YNMz_ACssgrLyjvCWBiR0AFhJNP_o9so/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "the-ghost-bride-1",
+      "title": "THE GHOST BRIDE 1",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "43m",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1ZzFxcdQdj2tIcO3VAvDsrMyrqnNFSr8D&sz=w1600",
+      "cast": [],
+      "synopsis": "The ghost bride 1 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/11GzbjwTUl6aNEDPx2qLdETY6AbTXVmeB/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "let-me-out-2",
+      "title": "LET ME OUT 2",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "20m",
+      "rating": "PG-13",
+      "cast": [],
+      "synopsis": "Let me out 2 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1-LdJecRYFi1RpeIF11r0EKnWIjVsvJkM/view?usp=drivesdk",
+      "downloadUrl": "",
+      "poster": "https://drive.google.com/thumbnail?id=1VNqAe85VZZN69rQJILSDvfmfi7t_6_wS&sz=w1600",
+      "episodes": []
+    },
+    {
+      "id": "let-me-out-1",
+      "title": "LET ME OUT 1",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "cast": [],
+      "synopsis": "Let me out 1 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1NImXpK_xCWGz8Tf_xTlYShTYWPGl9Ppo/view?usp=drivesdk",
+      "downloadUrl": "",
+      "poster": "https://drive.google.com/thumbnail?id=1VNqAe85VZZN69rQJILSDvfmfi7t_6_wS&sz=w1600",
+      "episodes": []
+    },
+    {
+      "id": "hour-of-calamity-1-2-3",
+      "title": "HOUR OF CALAMITY 1,2&3",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "3h 24m",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=17jWSylWT15uIkM2L_GKVLkh4ka1duW8S&sz=w1600",
+      "cast": [],
+      "synopsis": "Hour of calamity 1,2&3 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1vAKyjHQ2bR0JCdn5QtASkXGFTSHOEI97/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "insecurity-2",
+      "title": "INSECURITY 2",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1CC26qYfiaQfc4hDX9tq9lW7yh_rKiMiI&sz=w1600",
+      "cast": [],
+      "synopsis": "Insecurity 2 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1EUVnVfLXWQlBaQVuQQwuBZ80xb6h7-1V/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "insecurity-1",
+      "title": "INSECURITY 1",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1CC26qYfiaQfc4hDX9tq9lW7yh_rKiMiI&sz=w1600",
+      "cast": [],
+      "synopsis": "Insecurity 1 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1RhNpwIQJnrYE3HZtX76WSB5xIu0eCvHd/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "jolly-bus-stop-3",
+      "title": "JOLLY BUS STOP 3",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1U84GjIpOPk7_PLqjriDGgLx2tLZSaSpZ&sz=w1600",
+      "cast": [],
+      "synopsis": "Jolly bus stop 3 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/12I2X5H19FFu5V-9hYfQ756v2a9xf9Euv/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "jolly-bus-stop-2",
+      "title": "JOLLY BUS STOP 2",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1U84GjIpOPk7_PLqjriDGgLx2tLZSaSpZ&sz=w1600",
+      "cast": [],
+      "synopsis": "Jolly bus stop 2 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/124lkQD8_IP6zfVphK0EKTX4t-BsLm3ng/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "jolly-bus-stop-1",
+      "title": "JOLLY BUS STOP 1",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1U84GjIpOPk7_PLqjriDGgLx2tLZSaSpZ&sz=w1600",
+      "cast": [],
+      "synopsis": "Jolly bus stop 1 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1kWVsqj66FXMw0Nto7kDWRaxWmFJIMsta/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "music-is-my-dream-1",
+      "title": "MUSIC IS MY DREAM 1",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1w1dL8OFe_LBryFmhhie1f32V0FFe-xP8&sz=w1600",
+      "cast": [],
+      "synopsis": "Music is my dream 1 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1UQ_co0utl1_H8TIK4jCtzsw5EVWTvBiX/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "one-chance-1-2",
+      "title": "ONE CHANCE 1&2",
+      "year": 2026,
+      "type": "movie",
+      "genre": "Nigerian",
+      "duration": "2h 14m",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=1K0IeRAULNDHL3DM4EEwO0LlbMIeqgR7M&sz=w1600",
+      "cast": [],
+      "synopsis": "One chance 1&2 (2026) · Nigerian",
+      "streamUrl": "https://drive.google.com/file/d/1rSdhzbrCa4EiHGgrG0xiu_ZWu-5wFw77/view?usp=drivesdk",
+      "downloadUrl": ""
+    },
+    {
+      "id": "princess-cinderella-2",
+      "title": "PRINCESS CINDERELLA 2",
+      "year": 2026,
+      "type": "movie",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "poster": "https://drive.google.com/thumbnail?id=18G4QGqTKQCl41PHs2CI406Fol5Q-ET4N&sz=w1600",
+      "cast": [],
+      "synopsis": "Princess cinderella 2 (2026) · Action",
+      "streamUrl": "https://drive.google.com/file/d/1Vnqav7VnUlQEnXOB-s1Ti7JHWu5-eCho/view?usp=drivesdk",
+      "downloadUrl": "",
+      "genre": "Nigerian",
+      "episodes": []
+    },
+    {
+      "id": "princess-cinderella-1",
+      "title": "PRINCESS CINDERELLA 1",
+      "year": 2026,
+      "type": "movie",
+      "duration": "Full Movie",
+      "rating": "PG-13",
+      "cast": [],
+      "synopsis": "Princess cinderella 1 (2026) · Action",
+      "streamUrl": "https://drive.google.com/file/d/1GfEmF5ezMnKFJvoeBKMjCqd5PMb0N46X/view?usp=drivesdk",
+      "downloadUrl": "",
+      "poster": "https://drive.google.com/thumbnail?id=18G4QGqTKQCl41PHs2CI406Fol5Q-ET4N&sz=w1600",
+      "episodes": [],
+      "genre": "Nigerian"
+    }
+  ],
+  "settings": {
+    "appearance": {
+      "navigationStyle": "bar",
+      "fontStyle": "cinematic",
+      "navigationLabels": {
+        "movies": "Movies",
+        "login": "Login",
+        "series": "Series",
+        "home": "Home"
+      }
+    },
+    "pricing": {
+      "plans": [
+        {
+          "priceUgx": 500,
+          "accessType": "timed",
+          "label": "Watch Only (4h)",
+          "durationMinutes": 360,
+          "subtitle": "Watch all movies & series for 4 hours (without downloading)",
+          "id": "watch-4h"
+        },
+        {
+          "subtitle": "Watch & download 1 selected movie for 1 day",
+          "accessType": "per-movie",
+          "label": "Per Movie",
+          "durationMinutes": 360,
+          "id": "per-movie",
+          "priceUgx": 1500
+        },
+        {
+          "label": "Agent Pass",
+          "accessType": "timed",
+          "priceUgx": 15000,
+          "id": "agent",
+          "subtitle": "Watch & download all movies & series for 3 days",
+          "durationMinutes": 4320
+        }
+      ]
+    },
+    "payment": {
+      "activeCheckoutMode": "redirect",
+      "activeNetworks": "none",
+      "activePhoneRequired": false,
+      "activeGatewayId": "pesapal",
+      "activeGatewayName": "Pesapal"
+    }
+  }
+}

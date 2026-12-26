@@ -37,6 +37,7 @@ import {
 } from '../data/catalog';
 import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
+import migrationSnapshot from '../data/migrationSnapshot.json';
 import {
   DEFAULT_SITE_APPEARANCE,
   type FeaturedSlideItem,
@@ -5606,3 +5607,185 @@ export async function adminSyncServerAgentMoviesToFirestore(
   return synced;
 }
 
+export const MIGRATION_SNAPSHOT_META = {
+  sourceProjectId: migrationSnapshot.sourceProjectId,
+  catalogCount: migrationSnapshot.catalog.length,
+  settingsCount: Object.keys(migrationSnapshot.settings || {}).length,
+} as const;
+
+export interface MigrationImportResult {
+  catalogCreated: number;
+  catalogUpdated: number;
+  settingsImported: number;
+}
+
+export async function importMigrationSnapshot(
+  adminUid: string
+): Promise<MigrationImportResult> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.emailVerified || !isBootstrappedAdminEmail(currentUser.email)) {
+    throw new Error('Only the verified root owner (wanluomovies@gmail.com) can import the migration snapshot.');
+  }
+
+  let catalogCreated = 0;
+  let catalogUpdated = 0;
+  let settingsImported = 0;
+
+  for (const rawItem of migrationSnapshot.catalog) {
+    const id = String(rawItem.id || '').trim().slice(0, 128);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) continue;
+
+    const item = rawItem as Record<string, unknown>;
+    const yearRaw = Number(item.year);
+    const year = Number.isInteger(yearRaw) && yearRaw >= 1900 && yearRaw <= 2100 ? yearRaw : 2026;
+    const typeVal = String(item.type || 'movie');
+    const safeType: CatalogItem['type'] =
+      typeVal === 'series' ||
+      typeVal === 'live-tv' ||
+      typeVal === 'music' ||
+      typeVal === 'short'
+        ? typeVal
+        : 'movie';
+    const castList = Array.isArray(item.cast)
+      ? item.cast
+          .map((entry) => String(entry || '').trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+
+    const baseFields: Record<string, unknown> = {
+      title: String(item.title || id).trim().slice(0, 120),
+      year,
+      type: safeType,
+      genre: String(item.genre || 'Drama').trim().slice(0, 40),
+      duration: String(item.duration || 'Full Movie').trim().slice(0, 40),
+      rating: String(item.rating || 'PG').trim().slice(0, 20),
+      poster: String(item.poster || '/images/wanluo-movies-logo.png').trim().slice(0, 500),
+      cast: castList,
+      synopsis: String(item.synopsis || item.title || id).trim().slice(0, 1000),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (typeof item.streamUrl === 'string' && item.streamUrl.trim()) {
+      baseFields.streamUrl = item.streamUrl.trim().slice(0, 1000);
+    }
+    if (typeof item.downloadUrl === 'string' && item.downloadUrl.trim()) {
+      baseFields.downloadUrl = item.downloadUrl.trim().slice(0, 1000);
+    }
+    if (Array.isArray(item.episodes) && item.episodes.length > 0) {
+      baseFields.episodes = item.episodes.slice(0, 50);
+    }
+
+    const docRef = doc(db, 'catalog', id);
+    try {
+      const existingSnap = await getDoc(docRef);
+      if (existingSnap.exists()) {
+        await updateDoc(docRef, baseFields);
+        catalogUpdated += 1;
+      } else {
+        await setDoc(docRef, {
+          id,
+          ...baseFields,
+          createdAt: serverTimestamp(),
+        });
+        catalogCreated += 1;
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `catalog/${id}`);
+    }
+  }
+
+  const settingsEntries = (migrationSnapshot.settings || {}) as Record<
+    string,
+    Record<string, unknown> | undefined
+  >;
+
+  if (settingsEntries.appearance) {
+    const rawApp = settingsEntries.appearance;
+    const allowedAppearance: Record<string, unknown> = {
+      updatedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    };
+    const appearanceKeys = [
+      'navigationLabels',
+      'navigationItems',
+      'navigationStyle',
+      'fontStyle',
+      'dismissedDefaultCatalogIds',
+      'promoAds',
+      'featuredSlides',
+      'branding',
+      'theme',
+      'welcomeAd',
+      'homeSections',
+      'footer',
+      'agentPage',
+    ];
+    for (const k of appearanceKeys) {
+      if (k in rawApp && rawApp[k] !== undefined) {
+        allowedAppearance[k] = rawApp[k];
+      }
+    }
+    try {
+      await setDoc(doc(db, 'settings', 'appearance'), allowedAppearance);
+      settingsImported += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/appearance');
+    }
+  }
+
+  if (settingsEntries.pricing) {
+    const rawPricing = settingsEntries.pricing;
+    const allowedPricing: Record<string, unknown> = {
+      updatedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    };
+    const pricingKeys = [
+      'plans',
+      'thirtyMinsUgx',
+      'perMovieUgx',
+      'allMoviesUgx',
+      'musicUploadUgx',
+    ];
+    for (const k of pricingKeys) {
+      if (k in rawPricing && rawPricing[k] !== undefined) {
+        allowedPricing[k] = rawPricing[k];
+      }
+    }
+    try {
+      await setDoc(doc(db, 'settings', 'pricing'), allowedPricing);
+      settingsImported += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/pricing');
+    }
+  }
+
+  if (settingsEntries.payment) {
+    const rawPayment = settingsEntries.payment;
+    const allowedPayment: Record<string, unknown> = {
+      updatedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    };
+    const paymentKeys = [
+      'paymentBackendUrl',
+      'activeGatewayId',
+      'activeGatewayName',
+      'activeCheckoutMode',
+      'activePhoneRequired',
+      'activeNetworks',
+    ];
+    for (const k of paymentKeys) {
+      if (k in rawPayment && rawPayment[k] !== undefined) {
+        allowedPayment[k] = rawPayment[k];
+      }
+    }
+    try {
+      await setDoc(doc(db, 'settings', 'payment'), allowedPayment);
+      settingsImported += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/payment');
+    }
+  }
+
+  return { catalogCreated, catalogUpdated, settingsImported };
+}

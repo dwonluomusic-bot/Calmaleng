@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-calmaleng-0483c875-56b1-4696-8a55-95ce65df6eb1",
+      "database": "ai-studio-calmaleng-a25a80a4-6a02-4aff-8a40-786ecdb066ea",
       "rules": "firestore.rules"
     }
   ]
