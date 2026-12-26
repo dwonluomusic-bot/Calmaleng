@@ -245,6 +245,7 @@ export function SubscribeModal({
   const [isLoading, setIsLoading] = useState(false);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
+  const [iframeTimedOut, setIframeTimedOut] = useState(false);
   const [isWaitingForPayment, setIsWaitingForPayment] = useState(false);
   const [error, setError] = useState('');
   const [orderToken, setOrderToken] = useState<string | null>(null);
@@ -299,6 +300,7 @@ export function SubscribeModal({
     setIsAdvancingSplit(false);
     setCheckoutUrl(null);
     setIsIframeLoaded(false);
+    setIframeTimedOut(false);
     setIsWaitingForPayment(false);
     setOrderToken(null);
     setProviderReference(undefined);
@@ -307,6 +309,17 @@ export function SubscribeModal({
       window.sessionStorage.removeItem('calmaleng-pending-payment');
     }
   }, []);
+
+  useEffect(() => {
+    if (!checkoutUrl || isIframeLoaded) {
+      setIframeTimedOut(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setIframeTimedOut(true);
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [checkoutUrl, isIframeLoaded]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -856,16 +869,6 @@ export function SubscribeModal({
                 <span>{formatLocalClipboardPhone(phone)}</span>
               </button>
             )}
-            <a
-              href={checkoutUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`Open ${gatewayDisplayName} checkout in a new tab`}
-              className="h-9 px-3 rounded-full bg-[#1c1c22] hover:bg-[#27272f] border border-white/15 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 transition-colors shrink-0"
-            >
-              <ExternalLink className="w-3.5 h-3.5 text-brand-bright shrink-0" />
-              <span className="hidden sm:inline">Open in new tab</span>
-            </a>
             <button
               type="button"
               onClick={() => {
@@ -901,23 +904,37 @@ export function SubscribeModal({
 
         <div className="relative flex-1 min-h-0 w-full bg-white">
           {(!isIframeLoaded || isAdvancingSplit) && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#1f140c] text-xs text-zinc-300 px-4 text-center">
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-[#1f140c] text-xs text-zinc-300 px-4 text-center">
               <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand border-t-transparent" />
               <span>
                 {isAdvancingSplit && splitProgress
                   ? `Loading next installment (${splitProgress.currentPart + 1} of ${splitProgress.totalParts})…`
                   : splitProgress
-                  ? `Loading ${gatewayDisplayName} payment ${splitProgress.currentPart} of ${splitProgress.totalParts}…`
-                  : `Loading ${gatewayDisplayName} checkout…`}
+                  ? `Loading ${gatewayDisplayName} payment ${splitProgress.currentPart} of ${splitProgress.totalParts} inside app…`
+                  : `Loading ${gatewayDisplayName} checkout inside app…`}
               </span>
+              {iframeTimedOut && !isAdvancingSplit && checkoutUrl && (
+                <a
+                  href={checkoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 hover:bg-white/15 px-3.5 py-1.5 text-[11px] font-medium text-zinc-100 transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3 text-brand-bright shrink-0" />
+                  <span>Taking too long? Open checkout in browser</span>
+                </a>
+              )}
             </div>
           )}
           <iframe
             key={orderToken || checkoutUrl}
             name="calmaleng-checkout-frame"
             src={checkoutUrl}
-            title={`${gatewayDisplayName} Checkout`}
-            onLoad={() => setIsIframeLoaded(true)}
+            title={`${gatewayDisplayName} In-App Checkout`}
+            onLoad={() => {
+              setIsIframeLoaded(true);
+              setIframeTimedOut(false);
+            }}
             allow="payment *; clipboard-read *; clipboard-write *"
             className="w-full h-full border-0 bg-white"
           />

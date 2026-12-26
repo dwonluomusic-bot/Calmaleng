@@ -7807,6 +7807,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           issuedAt: splitSession.issuedAt,
         });
 
+        if (!alreadyRecorded) {
+          await creditVerifiedPaymentToWallet({
+            paymentId,
+            payerUid: authResult.user.uid,
+            payerEmail: authResult.user.email || '',
+            planId: splitSession.planId,
+            planLabel: splitSession.planLabel,
+            provider: order.provider,
+            grossAmount: trancheAmount,
+            currency: status.currency || normalizePaymentCurrency(splitSession.currency),
+            isSplitPayment: true,
+          }).catch((err) => {
+            console.error('Wallet split credit failed:', err);
+          });
+        }
+
         if (splitComplete) {
           await recordVerifiedAgentSubscription(
             authResult.user.uid,
@@ -7851,6 +7867,19 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (verified) {
+        await creditVerifiedPaymentToWallet({
+          paymentId,
+          payerUid: authResult.user.uid,
+          payerEmail: authResult.user.email || '',
+          planId: order.planId,
+          planLabel: order.planLabel,
+          provider: order.provider,
+          grossAmount: normalizePaymentAmount(order.amountUgx),
+          currency: status.currency || normalizePaymentCurrency(order.currency),
+          isSplitPayment: false,
+        }).catch((err) => {
+          console.error('Wallet credit failed:', err);
+        });
         await recordVerifiedAgentSubscription(
           authResult.user.uid,
           order.planId,
@@ -10988,6 +11017,524 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({ record: toAdminReferralRecord(record) });
     } catch {
       res.status(500).json({ error: 'Unable to update referral payout status.' });
+    }
+  });
+
+  // ===== APP WALLET & AGENT/REFERRER COMMISSION SPLITS =====
+  const WALLET_FILE = path.join(AGENT_REG_DATA_DIR, 'wallet-ledger.json');
+  const MAX_WALLET_TRANSACTIONS = 5_000;
+  const MAX_WALLET_PAYOUTS = 2_000;
+
+  type WalletRecipientRole = 'agent' | 'referrer' | 'none';
+  type WalletPayoutStatus = 'pending' | 'paid' | 'rejected';
+
+  interface ServerWalletConfig {
+    referrerCommissionPct: number;
+    agentCommissionPct: number;
+    minPayoutUgx: number;
+    updatedAtMs: number;
+    updatedBy: string;
+  }
+
+  interface ServerWalletTransaction {
+    paymentId: string;
+    payerUid: string;
+    payerEmail: string;
+    planId: string;
+    planLabel: string;
+    provider: string;
+    grossAmount: number;
+    currency: string;
+    ownerAmount: number;
+    commissionAmount: number;
+    commissionPct: number;
+    recipientUid: string | null;
+    recipientEmail: string | null;
+    recipientRole: WalletRecipientRole;
+    isSplitPayment: boolean;
+    createdAtMs: number;
+  }
+
+  interface ServerWalletPayoutRequest {
+    id: string;
+    recipientUid: string;
+    recipientEmail: string;
+    recipientName: string;
+    phoneNumber: string;
+    amountUgx: number;
+    status: WalletPayoutStatus;
+    reference: string;
+    adminNote: string;
+    requestedAtMs: number;
+    reviewedAtMs?: number;
+  }
+
+  interface PersistedWalletData {
+    config: ServerWalletConfig;
+    transactions: ServerWalletTransaction[];
+    payouts: ServerWalletPayoutRequest[];
+  }
+
+  let persistedWallet: PersistedWalletData = {
+    config: {
+      referrerCommissionPct: 10,
+      agentCommissionPct: 15,
+      minPayoutUgx: 5_000,
+      updatedAtMs: 0,
+      updatedBy: 'system',
+    },
+    transactions: [],
+    payouts: [],
+  };
+  let walletLoaded = false;
+  let walletFlushChain: Promise<unknown> = Promise.resolve();
+
+  function maskEmailForCommission(email: string): string {
+    const clean = (email || '').trim();
+    const atIdx = clean.indexOf('@');
+    if (atIdx <= 0) return 'Subscriber';
+    const local = clean.slice(0, atIdx);
+    const domain = clean.slice(atIdx);
+    const prefix = local.slice(0, Math.min(2, local.length));
+    return `${prefix}***${domain}`;
+  }
+
+  function sanitizeWalletConfig(raw?: Partial<ServerWalletConfig>): ServerWalletConfig {
+    const refPct = Math.round(Number(raw?.referrerCommissionPct));
+    const agentPct = Math.round(Number(raw?.agentCommissionPct));
+    const minPayout = Math.round(Number(raw?.minPayoutUgx));
+    return {
+      referrerCommissionPct: Number.isFinite(refPct) && refPct >= 0 && refPct <= 50 ? refPct : 10,
+      agentCommissionPct: Number.isFinite(agentPct) && agentPct >= 0 && agentPct <= 50 ? agentPct : 15,
+      minPayoutUgx:
+        Number.isFinite(minPayout) && minPayout >= 500 && minPayout <= 500_000
+          ? minPayout
+          : 5_000,
+      updatedAtMs: typeof raw?.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
+      updatedBy: typeof raw?.updatedBy === 'string' && raw.updatedBy ? raw.updatedBy : 'system',
+    };
+  }
+
+  async function ensureWalletLoaded(): Promise<void> {
+    if (walletLoaded) return;
+    try {
+      const raw = await fs.promises.readFile(WALLET_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedWalletData>;
+      persistedWallet = {
+        config: sanitizeWalletConfig(parsed?.config),
+        transactions: Array.isArray(parsed?.transactions) ? parsed.transactions.slice(-MAX_WALLET_TRANSACTIONS) : [],
+        payouts: Array.isArray(parsed?.payouts) ? parsed.payouts.slice(-MAX_WALLET_PAYOUTS) : [],
+      };
+    } catch {
+      // Keep clean default wallet store if file doesn't exist yet
+    }
+    walletLoaded = true;
+  }
+
+  function persistWallet(): Promise<void> {
+    const writeTask = async () => {
+      await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+      const tmpPath = `${WALLET_FILE}.${process.pid}.${Date.now()}.tmp`;
+      const snapshot = JSON.stringify(persistedWallet);
+      await fs.promises.writeFile(tmpPath, snapshot, 'utf8');
+      await fs.promises.rename(tmpPath, WALLET_FILE);
+    };
+    const next = walletFlushChain.then(writeTask, writeTask);
+    walletFlushChain = next.catch(() => undefined);
+    return next;
+  }
+
+  async function isApprovedAgentUid(uid: string): Promise<boolean> {
+    if (!uid) return false;
+    try {
+      const regs = await readServerAgentRegistrations();
+      return regs.some((rec) => rec.userId === uid && rec.status === 'approved');
+    } catch {
+      return false;
+    }
+  }
+
+  function computeRecipientBalance(uid: string) {
+    let lifetimeEarnedUgx = 0;
+    let pendingPayoutUgx = 0;
+    let paidOutUgx = 0;
+    for (const tx of persistedWallet.transactions) {
+      if (tx.recipientUid === uid && tx.currency.toUpperCase() === 'UGX') {
+        lifetimeEarnedUgx += tx.commissionAmount;
+      }
+    }
+    for (const p of persistedWallet.payouts) {
+      if (p.recipientUid !== uid) continue;
+      if (p.status === 'pending') pendingPayoutUgx += p.amountUgx;
+      if (p.status === 'paid') paidOutUgx += p.amountUgx;
+    }
+    const availableUgx = Math.max(0, Math.round(lifetimeEarnedUgx - pendingPayoutUgx - paidOutUgx));
+    return {
+      lifetimeEarnedUgx: Math.round(lifetimeEarnedUgx),
+      pendingPayoutUgx: Math.round(pendingPayoutUgx),
+      paidOutUgx: Math.round(paidOutUgx),
+      availableUgx,
+    };
+  }
+
+  async function creditVerifiedPaymentToWallet(params: {
+    paymentId: string;
+    payerUid: string;
+    payerEmail: string;
+    planId: string;
+    planLabel: string;
+    provider: string;
+    grossAmount: number;
+    currency: string;
+    isSplitPayment: boolean;
+  }): Promise<void> {
+    await Promise.all([ensureWalletLoaded(), ensureReferralsLoaded()]);
+    const cleanId = String(params.paymentId || '').trim().slice(0, 128);
+    if (!cleanId) return;
+    if (persistedWallet.transactions.some((t) => t.paymentId === cleanId)) {
+      return;
+    }
+
+    const grossAmount = Math.max(0, Math.round(Number(params.grossAmount) * 100) / 100);
+    if (grossAmount <= 0) return;
+
+    const referredOwnerUid = persistedReferrals.referredByUid[params.payerUid] || null;
+    let recipientUid: string | null = null;
+    let recipientEmail: string | null = null;
+    let recipientRole: WalletRecipientRole = 'none';
+    let commissionPct = 0;
+
+    if (referredOwnerUid && referredOwnerUid !== params.payerUid) {
+      const refRecord = persistedReferrals.referrers[referredOwnerUid];
+      if (refRecord) {
+        recipientUid = referredOwnerUid;
+        recipientEmail = refRecord.email || null;
+        const isAgent = await isApprovedAgentUid(referredOwnerUid);
+        recipientRole = isAgent ? 'agent' : 'referrer';
+        commissionPct = isAgent
+          ? persistedWallet.config.agentCommissionPct
+          : persistedWallet.config.referrerCommissionPct;
+      }
+    }
+
+    const rawCommission = (grossAmount * commissionPct) / 100;
+    const commissionAmount =
+      params.currency.toUpperCase() === 'UGX'
+        ? Math.min(grossAmount, Math.max(0, Math.round(rawCommission)))
+        : Math.min(grossAmount, Math.max(0, Math.round(rawCommission * 100) / 100));
+    const ownerAmount = Math.max(0, Math.round((grossAmount - commissionAmount) * 100) / 100);
+
+    persistedWallet.transactions.push({
+      paymentId: cleanId,
+      payerUid: params.payerUid,
+      payerEmail: String(params.payerEmail || '').trim().slice(0, 200),
+      planId: String(params.planId || '').trim().slice(0, 64),
+      planLabel: String(params.planLabel || params.planId || 'Subscription').trim().slice(0, 80),
+      provider: String(params.provider || 'gateway').trim().slice(0, 40),
+      grossAmount,
+      currency: String(params.currency || 'UGX').trim().toUpperCase().slice(0, 10),
+      ownerAmount,
+      commissionAmount,
+      commissionPct,
+      recipientUid,
+      recipientEmail,
+      recipientRole,
+      isSplitPayment: Boolean(params.isSplitPayment),
+      createdAtMs: Date.now(),
+    });
+    if (persistedWallet.transactions.length > MAX_WALLET_TRANSACTIONS) {
+      persistedWallet.transactions = persistedWallet.transactions.slice(-MAX_WALLET_TRANSACTIONS);
+    }
+    await persistWallet();
+  }
+
+  async function buildMemberWalletResponse(uid: string) {
+    const balances = computeRecipientBalance(uid);
+    const isAgent = await isApprovedAgentUid(uid);
+    const commissionPct = isAgent
+      ? persistedWallet.config.agentCommissionPct
+      : persistedWallet.config.referrerCommissionPct;
+    const commissions = persistedWallet.transactions
+      .filter((t) => t.recipientUid === uid)
+      .slice()
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      .slice(0, 100)
+      .map((t) => ({
+        paymentId: t.paymentId,
+        payerMasked: maskEmailForCommission(t.payerEmail),
+        planLabel: t.planLabel,
+        grossAmount: t.grossAmount,
+        currency: t.currency,
+        commissionPct: t.commissionPct,
+        commissionAmount: t.commissionAmount,
+        role: t.recipientRole,
+        createdAtMs: t.createdAtMs,
+      }));
+    const payouts = persistedWallet.payouts
+      .filter((p) => p.recipientUid === uid)
+      .slice()
+      .sort((a, b) => b.requestedAtMs - a.requestedAtMs)
+      .slice(0, 50);
+
+    return {
+      ...balances,
+      isAgent,
+      commissionPct,
+      minPayoutUgx: persistedWallet.config.minPayoutUgx,
+      commissions,
+      payouts,
+    };
+  }
+
+  app.get('/api/wallet/me', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult || authResult.user.signInProvider === 'anonymous') {
+        res.status(401).json({ error: 'Please sign in to view your earnings wallet.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      res.json(await buildMemberWalletResponse(authResult.user.uid));
+    } catch {
+      res.status(500).json({ error: 'Unable to load wallet earnings.' });
+    }
+  });
+
+  app.post('/api/wallet/payout-request', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult || authResult.user.signInProvider === 'anonymous') {
+        res.status(401).json({ error: 'Please sign in to request a payout.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
+      const phoneNumber = normalizeUgandaPhone(body.phoneNumber);
+      const amountUgx = Math.round(Number(body.amountUgx));
+
+      if (fullName.length < 2) {
+        res.status(400).json({ error: 'Enter your full name (at least 2 characters).' });
+        return;
+      }
+      if (!phoneNumber) {
+        res.status(400).json({ error: 'Enter a valid Uganda MTN or Airtel phone number.' });
+        return;
+      }
+      const balances = computeRecipientBalance(authResult.user.uid);
+      if (!Number.isFinite(amountUgx) || amountUgx < persistedWallet.config.minPayoutUgx) {
+        res.status(400).json({
+          error: `Minimum payout request is ${persistedWallet.config.minPayoutUgx.toLocaleString()} UGX.`,
+        });
+        return;
+      }
+      if (amountUgx > balances.availableUgx) {
+        res.status(400).json({
+          error: `Requested amount exceeds your available balance (${balances.availableUgx.toLocaleString()} UGX).`,
+        });
+        return;
+      }
+
+      const payoutId = `payout-${crypto.randomBytes(8).toString('hex')}`;
+      persistedWallet.payouts.push({
+        id: payoutId,
+        recipientUid: authResult.user.uid,
+        recipientEmail: authResult.user.email || '',
+        recipientName: fullName,
+        phoneNumber,
+        amountUgx,
+        status: 'pending',
+        reference: '',
+        adminNote: '',
+        requestedAtMs: Date.now(),
+      });
+      if (persistedWallet.payouts.length > MAX_WALLET_PAYOUTS) {
+        persistedWallet.payouts = persistedWallet.payouts.slice(-MAX_WALLET_PAYOUTS);
+      }
+      await persistWallet();
+      res.status(201).json(await buildMemberWalletResponse(authResult.user.uid));
+    } catch {
+      res.status(500).json({ error: 'Unable to submit payout request.' });
+    }
+  });
+
+  app.get('/api/admin/wallet', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can access the app wallet.' });
+        return;
+      }
+      await ensureWalletLoaded();
+
+      let grossCollectedUgx = 0;
+      let ownerNetUgx = 0;
+      let totalCommissionsUgx = 0;
+      let pendingPayoutUgx = 0;
+      let pendingPayoutCount = 0;
+      let commissionsPaidUgx = 0;
+      const recipientMap = new Map<
+        string,
+        { uid: string; email: string; role: WalletRecipientRole; earnedUgx: number; paidUgx: number; pendingUgx: number }
+      >();
+
+      for (const tx of persistedWallet.transactions) {
+        if (tx.currency.toUpperCase() === 'UGX') {
+          grossCollectedUgx += tx.grossAmount;
+          ownerNetUgx += tx.ownerAmount;
+          totalCommissionsUgx += tx.commissionAmount;
+        }
+        if (tx.recipientUid && tx.currency.toUpperCase() === 'UGX' && tx.commissionAmount > 0) {
+          const existing = recipientMap.get(tx.recipientUid) || {
+            uid: tx.recipientUid,
+            email: tx.recipientEmail || tx.recipientUid,
+            role: tx.recipientRole,
+            earnedUgx: 0,
+            paidUgx: 0,
+            pendingUgx: 0,
+          };
+          existing.earnedUgx += tx.commissionAmount;
+          if (tx.recipientRole === 'agent') existing.role = 'agent';
+          recipientMap.set(tx.recipientUid, existing);
+        }
+      }
+
+      for (const p of persistedWallet.payouts) {
+        const existing = recipientMap.get(p.recipientUid);
+        if (p.status === 'pending') {
+          pendingPayoutUgx += p.amountUgx;
+          pendingPayoutCount += 1;
+          if (existing) existing.pendingUgx += p.amountUgx;
+        } else if (p.status === 'paid') {
+          commissionsPaidUgx += p.amountUgx;
+          if (existing) existing.paidUgx += p.amountUgx;
+        }
+      }
+
+      const commissionsOwedUgx = Math.max(0, Math.round(totalCommissionsUgx - commissionsPaidUgx));
+      const transactions = persistedWallet.transactions
+        .slice()
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)
+        .slice(0, 300);
+      const payouts = persistedWallet.payouts
+        .slice()
+        .sort((a, b) => {
+          const rank = (s: WalletPayoutStatus) => (s === 'pending' ? 0 : s === 'paid' ? 1 : 2);
+          return rank(a.status) - rank(b.status) || b.requestedAtMs - a.requestedAtMs;
+        });
+
+      res.json({
+        config: persistedWallet.config,
+        summary: {
+          grossCollectedUgx: Math.round(grossCollectedUgx),
+          ownerNetUgx: Math.round(ownerNetUgx),
+          totalCommissionsUgx: Math.round(totalCommissionsUgx),
+          commissionsOwedUgx,
+          commissionsPaidUgx: Math.round(commissionsPaidUgx),
+          pendingPayoutUgx: Math.round(pendingPayoutUgx),
+          pendingPayoutCount,
+          availableAppUgx: Math.max(0, Math.round(ownerNetUgx)),
+          transactionCount: persistedWallet.transactions.length,
+        },
+        transactions,
+        payouts,
+        recipients: Array.from(recipientMap.values()).map((r) => ({
+          ...r,
+          earnedUgx: Math.round(r.earnedUgx),
+          paidUgx: Math.round(r.paidUgx),
+          pendingUgx: Math.round(r.pendingUgx),
+          availableUgx: Math.max(0, Math.round(r.earnedUgx - r.paidUgx - r.pendingUgx)),
+        })),
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to load admin wallet summary.' });
+    }
+  });
+
+  app.put('/api/admin/wallet/config', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can update commission split settings.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const refPct = Math.round(Number(body.referrerCommissionPct));
+      const agentPct = Math.round(Number(body.agentCommissionPct));
+      const minPayoutUgx = Math.round(Number(body.minPayoutUgx));
+
+      if (!Number.isFinite(refPct) || refPct < 0 || refPct > 50) {
+        res.status(400).json({ error: 'Referrer commission must be between 0% and 50%.' });
+        return;
+      }
+      if (!Number.isFinite(agentPct) || agentPct < 0 || agentPct > 50) {
+        res.status(400).json({ error: 'Agent commission must be between 0% and 50%.' });
+        return;
+      }
+      if (!Number.isFinite(minPayoutUgx) || minPayoutUgx < 500 || minPayoutUgx > 500_000) {
+        res.status(400).json({ error: 'Minimum payout must be between 500 and 500,000 UGX.' });
+        return;
+      }
+
+      persistedWallet.config = {
+        referrerCommissionPct: refPct,
+        agentCommissionPct: agentPct,
+        minPayoutUgx,
+        updatedAtMs: Date.now(),
+        updatedBy: authResult.user.email || authResult.user.uid,
+      };
+      await persistWallet();
+      res.json({ config: persistedWallet.config });
+    } catch {
+      res.status(500).json({ error: 'Unable to save commission settings.' });
+    }
+  });
+
+  app.patch('/api/admin/wallet/payouts/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can review payout requests.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      const payoutId = String(req.params.id || '').trim();
+      const payout = persistedWallet.payouts.find((p) => p.id === payoutId);
+      if (!payout) {
+        res.status(404).json({ error: 'Payout request not found.' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const nextStatus = String(body.status || '').trim();
+      if (nextStatus !== 'paid' && nextStatus !== 'rejected') {
+        res.status(400).json({ error: 'Status must be "paid" or "rejected".' });
+        return;
+      }
+      if (payout.status !== 'pending' && payout.status !== nextStatus) {
+        res.status(409).json({ error: `This payout is already marked ${payout.status}.` });
+        return;
+      }
+      payout.status = nextStatus;
+      payout.reference = typeof body.reference === 'string' ? body.reference.trim().slice(0, 100) : payout.reference;
+      payout.adminNote = typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 200) : payout.adminNote;
+      payout.reviewedAtMs = Date.now();
+      await persistWallet();
+      res.json({ payout });
+    } catch {
+      res.status(500).json({ error: 'Unable to update payout status.' });
     }
   });
 

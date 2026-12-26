@@ -42,6 +42,7 @@ import { getDisplayDuration } from '../hooks/useResolvedDurations';
 import { formatMediaDuration, probeMediaDurationFromFile, probeMediaDurationFromUrl } from '../utils/mediaDuration';
 import { ResilientPosterImage } from './ResilientPosterImage';
 import { DriveToMp4Button } from './DriveToMp4Button';
+import { MemberEarningsCard } from './MemberEarningsCard';
 import { DEFAULT_AGENT_PAGE_SETTINGS, type AgentPageSettings } from '../data/siteAppearance';
 
 interface AgentPageProps {
@@ -580,6 +581,12 @@ export function AgentPage({
           </button>
         )}
       </section>
+
+      {currentUser && !currentUser.isAnonymous && (
+        <section aria-label="Commission wallet" className="max-w-3xl">
+          <MemberEarningsCard variant="light" />
+        </section>
+      )}
 
       {isAdmin && isUploadOpen && (
         <section aria-labelledby="admin-agent-upload-heading">

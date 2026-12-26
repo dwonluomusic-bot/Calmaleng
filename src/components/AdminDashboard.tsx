@@ -35,6 +35,7 @@ import {
   AlertTriangle,
   Database,
   Tv,
+  Wallet,
 } from 'lucide-react';
 import {
   type AgentReleaseTarget,
@@ -136,6 +137,7 @@ import {
   fetchFailedPayments,
   type FailedPaymentRecord,
 } from '../services/failedPaymentService';
+import { AdminWalletPanel } from './AdminWalletPanel';
 
 type AdminSection =
   | 'overview'
@@ -145,6 +147,7 @@ type AdminSection =
   | 'users'
   | 'live-tv-phones'
   | 'agents'
+  | 'wallet'
   | 'payments'
   | 'failed-payments'
   | 'pricing'
@@ -1618,6 +1621,7 @@ export function AdminDashboard({
     { id: 'users', label: 'Users', icon: Users },
     { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
     { id: 'agents', label: 'Agents', icon: UserCheck },
+    ...(isRootOwner ? [{ id: 'wallet' as AdminSection, label: 'Wallet & Splits', icon: Wallet }] : []),
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'failed-payments', label: 'Failed Payments', icon: AlertTriangle },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
@@ -1632,6 +1636,7 @@ export function AdminDashboard({
     users: 'Review member access, account roles, and subscription passes.',
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
+    wallet: 'Track verified subscription revenue, Agent/Referrer commission splits, and Mobile Money payouts.',
     payments: 'Monitor pass records and manage subscription access.',
     'failed-payments': 'Track users whose subscription payments failed along with their phone numbers.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
@@ -3198,6 +3203,9 @@ export function AdminDashboard({
               </div>
             </div>
           )}
+
+          {/* WALLET & COMMISSION SPLITS (ROOT OWNER ONLY) */}
+          {section === 'wallet' && isRootOwner && <AdminWalletPanel />}
 
           {/* PAYMENTS / SUBSCRIPTIONS SECTION */}
           {section === 'payments' && (
