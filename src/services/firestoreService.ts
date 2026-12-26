@@ -46,11 +46,7 @@ import {
 } from '../data/siteAppearance';
 
 export const BOOTSTRAPPED_ADMIN_EMAILS = [
-  'dwonluomusic@gmail.com',
-  'rubangakenerobinson96@gmail.com',
-  'wanluomovies555@gmail.com',
-  'luonigermovies256@gmail.com',
-  'webug636@gmail.com',
+  'wanluomovies@gmail.com',
 ] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAILS[0];
@@ -1746,6 +1742,9 @@ export async function adminSetUserRole(
   adminUid: string
 ) {
   const path = `users/${targetUser.uid}`;
+  if (isBootstrappedAdminEmail(targetUser.email) && newRole !== 'admin') {
+    throw new Error('The owner account cannot be demoted.');
+  }
   try {
     const adminRef = doc(db, 'admins', targetUser.uid);
     const adminSnap = await getDoc(adminRef);
@@ -2370,9 +2369,13 @@ export async function adminUpdateUserProfile(
     const rawEmail = (targetUser.email || '').trim();
     const safeEmail = rawEmail.length >= 3 ? rawEmail.slice(0, 200) : 'admin@wanluomovies.local';
 
+    const safeRole: 'user' | 'admin' = isBootstrappedAdminEmail(targetUser.email)
+      ? 'admin'
+      : updates.role;
+    const roleChanged = safeRole !== targetUser.role;
+
     const userPatch: Record<string, unknown> = {
       displayName: cleanName,
-      role: updates.role,
       isSubscribed: Boolean(updates.isSubscribed),
       activePlanId: safePlanId,
       activePlanLabel: safePlanLabel,
@@ -2391,26 +2394,31 @@ export async function adminUpdateUserProfile(
         : [],
       updatedAt: serverTimestamp(),
     };
+    if (roleChanged) {
+      userPatch.role = safeRole;
+    }
 
     const batch = writeBatch(db);
     batch.update(doc(db, 'users', targetUser.uid), userPatch);
 
-    if (updates.role === 'admin') {
-      if (!adminSnap.exists()) {
-        batch.set(adminRef, {
-          uid: targetUser.uid,
-          email: safeEmail,
-          grantedBy: adminUid,
-          createdAt: serverTimestamp(),
-        });
-      } else {
-        batch.update(adminRef, {
-          email: safeEmail,
-          grantedBy: adminUid,
-        });
+    if (roleChanged) {
+      if (safeRole === 'admin') {
+        if (!adminSnap.exists()) {
+          batch.set(adminRef, {
+            uid: targetUser.uid,
+            email: safeEmail,
+            grantedBy: adminUid,
+            createdAt: serverTimestamp(),
+          });
+        } else {
+          batch.update(adminRef, {
+            email: safeEmail,
+            grantedBy: adminUid,
+          });
+        }
+      } else if (adminSnap.exists() && !isBootstrappedAdminEmail(targetUser.email)) {
+        batch.delete(adminRef);
       }
-    } else if (adminSnap.exists() && !isBootstrappedAdminEmail(targetUser.email)) {
-      batch.delete(adminRef);
     }
 
     await batch.commit();
@@ -2420,6 +2428,9 @@ export async function adminUpdateUserProfile(
 }
 
 export async function adminDeleteUserProfile(targetUser: UserProfile): Promise<void> {
+  if (isBootstrappedAdminEmail(targetUser.email)) {
+    throw new Error('The owner account cannot be deleted.');
+  }
   const path = `users/${targetUser.uid}`;
   try {
     const adminRef = doc(db, 'admins', targetUser.uid);

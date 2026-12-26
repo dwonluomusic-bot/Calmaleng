@@ -116,11 +116,7 @@ fs.mkdirSync(CHUNK_STAGING_ROOT, { recursive: true });
 fs.mkdirSync(R2_CHUNK_STAGING_ROOT, { recursive: true });
 
 const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
-  'dwonluomusic@gmail.com',
-  'rubangakenerobinson96@gmail.com',
-  'wanluomovies555@gmail.com',
-  'luonigermovies256@gmail.com',
-  'webug636@gmail.com',
+  'wanluomovies@gmail.com',
 ]);
 const ALLOWED_VIDEO_EXTS = new Set([
   '.mp4',
@@ -1847,9 +1843,17 @@ async function verifyFirebaseToken(
   return { idToken, user: jwtUser };
 }
 
+function isServerRootOwner(user: VerifiedFirebaseUser): boolean {
+  return (
+    user.signInProvider !== 'anonymous' &&
+    Boolean(user.emailVerified) &&
+    BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.trim().toLowerCase())
+  );
+}
+
 async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promise<boolean> {
   if (user.signInProvider === 'anonymous') return false;
-  if (user.emailVerified && BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.trim().toLowerCase())) {
+  if (isServerRootOwner(user)) {
     return true;
   }
 
@@ -6714,7 +6718,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     if (!authResult) {
       return { authResult: null, verifiedAdmin: false };
     }
-    const verifiedAdmin = await isServerAdmin(authResult.user, authResult.idToken);
+    const verifiedAdmin = isServerRootOwner(authResult.user);
     return { authResult, verifiedAdmin };
   }
 
@@ -6724,7 +6728,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   ) {
     if (!authResult) {
       res.status(401).json({
-        error: 'Initial payment gateway setup is locked. Log in as a verified admin to update keys.',
+        error: 'Initial payment gateway setup is locked. Log in as the owner account to update keys.',
       });
       return;
     }
@@ -6739,7 +6743,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       return;
     }
     res.status(403).json({
-      error: 'Initial payment gateway setup is locked. Verified admin access is required.',
+      error: 'Initial payment gateway setup is locked. Owner account access is required.',
     });
   }
 
@@ -6749,7 +6753,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.status(401).json({ error: 'Authentication required.' });
       return null;
     }
-    if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
+    if (!isServerRootOwner(authResult.user)) {
       if (
         !authResult.user.emailVerified &&
         BOOTSTRAPPED_ADMIN_EMAILS.has(authResult.user.email.trim().toLowerCase())
@@ -6759,7 +6763,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         });
         return null;
       }
-      res.status(403).json({ error: 'Admin access is required.' });
+      res.status(403).json({ error: 'Owner account access is required to manage payment gateways.' });
       return null;
     }
     return authResult;

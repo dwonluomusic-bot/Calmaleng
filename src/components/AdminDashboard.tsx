@@ -151,6 +151,7 @@ type AdminSection =
 interface AdminDashboardProps {
   adminUid: string;
   adminEmail: string;
+  isRootOwner?: boolean;
   catalog: CatalogItem[];
   isCatalogSeeded: boolean;
   users: UserProfile[];
@@ -286,6 +287,7 @@ function formatFileSize(bytes: number): string {
 export function AdminDashboard({
   adminUid,
   adminEmail,
+  isRootOwner = false,
   catalog,
   isCatalogSeeded,
   users,
@@ -2535,18 +2537,20 @@ export function AdminDashboard({
                               ) : (
                                 <div className="flex items-center gap-1.5">
                                   <p className="font-semibold text-white">{u.displayName}</p>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingUserUid(u.uid);
-                                      setEditingUserNameDraft(u.displayName);
-                                    }}
-                                    title="Edit display name"
-                                    aria-label={`Edit name for ${u.displayName}`}
-                                    className="p-1 rounded text-[#7c869a] hover:text-white hover:bg-[#1f1f1f]"
-                                  >
-                                    <Pencil className="w-3 h-3" />
-                                  </button>
+                                  {(!isRootAdmin || isRootOwner) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingUserUid(u.uid);
+                                        setEditingUserNameDraft(u.displayName);
+                                      }}
+                                      title="Edit display name"
+                                      aria-label={`Edit name for ${u.displayName}`}
+                                      className="p-1 rounded text-[#7c869a] hover:text-white hover:bg-[#1f1f1f]"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
                                 </div>
                               )}
                               <p className="text-[11px] text-[#7c869a]">{u.email}</p>
@@ -2693,18 +2697,20 @@ export function AdminDashboard({
                             </td>
                             <td className="py-3 px-4 text-right">
                               <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingUserModalTarget(u)}
-                                  className="h-9 px-2.5 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
-                                  title="Edit full user profile, pass expiry, unlocked movies, or role"
-                                >
-                                  <Pencil className="w-3.5 h-3.5 text-[#fdba74]" />
-                                  <span>Edit / Fix</span>
-                                </button>
+                                {(!isRootAdmin || isRootOwner) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingUserModalTarget(u)}
+                                    className="h-9 px-2.5 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
+                                    title="Edit full user profile, pass expiry, unlocked movies, or role"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5 text-[#fdba74]" />
+                                    <span>Edit / Fix</span>
+                                  </button>
+                                )}
                                 {isRootAdmin ? (
                                   <span className="text-[11px] text-[#7c869a] px-1">Owner</span>
-                                ) : (
+                                ) : isRootOwner ? (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -2734,7 +2740,7 @@ export function AdminDashboard({
                                       </>
                                     )}
                                   </button>
-                                )}
+                                ) : null}
                               </div>
                             </td>
                           </tr>
@@ -4912,6 +4918,7 @@ export function AdminDashboard({
         <AdminUserEditModal
           user={editingUserModalTarget}
           adminUid={adminUid}
+          isRootOwner={isRootOwner}
           catalog={catalog}
           pricingPlans={pricingPlans}
           onClose={() => setEditingUserModalTarget(null)}

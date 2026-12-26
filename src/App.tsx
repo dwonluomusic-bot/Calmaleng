@@ -2965,6 +2965,7 @@ export default function App() {
         <AdminDashboard
           adminUid={currentUser.uid}
           adminEmail={currentUser.email ?? ''}
+          isRootOwner={Boolean(currentUser.emailVerified && isBootstrappedAdminEmail(currentUser.email))}
           catalog={catalogItems}
           isCatalogSeeded={isCatalogSeeded}
           users={allUsers}

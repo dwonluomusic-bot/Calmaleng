@@ -43,12 +43,14 @@ service cloud.firestore {
       return isVerified() &&
         'email' in request.auth.token &&
         request.auth.token.email.lower() in [
-          'dwonluomusic@gmail.com',
-          'rubangakenerobinson96@gmail.com',
-          'wanluomovies555@gmail.com',
-          'luonigermovies256@gmail.com',
-          'webug636@gmail.com'
+          'wanluomovies@gmail.com'
         ];
+    }
+
+    function isRootOwnerUser(data) {
+      return 'email' in data &&
+        data.email is string &&
+        data.email.lower() == 'wanluomovies@gmail.com';
     }
 
     function isAdmin() {
@@ -806,7 +808,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isBootstrappedAdmin() ||
           (
             incoming().role == 'user'
             && incoming().isSubscribed == false
@@ -825,11 +827,21 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin can manage role, subscription, music upload pass, and profile fields
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'role', 'isSubscribed', 'activePlanId', 'activePlanLabel',
-            'passExpiresAtMs', 'musicUploadExpiresAtMs', 'unlockedMovies', 'watchlist', 'downloads', 'updatedAt'
-          ])) ||
+          // Tier 1a: Root owner can manage role (cannot demote owner), subscription, music upload pass, and profile fields
+          (isBootstrappedAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'isSubscribed', 'activePlanId', 'activePlanLabel',
+              'passExpiresAtMs', 'musicUploadExpiresAtMs', 'unlockedMovies', 'watchlist', 'downloads', 'updatedAt'
+            ])
+            && (!isRootOwnerUser(existing()) || incoming().role == 'admin')) ||
+          // Tier 1b: Delegated admin can manage passes and profile fields, never role or the root owner record
+          (isAdmin()
+            && !isRootOwnerUser(existing())
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'isSubscribed', 'activePlanId', 'activePlanLabel',
+              'passExpiresAtMs', 'musicUploadExpiresAtMs', 'unlockedMovies', 'watchlist', 'downloads', 'updatedAt'
+            ])) ||
           // Tier 2a: Owner updates their saved watchlist, downloads, or displayName
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'watchlist', 'downloads', 'updatedAt'
@@ -845,7 +857,10 @@ service cloud.firestore {
             && (!('musicUploadExpiresAtMs' in incoming()) || incoming().musicUploadExpiresAtMs <= request.time.toMillis() + 31622400000))
         );
 
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isAdmin()
+        && isValidId(userId)
+        && !isRootOwnerUser(existing())
+        && (existing().role != 'admin' || isBootstrappedAdmin());
     }
 
     // --- Subscriptions Collection (Uganda UGX Passes) ---
@@ -896,14 +911,14 @@ service cloud.firestore {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
       allow list: if isAdmin();
 
-      allow create: if isAdmin()
+      allow create: if isBootstrappedAdmin()
         && isValidId(adminUid)
         && isValidAdminRegistry(incoming())
         && incoming().uid == adminUid
         && incoming().grantedBy == request.auth.uid
         && incoming().createdAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if isBootstrappedAdmin()
         && isValidId(adminUid)
         && isValidAdminRegistry(incoming())
         && incoming().uid == existing().uid
@@ -911,7 +926,7 @@ service cloud.firestore {
         && incoming().grantedBy == request.auth.uid
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'grantedBy']);
 
-      allow delete: if isAdmin() && isValidId(adminUid);
+      allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
     }
 
     // --- Settings Collection (Pricing, Payment Summary & Appearance) ---

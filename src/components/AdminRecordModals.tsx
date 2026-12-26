@@ -36,6 +36,7 @@ function fromLocalDateTimeValue(val: string): number {
 interface AdminUserEditModalProps {
   user: UserProfile;
   adminUid: string;
+  isRootOwner?: boolean;
   catalog: CatalogItem[];
   pricingPlans: PricingPlan[];
   onClose: () => void;
@@ -45,6 +46,7 @@ interface AdminUserEditModalProps {
 export function AdminUserEditModal({
   user,
   adminUid,
+  isRootOwner = false,
   catalog,
   pricingPlans,
   onClose,
@@ -53,6 +55,8 @@ export function AdminUserEditModal({
   const isRootAdmin = BOOTSTRAPPED_ADMIN_EMAILS.includes(
     user.email.trim().toLowerCase() as (typeof BOOTSTRAPPED_ADMIN_EMAILS)[number]
   );
+  const canChangeRole = isRootOwner && !isRootAdmin;
+  const canDeleteUser = !isRootAdmin && (user.role !== 'admin' || isRootOwner);
 
   const [displayName, setDisplayName] = useState(user.displayName);
   const [role, setRole] = useState<'user' | 'admin'>(user.role);
@@ -109,7 +113,7 @@ export function AdminUserEditModal({
         user,
         {
           displayName,
-          role: isRootAdmin ? 'admin' : role,
+          role: isRootAdmin ? 'admin' : canChangeRole ? role : user.role,
           isSubscribed,
           activePlanId: isSubscribed ? activePlanId || 'all-movies' : 'none',
           activePlanLabel: isSubscribed ? activePlanLabel : '',
@@ -179,8 +183,8 @@ export function AdminUserEditModal({
             </label>
             <select
               id="edit-user-role"
-              value={isRootAdmin ? 'admin' : role}
-              disabled={isRootAdmin}
+              value={isRootAdmin ? 'admin' : canChangeRole ? role : user.role}
+              disabled={!canChangeRole}
               onChange={(e) => setRole(e.target.value as 'user' | 'admin')}
               className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white disabled:opacity-60"
             >
@@ -445,7 +449,7 @@ export function AdminUserEditModal({
             </label>
           </div>
 
-          {!isRootAdmin && (
+          {canDeleteUser && (
             confirmDelete ? (
               <div className="inline-flex items-center gap-1.5">
                 <button
