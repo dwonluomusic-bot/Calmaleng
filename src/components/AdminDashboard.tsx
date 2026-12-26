@@ -909,7 +909,12 @@ export function AdminDashboard({
       raw.toLowerCase().includes('missing or insufficient permissions') ||
       raw.toLowerCase().includes('permission-denied')
     ) {
-      return `Firestore denied access (Missing or insufficient permissions). ${rulesHint}`;
+      const matchedCollections = Array.from(
+        new Set(Array.from(raw.matchAll(/reading "([^"]+)"/gi), (m) => m[1]))
+      );
+      const target =
+        matchedCollections.length > 0 ? ` [${matchedCollections.join(', ')}]` : '';
+      return `Firestore denied access${target} (Missing or insufficient permissions). Make sure the database dropdown is set to "ai-studio-calmaleng-0483c875-56b1-4696-8a55-95ce65df6eb1" (not "(default)"), then ${rulesHint}`;
     }
     return raw;
   };
