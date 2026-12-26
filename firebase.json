@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-calmaleng-0483c875-56b1-4696-8a55-95ce65df6eb1",
+      "rules": "firestore.rules"
+    }
+  ]
+}

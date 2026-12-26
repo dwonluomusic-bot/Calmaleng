@@ -1218,7 +1218,12 @@ export default function App() {
         err instanceof Error
           ? err.message
           : 'Unable to load admin records. Verify your admin permissions.';
-      setAdminSyncErrors((prev) => (prev[key] === msg ? prev : { ...prev, [key]: msg }));
+      const labeled =
+        msg.toLowerCase().includes('missing or insufficient permissions') ||
+        msg.toLowerCase().includes('permission-denied')
+          ? `Permission denied reading "${key}": ${msg}`
+          : msg;
+      setAdminSyncErrors((prev) => (prev[key] === labeled ? prev : { ...prev, [key]: labeled }));
     };
 
     const clearListenerError = (key: string) => {

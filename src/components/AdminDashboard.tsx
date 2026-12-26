@@ -878,24 +878,38 @@ export function AdminDashboard({
   };
 
   const formatAdminActionError = (err: unknown): string => {
-    const raw = err instanceof Error ? err.message : 'Operation failed';
+    const raw = err instanceof Error ? err.message : String(err || 'Operation failed');
+    const rulesHint =
+      'Publish the updated firestore.rules in Firebase Console -> project "wanluo-movies" -> Firestore Database -> database "ai-studio-calmaleng-0483c875-56b1-4696-8a55-95ce65df6eb1" -> Rules, then refresh.';
     try {
       const parsed = JSON.parse(raw) as {
         error?: string;
+        operationType?: string;
         path?: string;
         authInfo?: { email?: string | null };
       };
       if (
         parsed &&
         typeof parsed.error === 'string' &&
-        parsed.error.toLowerCase().includes('missing or insufficient permissions')
+        (parsed.error.toLowerCase().includes('missing or insufficient permissions') ||
+          parsed.error.toLowerCase().includes('permission-denied'))
       ) {
+        const op =
+          parsed.operationType === 'get' || parsed.operationType === 'list'
+            ? 'read'
+            : 'write';
         const who = parsed.authInfo?.email ? ` for ${parsed.authInfo.email}` : '';
         const target = parsed.path ? ` (${parsed.path})` : '';
-        return `Firestore blocked this write${target}${who}: the live Firestore security rules in your Firebase project ("wanluo-movies") need to be updated from firestore.rules in Firebase Console -> Firestore Database -> Rules.`;
+        return `Firestore blocked this ${op}${target}${who}: Missing or insufficient permissions. ${rulesHint}`;
       }
     } catch {
-      // Not JSON; return raw message
+      // Not JSON; fall through to plain-text check
+    }
+    if (
+      raw.toLowerCase().includes('missing or insufficient permissions') ||
+      raw.toLowerCase().includes('permission-denied')
+    ) {
+      return `Firestore denied access (Missing or insufficient permissions). ${rulesHint}`;
     }
     return raw;
   };
@@ -1750,7 +1764,7 @@ export function AdminDashboard({
 
           {(errorBanner || syncError) && (
             <div className="p-3.5 rounded-xl bg-[#2a151b] border border-[#ef4444]/40 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
-              <span>{errorBanner || syncError}</span>
+              <span>{errorBanner || formatAdminActionError(syncError)}</span>
               {errorBanner && (
                 <button
                   type="button"
