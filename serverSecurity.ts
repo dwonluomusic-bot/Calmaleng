@@ -166,6 +166,7 @@ function getRateLimitRule(method: string, pathname: string): RateLimitRule | nul
   if (
     pathname.startsWith('/api/payments/gateway-setup') ||
     (pathname.startsWith('/api/admin/payment-gateways') && method !== 'GET') ||
+    (pathname === '/api/admin/payment-backend/test' && method !== 'GET') ||
     (pathname === '/api/admin/pesapal/credentials' && method !== 'GET')
   ) {
     return {

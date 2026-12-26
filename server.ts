@@ -11538,6 +11538,98 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  app.post('/api/admin/payment-backend/test', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can test the payment backend URL.' });
+        return;
+      }
+
+      const body = (req.body || {}) as { url?: unknown };
+      const rawUrl = typeof body.url === 'string' ? body.url : '';
+      const safeBaseUrl = validatePaymentBackendUrl(rawUrl);
+      if (!safeBaseUrl) {
+        res.status(400).json({
+          error: 'Enter a valid public https:// payment backend URL with no embedded credentials or private IP address.',
+        });
+        return;
+      }
+
+      const isPesapal = isPesapalHost(safeBaseUrl);
+      const startedAt = Date.now();
+      const baseWithoutSubmit = safeBaseUrl.replace(/\/submit-order$/, '');
+      const probePath = isPesapal ? '/' : '/health';
+      const probeUrl = isPesapal ? safeBaseUrl : `${baseWithoutSubmit}/health`;
+
+      let probeRes: globalThis.Response;
+      let resolvedPath = probePath;
+      try {
+        probeRes = await fetch(probeUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json, text/plain;q=0.8, */*;q=0.5' },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!isPesapal && (probeRes.status === 404 || probeRes.status === 405)) {
+          resolvedPath = '/';
+          probeRes = await fetch(baseWithoutSubmit, {
+            method: 'HEAD',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(6000),
+          });
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error && err.name === 'TimeoutError'
+            ? 'Connection timed out after 6 seconds.'
+            : 'Could not reach that HTTPS host from the app server.';
+        res.json({
+          ok: false,
+          url: safeBaseUrl,
+          isPesapal,
+          probePath: resolvedPath,
+          httpStatus: null,
+          latencyMs: Date.now() - startedAt,
+          message,
+        });
+        return;
+      }
+
+      const latencyMs = Date.now() - startedAt;
+      const status = probeRes.status;
+      const isRedirect = status >= 300 && status < 400;
+      const reachable = status >= 200 && status < 500;
+      const message = isPesapal
+        ? reachable
+          ? `Pesapal endpoint is reachable (HTTP ${status}, ${latencyMs} ms).`
+          : `Pesapal returned HTTP ${status}. Check the URL and try again.`
+        : isRedirect
+          ? `Server responded with a redirect (HTTP ${status}). Point directly to the final HTTPS base URL.`
+          : reachable
+            ? status < 300
+              ? `Custom payment backend responded successfully (HTTP ${status}, ${latencyMs} ms).`
+              : `Host is reachable (HTTP ${status} on ${resolvedPath}, ${latencyMs} ms). Ensure POST /submit-order and GET /status are enabled.`
+            : `Custom payment backend returned HTTP ${status} (${latencyMs} ms).`;
+
+      res.json({
+        ok: reachable && !isRedirect,
+        url: safeBaseUrl,
+        isPesapal,
+        probePath: resolvedPath,
+        httpStatus: status,
+        latencyMs,
+        message,
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to test payment backend URL.' });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

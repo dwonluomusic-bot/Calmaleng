@@ -138,6 +138,7 @@ import {
   type FailedPaymentRecord,
 } from '../services/failedPaymentService';
 import { AdminWalletPanel } from './AdminWalletPanel';
+import { AdminPaymentBackendPanel } from './AdminPaymentBackendPanel';
 
 type AdminSection =
   | 'overview'
@@ -4037,6 +4038,11 @@ export function AdminDashboard({
                   </div>
                 </form>
               </section>
+
+              <AdminPaymentBackendPanel
+                adminUid={adminUid}
+                isRootOwner={Boolean(isRootOwner)}
+              />
 
               <section className="border-t border-[#1f1f1f] pt-6 space-y-5" aria-labelledby="gateway-heading">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
