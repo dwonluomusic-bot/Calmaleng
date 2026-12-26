@@ -722,6 +722,8 @@ export function SubscribeModal({
           ? selectedNetwork || activeGateway.networks[0].id
           : activeGateway.id === 'airtel'
           ? 'airtel'
+          : activeGateway.id === 'mtn'
+          ? 'mtn'
           : undefined;
 
       if (checkoutPhone) {
@@ -1161,6 +1163,8 @@ export function SubscribeModal({
               ? `Powered by ${gatewayDisplayName} \u2022 ${
                   activeGateway.id === 'airtel'
                     ? 'Airtel Money Uganda'
+                    : activeGateway.id === 'mtn'
+                    ? 'MTN MoMo Uganda'
                     : activeGateway.checkoutMode === 'push'
                     ? 'Mobile money prompt'
                     : 'MTN MoMo, Airtel Money & cards accepted'
@@ -1507,6 +1511,8 @@ export function SubscribeModal({
                     placeholder={
                       activeGateway.id === 'airtel'
                         ? 'e.g. 0751 234 567'
+                        : activeGateway.id === 'mtn'
+                        ? 'e.g. 0771 234 567 or 0781 234 567'
                         : 'e.g. 0771 234 567'
                     }
                     className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-subtle bg-surface-strong px-3.5 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums shadow-sm focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"

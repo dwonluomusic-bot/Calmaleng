@@ -152,6 +152,7 @@ let cachedPesapalIpn: { url: string; base: string; id: string } | null = null;
 const GATEWAY_FIELDS: Record<PresetProviderId, string[]> = {
   pesapal: ['consumerKey', 'consumerSecret'],
   airtel: ['clientId', 'clientSecret'],
+  mtn: ['apiUser', 'apiKey', 'subscriptionKey'],
 };
 
 const VAULT_DIR = process.env.VERCEL
@@ -657,7 +658,7 @@ export function isInitialGatewaySetupUnlocked(
   if (hasConfiguredGatewayCredentials(store)) return false;
   if (typeof firestoreActiveGatewayId === 'string') {
     const clean = firestoreActiveGatewayId.trim();
-    if (clean === 'pesapal' || clean === 'airtel') {
+    if (clean === 'pesapal' || clean === 'airtel' || clean === 'mtn') {
       return false;
     }
     if (store.gateways.some((g) => g.id === clean)) {
@@ -875,6 +876,101 @@ async function airtelAccessToken(credentials: PaymentGatewayCredentials): Promis
   return String(token);
 }
 
+function mtnBase(mode: string | undefined, apiBaseUrl: string | undefined): string {
+  const override = (apiBaseUrl || '').trim().replace(/\/+$/, '');
+  if (override) {
+    let parsed: URL;
+    try {
+      parsed = new URL(override);
+    } catch {
+      throw new Error('MTN MoMo API Base URL override must be a valid https:// URL.');
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isAllowedHost =
+      host === 'mtn.com' ||
+      host.endsWith('.mtn.com') ||
+      host === 'momo.africa' ||
+      host.endsWith('.momo.africa');
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !isAllowedHost) {
+      throw new Error('MTN MoMo API Base URL override must be an https:// MTN host (*.mtn.com or *.momo.africa).');
+    }
+    return override;
+  }
+  return mode === 'sandbox' ? 'https://sandbox.momodeveloper.mtn.com' : 'https://proxy.momoapi.mtn.com';
+}
+
+function mtnTargetEnvironment(mode: string | undefined, customTarget: string | undefined): string {
+  if (mode === 'sandbox') return 'sandbox';
+  const cleaned = (customTarget || '').trim();
+  return cleaned && /^[a-z0-9_-]{2,40}$/i.test(cleaned) ? cleaned : 'mtnuganda';
+}
+
+function mtnCurrencyForMode(mode: string | undefined, requestedCurrency: string): string {
+  // MTN MoMo Sandbox only accepts EUR test currency; live mtnuganda uses UGX.
+  if (mode === 'sandbox') return 'EUR';
+  return normalizePaymentCurrency(requestedCurrency || 'UGX');
+}
+
+function normalizeMtnUgandaMsisdn(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (/^256(7\d{8}|39\d{7})$/.test(digits)) return digits;
+  if (/^0(7\d{8}|39\d{7})$/.test(digits)) return `256${digits.slice(1)}`;
+  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `256${digits}`;
+  throw new Error('Enter a valid MTN MoMo Uganda phone number (e.g. 0771 234 567 or 0781 234 567).');
+}
+
+export function hasMtnDisbursementCredentials(credentials: PaymentGatewayCredentials | null | undefined): boolean {
+  if (!credentials) return false;
+  const subKey = (credentials.disbursementSubscriptionKey || '').trim();
+  const apiUser = (credentials.disbursementApiUser || credentials.apiUser || '').trim();
+  const apiKey = (credentials.disbursementApiKey || credentials.apiKey || '').trim();
+  return Boolean(subKey && apiUser && apiKey);
+}
+
+async function mtnAccessToken(
+  product: 'collection' | 'disbursement',
+  credentials: PaymentGatewayCredentials
+): Promise<string> {
+  const base = mtnBase(credentials.mode, credentials.apiBaseUrl);
+  const apiUser =
+    product === 'disbursement'
+      ? (credentials.disbursementApiUser || credentials.apiUser || '').trim()
+      : (credentials.apiUser || '').trim();
+  const apiKey =
+    product === 'disbursement'
+      ? (credentials.disbursementApiKey || credentials.apiKey || '').trim()
+      : (credentials.apiKey || '').trim();
+  const subscriptionKey =
+    product === 'disbursement'
+      ? (credentials.disbursementSubscriptionKey || '').trim()
+      : (credentials.subscriptionKey || '').trim();
+
+  if (!apiUser || !apiKey || !subscriptionKey) {
+    throw new Error(
+      product === 'disbursement'
+        ? 'Add your MTN MoMo Disbursement Subscription Key in Admin Settings → Payment gateways first.'
+        : 'Complete MTN MoMo Collection API User, API Key, and Subscription Key.'
+    );
+  }
+
+  const basic = Buffer.from(`${apiUser}:${apiKey}`, 'utf8').toString('base64');
+  const { response, data } = await jsonRequest(`${base}/${product}/token/`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basic}`,
+      'Ocp-Apim-Subscription-Key': subscriptionKey,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+  });
+  const token = data.access_token;
+  if (!response.ok || !token) {
+    const label = product === 'disbursement' ? 'MTN MoMo Disbursement' : 'MTN MoMo Collection';
+    throw providerError(label, response.status, data);
+  }
+  return String(token);
+}
+
 function safeDotPathGet(obj: unknown, pathExpr: string): unknown {
   const clean = pathExpr.trim();
   if (!clean) return undefined;
@@ -994,6 +1090,13 @@ export async function testGatewayCredentials(
     await airtelAccessToken(cleanCredentials);
     return;
   }
+  if (provider === 'mtn') {
+    await mtnAccessToken('collection', cleanCredentials);
+    if (cleanCredentials.disbursementSubscriptionKey?.trim()) {
+      await mtnAccessToken('disbursement', cleanCredentials);
+    }
+    return;
+  }
   if (resolved?.kind === 'custom') {
     await testCustomGatewayCredentials(resolved, cleanCredentials);
     return;
@@ -1082,6 +1185,48 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     }
     return {
       providerReference: providerTxId,
+      mode: 'push',
+    };
+  }
+
+  if (provider === 'mtn') {
+    if (!phone || !phone.trim()) {
+      throw new Error('Enter your MTN MoMo phone number to approve payment.');
+    }
+    const msisdn = normalizeMtnUgandaMsisdn(phone);
+    const mtnCurrency = mtnCurrencyForMode(mode, currency);
+    const base = mtnBase(mode, credentials.apiBaseUrl);
+    const targetEnv = mtnTargetEnvironment(mode, credentials.targetEnvironment);
+    const token = await mtnAccessToken('collection', credentials);
+    const referenceId = crypto.randomUUID();
+    const externalId = reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || referenceId;
+    const { response, data } = await jsonRequest(`${base}/collection/v1_0/requesttopay`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Reference-Id': referenceId,
+        'X-Target-Environment': targetEnv,
+        'Ocp-Apim-Subscription-Key': (credentials.subscriptionKey || '').trim(),
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: String(Math.round(amountValue)),
+        currency: mtnCurrency,
+        externalId,
+        payer: {
+          partyIdType: 'MSISDN',
+          partyId: msisdn,
+        },
+        payerMessage: description.slice(0, 80) || 'Subscription payment',
+        payeeNote: externalId.slice(0, 80),
+      }),
+    });
+    if (response.status !== 202 && !response.ok) {
+      throw providerError('MTN MoMo', response.status, data);
+    }
+    return {
+      providerReference: referenceId,
       mode: 'push',
     };
   }
@@ -1359,6 +1504,51 @@ export async function queryGatewayPayment(
     };
   }
 
+  if (provider === 'mtn') {
+    const base = mtnBase(credentials.mode, credentials.apiBaseUrl);
+    const targetEnv = mtnTargetEnvironment(credentials.mode, credentials.targetEnvironment);
+    const token = await mtnAccessToken('collection', credentials);
+    const { response, data } = await jsonRequest(
+      `${base}/collection/v1_0/requesttopay/${encodeURIComponent(providerReference)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Target-Environment': targetEnv,
+          'Ocp-Apim-Subscription-Key': (credentials.subscriptionKey || '').trim(),
+          Accept: 'application/json',
+        },
+      }
+    );
+    if (!response.ok) {
+      if ([404, 409].includes(response.status)) {
+        return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
+      }
+      throw providerError('MTN MoMo', response.status, data);
+    }
+    const rawStatus = String(data.status || '').toUpperCase();
+    const mappedStatus =
+      rawStatus === 'SUCCESSFUL'
+        ? 'COMPLETED'
+        : rawStatus === 'FAILED' || rawStatus === 'REJECTED' || rawStatus === 'TIMEOUT'
+        ? 'FAILED'
+        : 'PENDING';
+    const parsedAmount = data.amount !== undefined && data.amount !== null ? Number(data.amount) : null;
+    const rawCurrency = typeof data.currency === 'string' && data.currency.trim() ? data.currency.trim().toUpperCase() : 'UGX';
+    // In sandbox mode MTN returns EUR even when app plan is UGX; normalize match check by keeping rawCurrency when live.
+    const reportedCurrency = credentials.mode === 'sandbox' && rawCurrency === 'EUR' ? 'UGX' : rawCurrency;
+    const refOut =
+      typeof data.financialTransactionId === 'string' && data.financialTransactionId.trim()
+        ? data.financialTransactionId.trim()
+        : providerReference;
+    return {
+      verified: rawStatus === 'SUCCESSFUL',
+      status: mappedStatus,
+      amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
+      currency: reportedCurrency,
+      reference: refOut,
+    };
+  }
+
   if (isCustom && resolved?.customConfig) {
     const cfg = resolved.customConfig;
     const authHeaders = buildCustomAuthHeaders(cfg, credentials);
@@ -1547,3 +1737,97 @@ export function verifySignedSplitPaymentSession(token: string, uid: string): Sig
   }
   return session;
 }
+
+export async function initiateMtnDisbursement(
+  credentials: PaymentGatewayCredentials,
+  params: {
+    referenceId: string;
+    phone: string;
+    amountUgx: number;
+    externalId: string;
+    note?: string;
+  }
+): Promise<{ referenceId: string; status: 'PENDING' }> {
+  const msisdn = normalizeMtnUgandaMsisdn(params.phone);
+  const cleanAmount = Math.round(Number(params.amountUgx));
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 100) {
+    throw new Error('Disbursement amount must be at least 100 UGX.');
+  }
+  const currency = mtnCurrencyForMode(credentials.mode, 'UGX');
+  const base = mtnBase(credentials.mode, credentials.apiBaseUrl);
+  const targetEnv = mtnTargetEnvironment(credentials.mode, credentials.targetEnvironment);
+  const token = await mtnAccessToken('disbursement', credentials);
+  const { response, data } = await jsonRequest(`${base}/disbursement/v1_0/transfer`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Reference-Id': params.referenceId,
+      'X-Target-Environment': targetEnv,
+      'Ocp-Apim-Subscription-Key': (credentials.disbursementSubscriptionKey || '').trim(),
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      amount: String(cleanAmount),
+      currency,
+      externalId: params.externalId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || params.referenceId,
+      payee: {
+        partyIdType: 'MSISDN',
+        partyId: msisdn,
+      },
+      payerMessage: (params.note || 'Commission payout').slice(0, 80),
+      payeeNote: (params.note || 'Wanluomovies payout').slice(0, 80),
+    }),
+  });
+  if (response.status !== 202 && !response.ok) {
+    throw providerError('MTN MoMo Disbursement', response.status, data);
+  }
+  return { referenceId: params.referenceId, status: 'PENDING' };
+}
+
+export async function queryMtnDisbursement(
+  credentials: PaymentGatewayCredentials,
+  referenceId: string
+): Promise<{
+  status: 'SUCCESSFUL' | 'FAILED' | 'PENDING';
+  financialTransactionId: string;
+  reason: string;
+}> {
+  const base = mtnBase(credentials.mode, credentials.apiBaseUrl);
+  const targetEnv = mtnTargetEnvironment(credentials.mode, credentials.targetEnvironment);
+  const token = await mtnAccessToken('disbursement', credentials);
+  const { response, data } = await jsonRequest(
+    `${base}/disbursement/v1_0/transfer/${encodeURIComponent(referenceId)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Target-Environment': targetEnv,
+        'Ocp-Apim-Subscription-Key': (credentials.disbursementSubscriptionKey || '').trim(),
+        Accept: 'application/json',
+      },
+    }
+  );
+  if (!response.ok) {
+    if ([404, 409].includes(response.status)) {
+      return { status: 'PENDING', financialTransactionId: '', reason: '' };
+    }
+    throw providerError('MTN MoMo Disbursement', response.status, data);
+  }
+  const raw = String(data.status || '').toUpperCase();
+  const status =
+    raw === 'SUCCESSFUL'
+      ? 'SUCCESSFUL'
+      : raw === 'FAILED' || raw === 'REJECTED' || raw === 'TIMEOUT'
+      ? 'FAILED'
+      : 'PENDING';
+  const finTxId =
+    typeof data.financialTransactionId === 'string' ? data.financialTransactionId.trim() : '';
+  const reason =
+    typeof data.reason === 'string'
+      ? data.reason
+      : data.reason && typeof data.reason === 'object' && typeof data.reason.message === 'string'
+      ? data.reason.message
+      : '';
+  return { status, financialTransactionId: finTxId, reason };
+}
+

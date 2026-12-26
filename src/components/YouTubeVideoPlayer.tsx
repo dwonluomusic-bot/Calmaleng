@@ -1487,6 +1487,21 @@ export function YouTubeVideoPlayer({
         </div>
       )}
 
+      {/* Upper-Left Corner Brand Watermark During Active Playback */}
+      {!isMini && canWatch && isPlaying && (
+        <img
+          src="/assets/aistudio/file_000000005a3c820ea58926a6e3bcd782_76f4ad9d.png"
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className={`pointer-events-none absolute left-3 sm:left-5 z-20 h-11 w-11 sm:h-14 sm:w-14 object-contain mix-blend-screen drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] select-none transition-all duration-200 ${
+            controlsVisible && !hasExternalStream
+              ? 'top-14 sm:top-16 opacity-75'
+              : 'top-2.5 sm:top-3.5 opacity-90'
+          }`}
+        />
+      )}
+
       {/* External embed quick Theater / Fullscreen triggers */}
       {!isMini && canWatch && hasExternalStream && isPlaying && (
         <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5">

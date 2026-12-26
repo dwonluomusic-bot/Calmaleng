@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, FormEvent } from 'react';
-import { RefreshCw, Check, X, Search, Wallet, Users, ArrowUpRight } from 'lucide-react';
+import { RefreshCw, Check, X, Search, Wallet, Users, ArrowUpRight, Send } from 'lucide-react';
 import {
+  checkWalletPayoutMtnStatus,
   fetchAdminWallet,
   reviewAdminWalletPayout,
+  sendWalletPayoutViaMtn,
   updateAdminWalletConfig,
   type AdminWalletResponse,
   type WalletPayoutRequest,
@@ -101,6 +103,47 @@ export function AdminWalletPanel() {
       await loadWallet();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update payout status.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleSendViaMtn = async (payout: WalletPayoutRequest) => {
+    setError(null);
+    setNotice(null);
+    setReviewingId(payout.id);
+    try {
+      const updated = await sendWalletPayoutViaMtn(payout.id);
+      setNotice(
+        `MTN MoMo transfer initiated for ${payout.recipientName} (${formatUgx(payout.amountUgx)}). Ref: ${updated.mtnReferenceId || 'pending'}. Click Check MTN Status to confirm delivery.`
+      );
+      await loadWallet();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send MTN MoMo payout.');
+      await loadWallet();
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleCheckMtnStatus = async (payout: WalletPayoutRequest) => {
+    setError(null);
+    setNotice(null);
+    setReviewingId(payout.id);
+    try {
+      const { result } = await checkWalletPayoutMtnStatus(payout.id);
+      if (result.status === 'SUCCESSFUL') {
+        setNotice(
+          `MTN MoMo confirmed payout to ${payout.recipientName} (${formatUgx(payout.amountUgx)}). Ref: ${result.financialTransactionId || payout.mtnReferenceId}.`
+        );
+      } else if (result.status === 'FAILED') {
+        setError(result.reason || 'MTN MoMo transfer failed.');
+      } else {
+        setNotice(`MTN MoMo transfer for ${payout.recipientName} is still PENDING. Check again shortly.`);
+      }
+      await loadWallet();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to check MTN MoMo payout status.');
     } finally {
       setReviewingId(null);
     }
@@ -304,11 +347,45 @@ export function AdminWalletPanel() {
                     <p className="text-xs text-[#9aa5ba] tabular-nums">
                       {p.phoneNumber} · {p.recipientEmail || p.recipientUid} · {formatDate(p.requestedAtMs)}
                       {p.reference ? ` · Ref: ${p.reference}` : ''}
+                      {p.mtnReferenceId && !p.reference ? ` · MTN Ref: ${p.mtnReferenceId}` : ''}
                     </p>
+                    {p.disbursementStatus && p.status === 'pending' && (
+                      <p
+                        className={`text-[11px] ${
+                          p.disbursementStatus === 'FAILED' ? 'text-[#fca5a5]' : 'text-[#fde68a]'
+                        }`}
+                      >
+                        MTN Disbursement: {p.disbursementStatus}
+                        {p.disbursementError ? ` — ${p.disbursementError}` : ''}
+                      </p>
+                    )}
                   </div>
 
                   {p.status === 'pending' && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {data.mtnDisbursementConfigured &&
+                        (!p.mtnReferenceId || p.disbursementStatus === 'FAILED') && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSendViaMtn(p)}
+                            className="h-9 px-3 rounded-lg bg-[#fbbf24] hover:bg-[#fcd34d] disabled:opacity-50 text-[#1f1308] text-xs font-semibold inline-flex items-center gap-1.5"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>Send via MTN MoMo</span>
+                          </button>
+                        )}
+                      {data.mtnDisbursementConfigured && p.mtnReferenceId && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleCheckMtnStatus(p)}
+                          className="h-9 px-3 rounded-lg bg-[#161616] hover:bg-[#222222] border border-[#fbbf24]/40 disabled:opacity-50 text-[#fde68a] text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                          <span>Check MTN Status</span>
+                        </button>
+                      )}
                       <input
                         type="text"
                         placeholder="MoMo Ref (optional)"

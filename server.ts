@@ -28,6 +28,8 @@ import {
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
+  hasMtnDisbursementCredentials,
+  initiateMtnDisbursement,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
@@ -36,6 +38,7 @@ import {
   probeAndStartGatewayPayment,
   probeGatewayCredentials,
   queryGatewayPayment,
+  queryMtnDisbursement,
   readGatewayStore,
   resolveGatewayDefinition,
   testGatewayCredentials,
@@ -6605,6 +6608,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ]
         : details.id === 'airtel'
         ? [{ id: 'airtel', label: 'Airtel Money' }]
+        : details.id === 'mtn'
+        ? [{ id: 'mtn', label: 'MTN MoMo' }]
         : [];
     return {
       id: details.id,
@@ -11067,6 +11072,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     adminNote: string;
     requestedAtMs: number;
     reviewedAtMs?: number;
+    mtnReferenceId?: string;
+    disbursementStatus?: 'PENDING' | 'SUCCESSFUL' | 'FAILED';
+    disbursementError?: string;
   }
 
   interface PersistedWalletData {
@@ -11427,8 +11435,18 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           return rank(a.status) - rank(b.status) || b.requestedAtMs - a.requestedAtMs;
         });
 
+      let mtnDisbursementConfigured = false;
+      try {
+        const gwStore = await readGatewayStore();
+        const mtnCreds = gwStore.credentials.mtn || null;
+        mtnDisbursementConfigured = hasMtnDisbursementCredentials(mtnCreds);
+      } catch {
+        mtnDisbursementConfigured = false;
+      }
+
       res.json({
         config: persistedWallet.config,
+        mtnDisbursementConfigured,
         summary: {
           grossCollectedUgx: Math.round(grossCollectedUgx),
           ownerNetUgx: Math.round(ownerNetUgx),
@@ -11535,6 +11553,114 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({ payout });
     } catch {
       res.status(500).json({ error: 'Unable to update payout status.' });
+    }
+  });
+
+  app.post('/api/admin/wallet/payouts/:id/mtn-transfer', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can send MTN MoMo payouts.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      const payoutId = String(req.params.id || '').trim();
+      const payout = persistedWallet.payouts.find((p) => p.id === payoutId);
+      if (!payout) {
+        res.status(404).json({ error: 'Payout request not found.' });
+        return;
+      }
+      if (payout.status !== 'pending') {
+        res.status(409).json({ error: `This payout is already ${payout.status}.` });
+        return;
+      }
+      if (payout.mtnReferenceId && payout.disbursementStatus === 'PENDING') {
+        res.status(409).json({
+          error: 'An MTN MoMo transfer is already pending for this payout. Use Check Status instead.',
+        });
+        return;
+      }
+
+      const gwStore = await readGatewayStore();
+      const mtnCreds = gwStore.credentials.mtn;
+      if (!hasMtnDisbursementCredentials(mtnCreds)) {
+        res.status(400).json({
+          error: 'Add your MTN MoMo Disbursement Subscription Key in Admin Settings → Payment gateways first.',
+        });
+        return;
+      }
+
+      const referenceId = crypto.randomUUID();
+      payout.mtnReferenceId = referenceId;
+      payout.disbursementStatus = 'PENDING';
+      payout.disbursementError = '';
+      await persistWallet();
+
+      try {
+        await initiateMtnDisbursement(mtnCreds, {
+          referenceId,
+          phone: payout.phoneNumber,
+          amountUgx: payout.amountUgx,
+          externalId: payout.id,
+          note: `Payout for ${payout.recipientName}`,
+        });
+        res.json({ payout });
+      } catch (err) {
+        payout.disbursementStatus = 'FAILED';
+        payout.disbursementError = err instanceof Error ? err.message.slice(0, 220) : 'MTN MoMo transfer failed.';
+        await persistWallet();
+        res.status(502).json({ error: payout.disbursementError, payout });
+      }
+    } catch {
+      res.status(500).json({ error: 'Unable to initiate MTN MoMo payout.' });
+    }
+  });
+
+  app.post('/api/admin/wallet/payouts/:id/mtn-status', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can check MTN MoMo payout status.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      const payoutId = String(req.params.id || '').trim();
+      const payout = persistedWallet.payouts.find((p) => p.id === payoutId);
+      if (!payout || !payout.mtnReferenceId) {
+        res.status(404).json({ error: 'No MTN MoMo transfer reference found for this payout.' });
+        return;
+      }
+      const gwStore = await readGatewayStore();
+      const mtnCreds = gwStore.credentials.mtn;
+      if (!hasMtnDisbursementCredentials(mtnCreds)) {
+        res.status(400).json({ error: 'MTN MoMo Disbursement credentials are not configured.' });
+        return;
+      }
+
+      const result = await queryMtnDisbursement(mtnCreds, payout.mtnReferenceId);
+      payout.disbursementStatus = result.status;
+      if (result.status === 'SUCCESSFUL') {
+        payout.status = 'paid';
+        payout.reference = result.financialTransactionId || payout.mtnReferenceId;
+        payout.disbursementError = '';
+        payout.reviewedAtMs = Date.now();
+      } else if (result.status === 'FAILED') {
+        payout.disbursementError = result.reason || 'Transfer failed on MTN MoMo.';
+      }
+      await persistWallet();
+      res.json({ payout, result });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to check MTN MoMo transfer status.',
+      });
     }
   });
 

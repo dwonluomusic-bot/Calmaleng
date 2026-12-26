@@ -27,6 +27,25 @@ export const PAYMENT_GATEWAYS = [
       { id: 'mode', label: 'Environment', type: 'environment', optional: false },
     ],
   },
+  {
+    id: 'mtn',
+    name: 'MTN MoMo',
+    description: 'Direct MTN MoMo Uganda PIN push for subscriptions and Mobile Money payouts.',
+    checkoutMode: 'push',
+    phoneRequired: true,
+    networks: 'none',
+    fields: [
+      { id: 'apiUser', label: 'Collection API User (UUID)', type: 'text', optional: false },
+      { id: 'apiKey', label: 'Collection API Key', type: 'password', optional: false },
+      { id: 'subscriptionKey', label: 'Collection Subscription Key (Primary)', type: 'password', optional: false },
+      { id: 'disbursementSubscriptionKey', label: 'Disbursement Subscription Key (optional)', type: 'password', optional: true },
+      { id: 'disbursementApiUser', label: 'Disbursement API User (optional)', type: 'text', optional: true },
+      { id: 'disbursementApiKey', label: 'Disbursement API Key (optional)', type: 'password', optional: true },
+      { id: 'targetEnvironment', label: 'Target environment (default mtnuganda)', type: 'text', optional: true },
+      { id: 'apiBaseUrl', label: 'API Base URL override (optional)', type: 'text', optional: true },
+      { id: 'mode', label: 'Environment', type: 'environment', optional: false },
+    ],
+  },
 ] as const;
 
 export type PresetProviderId = (typeof PAYMENT_GATEWAYS)[number]['id'];

@@ -4049,7 +4049,7 @@ export function AdminDashboard({
                   <div>
                     <h2 id="gateway-heading" className="text-base font-semibold text-white">Payment gateways</h2>
                     <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                      Configure Pesapal, Airtel Money, or add your own HTTPS payment gateway. Credentials remain encrypted on the server and are never exposed to visitors.
+                      Configure Pesapal, Airtel Money, MTN MoMo, or add your own HTTPS payment gateway. Credentials remain encrypted on the server and are never exposed to visitors.
                     </p>
                   </div>
                   <button
@@ -4168,6 +4168,8 @@ export function AdminDashboard({
                         <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
                           {selectedGateway.id === 'airtel'
                             ? 'Enter your Airtel Africa Developers Client ID and Client Secret. Saving runs a read-only OAuth check — no money is charged.'
+                            : selectedGateway.id === 'mtn'
+                            ? 'Enter your MTN MoMo Collection API User, API Key, and Subscription Key (add Disbursement keys to send payouts from Wallet & Splits). Sandbox uses EUR test currency; Live targets mtnuganda in UGX. Saving runs a token check only — no money is charged.'
                             : selectedGateway.kind === 'custom'
                             ? `Endpoint: ${selectedGateway.customConfig?.initializeUrl || ''} · Keys are encrypted with AES-256-GCM before saving.`
                             : `Saving first makes a read-only credential check with ${selectedGateway.name}. No payment is initiated.`}

@@ -9,6 +9,8 @@ import {
   encryptGatewaySecretEnvelope,
   GatewayAmountLimitError,
   hasConfiguredGatewayCredentials,
+  hasMtnDisbursementCredentials,
+  initiateMtnDisbursement,
   isGatewayAmountLimitError,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
@@ -18,6 +20,7 @@ import {
   probeAndStartGatewayPayment,
   probeGatewayCredentials,
   queryGatewayPayment,
+  queryMtnDisbursement,
   resolveGatewayDefinition,
   startGatewayPayment,
   testGatewayCredentials,
@@ -103,17 +106,13 @@ describe('Pesapal gateway credentials', () => {
       testGatewayCredentials('nardopay', { apiKey: 'np_test' }),
       /not supported/i
     );
-    await assert.rejects(
-      testGatewayCredentials('mtn', { apiKey: 'mtn_test' }),
-      /not supported/i
-    );
   });
 
   it('trims pasted whitespace from Pesapal credentials and defaults environment mode to live', async () => {
     const pesapalDef = resolveGatewayDefinition('pesapal');
     assert.ok(pesapalDef);
     assert.equal(resolveGatewayDefinition('nardopay'), undefined);
-    assert.equal(resolveGatewayDefinition('mtn'), undefined);
+    assert.ok(resolveGatewayDefinition('mtn'));
 
     const normalized = normalizeGatewayCredentials(
       { consumerKey: '  demo-key \n', consumerSecret: '\tdemo-secret  ' },
@@ -771,3 +770,145 @@ describe('Custom payment gateways', () => {
     assert.equal(status.reference, 'acme-ref-123');
   });
 });
+
+describe('MTN MoMo Uganda gateway', () => {
+  const mtnCreds = {
+    apiUser: '11111111-1111-4111-8111-111111111111',
+    apiKey: 'secret-api-key',
+    subscriptionKey: 'col-sub-key',
+    disbursementSubscriptionKey: 'disb-sub-key',
+    mode: 'live',
+  };
+
+  it('tests Collection and Disbursement tokens, initiates requesttopay push, and checks status', async () => {
+    const def = resolveGatewayDefinition('mtn');
+    assert.ok(def);
+    assert.equal(def.checkoutMode, 'push');
+    assert.equal(def.phoneRequired, true);
+    assert.equal(hasMtnDisbursementCredentials(mtnCreds), true);
+    assert.equal(hasMtnDisbursementCredentials({ ...mtnCreds, disbursementSubscriptionKey: '' }), false);
+
+    const calls: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const headers = (init?.headers || {}) as Record<string, string>;
+      const body = String(init?.body || '');
+      calls.push({ url, headers, body });
+      if (url.endsWith('/collection/token/')) return json({ access_token: 'col-tok' });
+      if (url.endsWith('/disbursement/token/')) return json({ access_token: 'disb-tok' });
+      if (url.endsWith('/collection/v1_0/requesttopay')) return new Response('', { status: 202 });
+      if (url.includes('/collection/v1_0/requesttopay/')) {
+        return json({
+          status: 'SUCCESSFUL',
+          amount: '5000',
+          currency: 'UGX',
+          financialTransactionId: 'mtn-fin-123',
+        });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    await testGatewayCredentials('mtn', mtnCreds, def);
+    assert.equal(calls[0].url, 'https://proxy.momoapi.mtn.com/collection/token/');
+    assert.equal(calls[1].url, 'https://proxy.momoapi.mtn.com/disbursement/token/');
+
+    const started = await startGatewayPayment({
+      provider: 'mtn',
+      credentials: mtnCreds,
+      gateway: def,
+      amountUgx: 5000,
+      currency: 'UGX',
+      email: 'viewer@wanluomovies.com',
+      displayName: 'Viewer',
+      phone: '0772 123 456',
+      reference: 'WL-MTN-1',
+      callbackUrl: 'https://app.example/',
+      ipnUrl: 'https://app.example/api/ipn',
+    });
+    assert.equal(started.mode, 'push');
+    assert.ok(started.providerReference);
+    const reqBody = JSON.parse(calls[3].body);
+    assert.equal(reqBody.currency, 'UGX');
+    assert.equal(reqBody.payer.partyId, '256772123456');
+    assert.equal(calls[3].headers['X-Target-Environment'], 'mtnuganda');
+
+    const status = await queryGatewayPayment('mtn', mtnCreds, started.providerReference, def);
+    assert.equal(status.verified, true);
+    assert.equal(status.status, 'COMPLETED');
+    assert.equal(status.amount, 5000);
+    assert.equal(status.currency, 'UGX');
+    assert.equal(status.reference, 'mtn-fin-123');
+  });
+
+  it('uses EUR currency in sandbox mode and rejects unsafe apiBaseUrl overrides', async () => {
+    const sandboxCreds = { ...mtnCreds, mode: 'sandbox' };
+    let sentBody = '';
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/collection/token/')) return json({ access_token: 'sbx-tok' });
+      sentBody = String(init?.body || '');
+      return new Response('', { status: 202 });
+    }) as typeof fetch;
+
+    const started = await startGatewayPayment({
+      provider: 'mtn',
+      credentials: sandboxCreds,
+      amountUgx: 2000,
+      currency: 'UGX',
+      email: 'viewer@wanluomovies.com',
+      displayName: 'Viewer',
+      phone: '+256782123456',
+      reference: 'WL-SBX-1',
+      callbackUrl: 'https://app.example/',
+      ipnUrl: 'https://app.example/api/ipn',
+    });
+    assert.equal(JSON.parse(sentBody).currency, 'EUR');
+
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/collection/token/')) return json({ access_token: 'sbx-tok' });
+      return json({ status: 'SUCCESSFUL', amount: '2000', currency: 'EUR' });
+    }) as typeof fetch;
+    const status = await queryGatewayPayment('mtn', sandboxCreds, started.providerReference);
+    assert.equal(status.currency, 'UGX');
+    assert.equal(status.verified, true);
+
+    await assert.rejects(
+      testGatewayCredentials('mtn', { ...mtnCreds, apiBaseUrl: 'https://evil.example.com' }),
+      /MTN host/i
+    );
+  });
+
+  it('initiates and checks MTN MoMo Disbursement transfers', async () => {
+    let transferBody = '';
+    let transferTarget = '';
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/disbursement/token/')) return json({ access_token: 'disb-tok' });
+      if (url.endsWith('/disbursement/v1_0/transfer')) {
+        transferTarget = String((init?.headers as Record<string, string>)['X-Target-Environment'] || '');
+        transferBody = String(init?.body || '');
+        return new Response('', { status: 202 });
+      }
+      if (url.includes('/disbursement/v1_0/transfer/')) {
+        return json({ status: 'SUCCESSFUL', financialTransactionId: 'disb-fin-99' });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    const initRes = await initiateMtnDisbursement(mtnCreds, {
+      referenceId: '22222222-2222-4222-8222-222222222222',
+      phone: '0783018655',
+      amountUgx: 10000,
+      externalId: 'payout-1',
+    });
+    assert.equal(initRes.status, 'PENDING');
+    assert.equal(transferTarget, 'mtnuganda');
+    assert.equal(JSON.parse(transferBody).payee.partyId, '256783018655');
+
+    const status = await queryMtnDisbursement(mtnCreds, '22222222-2222-4222-8222-222222222222');
+    assert.equal(status.status, 'SUCCESSFUL');
+    assert.equal(status.financialTransactionId, 'disb-fin-99');
+  });
+});
+
