@@ -105,12 +105,24 @@ export function MemberEarningsCard({ variant = 'dark' }: { variant?: 'dark' | 'l
       </div>
 
       {error && (
-        <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+        <p
+          className={`text-xs rounded-lg px-3 py-2 border ${
+            isLight
+              ? 'text-rose-700 bg-rose-50 border-rose-200'
+              : 'text-rose-400 bg-rose-500/10 border-rose-500/20'
+          }`}
+        >
           {error}
         </p>
       )}
       {notice && (
-        <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-3 py-2 flex items-center gap-1.5">
+        <p
+          className={`text-xs rounded-lg px-3 py-2 border flex items-center gap-1.5 ${
+            isLight
+              ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+              : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+          }`}
+        >
           <Check className="w-3.5 h-3.5 shrink-0" />
           <span>{notice}</span>
         </p>
@@ -119,7 +131,11 @@ export function MemberEarningsCard({ variant = 'dark' }: { variant?: 'dark' | 'l
       <div className="grid grid-cols-3 gap-2.5">
         <div className={tileCls}>
           <p className={`text-[10px] uppercase tracking-wider ${subTextCls}`}>Available</p>
-          <p className="mt-1 text-sm sm:text-base font-bold text-[#10b981] tabular-nums">
+          <p
+            className={`mt-1 text-sm sm:text-base font-bold tabular-nums ${
+              isLight ? 'text-emerald-700' : 'text-[#34d399]'
+            }`}
+          >
             {formatUgx(wallet?.availableUgx || 0)}
           </p>
         </div>
@@ -131,7 +147,11 @@ export function MemberEarningsCard({ variant = 'dark' }: { variant?: 'dark' | 'l
         </div>
         <div className={tileCls}>
           <p className={`text-[10px] uppercase tracking-wider ${subTextCls}`}>Pending</p>
-          <p className="mt-1 text-sm sm:text-base font-bold text-[#f59e0b] tabular-nums">
+          <p
+            className={`mt-1 text-sm sm:text-base font-bold tabular-nums ${
+              isLight ? 'text-amber-700' : 'text-[#fbbf24]'
+            }`}
+          >
             {formatUgx(wallet?.pendingPayoutUgx || 0)}
           </p>
         </div>
@@ -187,7 +207,11 @@ export function MemberEarningsCard({ variant = 'dark' }: { variant?: 'dark' | 'l
       )}
 
       {wallet && wallet.commissions.length > 0 && (
-        <div className="space-y-1.5 pt-2 border-t border-white/10">
+        <div
+          className={`space-y-1.5 pt-2 border-t ${
+            isLight ? 'border-slate-200' : 'border-white/10'
+          }`}
+        >
           <p className={`text-[11px] font-semibold uppercase tracking-wider ${subTextCls}`}>
             Recent Commissions
           </p>
@@ -200,8 +224,40 @@ export function MemberEarningsCard({ variant = 'dark' }: { variant?: 'dark' | 'l
                 <span className={`truncate ${subTextCls}`}>
                   {c.payerMasked} · {c.planLabel} ({c.commissionPct}%)
                 </span>
-                <span className="font-semibold text-[#10b981] whitespace-nowrap tabular-nums">
+                <span
+                  className={`font-semibold whitespace-nowrap tabular-nums ${
+                    isLight ? 'text-emerald-700' : 'text-[#34d399]'
+                  }`}
+                >
                   +{c.commissionAmount.toLocaleString()} {c.currency}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {wallet && wallet.payouts.length > 0 && (
+        <div
+          className={`space-y-1.5 pt-2 border-t ${
+            isLight ? 'border-slate-200' : 'border-white/10'
+          }`}
+        >
+          <p className={`text-[11px] font-semibold uppercase tracking-wider ${subTextCls}`}>
+            Recent Payouts
+          </p>
+          <div className="space-y-1 max-h-36 overflow-y-auto">
+            {wallet.payouts.slice(0, 6).map((p) => (
+              <div
+                key={p.id}
+                className="flex items-center justify-between text-xs py-1 gap-2"
+              >
+                <span className={`truncate ${subTextCls}`}>
+                  {p.phoneNumber} · {p.status}
+                  {p.reference ? ` · Ref: ${p.reference}` : ''}
+                </span>
+                <span className="font-semibold whitespace-nowrap tabular-nums">
+                  {formatUgx(p.amountUgx)}
                 </span>
               </div>
             ))}
