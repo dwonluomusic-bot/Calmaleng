@@ -2227,7 +2227,7 @@ export default function App() {
   );
 
   const starTimesChannels = useMemo(
-    () => catalogItems.filter((item) => item.id.startsWith('startimes-')),
+    () => catalogItems.filter((item) => item.type === 'live-tv'),
     [catalogItems]
   );
 

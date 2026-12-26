@@ -2808,10 +2808,10 @@ export function AdminDashboard({
                               <ResilientPosterImage
                                 src={channel.poster}
                                 alt={channel.title}
-                                className="w-12 h-8 rounded object-cover bg-[#050505] shrink-0"
+                                className="w-16 h-10 rounded-md object-contain bg-[#141414] border border-[#222222] shrink-0"
                                 fallback={
-                                  <div className="w-12 h-8 rounded bg-[#050505] border border-[#222222] flex items-center justify-center shrink-0">
-                                    <Tv className="w-3.5 h-3.5 text-[#6d778a]" />
+                                  <div className="w-16 h-10 rounded-md bg-[#050505] border border-[#222222] flex items-center justify-center shrink-0">
+                                    <Tv className="w-4 h-4 text-[#6d778a]" />
                                   </div>
                                 }
                               />
@@ -4495,8 +4495,23 @@ export function AdminDashboard({
                       posterUseProxy && isExternalHttpUrl(normalizedPoster)
                         ? getPosterProxyUrl(normalizedPoster)
                         : normalizedPoster;
+                    const isLiveTvPoster = formType === 'live-tv';
+                    const previewFrameClass = isLiveTvPoster
+                      ? 'w-24 h-14 rounded-lg border border-[#2b2b2b] bg-[#141414] shrink-0'
+                      : 'w-10 h-14 rounded-lg border border-[#2b2b2b] bg-[#050505] shrink-0';
                     if (!activePreviewSrc || posterPreviewError) {
-                      return null;
+                      return (
+                        <div
+                          className={`${previewFrameClass} flex items-center justify-center text-[#6d778a]`}
+                          aria-label="Poster preview placeholder"
+                        >
+                          {isLiveTvPoster ? (
+                            <Tv className="w-5 h-5" aria-hidden="true" />
+                          ) : (
+                            <ImageIcon className="w-4 h-4" aria-hidden="true" />
+                          )}
+                        </div>
+                      );
                     }
                     return (
                       <img
@@ -4589,7 +4604,11 @@ export function AdminDashboard({
                               .catch(() => undefined);
                           }
                         }}
-                        className="w-10 h-14 rounded-lg object-cover border border-[#2b2b2b] bg-[#050505] shrink-0"
+                        className={
+                          isLiveTvPoster
+                            ? 'w-24 h-14 rounded-lg object-contain border border-[#2b2b2b] bg-[#141414] shrink-0'
+                            : 'w-10 h-14 rounded-lg object-cover border border-[#2b2b2b] bg-[#050505] shrink-0'
+                        }
                       />
                     );
                   })()}
@@ -4620,6 +4639,12 @@ export function AdminDashboard({
                       'Poster preview could not load — check the poster URL.'}
                   </p>
                 )}
+                {formType === 'live-tv' &&
+                  formPoster.trim().toLowerCase().startsWith('data:image/svg+xml') && (
+                    <p className="text-[11px] text-[#fdba74]">
+                      Showing built-in channel card — paste an https:// image link or upload a poster above to customize it.
+                    </p>
+                  )}
                 {formPoster.trim() === '/images/wanluo-movies-logo.png' && (
                   <p className="text-[11px] text-[#fdba74]">
                     Currently using the site logo — paste a real poster URL above.

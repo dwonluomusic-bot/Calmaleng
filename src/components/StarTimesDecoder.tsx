@@ -13,6 +13,7 @@ import {
   STARTIMES_CATEGORIES,
   STARTIMES_CHANNEL_META,
 } from '../data/startimesChannels';
+import { ResilientPosterImage } from './ResilientPosterImage';
 
 interface StarTimesDecoderProps {
   channels: CatalogItem[];
@@ -295,6 +296,20 @@ export function StarTimesDecoder({
             const monogram = meta?.monogram || channel.title.slice(0, 4).toUpperCase();
             const bgFrom = meta?.bgFrom || '#332114';
             const bgTo = meta?.bgTo || '#1f140c';
+            const rawPoster = (channel.poster || '').trim();
+            const hasCustomPoster =
+              Boolean(rawPoster) && !rawPoster.toLowerCase().startsWith('data:image/svg+xml');
+            const monogramFallback = (
+              <>
+                <div
+                  className="absolute inset-x-0 top-0 h-1"
+                  style={{ backgroundColor: accent }}
+                />
+                <span className="text-sm sm:text-base font-black tracking-tight text-white drop-shadow group-hover:scale-105 transition-transform truncate">
+                  {monogram}
+                </span>
+              </>
+            );
 
             return (
               <button
@@ -314,18 +329,22 @@ export function StarTimesDecoder({
                 }`}
               >
                 <div
-                  className="relative h-12 w-20 sm:h-14 sm:w-24 shrink-0 overflow-hidden rounded-lg flex items-center justify-center px-1.5"
+                  className="relative h-12 w-20 sm:h-14 sm:w-24 shrink-0 overflow-hidden rounded-lg flex items-center justify-center border border-white/10"
                   style={{
                     background: `linear-gradient(135deg, ${bgFrom} 0%, ${bgTo} 100%)`,
                   }}
                 >
-                  <div
-                    className="absolute inset-x-0 top-0 h-1"
-                    style={{ backgroundColor: accent }}
-                  />
-                  <span className="text-sm sm:text-base font-black tracking-tight text-white drop-shadow group-hover:scale-105 transition-transform truncate">
-                    {monogram}
-                  </span>
+                  {hasCustomPoster ? (
+                    <ResilientPosterImage
+                      src={rawPoster}
+                      alt={channel.title}
+                      loading="lazy"
+                      className="w-full h-full object-contain bg-[#140e0a] group-hover:scale-105 transition-transform duration-200"
+                      fallback={monogramFallback}
+                    />
+                  ) : (
+                    monogramFallback
+                  )}
                 </div>
 
                 <div className="min-w-0 flex-1">
