@@ -5738,7 +5738,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
   app.post(
     '/api/pesajet/webhook',
-    express.raw({ type: 'application/json', limit: '64kb' }),
+    express.raw({ type: ['application/json', 'application/*+json', 'text/plain'], limit: '128kb' }),
     async (req: Request, res: Response) => {
       try {
         const rawBody = Buffer.isBuffer(req.body)
@@ -5794,6 +5794,18 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
 
         if (!verifyPesajetWebhookSignature(rawBody, sigHeader, webhookSecret, tsHeader)) {
+          const presentSigHeaders = [
+            'x-pesajet-signature',
+            'pesajet-signature',
+            'x-pesajet-hmac-sha256',
+            'x-webhook-signature',
+            'x-hub-signature-256',
+            'x-signature',
+            'signature',
+            'x-pesajet-timestamp',
+            'x-webhook-timestamp',
+            'x-timestamp',
+          ].filter((name) => Boolean(req.get(name)));
           recordPesajetWebhookDiag({
             receivedAtMs: Date.now(),
             accepted: false,
@@ -5802,8 +5814,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             status: 'REJECTED',
             maskedRef: '—',
             reason: sigHeader
-              ? 'Invalid HMAC-SHA256 signature header.'
-              : 'Missing webhook signature header.',
+              ? `Invalid HMAC-SHA256 signature header (saw: ${presentSigHeaders.join(', ') || 'none'}).`
+              : `Missing webhook signature header (saw: ${presentSigHeaders.join(', ') || 'none'}).`,
           });
           res.status(401).json({ error: 'Invalid webhook signature.' });
           return;
@@ -5868,22 +5880,24 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? 'FAILED'
           : 'PENDING';
 
+        const readWebhookRef = (value: unknown): string => {
+          if (typeof value === 'string' && value.trim()) return value.trim();
+          if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+          return '';
+        };
         const providerId =
-          typeof payload.transactionId === 'string' && payload.transactionId.trim()
-            ? payload.transactionId.trim()
-            : typeof payload.transaction_id === 'string' && payload.transaction_id.trim()
-            ? payload.transaction_id.trim()
-            : typeof payload.id === 'string'
-            ? payload.id.trim()
-            : '';
+          readWebhookRef(payload.transactionId) ||
+          readWebhookRef(payload.transaction_id) ||
+          readWebhookRef(payload.id);
         const extRef =
-          typeof payload.reference === 'string' && payload.reference.trim()
-            ? payload.reference.trim()
-            : typeof payload.externalReference === 'string' && payload.externalReference.trim()
-            ? payload.externalReference.trim()
-            : typeof payload.merchantReference === 'string' && payload.merchantReference.trim()
-            ? payload.merchantReference.trim()
-            : '';
+          readWebhookRef(payload.reference) ||
+          readWebhookRef(payload.externalReference) ||
+          readWebhookRef(payload.external_reference) ||
+          readWebhookRef(payload.merchantReference) ||
+          readWebhookRef(payload.merchant_reference);
+        const providerRef =
+          readWebhookRef(payload.providerReference) ||
+          readWebhookRef(payload.provider_reference);
         const rawAmount =
           typeof payload.amount === 'string'
             ? payload.amount.replace(/,/g, '').trim()
@@ -5897,6 +5911,23 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             ? payload.currency.trim().toUpperCase()
             : null;
 
+        const readWebhookReason = (): string => {
+          const candidates = [
+            payload.failureReason,
+            payload.failure_reason,
+            payload.reason,
+            payload.statusMessage,
+            payload.status_message,
+            payload.message,
+            payload.error,
+            parsed.message,
+            parsed.error,
+          ];
+          for (const item of candidates) {
+            if (typeof item === 'string' && item.trim()) return item.trim();
+          }
+          return '';
+        };
         if (
           eventType.includes('DISBURSEMENT') ||
           eventType.includes('PAYOUT') ||
@@ -5914,23 +5945,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
                 status === 'COMPLETED' ? 'SUCCESSFUL' : status;
               if (status === 'COMPLETED') {
                 matchedPayout.status = 'paid';
-                matchedPayout.reference =
-                  (typeof payload.providerReference === 'string' && payload.providerReference.trim()) ||
-                  providerId ||
-                  extRef;
+                matchedPayout.reference = providerRef || providerId || extRef;
                 matchedPayout.disbursementError = '';
                 matchedPayout.reviewedAtMs = Date.now();
               } else if (status === 'FAILED') {
-                const failureText =
-                  typeof payload.failureReason === 'string' && payload.failureReason.trim()
-                    ? payload.failureReason.trim()
-                    : typeof payload.failure_reason === 'string' && payload.failure_reason.trim()
-                    ? payload.failure_reason.trim()
-                    : typeof payload.reason === 'string' && payload.reason.trim()
-                    ? payload.reason.trim()
-                    : typeof payload.message === 'string' && payload.message.trim()
-                    ? payload.message.trim()
-                    : '';
+                const failureText = readWebhookReason();
                 matchedPayout.disbursementError = failureText
                   ? failureText.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 220)
                   : 'Transfer failed on PesaJet.';
@@ -5951,22 +5970,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           return;
         }
 
-        const rawCollectionReason =
-          status === 'COMPLETED'
-            ? ''
-            : typeof payload.failureReason === 'string' && payload.failureReason.trim()
-            ? payload.failureReason.trim()
-            : typeof payload.failure_reason === 'string' && payload.failure_reason.trim()
-            ? payload.failure_reason.trim()
-            : typeof payload.reason === 'string' && payload.reason.trim()
-            ? payload.reason.trim()
-            : typeof payload.message === 'string' && payload.message.trim()
-            ? payload.message.trim()
-            : '';
+        const rawCollectionReason = status === 'COMPLETED' ? '' : readWebhookReason();
         const collectionReason = rawCollectionReason
           ? rawCollectionReason.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 220)
           : null;
-        const altRefs = [extRef, providerId].filter(Boolean);
+        const altRefs = [extRef, providerId, providerRef].filter(Boolean);
         const entry: PesajetWebhookCacheEntry = {
           status,
           amount,
@@ -5978,6 +5986,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         };
         if (providerId) recordPesajetWebhookEvent(providerId, entry);
         if (extRef) recordPesajetWebhookEvent(extRef, entry);
+        if (providerRef) recordPesajetWebhookEvent(providerRef, entry);
 
         recordPesajetWebhookDiag({
           receivedAtMs: Date.now(),

@@ -1299,4 +1299,63 @@ describe('PesaJet gateway integration', () => {
     await assert.doesNotReject(testGatewayCredentials('pesajet', pesajetCreds));
     assert.equal(urls.some((u) => u.includes('00000000-0000-0000-0000-000000000000')), true);
   });
+
+  it('auto-corrects PesaJet provider from Uganda phone prefix even when caller passes a mismatched network', async () => {
+    const sentProviders: string[] = [];
+    globalThis.fetch = (async (_input, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { provider?: string };
+      sentProviders.push(String(body.provider || ''));
+      return json({ transactionId: `pj_net_${sentProviders.length}`, status: 'PENDING' }, 201);
+    }) as typeof fetch;
+
+    await startGatewayPayment({
+      provider: 'pesajet',
+      credentials: pesajetCreds,
+      amountUgx: 3500,
+      currency: 'UGX',
+      description: 'Test Airtel',
+      email: 'a@example.com',
+      displayName: 'User A',
+      phone: '0751234567',
+      network: 'mtn',
+      reference: 'ref-airtel-override',
+      callbackUrl: 'https://example.com/cb',
+      ipnUrl: 'https://example.com/api/pesajet/webhook',
+    });
+
+    await startGatewayPayment({
+      provider: 'pesajet',
+      credentials: pesajetCreds,
+      amountUgx: 3500,
+      currency: 'UGX',
+      description: 'Test MTN',
+      email: 'b@example.com',
+      displayName: 'User B',
+      phone: '0772123456',
+      network: 'airtel',
+      reference: 'ref-mtn-override',
+      callbackUrl: 'https://example.com/cb',
+      ipnUrl: 'https://example.com/api/pesajet/webhook',
+    });
+
+    assert.deepEqual(sentProviders, ['airtel', 'mtn']);
+  });
+
+  it('sends PesaJet secretKey before publicKey on disbursement requests', async () => {
+    const seenKeys: string[] = [];
+    globalThis.fetch = (async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      seenKeys.push(headers.get('X-API-Key') || '');
+      return json({ transactionId: 'pj_disb_secret_first', status: 'PENDING' }, 201);
+    }) as typeof fetch;
+
+    await initiatePesajetDisbursement(pesajetCreds, {
+      referenceId: 'pj-secret-first-1',
+      phone: '0772123456',
+      amountUgx: 10000,
+      externalId: 'payout-secret-1',
+    });
+
+    assert.equal(seenKeys[0], 'sk_test_example');
+  });
 });

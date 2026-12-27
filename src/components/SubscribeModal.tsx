@@ -1608,9 +1608,19 @@ export function SubscribeModal({
                     className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-subtle bg-surface-strong px-3.5 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums shadow-sm focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"
                   />
                   <p className="text-xs text-muted mt-1.5">
-                    {activeGateway.checkoutMode === 'push'
-                      ? 'We will send a payment approval prompt to this number.'
-                      : `Prefills your phone number inside ${gatewayDisplayName} checkout.`}
+                    {(() => {
+                      const detected =
+                        activeGateway.networks.length > 1 && phone.trim()
+                          ? detectUgandaNetwork(phone)
+                          : undefined;
+                      if (detected) {
+                        const label = detected === 'airtel' ? 'Airtel Money' : 'MTN MoMo';
+                        return `Detected network: ${label} · We will send a payment approval prompt to this number.`;
+                      }
+                      return activeGateway.checkoutMode === 'push'
+                        ? 'We will send a payment approval prompt to this number.'
+                        : `Prefills your phone number inside ${gatewayDisplayName} checkout.`;
+                    })()}
                   </p>
                 </div>
               </div>

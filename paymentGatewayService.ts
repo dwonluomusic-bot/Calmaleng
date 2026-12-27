@@ -1059,7 +1059,6 @@ function normalizePesajetUgandaPhone(phone: string): string {
 }
 
 function resolvePesajetNetwork(phone: string, network?: string): 'mtn' | 'airtel' {
-  if (network === 'mtn' || network === 'airtel') return network;
   const digits = phone.replace(/\D/g, '');
   const localPrefix = digits.startsWith('256')
     ? digits.slice(3, 5)
@@ -1067,15 +1066,19 @@ function resolvePesajetNetwork(phone: string, network?: string): 'mtn' | 'airtel
     ? digits.slice(1, 3)
     : digits.slice(0, 2);
   if (['70', '74', '75'].includes(localPrefix)) return 'airtel';
+  if (['76', '77', '78', '79', '39'].includes(localPrefix)) return 'mtn';
+  if (network === 'mtn' || network === 'airtel') return network;
   return 'mtn';
 }
 
-function pesajetApiKeyCandidates(credentials: PaymentGatewayCredentials): string[] {
-  const keys = [
-    (credentials.publicKey || '').trim(),
-    (credentials.secretKey || '').trim(),
-    (credentials.apiKey || '').trim(),
-  ].filter(Boolean);
+function pesajetApiKeyCandidates(
+  credentials: PaymentGatewayCredentials,
+  preferSecretKey = false
+): string[] {
+  const publicKey = (credentials.publicKey || '').trim();
+  const secretKey = (credentials.secretKey || '').trim();
+  const apiKey = (credentials.apiKey || '').trim();
+  const keys = (preferSecretKey ? [secretKey, apiKey, publicKey] : [publicKey, secretKey, apiKey]).filter(Boolean);
   return [...new Set(keys)];
 }
 
@@ -1104,9 +1107,10 @@ function pesajetHeaders(
 async function pesajetRequest(
   credentials: PaymentGatewayCredentials,
   url: string,
-  init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> }
+  init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
+  options?: { preferSecretKey?: boolean }
 ): Promise<{ response: Response; data: Record<string, any> }> {
-  const candidates = pesajetApiKeyCandidates(credentials);
+  const candidates = pesajetApiKeyCandidates(credentials, options?.preferSecretKey === true);
   if (candidates.length === 0) {
     throw new Error('PesaJet API key is required.');
   }
@@ -2333,21 +2337,26 @@ export async function initiatePesajetDisbursement(
   }
   const base = pesajetBase(credentials.mode, credentials.apiBaseUrl);
   const reference = params.externalId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || params.referenceId;
-  const { response, data } = await pesajetRequest(credentials, `${base}/payments`, {
-    method: 'POST',
-    headers: {
-      'Idempotency-Key': params.referenceId,
+  const { response, data } = await pesajetRequest(
+    credentials,
+    `${base}/payments`,
+    {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': params.referenceId,
+      },
+      body: JSON.stringify({
+        type: 'DISBURSEMENT',
+        amount: cleanAmount,
+        currency: 'UGX',
+        phoneNumber,
+        provider: resolvedNetwork,
+        reference,
+        description: (params.note || 'Wanluomovies commission payout').slice(0, 100),
+      }),
     },
-    body: JSON.stringify({
-      type: 'DISBURSEMENT',
-      amount: cleanAmount,
-      currency: 'UGX',
-      phoneNumber,
-      provider: resolvedNetwork,
-      reference,
-      description: (params.note || 'Wanluomovies commission payout').slice(0, 100),
-    }),
-  });
+    { preferSecretKey: true }
+  );
   if (!response.ok) {
     throw providerError('PesaJet Disbursement', response.status, data);
   }
@@ -2376,7 +2385,8 @@ export async function queryPesajetDisbursement(
     const attempt = await pesajetRequest(
       credentials,
       `${base}/payments/${encodeURIComponent(ref)}`,
-      { method: 'GET' }
+      { method: 'GET' },
+      { preferSecretKey: true }
     );
     response = attempt.response;
     data = attempt.data;
