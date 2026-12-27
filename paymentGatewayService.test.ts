@@ -963,6 +963,28 @@ describe('PesaJet gateway integration', () => {
       'https://payments.pesajet.com/api/v1/payments/preview?amount=1000&provider=mtn&type=COLLECTION'
     );
     assert.deepEqual(seenKeys, ['pk_test_example', 'sk_test_example']);
+
+    const probeUrls: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      probeUrls.push(url);
+      if (url.includes('/payments/preview')) {
+        return json({ statusCode: 400, message: ['provider must be valid'], error: 'Bad Request' }, 400);
+      }
+      if (url.includes('/payments/00000000-0000-0000-0000-000000000000')) {
+        return json({ statusCode: 404, message: 'Transaction not found', error: 'Not Found' }, 404);
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+    await assert.doesNotReject(testGatewayCredentials('pesajet', pesajetCreds));
+    assert.equal(probeUrls.length, 2);
+
+    globalThis.fetch = (async () =>
+      json({ statusCode: 400, message: ['amount must be >= 500'], error: 'Bad Request' }, 400)) as typeof fetch;
+    await assert.rejects(
+      testGatewayCredentials('pesajet', pesajetCreds),
+      /amount must be >= 500/i
+    );
   });
 
   it('starts PesaJet collection push with normalized Uganda E.164 phone and checks status', async () => {

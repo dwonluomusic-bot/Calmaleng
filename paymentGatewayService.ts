@@ -794,18 +794,30 @@ function providerError(provider: string, status: number, data: Record<string, an
     : '';
   const rawErrorString = typeof data.error === 'string' ? data.error.trim() : '';
   const rawMessageString = typeof data.message === 'string' ? data.message.trim() : '';
+  const messageArrayString = Array.isArray(data.message)
+    ? data.message
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter(Boolean)
+        .join('; ')
+    : '';
+  const detailedMessage = rawMessageString || messageArrayString;
+  const isGenericHttpErrorPhrase =
+    /^(bad request|unauthorized|forbidden|not found|internal server error|conflict|unprocessable entity)$/i.test(
+      rawErrorString
+    );
   const combinedErrorAndMessage =
     rawErrorString &&
-    rawMessageString &&
-    rawErrorString !== rawMessageString &&
+    detailedMessage &&
+    rawErrorString !== detailedMessage &&
     /^[A-Z0-9_:-]+$/.test(rawErrorString)
-      ? `${rawErrorString} (${rawMessageString})`
+      ? `${rawErrorString} (${detailedMessage})`
       : '';
   const message =
     data.error?.message ||
     combinedErrorAndMessage ||
+    (isGenericHttpErrorPhrase && detailedMessage ? detailedMessage : '') ||
+    detailedMessage ||
     rawErrorString ||
-    rawMessageString ||
     data.error_description ||
     data.details ||
     errorArrayMessage ||
@@ -1266,10 +1278,24 @@ export async function testGatewayCredentials(
       `${base}/payments/preview?amount=1000&provider=mtn&type=COLLECTION`,
       { method: 'GET' }
     );
-    if (!response.ok) {
-      throw providerError('PesaJet', response.status, data);
+    if (response.ok) {
+      return;
     }
-    return;
+    if (response.status === 400) {
+      const probe = await pesajetRequest(
+        cleanCredentials,
+        `${base}/payments/00000000-0000-0000-0000-000000000000`,
+        { method: 'GET' }
+      );
+      const isJsonResponse = typeof probe.data._rawErrorText !== 'string';
+      if (probe.response.ok || (probe.response.status === 404 && isJsonResponse)) {
+        return;
+      }
+      if (probe.response.status === 401 || probe.response.status === 403 || probe.response.status >= 500) {
+        throw providerError('PesaJet', probe.response.status, probe.data);
+      }
+    }
+    throw providerError('PesaJet', response.status, data);
   }
   if (resolved?.kind === 'custom') {
     await testCustomGatewayCredentials(resolved, cleanCredentials);
