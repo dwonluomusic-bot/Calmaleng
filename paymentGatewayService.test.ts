@@ -1358,4 +1358,47 @@ describe('PesaJet gateway integration', () => {
 
     assert.equal(seenKeys[0], 'sk_test_example');
   });
+
+  it('sanitizes non-ASCII PesaJet descriptions, omits non-HTTPS callbackUrl, and keeps VALIDATION_ERROR details', async () => {
+    let sentBody: Record<string, unknown> = {};
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/payments') && init?.method === 'POST') {
+        sentBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        return json({ transactionId: 'pj_val_1', status: 'PENDING' }, 201);
+      }
+      if (url.endsWith('/api/v1/payments/pj_val_1')) {
+        return json({
+          transactionId: 'pj_val_1',
+          reference: 'ref-val-1',
+          status: 'FAILED',
+          failureReason: 'VALIDATION_ERROR',
+          message: 'Phone number format is invalid',
+        });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    await startGatewayPayment({
+      provider: 'pesajet',
+      credentials: pesajetCreds,
+      amountUgx: 1000,
+      currency: 'UGX',
+      description: "Single Movie (Tom's Part 1) · 1,000 UGX",
+      email: 'val@example.com',
+      displayName: 'User Val',
+      phone: '0772123456',
+      reference: 'ref-val-1',
+      callbackUrl: 'http://localhost:3000/cb',
+      ipnUrl: 'http://127.0.0.1:3000/api/pesajet/webhook',
+    });
+
+    assert.match(String(sentBody.description || ''), /^[a-zA-Z0-9 -]+$/);
+    assert.equal(String(sentBody.description || '').includes('·'), false);
+    assert.equal(sentBody.metadata, undefined);
+
+    const status = await queryGatewayPayment('pesajet', pesajetCreds, 'pj_val_1');
+    assert.equal(status.status, 'FAILED');
+    assert.equal(status.reason, 'VALIDATION_ERROR - Phone number format is invalid');
+  });
 });

@@ -1058,6 +1058,85 @@ function normalizePesajetUgandaPhone(phone: string): string {
   throw new Error('Enter a valid Uganda MTN or Airtel phone number (e.g. 0771 234 567 or 0751 234 567).');
 }
 
+function sanitizePesajetDescription(raw: string | undefined, fallback: string): string {
+  const ascii = String(raw || '')
+    .replace(/[\u00B7\u2022\u2013\u2014:|/]+/g, ' - ')
+    .replace(/[^a-zA-Z0-9 -]/g, ' ')
+    .replace(/\s*-\s*-\s*/g, ' - ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[-\s]+|[-\s]+$/g, '')
+    .trim();
+  if (!ascii) return fallback;
+  return ascii.slice(0, 80).trim() || fallback;
+}
+
+function safePesajetCallbackUrl(rawUrl: string | undefined): string | null {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function extractPesajetReason(
+  payload: Record<string, any>,
+  rootData?: Record<string, any>
+): string | null {
+  const candidates: unknown[] = [
+    payload.failureReason,
+    payload.failure_reason,
+    payload.reason,
+    payload.statusMessage,
+    payload.status_message,
+    payload.errorDetails,
+    payload.details,
+    payload.message,
+    payload.error,
+    rootData?.message,
+    rootData?.error,
+    rootData?.details,
+  ];
+  const collected: string[] = [];
+  for (const raw of candidates) {
+    const clean = sanitizeFailureReason(raw);
+    if (clean && !collected.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      collected.push(clean);
+    }
+  }
+  const errorArrays = [payload.errors, rootData?.errors];
+  for (const arr of errorArrays) {
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr.slice(0, 3)) {
+      const clean = sanitizeFailureReason(item);
+      if (clean && !collected.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+        collected.push(clean);
+      }
+    }
+  }
+  if (collected.length === 0) return null;
+  const first = collected[0];
+  const isBareCode = /^[A-Z][A-Z0-9_]{2,48}$/.test(first);
+  if (isBareCode && collected.length > 1) {
+    return `${first} - ${collected[1]}`.slice(0, 220);
+  }
+  return first;
+}
+
 function resolvePesajetNetwork(phone: string, network?: string): 'mtn' | 'airtel' {
   const digits = phone.replace(/\D/g, '');
   const localPrefix = digits.startsWith('256')
@@ -1591,6 +1670,8 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     const resolvedNetwork = resolvePesajetNetwork(phone, network);
     const base = pesajetBase(mode, credentials.apiBaseUrl);
     const externalRef = reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || `PJ-${Date.now()}`;
+    const safeDescription = sanitizePesajetDescription(description, 'Wanluomovies payment');
+    const safeCallbackUrl = safePesajetCallbackUrl(ipnUrl);
     const { response, data } = await pesajetRequest(credentials, `${base}/payments`, {
       method: 'POST',
       headers: {
@@ -1603,8 +1684,8 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
         phoneNumber,
         provider: resolvedNetwork,
         reference: externalRef,
-        description: description.slice(0, 100),
-        ...(ipnUrl ? { metadata: { callbackUrl: ipnUrl } } : {}),
+        description: safeDescription,
+        ...(safeCallbackUrl ? { metadata: { callbackUrl: safeCallbackUrl } } : {}),
       }),
     });
     if (!response.ok) {
@@ -1991,17 +2072,7 @@ export async function queryGatewayPayment(
         : 'UGX';
     const allRefs = collectPesajetReferences(payload, matchedLookupRef);
     const refOut = allRefs[0] || providerReference;
-    const pesajetReason = mapped.verified
-      ? null
-      : sanitizeFailureReason(payload.failureReason) ||
-        sanitizeFailureReason(payload.failure_reason) ||
-        sanitizeFailureReason(payload.reason) ||
-        sanitizeFailureReason(payload.statusMessage) ||
-        sanitizeFailureReason(payload.status_message) ||
-        sanitizeFailureReason(payload.message) ||
-        sanitizeFailureReason(payload.error) ||
-        sanitizeFailureReason(data.message) ||
-        sanitizeFailureReason(data.error);
+    const pesajetReason = mapped.verified ? null : extractPesajetReason(payload, data);
     return {
       verified: mapped.verified,
       status: mapped.status,
@@ -2352,7 +2423,7 @@ export async function initiatePesajetDisbursement(
         phoneNumber,
         provider: resolvedNetwork,
         reference,
-        description: (params.note || 'Wanluomovies commission payout').slice(0, 100),
+        description: sanitizePesajetDescription(params.note, 'Wanluomovies commission payout'),
       }),
     },
     { preferSecretKey: true }
@@ -2416,16 +2487,6 @@ export async function queryPesajetDisbursement(
       : typeof payload.id === 'string' && payload.id.trim()
       ? payload.id.trim()
       : '';
-  const reason =
-    sanitizeFailureReason(payload.failureReason) ||
-    sanitizeFailureReason(payload.failure_reason) ||
-    sanitizeFailureReason(payload.reason) ||
-    sanitizeFailureReason(payload.statusMessage) ||
-    sanitizeFailureReason(payload.status_message) ||
-    sanitizeFailureReason(payload.message) ||
-    sanitizeFailureReason(payload.error) ||
-    sanitizeFailureReason(data.message) ||
-    sanitizeFailureReason(data.error) ||
-    '';
+  const reason = extractPesajetReason(payload, data) || '';
   return { status, financialTransactionId: finTxId, reason };
 }

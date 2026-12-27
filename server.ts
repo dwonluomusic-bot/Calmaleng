@@ -5912,21 +5912,43 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             : null;
 
         const readWebhookReason = (): string => {
-          const candidates = [
+          const candidates: unknown[] = [
             payload.failureReason,
             payload.failure_reason,
             payload.reason,
             payload.statusMessage,
             payload.status_message,
+            payload.errorDetails,
+            payload.details,
             payload.message,
             payload.error,
             parsed.message,
             parsed.error,
+            parsed.details,
           ];
-          for (const item of candidates) {
-            if (typeof item === 'string' && item.trim()) return item.trim();
+          const collected: string[] = [];
+          const pushText = (raw: unknown) => {
+            if (typeof raw === 'string' && raw.trim()) {
+              const clean = raw.replace(/[\r\n\t]+/g, ' ').trim();
+              if (clean && !collected.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+                collected.push(clean);
+              }
+            } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+              const obj = raw as Record<string, unknown>;
+              pushText(obj.message ?? obj.description ?? obj.reason ?? obj.error);
+            }
+          };
+          for (const item of candidates) pushText(item);
+          for (const arr of [payload.errors, parsed.errors]) {
+            if (Array.isArray(arr)) {
+              for (const entry of arr.slice(0, 3)) pushText(entry);
+            }
           }
-          return '';
+          if (collected.length === 0) return '';
+          if (/^[A-Z][A-Z0-9_]{2,48}$/.test(collected[0]) && collected.length > 1) {
+            return `${collected[0]} - ${collected[1]}`.slice(0, 220);
+          }
+          return collected[0].slice(0, 220);
         };
         if (
           eventType.includes('DISBURSEMENT') ||

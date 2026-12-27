@@ -115,6 +115,17 @@ function formatPaymentFailureMessage(status: string, reason?: string | null): st
   if (/LIMIT/.test(combined)) {
     return 'This payment exceeded your mobile money transaction limit. Try a smaller amount or contact your network provider.';
   }
+  if (/VALIDATION_ERROR/.test(combined)) {
+    const detail = cleanReason
+      .replace(/^VALIDATION_ERROR\s*[-:]\s*/i, '')
+      .replace(/^VALIDATION_ERROR$/i, '')
+      .trim();
+    if (detail) {
+      const withPeriod = /[.!?]$/.test(detail) ? detail : `${detail}.`;
+      return `The payment details were rejected: ${withPeriod} Check your phone number and try again.`;
+    }
+    return 'The payment details were rejected by the mobile money network. Verify your MTN or Airtel number (e.g. 0771 234 567) and try again.';
+  }
   if (cleanReason && cleanReason.toUpperCase() !== status.toUpperCase()) {
     const withPeriod = /[.!?]$/.test(cleanReason) ? cleanReason : `${cleanReason}.`;
     return `The payment was not completed: ${withPeriod} You can try again or contact support if you were charged.`;
