@@ -946,34 +946,44 @@ describe('PesaJet gateway integration', () => {
       /PesaJet host/i
     );
 
-    stubFetch([json({ data: [] }, 200)]);
+    let previewUrl = '';
+    const seenKeys: string[] = [];
+    globalThis.fetch = (async (input, init) => {
+      previewUrl = String(input);
+      const headers = (init?.headers || {}) as Record<string, string>;
+      seenKeys.push(String(headers['X-API-Key'] || ''));
+      if (headers['X-API-Key'] === 'pk_test_example') {
+        return json({ statusCode: 401, message: 'Invalid API key' }, 401);
+      }
+      return json({ amount: 1000, totalFee: 30, netAmount: 970 }, 200);
+    }) as typeof fetch;
     await assert.doesNotReject(testGatewayCredentials('pesajet', pesajetCreds));
+    assert.equal(
+      previewUrl,
+      'https://payments.pesajet.com/api/v1/payments/preview?amount=1000&provider=mtn&type=COLLECTION'
+    );
+    assert.deepEqual(seenKeys, ['pk_test_example', 'sk_test_example']);
   });
 
   it('starts PesaJet collection push with normalized Uganda E.164 phone and checks status', async () => {
     let reqUrl = '';
-    let reqAuth = '';
+    let reqApiKey = '';
     let reqBody: Record<string, unknown> = {};
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
-      if (url.endsWith('/v1/collections')) {
+      if (url.endsWith('/api/v1/payments') && init?.method === 'POST') {
         reqUrl = url;
-        reqAuth = String((init?.headers as Record<string, string>)?.Authorization || '');
+        reqApiKey = String((init?.headers as Record<string, string>)?.['X-API-Key'] || '');
         reqBody = JSON.parse(String(init?.body || '{}'));
-        return json({ data: { id: 'pj_tx_123', status: 'PENDING' } }, 201);
+        return json({ transactionId: 'pj_tx_123', status: 'PENDING' }, 201);
       }
-      if (url.endsWith('/v1/collections/pj_tx_123')) {
-        return json({ error: 'not found' }, 404);
-      }
-      if (url.endsWith('/v1/payments/pj_tx_123')) {
+      if (url.endsWith('/api/v1/payments/pj_tx_123')) {
         return json({
-          data: {
-            id: 'pj_tx_123',
-            reference: 'order-ref-1',
-            status: 'SUCCESSFUL',
-            amount: 3500,
-            currency: 'UGX',
-          },
+          transactionId: 'pj_tx_123',
+          reference: 'order-ref-1',
+          status: 'COMPLETED',
+          amount: 3500,
+          currency: 'UGX',
         });
       }
       return json({ error: 'unexpected' }, 500);
@@ -993,8 +1003,9 @@ describe('PesaJet gateway integration', () => {
     });
     assert.equal(started.mode, 'push');
     assert.equal(started.providerReference, 'pj_tx_123');
-    assert.equal(reqUrl, 'https://pay.pesajet.com/v1/collections');
-    assert.equal(reqAuth, 'Bearer sk_test_example');
+    assert.equal(reqUrl, 'https://payments.pesajet.com/api/v1/payments');
+    assert.equal(reqApiKey, 'pk_test_example');
+    assert.equal(reqBody.type, 'COLLECTION');
     assert.equal(reqBody.phoneNumber, '+256751234567');
     assert.equal(reqBody.provider, 'airtel');
     assert.equal(reqBody.amount, 3500);
@@ -1011,17 +1022,15 @@ describe('PesaJet gateway integration', () => {
     let bodySent: Record<string, unknown> = {};
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
-      if (url.endsWith('/v1/disbursements')) {
+      if (url.endsWith('/api/v1/payments') && init?.method === 'POST') {
         bodySent = JSON.parse(String(init?.body || '{}'));
-        return json({ data: { id: 'pj_disb_1', status: 'PENDING' } }, 202);
+        return json({ transactionId: 'pj_disb_1', status: 'PENDING' }, 201);
       }
-      if (url.endsWith('/v1/disbursements/pj_disb_1')) {
+      if (url.endsWith('/api/v1/payments/pj_disb_1')) {
         return json({
-          data: {
-            id: 'pj_disb_1',
-            status: 'COMPLETED',
-            providerReference: 'momo-fin-42',
-          },
+          transactionId: 'pj_disb_1',
+          status: 'COMPLETED',
+          providerReference: 'momo-fin-42',
         });
       }
       return json({ error: 'unexpected' }, 500);
@@ -1034,6 +1043,7 @@ describe('PesaJet gateway integration', () => {
       externalId: 'payout-9',
     });
     assert.equal(initRes.referenceId, 'pj_disb_1');
+    assert.equal(bodySent.type, 'DISBURSEMENT');
     assert.equal(bodySent.phoneNumber, '+256772123456');
     assert.equal(bodySent.provider, 'mtn');
 
@@ -1043,10 +1053,19 @@ describe('PesaJet gateway integration', () => {
   });
 
   it('verifies HMAC-SHA256 PesaJet webhook signatures using timing-safe comparison', () => {
-    const raw = Buffer.from(JSON.stringify({ event: 'collection.completed', data: { id: 'pj_1' } }));
+    const raw = Buffer.from(JSON.stringify({ event: 'payment.completed', transactionId: 'pj_1' }));
     const validSig = crypto.createHmac('sha256', 'whsec_test_example').update(raw).digest('hex');
     assert.equal(verifyPesajetWebhookSignature(raw, validSig, 'whsec_test_example'), true);
     assert.equal(verifyPesajetWebhookSignature(raw, `sha256=${validSig}`, 'whsec_test_example'), true);
+
+    const payloadNoSig = { event: 'payment.completed', transactionId: 'pj_2' };
+    const sdkSig = crypto
+      .createHmac('sha256', 'whsec_test_example')
+      .update(JSON.stringify(payloadNoSig))
+      .digest('hex');
+    const embeddedRaw = Buffer.from(JSON.stringify({ ...payloadNoSig, signature: sdkSig }));
+    assert.equal(verifyPesajetWebhookSignature(embeddedRaw, undefined, 'whsec_test_example'), true);
+
     assert.equal(verifyPesajetWebhookSignature(raw, '0'.repeat(64), 'whsec_test_example'), false);
     assert.equal(verifyPesajetWebhookSignature(raw, validSig, ''), false);
   });

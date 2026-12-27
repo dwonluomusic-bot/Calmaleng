@@ -5773,7 +5773,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? 'FAILED'
           : 'PENDING';
 
-        const providerId = typeof payload.id === 'string' ? payload.id.trim() : '';
+        const providerId =
+          typeof payload.transactionId === 'string' && payload.transactionId.trim()
+            ? payload.transactionId.trim()
+            : typeof payload.id === 'string'
+            ? payload.id.trim()
+            : '';
         const extRef = typeof payload.reference === 'string' ? payload.reference.trim() : '';
         const rawAmount = payload.amount;
         const amount =
@@ -5785,7 +5790,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             ? payload.currency.trim().toUpperCase()
             : null;
 
-        if (eventType.includes('DISBURSEMENT') || eventType.includes('PAYOUT')) {
+        if (
+          eventType.includes('DISBURSEMENT') ||
+          eventType.includes('PAYOUT') ||
+          String(payload.type || '').toUpperCase() === 'DISBURSEMENT'
+        ) {
           if (providerId || extRef) {
             await ensureWalletLoaded();
             const matchedPayout = persistedWallet.payouts.find(
@@ -5805,10 +5814,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
                 matchedPayout.disbursementError = '';
                 matchedPayout.reviewedAtMs = Date.now();
               } else if (status === 'FAILED') {
-                matchedPayout.disbursementError =
-                  typeof payload.reason === 'string' && payload.reason.trim()
-                    ? payload.reason.trim().slice(0, 220)
-                    : 'Transfer failed on PesaJet.';
+                const failureText =
+                  typeof payload.failureReason === 'string' && payload.failureReason.trim()
+                    ? payload.failureReason.trim()
+                    : typeof payload.reason === 'string' && payload.reason.trim()
+                    ? payload.reason.trim()
+                    : '';
+                matchedPayout.disbursementError = failureText
+                  ? failureText.slice(0, 220)
+                  : 'Transfer failed on PesaJet.';
               }
               await persistWallet();
             }
