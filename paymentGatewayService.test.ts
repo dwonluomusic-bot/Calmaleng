@@ -9,6 +9,7 @@ import {
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   GatewayAmountLimitError,
+  getPesajetResolvedBaseUrl,
   hasConfiguredGatewayCredentials,
   hasMtnDisbursementCredentials,
   hasPesajetDisbursementCredentials,
@@ -1125,5 +1126,177 @@ describe('PesaJet gateway integration', () => {
 
     assert.equal(verifyPesajetWebhookSignature(raw, '0'.repeat(64), 'whsec_test_example'), false);
     assert.equal(verifyPesajetWebhookSignature(raw, validSig, ''), false);
+  });
+
+  it('resolves PesaJet base URLs safely and maps api.pesajet.com to /v1', () => {
+    assert.equal(getPesajetResolvedBaseUrl('live', ''), 'https://payments.pesajet.com/api/v1');
+    assert.equal(getPesajetResolvedBaseUrl('sandbox', ''), 'https://payments.pesajet.com/api/v1');
+    assert.equal(
+      getPesajetResolvedBaseUrl('sandbox', 'https://sandbox.pesajet.com'),
+      'https://sandbox.pesajet.com/api/v1'
+    );
+    assert.equal(
+      getPesajetResolvedBaseUrl('live', 'https://api.pesajet.com'),
+      'https://api.pesajet.com/v1'
+    );
+    assert.equal(
+      getPesajetResolvedBaseUrl('live', 'https://api.pesajet.com/'),
+      'https://api.pesajet.com/v1'
+    );
+    assert.equal(
+      getPesajetResolvedBaseUrl('live', 'https://payments.pesajet.com'),
+      'https://payments.pesajet.com/api/v1'
+    );
+    assert.equal(
+      getPesajetResolvedBaseUrl('live', 'https://payments.pesajet.com/custom/v2/'),
+      'https://payments.pesajet.com/custom/v2'
+    );
+    assert.throws(() => getPesajetResolvedBaseUrl('live', 'http://api.pesajet.com'));
+    assert.throws(() => getPesajetResolvedBaseUrl('live', 'https://evil.example.com/api/v1'));
+  });
+
+  it('retries PesaJet auth with Authorization: Bearer on 401 and accepts single apiKey', async () => {
+    const seenAuth: Array<{ xApiKey: string | null; bearer: string | null }> = [];
+    globalThis.fetch = (async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      const xApiKey = headers.get('X-API-Key');
+      const bearer = headers.get('Authorization');
+      seenAuth.push({ xApiKey, bearer });
+      if (bearer === 'Bearer pk_single_only') {
+        return json({ transactionId: 'pj_single_1', status: 'COMPLETED', amount: 3500, currency: 'UGX', reference: 'ref-single' });
+      }
+      return json({ message: 'Unauthorized' }, 401);
+    }) as typeof fetch;
+
+    const singleCreds = {
+      mode: 'live' as const,
+      apiKey: 'pk_single_only',
+    };
+    assert.equal(hasPesajetDisbursementCredentials(singleCreds), true);
+
+    const status = await queryGatewayPayment('pesajet', singleCreds, 'pj_single_1');
+    assert.equal(status.verified, true);
+    assert.equal(status.status, 'COMPLETED');
+    assert.equal(seenAuth.some((h) => h.xApiKey === 'pk_single_only'), true);
+    assert.equal(seenAuth.some((h) => h.bearer === 'Bearer pk_single_only'), true);
+  });
+
+  it('unwraps nested PesaJet payment envelopes, parses comma amounts, and verifies fallback/alternate references', async () => {
+    const requestedUrls: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.endsWith('/api/v1/payments/pj_missing')) {
+        return json({ error: 'Not found' }, 404);
+      }
+      if (url.endsWith('/api/v1/payments/order-fallback-9')) {
+        return json({
+          data: {
+            payment: {
+              id: 'pj_real_9',
+              paymentStatus: 'SUCCESSFUL',
+              amount: '3,500.00',
+              currency: 'UGX',
+              merchant_reference: 'order-fallback-9',
+              provider_reference: 'momo-999',
+            },
+          },
+        });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    const status = await queryGatewayPayment(
+      'pesajet',
+      pesajetCreds,
+      'pj_missing',
+      undefined,
+      'order-fallback-9'
+    );
+    assert.equal(status.verified, true);
+    assert.equal(status.status, 'COMPLETED');
+    assert.equal(status.amount, 3500);
+    assert.equal(status.currency, 'UGX');
+    assert.equal(requestedUrls.some((u) => u.endsWith('/pj_missing')), true);
+    assert.equal(requestedUrls.some((u) => u.endsWith('/order-fallback-9')), true);
+    assert.equal(status.alternateReferences?.includes('order-fallback-9'), true);
+    assert.equal(status.alternateReferences?.includes('momo-999'), true);
+    assert.equal(
+      isGatewayPaymentVerified(
+        {
+          version: 1,
+          provider: 'pesajet',
+          uid: 'user-9',
+          planId: 'monthly',
+          planLabel: 'Monthly',
+          amountUgx: 3500,
+          currency: 'UGX',
+          reference: 'order-fallback-9',
+          issuedAt: Date.now(),
+        },
+        status
+      ),
+      true
+    );
+  });
+
+  it('verifies hmac-sha256=, timestamped t=...,v1=..., and separate timestamp header PesaJet webhook signatures', () => {
+    const raw = Buffer.from(JSON.stringify({ event: 'payment.completed', reference: 'ref-ts' }));
+    const secret = 'whsec_timestamp_test';
+    const rawHex = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+    assert.equal(verifyPesajetWebhookSignature(raw, `hmac-sha256=${rawHex}`, secret), true);
+
+    const ts = '1735300000';
+    const tsHex = crypto
+      .createHmac('sha256', secret)
+      .update(`${ts}.${raw.toString('utf8')}`)
+      .digest('hex');
+    assert.equal(verifyPesajetWebhookSignature(raw, `t=${ts},v1=${tsHex}`, secret), true);
+    assert.equal(verifyPesajetWebhookSignature(raw, tsHex, secret, ts), true);
+    assert.equal(verifyPesajetWebhookSignature(raw, `t=${ts},v1=${'a'.repeat(64)}`, secret), false);
+    assert.equal(verifyPesajetWebhookSignature(raw, `t=${ts},v1=${tsHex}`, ''), false);
+  });
+
+  it('supports fallback reference lookup and sanitized failure reasons on PesaJet disbursements', async () => {
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/payments/pj_disb_missing')) {
+        return json({ message: 'Not found' }, 404);
+      }
+      if (url.endsWith('/api/v1/payments/payout-fb-7')) {
+        return json({
+          data: {
+            transaction: {
+              transactionId: 'pj_disb_7',
+              transactionStatus: 'FAILED',
+              failure_reason: 'Recipient wallet\nlimit exceeded',
+            },
+          },
+        });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    const status = await queryPesajetDisbursement(pesajetCreds, 'pj_disb_missing', 'payout-fb-7');
+    assert.equal(status.status, 'FAILED');
+    assert.equal(status.reason, 'Recipient wallet limit exceeded');
+  });
+
+  it('falls back to dummy UUID probe when testGatewayCredentials hits 405 on PesaJet', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes('/api/v1/payments/preview')) {
+        return json({ message: 'Method not allowed' }, 405);
+      }
+      if (url.includes('/api/v1/payments/00000000-0000-0000-0000-000000000000')) {
+        return json({ message: 'Transaction not found' }, 404);
+      }
+      return json({ message: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    await assert.doesNotReject(testGatewayCredentials('pesajet', pesajetCreds));
+    assert.equal(urls.some((u) => u.includes('00000000-0000-0000-0000-000000000000')), true);
   });
 });

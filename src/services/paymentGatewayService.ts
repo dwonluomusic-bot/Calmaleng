@@ -342,3 +342,37 @@ export async function verifyPaymentGatewayCheckout(
   );
   return readJson<GatewayPaymentStatus>(response, 'Unable to verify payment status.');
 }
+
+export interface PesajetWebhookDiagEntry {
+  receivedAtMs: number;
+  accepted: boolean;
+  httpStatus: number;
+  eventType: string;
+  status: string;
+  maskedRef: string;
+  reason: string;
+}
+
+export interface PesajetDiagnostics {
+  activeGateway: string | null;
+  credentialSource: 'admin' | 'environment' | 'none';
+  mode: 'live' | 'sandbox';
+  hasPublicKey: boolean;
+  hasSecretKey: boolean;
+  hasWebhookSecret: boolean;
+  disbursementReady: boolean;
+  resolvedBaseUrl: string;
+  baseUrlError: string | null;
+  webhookUrl: string;
+  cachedEventsCount: number;
+  recentWebhooks: PesajetWebhookDiagEntry[];
+}
+
+export async function fetchPesajetDiagnostics(): Promise<PesajetDiagnostics> {
+  const response = await fetchWithAuthRetry(
+    '/api/admin/pesajet/diagnostics',
+    { method: 'GET' },
+    'Owner sign-in is required to view PesaJet diagnostics.'
+  );
+  return readJson<PesajetDiagnostics>(response, 'Unable to load PesaJet diagnostics.');
+}

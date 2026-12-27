@@ -124,7 +124,21 @@ export interface GatewayPaymentStatus {
   amount: number | null;
   currency: string | null;
   reference: string | null;
+  alternateReferences?: string[];
   reason?: string | null;
+}
+
+function parseFlexibleAmount(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === 'string') {
+    const cleaned = raw.replace(/,/g, '').trim();
+    if (!cleaned) return null;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 function sanitizeFailureReason(raw: unknown): string | null {
@@ -1006,6 +1020,13 @@ async function mtnAccessToken(
   return String(token);
 }
 
+export function getPesajetResolvedBaseUrl(
+  mode: string | undefined,
+  apiBaseUrl: string | undefined
+): string {
+  return pesajetBase(mode, apiBaseUrl);
+}
+
 function pesajetBase(_mode: string | undefined, apiBaseUrl: string | undefined): string {
   const override = (apiBaseUrl || '').trim().replace(/\/+$/, '');
   if (override) {
@@ -1022,9 +1043,9 @@ function pesajetBase(_mode: string | undefined, apiBaseUrl: string | undefined):
     }
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
     if (!cleanPath || cleanPath === '/') {
-      return `${parsed.origin}/api/v1`;
+      return host === 'api.pesajet.com' ? `${parsed.origin}/v1` : `${parsed.origin}/api/v1`;
     }
-    return override;
+    return `${parsed.origin}${cleanPath}`;
   }
   return 'https://payments.pesajet.com/api/v1';
 }
@@ -1053,6 +1074,7 @@ function pesajetApiKeyCandidates(credentials: PaymentGatewayCredentials): string
   const keys = [
     (credentials.publicKey || '').trim(),
     (credentials.secretKey || '').trim(),
+    (credentials.apiKey || '').trim(),
   ].filter(Boolean);
   return [...new Set(keys)];
 }
@@ -1060,14 +1082,19 @@ function pesajetApiKeyCandidates(credentials: PaymentGatewayCredentials): string
 function pesajetHeaders(
   credentials: PaymentGatewayCredentials,
   extra?: Record<string, string>,
-  apiKeyOverride?: string
+  apiKeyOverride?: string,
+  authStyle: 'x-api-key' | 'bearer' = 'x-api-key'
 ): Record<string, string> {
   const apiKey = (apiKeyOverride ?? pesajetApiKeyCandidates(credentials)[0] ?? '').trim();
   if (!apiKey) {
     throw new Error('PesaJet API key is required.');
   }
+  const authHeader: Record<string, string> =
+    authStyle === 'bearer'
+      ? { Authorization: `Bearer ${apiKey}` }
+      : { 'X-API-Key': apiKey };
   return {
-    'X-API-Key': apiKey,
+    ...authHeader,
     Accept: 'application/json',
     'Content-Type': 'application/json',
     ...extra,
@@ -1083,30 +1110,57 @@ async function pesajetRequest(
   if (candidates.length === 0) {
     throw new Error('PesaJet API key is required.');
   }
-  let result = await jsonRequest(url, {
-    ...init,
-    headers: pesajetHeaders(credentials, init.headers, candidates[0]),
-  });
-  if (result.response.status === 401 && candidates.length > 1) {
-    result = await jsonRequest(url, {
-      ...init,
-      headers: pesajetHeaders(credentials, init.headers, candidates[1]),
-    });
+  const attempts: Array<{ key: string; style: 'x-api-key' | 'bearer' }> = [];
+  for (const key of candidates) {
+    attempts.push({ key, style: 'x-api-key' });
   }
-  return result;
+  for (const key of candidates) {
+    attempts.push({ key, style: 'bearer' });
+  }
+
+  let lastResult = await jsonRequest(url, {
+    ...init,
+    headers: pesajetHeaders(credentials, init.headers, attempts[0].key, attempts[0].style),
+  });
+  if (lastResult.response.status !== 401 && lastResult.response.status !== 403) {
+    return lastResult;
+  }
+  for (let i = 1; i < attempts.length; i += 1) {
+    const attempt = attempts[i];
+    const nextResult = await jsonRequest(url, {
+      ...init,
+      headers: pesajetHeaders(credentials, init.headers, attempt.key, attempt.style),
+    });
+    lastResult = nextResult;
+    if (nextResult.response.status !== 401 && nextResult.response.status !== 403) {
+      return nextResult;
+    }
+  }
+  return lastResult;
 }
 
 export function hasPesajetDisbursementCredentials(
   credentials: PaymentGatewayCredentials | null | undefined
 ): boolean {
   if (!credentials) return false;
-  return Boolean((credentials.secretKey || '').trim() && (credentials.publicKey || '').trim());
+  return Boolean(credentials.secretKey?.trim() || credentials.apiKey?.trim());
+}
+
+function timingSafeHexEquals(receivedHex: string, expectedHex: string): boolean {
+  try {
+    const a = Buffer.from(receivedHex, 'hex');
+    const b = Buffer.from(expectedHex, 'hex');
+    return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
 export function verifyPesajetWebhookSignature(
   rawBody: Buffer | string,
   signatureHeader: string | undefined,
-  webhookSecret: string | undefined
+  webhookSecret: string | undefined,
+  timestampHeader?: string | undefined
 ): boolean {
   const secret = (webhookSecret || '').trim();
   if (!secret) return false;
@@ -1127,22 +1181,45 @@ export function verifyPesajetWebhookSignature(
     sdkCanonicalPayload = null;
   }
 
-  const normalizedSig = sigCandidate.replace(/^sha256=/i, '').trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(normalizedSig)) return false;
+  let headerTimestamp = (timestampHeader || '').trim();
+  const hexCandidates: string[] = [];
 
-  const matchesHmac = (payload: Buffer | string): boolean => {
-    const expectedHex = crypto.createHmac('sha256', secret).update(payload).digest('hex').toLowerCase();
-    try {
-      const a = Buffer.from(normalizedSig, 'hex');
-      const b = Buffer.from(expectedHex, 'hex');
-      return a.length === b.length && crypto.timingSafeEqual(a, b);
-    } catch {
-      return false;
+  if (sigCandidate.includes('=') && /[,;]/.test(sigCandidate)) {
+    const parts = sigCandidate.split(/[,;]/);
+    for (const part of parts) {
+      const eq = part.indexOf('=');
+      if (eq === -1) continue;
+      const k = part.slice(0, eq).trim().toLowerCase();
+      const v = part.slice(eq + 1).trim();
+      if (k === 't' || k === 'timestamp') {
+        if (!headerTimestamp && /^\d{9,16}$/.test(v)) headerTimestamp = v;
+      } else if ((k === 'v1' || k === 'sha256' || k === 'sig' || k === 'signature') && /^[a-fA-F0-9]{64}$/.test(v)) {
+        hexCandidates.push(v.toLowerCase());
+      }
     }
-  };
+  } else {
+    const normalizedSig = sigCandidate.replace(/^(sha256|hmac-sha256)=/i, '').trim().toLowerCase();
+    if (/^[a-f0-9]{64}$/.test(normalizedSig)) {
+      hexCandidates.push(normalizedSig);
+    }
+  }
 
-  if (matchesHmac(rawBody)) return true;
-  if (sdkCanonicalPayload !== null && matchesHmac(sdkCanonicalPayload)) return true;
+  if (hexCandidates.length === 0) return false;
+
+  const payloadsToCheck: Array<Buffer | string> = [rawBody];
+  if (sdkCanonicalPayload !== null) {
+    payloadsToCheck.push(sdkCanonicalPayload);
+  }
+  if (headerTimestamp && /^\d{9,16}$/.test(headerTimestamp)) {
+    payloadsToCheck.push(`${headerTimestamp}.${rawText}`);
+  }
+
+  for (const payload of payloadsToCheck) {
+    const expectedHex = crypto.createHmac('sha256', secret).update(payload).digest('hex').toLowerCase();
+    for (const candidate of hexCandidates) {
+      if (timingSafeHexEquals(candidate, expectedHex)) return true;
+    }
+  }
   return false;
 }
 
@@ -1162,9 +1239,52 @@ function mapPesajetStatus(rawStatus: unknown): {
 
 function extractPesajetPayload(data: Record<string, any>): Record<string, any> {
   if (data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
-    return data.data as Record<string, any>;
+    const inner = data.data as Record<string, any>;
+    if (inner.payment && typeof inner.payment === 'object' && !Array.isArray(inner.payment)) {
+      return inner.payment as Record<string, any>;
+    }
+    if (inner.transaction && typeof inner.transaction === 'object' && !Array.isArray(inner.transaction)) {
+      return inner.transaction as Record<string, any>;
+    }
+    return inner;
+  }
+  if (data.payment && typeof data.payment === 'object' && !Array.isArray(data.payment)) {
+    return data.payment as Record<string, any>;
+  }
+  if (data.transaction && typeof data.transaction === 'object' && !Array.isArray(data.transaction)) {
+    return data.transaction as Record<string, any>;
   }
   return data;
+}
+
+function collectPesajetReferences(
+  payload: Record<string, any>,
+  fallback: string
+): string[] {
+  const rawList = [
+    payload.reference,
+    payload.externalReference,
+    payload.external_reference,
+    payload.merchantReference,
+    payload.merchant_reference,
+    payload.transactionId,
+    payload.transaction_id,
+    payload.id,
+    payload.providerReference,
+    payload.provider_reference,
+    fallback,
+  ];
+  const unique: string[] = [];
+  for (const item of rawList) {
+    if (typeof item === 'string' && item.trim()) {
+      const clean = item.trim();
+      if (!unique.includes(clean)) unique.push(clean);
+    } else if (typeof item === 'number' && Number.isFinite(item)) {
+      const clean = String(item);
+      if (!unique.includes(clean)) unique.push(clean);
+    }
+  }
+  return unique;
 }
 
 function safeDotPathGet(obj: unknown, pathExpr: string): unknown {
@@ -1303,7 +1423,7 @@ export async function testGatewayCredentials(
     if (response.ok) {
       return;
     }
-    if (response.status === 400) {
+    if (response.status === 400 || response.status === 404 || response.status === 405) {
       const probe = await pesajetRequest(
         cleanCredentials,
         `${base}/payments/00000000-0000-0000-0000-000000000000`,
@@ -1316,6 +1436,12 @@ export async function testGatewayCredentials(
       if (probe.response.status === 401 || probe.response.status === 403 || probe.response.status >= 500) {
         throw providerError('PesaJet', probe.response.status, probe.data);
       }
+    }
+    if (response.status === 401 || response.status === 403) {
+      const detail = sanitizeFailureReason(data.message) || sanitizeFailureReason(data.error);
+      throw new Error(
+        `PesaJet rejected the API keys (HTTP ${response.status})${detail ? `: ${detail}` : ''}. Verify your live Public/Secret keys and API Base URL.`
+      );
     }
     throw providerError('PesaJet', response.status, data);
   }
@@ -1709,7 +1835,8 @@ export async function queryGatewayPayment(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials,
   providerReference: string,
-  gatewayDef?: PaymentGatewayDefinition
+  gatewayDef?: PaymentGatewayDefinition,
+  fallbackReference?: string
 ): Promise<GatewayPaymentStatus> {
   const resolved = gatewayDef || resolveGatewayDefinition(provider);
   const isCustom = resolved?.kind === 'custom' && Boolean(resolved.customConfig);
@@ -1823,32 +1950,43 @@ export async function queryGatewayPayment(
 
   if (provider === 'pesajet') {
     const base = pesajetBase(credentials.mode, credentials.apiBaseUrl);
-    const encodedRef = encodeURIComponent(providerReference);
-    const { response, data } = await pesajetRequest(credentials, `${base}/payments/${encodedRef}`, {
-      method: 'GET',
-    });
-    if (!response.ok) {
-      if ([404, 409].includes(response.status)) {
+    const lookupRefs = [providerReference];
+    if (fallbackReference && fallbackReference.trim() && fallbackReference.trim() !== providerReference.trim()) {
+      lookupRefs.push(fallbackReference.trim());
+    }
+    let response: Response | null = null;
+    let data: Record<string, any> = {};
+    let matchedLookupRef = providerReference;
+    for (const ref of lookupRefs) {
+      const attempt = await pesajetRequest(
+        credentials,
+        `${base}/payments/${encodeURIComponent(ref)}`,
+        { method: 'GET' }
+      );
+      response = attempt.response;
+      data = attempt.data;
+      matchedLookupRef = ref;
+      if (attempt.response.ok || ![404, 409].includes(attempt.response.status)) {
+        break;
+      }
+    }
+    if (!response || !response.ok) {
+      if (response && [404, 409].includes(response.status)) {
         return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
       }
-      throw providerError('PesaJet', response.status, data);
+      throw providerError('PesaJet', response?.status ?? 502, data);
     }
     const payload = extractPesajetPayload(data);
-    const mapped = mapPesajetStatus(payload.status);
-    const rawAmount = payload.amount;
-    const parsedAmount = rawAmount !== undefined && rawAmount !== null ? Number(rawAmount) : null;
+    const mapped = mapPesajetStatus(
+      payload.status ?? payload.paymentStatus ?? payload.transactionStatus
+    );
+    const parsedAmount = parseFlexibleAmount(payload.amount);
     const rawCurrency =
       typeof payload.currency === 'string' && payload.currency.trim()
         ? payload.currency.trim().toUpperCase()
         : 'UGX';
-    const refOut =
-      typeof payload.reference === 'string' && payload.reference.trim()
-        ? payload.reference.trim()
-        : typeof payload.transactionId === 'string' && payload.transactionId.trim()
-        ? payload.transactionId.trim()
-        : typeof payload.id === 'string' && payload.id.trim()
-        ? payload.id.trim()
-        : providerReference;
+    const allRefs = collectPesajetReferences(payload, matchedLookupRef);
+    const refOut = allRefs[0] || providerReference;
     const pesajetReason = mapped.verified
       ? null
       : sanitizeFailureReason(payload.failureReason) ||
@@ -1863,9 +2001,10 @@ export async function queryGatewayPayment(
     return {
       verified: mapped.verified,
       status: mapped.status,
-      amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
+      amount: parsedAmount,
       currency: rawCurrency,
       reference: refOut,
+      ...(allRefs.length > 0 ? { alternateReferences: allRefs } : {}),
       ...(pesajetReason ? { reason: pesajetReason } : {}),
     };
   }
@@ -2002,9 +2141,18 @@ export function verifySignedPaymentOrder(token: string, uid: string): SignedPaym
 
 export function isGatewayPaymentVerified(order: SignedPaymentOrder, status: GatewayPaymentStatus): boolean {
   const expectedCurrency = normalizePaymentCurrency(order.currency);
+  const candidateRefs = new Set<string>();
+  if (typeof status.reference === 'string' && status.reference.trim()) {
+    candidateRefs.add(status.reference.trim());
+  }
+  if (Array.isArray(status.alternateReferences)) {
+    for (const ref of status.alternateReferences) {
+      if (typeof ref === 'string' && ref.trim()) candidateRefs.add(ref.trim());
+    }
+  }
   const matchesReference =
-    status.reference === order.reference ||
-    (Boolean(order.providerReference) && status.reference === order.providerReference);
+    candidateRefs.has(order.reference) ||
+    (Boolean(order.providerReference) && candidateRefs.has(order.providerReference!));
   return (
     status.verified &&
     status.amount !== null &&
@@ -2210,26 +2358,42 @@ export async function initiatePesajetDisbursement(
 
 export async function queryPesajetDisbursement(
   credentials: PaymentGatewayCredentials,
-  referenceId: string
+  referenceId: string,
+  fallbackReferenceId?: string
 ): Promise<{
   status: 'SUCCESSFUL' | 'FAILED' | 'PENDING';
   financialTransactionId: string;
   reason: string;
 }> {
   const base = pesajetBase(credentials.mode, credentials.apiBaseUrl);
-  const { response, data } = await pesajetRequest(
-    credentials,
-    `${base}/payments/${encodeURIComponent(referenceId)}`,
-    { method: 'GET' }
-  );
-  if (!response.ok) {
-    if ([404, 409].includes(response.status)) {
+  const refs = [referenceId];
+  if (fallbackReferenceId && fallbackReferenceId.trim() && fallbackReferenceId.trim() !== referenceId.trim()) {
+    refs.push(fallbackReferenceId.trim());
+  }
+  let response: Response | null = null;
+  let data: Record<string, any> = {};
+  for (const ref of refs) {
+    const attempt = await pesajetRequest(
+      credentials,
+      `${base}/payments/${encodeURIComponent(ref)}`,
+      { method: 'GET' }
+    );
+    response = attempt.response;
+    data = attempt.data;
+    if (attempt.response.ok || ![404, 409].includes(attempt.response.status)) {
+      break;
+    }
+  }
+  if (!response || !response.ok) {
+    if (response && [404, 409].includes(response.status)) {
       return { status: 'PENDING', financialTransactionId: '', reason: '' };
     }
-    throw providerError('PesaJet Disbursement', response.status, data);
+    throw providerError('PesaJet Disbursement', response?.status ?? 502, data);
   }
   const payload = extractPesajetPayload(data);
-  const mapped = mapPesajetStatus(payload.status);
+  const mapped = mapPesajetStatus(
+    payload.status ?? payload.paymentStatus ?? payload.transactionStatus
+  );
   const status: 'SUCCESSFUL' | 'FAILED' | 'PENDING' =
     mapped.status === 'COMPLETED' ? 'SUCCESSFUL' : mapped.status;
   const finTxId =
@@ -2243,12 +2407,15 @@ export async function queryPesajetDisbursement(
       ? payload.id.trim()
       : '';
   const reason =
-    typeof payload.failureReason === 'string' && payload.failureReason.trim()
-      ? payload.failureReason
-      : typeof payload.reason === 'string' && payload.reason.trim()
-      ? payload.reason
-      : typeof payload.message === 'string'
-      ? payload.message
-      : '';
+    sanitizeFailureReason(payload.failureReason) ||
+    sanitizeFailureReason(payload.failure_reason) ||
+    sanitizeFailureReason(payload.reason) ||
+    sanitizeFailureReason(payload.statusMessage) ||
+    sanitizeFailureReason(payload.status_message) ||
+    sanitizeFailureReason(payload.message) ||
+    sanitizeFailureReason(payload.error) ||
+    sanitizeFailureReason(data.message) ||
+    sanitizeFailureReason(data.error) ||
+    '';
   return { status, financialTransactionId: finTxId, reason };
 }

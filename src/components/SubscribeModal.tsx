@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink, Copy, RefreshCw } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -292,6 +292,9 @@ export function SubscribeModal({
   const [providerReference, setProviderReference] = useState<string | undefined>(undefined);
   const [splitProgress, setSplitProgress] = useState<ClientSplitPaymentProgress | null>(null);
   const [isAdvancingSplit, setIsAdvancingSplit] = useState(false);
+  const [isManualChecking, setIsManualChecking] = useState(false);
+  const [manualCheckNote, setManualCheckNote] = useState('');
+  const [copiedReference, setCopiedReference] = useState(false);
   const wasOpenRef = useRef(false);
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
@@ -344,6 +347,8 @@ export function SubscribeModal({
     setIsWaitingForPayment(false);
     setOrderToken(null);
     setProviderReference(undefined);
+    setManualCheckNote('');
+    setCopiedReference(false);
     setError('');
     if (typeof window !== 'undefined') {
       window.sessionStorage.removeItem('calmaleng-pending-payment');
@@ -668,6 +673,7 @@ export function SubscribeModal({
       pollControllerRef.current = controller;
       pollOrderTokenRef.current = token;
       void (async () => {
+        let consecutiveErrors = 0;
         while (!controller.signal.aborted) {
           try {
             const complete = await checkPendingPayment(
@@ -675,9 +681,15 @@ export function SubscribeModal({
               providerReferenceRef.current,
               controller.signal
             );
+            consecutiveErrors = 0;
             if (complete) return;
-          } catch {
+          } catch (err) {
             if (controller.signal.aborted) return;
+            consecutiveErrors += 1;
+            if (consecutiveErrors >= 2) {
+              const msg = err instanceof Error ? err.message : 'Unable to check payment status right now.';
+              setError(msg);
+            }
           }
           await new Promise<void>((resolve) => {
             const timer = window.setTimeout(resolve, 3500);
@@ -695,6 +707,34 @@ export function SubscribeModal({
     },
     [checkPendingPayment]
   );
+
+  const handleManualCheckPayment = useCallback(async () => {
+    if (!orderToken || isManualChecking) return;
+    setIsManualChecking(true);
+    setManualCheckNote('');
+    setError('');
+    try {
+      const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
+      const complete = await checkPendingPayment(
+        orderToken,
+        providerReferenceRef.current,
+        signal
+      );
+      if (!complete) {
+        setManualCheckNote(
+          'Still waiting for confirmation from the mobile money network. If you already approved the prompt, wait a few seconds and check again.'
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to verify payment status right now. Please try again.'
+      );
+    } finally {
+      setIsManualChecking(false);
+    }
+  }, [orderToken, isManualChecking, checkPendingPayment]);
 
   const hasPendingCheckout = Boolean(checkoutUrl || isWaitingForPayment);
   useEffect(() => {
@@ -1363,7 +1403,7 @@ export function SubscribeModal({
               </button>
             </div>
             <div className="space-y-4">
-              <div className="rounded-2xl glass-panel p-4 space-y-2">
+              <div className="rounded-2xl glass-panel p-4 space-y-2.5">
                 <div className="flex items-center gap-2.5">
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent shrink-0" />
                   <p className="text-sm font-semibold text-foreground">
@@ -1379,8 +1419,56 @@ export function SubscribeModal({
                     : formattedActivePrice}{' '}
                   payment{phone ? ` for ${phone}` : ''}. Keep this window open while we confirm your transaction.
                 </p>
+                {providerReference && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-surface/60 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider text-muted">Transaction Reference</p>
+                      <p className="truncate font-mono text-[11px] font-medium text-foreground" title={providerReference}>
+                        {providerReference}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void copyTextToClipboard(providerReference).then((ok) => {
+                          if (ok) {
+                            setCopiedReference(true);
+                            window.setTimeout(() => setCopiedReference(false), 1800);
+                          }
+                        });
+                      }}
+                      className="h-7 px-2.5 rounded-lg border border-subtle bg-surface-strong hover:bg-surface-hover text-[11px] font-medium text-foreground inline-flex items-center gap-1 shrink-0 transition-colors"
+                    >
+                      {copiedReference ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3 text-muted" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
+              {manualCheckNote && (
+                <p className="text-xs text-muted leading-relaxed" role="status">
+                  {manualCheckNote}
+                </p>
+              )}
               {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error}</p>}
+              <button
+                type="button"
+                disabled={isManualChecking || !orderToken}
+                onClick={() => void handleManualCheckPayment()}
+                className="w-full h-11 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-xs font-bold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isManualChecking ? 'animate-spin' : ''}`} />
+                <span>{isManualChecking ? 'Checking payment status…' : 'Check Payment Status'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
