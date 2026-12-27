@@ -16,6 +16,7 @@ interface AdminPosterOrderPanelProps {
   catalog: CatalogItem[];
   posterOrderIds: string[];
   onPosterOrderSaved: (nextIds: string[]) => void;
+  onToggleNew?: (item: CatalogItem, nextIsNew: boolean) => void | Promise<void>;
 }
 
 export function sortItemsByPosterOrder(
@@ -37,6 +38,7 @@ export function AdminPosterOrderPanel({
   catalog,
   posterOrderIds,
   onPosterOrderSaved,
+  onToggleNew,
 }: AdminPosterOrderPanelProps) {
   const videoCatalog = useMemo(
     () => catalog.filter((item) => item.type === 'movie' || item.type === 'series'),
@@ -217,6 +219,11 @@ export function AdminPosterOrderPanel({
                 <span className="absolute top-1.5 right-1.5 p-1 rounded bg-black/70 text-white/80">
                   <GripVertical className="w-3 h-3" aria-hidden="true" />
                 </span>
+                {item.isNew === true && (
+                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#fb923c] text-[#1f1308] text-[9px] font-bold uppercase tracking-wide shadow-sm">
+                    NEW
+                  </span>
+                )}
               </div>
               <p className="mt-1.5 text-[11px] font-semibold text-white truncate">{item.title}</p>
               <div className="mt-1.5 flex items-center justify-between gap-1">
@@ -251,6 +258,26 @@ export function AdminPosterOrderPanel({
                   <ArrowDown className="w-3.5 h-3.5" />
                 </button>
               </div>
+              {onToggleNew && (
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => void onToggleNew(item, item.isNew !== true)}
+                  aria-pressed={item.isNew === true}
+                  aria-label={
+                    item.isNew === true
+                      ? `Remove NEW badge from ${item.title}`
+                      : `Mark ${item.title} as NEW`
+                  }
+                  className={`mt-1.5 h-7 w-full rounded text-[10px] font-bold uppercase tracking-wide border transition-colors ${
+                    item.isNew === true
+                      ? 'bg-[#fb923c] border-[#fdba74] text-[#1f1308] hover:brightness-110'
+                      : 'bg-[#1b1b1b] border-[#2b2b2b] text-[#9aa5ba] hover:text-white hover:border-[#fb923c]/60'
+                  }`}
+                >
+                  {item.isNew === true ? 'Remove NEW' : 'Set NEW'}
+                </button>
+              )}
             </div>
           ))}
         </div>

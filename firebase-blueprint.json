@@ -94,6 +94,10 @@
           "type": "array",
           "description": "Optional destination sections (home, nigerian, action) unlocked automatically once the Agent window ends."
         },
+        "isNew": {
+          "type": "boolean",
+          "description": "Optional admin-controlled flag to display or hide the NEW badge on the poster."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

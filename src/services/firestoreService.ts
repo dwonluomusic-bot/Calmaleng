@@ -625,6 +625,7 @@ function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogIt
       ? data.agentExclusiveUntilMs
       : undefined;
   const agentAutoTargets = sanitizeAgentReleaseTargets(data.agentAutoTargets);
+  const isNew = typeof data.isNew === 'boolean' ? data.isNew : undefined;
   return {
     id: String(data.id ?? docId),
     title: String(data.title ?? ''),
@@ -653,6 +654,7 @@ function mapCatalogData(docId: string, data: Record<string, unknown>): CatalogIt
     createdAtMs: parseCatalogTimestampMs(data.createdAt ?? data.createdAtMs),
     ...(typeof agentExclusiveUntilMs === 'number' ? { agentExclusiveUntilMs } : {}),
     ...(agentAutoTargets ? { agentAutoTargets } : {}),
+    ...(typeof isNew === 'boolean' ? { isNew } : {}),
     episodes: Array.isArray(data.episodes)
       ? data.episodes.map((ep: Record<string, unknown>, idx: number): Episode => ({
           number: Number(ep.number ?? idx + 1),
@@ -1442,6 +1444,9 @@ export async function upsertCatalogItem(
   if (resolvedAutoTargets && resolvedAutoTargets.length > 0) {
     payload.agentAutoTargets = resolvedAutoTargets;
   }
+  if (!isMusic && typeof item.isNew === 'boolean') {
+    payload.isNew = item.isNew;
+  }
 
   const shouldSyncServerAgentMovie =
     !isMusic &&
@@ -1492,6 +1497,7 @@ export async function upsertCatalogItem(
           episodes: Array.isArray(basePayload.episodes) ? basePayload.episodes : undefined,
           agentExclusiveUntilMs: resolvedExclusiveUntilMs,
           agentAutoTargets: resolvedAutoTargets,
+          ...(typeof item.isNew === 'boolean' ? { isNew: item.isNew } : {}),
         }),
       });
       return res.ok;

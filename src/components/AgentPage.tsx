@@ -525,6 +525,32 @@ export function AgentPage({
     }
   };
 
+  const handleToggleNew = async (item: CatalogItem) => {
+    if (!isAdmin || movieActionId) return;
+    const nextIsNew = item.isNew !== true;
+    setMovieActionId(item.id);
+    setUploadError('');
+    try {
+      await upsertCatalogItem(
+        {
+          ...item,
+          isNew: nextIsNew,
+        },
+        true
+      );
+      await onCatalogChanged?.();
+      setUploadSuccess(
+        nextIsNew
+          ? `"${item.title}" is now marked NEW.`
+          : `Removed NEW badge from "${item.title}".`
+      );
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to update NEW badge.');
+    } finally {
+      setMovieActionId(null);
+    }
+  };
+
   const handleDeleteExclusive = async (item: CatalogItem) => {
     if (!isAdmin || movieActionId) return;
     setMovieActionId(item.id);
@@ -915,6 +941,11 @@ export function AgentPage({
                           </div>
                         }
                       />
+                      {item.isNew === true && (
+                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-brand text-brand-foreground text-[8px] font-bold uppercase tracking-wide shadow-sm">
+                          NEW
+                        </span>
+                      )}
                     </div>
                     <h3 className="mt-2 w-full px-0.5 text-center text-xs font-bold leading-tight text-foreground line-clamp-2 group-hover:text-brand-ink transition-colors">
                       {item.title}
@@ -929,7 +960,26 @@ export function AgentPage({
                   </button>
 
                   {isAdmin && (
-                    <div className="mt-2 flex items-center justify-center gap-1.5">
+                    <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleToggleNew(item)}
+                        aria-pressed={item.isNew === true}
+                        aria-label={
+                          item.isNew === true
+                            ? `Remove NEW badge from ${item.title}`
+                            : `Mark ${item.title} as NEW`
+                        }
+                        className={`h-7 px-2 rounded-full border text-[10px] font-bold uppercase tracking-wide inline-flex items-center transition-colors disabled:opacity-50 ${
+                          item.isNew === true
+                            ? 'border-brand bg-brand text-brand-foreground hover:brightness-110'
+                            : 'border-subtle bg-surface hover:border-brand hover:text-brand-ink text-foreground'
+                        }`}
+                        title={item.isNew === true ? 'Remove NEW badge' : 'Show NEW badge'}
+                      >
+                        {item.isNew === true ? 'NEW' : '+ NEW'}
+                      </button>
                       <button
                         type="button"
                         disabled={isBusy}

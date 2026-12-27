@@ -96,7 +96,7 @@ service cloud.firestore {
           'id', 'title', 'year', 'type', 'genre', 'duration',
           'rating', 'poster', 'cast', 'synopsis', 'episodes',
           'artist', 'uploadedBy', 'streamUrl', 'downloadUrl',
-          'agentExclusiveUntilMs', 'agentAutoTargets',
+          'agentExclusiveUntilMs', 'agentAutoTargets', 'isNew',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -121,6 +121,7 @@ service cloud.firestore {
           data.agentAutoTargets.size() <= 5 &&
           (data.agentAutoTargets.size() == 0 || data.agentAutoTargets[0] in ['home', 'nigerian', 'action'])
         ))
+        && (!('isNew' in data) || data.isNew is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -741,6 +742,7 @@ service cloud.firestore {
             && incoming().streamUrl.size() >= 1
             && !('agentExclusiveUntilMs' in incoming())
             && !('agentAutoTargets' in incoming())
+            && !('isNew' in incoming())
           )
         );
 
@@ -757,13 +759,13 @@ service cloud.firestore {
                 ? [
                     'id', 'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
                     'rating', 'poster', 'cast', 'synopsis', 'episodes',
-                    'streamUrl', 'downloadUrl', 'agentExclusiveUntilMs', 'agentAutoTargets',
+                    'streamUrl', 'downloadUrl', 'agentExclusiveUntilMs', 'agentAutoTargets', 'isNew',
                     'createdAt', 'updatedAt'
                   ]
                 : [
                     'title', 'artist', 'uploadedBy', 'year', 'type', 'genre', 'duration',
                     'rating', 'poster', 'cast', 'synopsis', 'episodes',
-                    'streamUrl', 'downloadUrl', 'agentExclusiveUntilMs', 'agentAutoTargets',
+                    'streamUrl', 'downloadUrl', 'agentExclusiveUntilMs', 'agentAutoTargets', 'isNew',
                     'updatedAt'
                   ]
             )

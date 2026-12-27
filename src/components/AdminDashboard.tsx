@@ -537,6 +537,7 @@ export function AdminDashboard({
   const [formDownloadUrl, setFormDownloadUrl] = useState('');
   const [formEpisodes, setFormEpisodes] = useState<Episode[]>([]);
   const [formFeatured, setFormFeatured] = useState(false);
+  const [formIsNew, setFormIsNew] = useState(false);
   const [formAgentMode, setFormAgentMode] = useState<'public' | 'exclusive-3d' | 'exclusive-custom'>('public');
   const [formAgentExclusiveUntilInput, setFormAgentExclusiveUntilInput] = useState('');
   const [formAgentTargets, setFormAgentTargets] = useState<AgentReleaseTarget[]>(['home']);
@@ -843,6 +844,7 @@ export function AdminDashboard({
     setFormDownloadUrl('');
     setFormEpisodes([]);
     setFormFeatured(false);
+    setFormIsNew(false);
     setFormAgentMode('public');
     setFormAgentExclusiveUntilInput('');
     setFormAgentTargets(['home', 'action']);
@@ -884,6 +886,7 @@ export function AdminDashboard({
     setFormFeatured(
       Boolean(siteAppearance.homeSections?.featuredCatalogIds?.includes(item.id))
     );
+    setFormIsNew(item.isNew === true);
     const hasExclusiveWindow =
       typeof item.agentExclusiveUntilMs === 'number' && item.agentExclusiveUntilMs > 0;
     setFormAgentMode(hasExclusiveWindow ? 'exclusive-custom' : 'public');
@@ -1202,6 +1205,7 @@ export function AdminDashboard({
           clearAgentExclusive: shouldClearAgentExclusive,
           agentExclusiveUntilMs: nextAgentExclusiveUntilMs,
           agentAutoTargets: nextAgentAutoTargets,
+          isNew: !isMusic ? formIsNew : undefined,
         },
         Boolean(editingItem)
       );
@@ -2147,6 +2151,17 @@ export function AdminDashboard({
                   onPosterOrderSaved={(nextIds) => {
                     onSiteLayoutUpdated?.({ posterOrderIds: nextIds });
                   }}
+                  onToggleNew={(item, nextIsNew) => {
+                    void runAction(
+                      nextIsNew
+                        ? `Marking ${item.title} as NEW...`
+                        : `Removing NEW from ${item.title}...`,
+                      async () => {
+                        await upsertCatalogItem({ ...item, isNew: nextIsNew }, true);
+                        await onRefreshCatalog?.();
+                      }
+                    );
+                  }}
                 />
               )}
 
@@ -2183,6 +2198,11 @@ export function AdminDashboard({
                                 </p>
                                 <p className="text-[11px] text-[#6d778a] tabular-nums flex flex-wrap items-center gap-1.5">
                                   <span>{getDisplayDuration(item, resolvedDurations) || item.year}</span>
+                                  {item.isNew === true && (
+                                    <span className="px-1.5 py-0.25 rounded bg-[#fb923c] text-[#1f1308] text-[9px] font-bold uppercase tracking-wide">
+                                      NEW
+                                    </span>
+                                  )}
                                   {typeof item.agentExclusiveUntilMs === 'number' &&
                                   item.agentExclusiveUntilMs > Date.now() && (
                                     <span className="text-[#fdba74] font-medium">
@@ -2230,6 +2250,41 @@ export function AdminDashboard({
                                     Release
                                   </button>
                                 )}
+                              {item.type !== 'music' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextIsNew = item.isNew !== true;
+                                    void runAction(
+                                      nextIsNew
+                                        ? `Marking ${item.title} as NEW...`
+                                        : `Removing NEW from ${item.title}...`,
+                                      async () => {
+                                        await upsertCatalogItem({ ...item, isNew: nextIsNew }, true);
+                                        await onRefreshCatalog?.();
+                                      }
+                                    );
+                                  }}
+                                  aria-pressed={item.isNew === true}
+                                  title={
+                                    item.isNew === true
+                                      ? 'Remove NEW badge from poster'
+                                      : 'Show NEW badge on poster'
+                                  }
+                                  aria-label={
+                                    item.isNew === true
+                                      ? `Remove NEW badge from ${item.title}`
+                                      : `Mark ${item.title} as NEW`
+                                  }
+                                  className={`h-9 px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wide border transition-colors whitespace-nowrap ${
+                                    item.isNew === true
+                                      ? 'bg-[#fb923c] border-[#fdba74] text-[#1f1308] hover:brightness-110'
+                                      : 'bg-[#141414] border-[#2b2b2b] text-[#9aa5ba] hover:text-white hover:border-[#fb923c]/60'
+                                  }`}
+                                >
+                                  {item.isNew === true ? 'NEW' : '+ NEW'}
+                                </button>
+                              )}
                               {item.type !== 'music' && (() => {
                                 const featuredIds = siteAppearance.homeSections?.featuredCatalogIds ?? [];
                                 const isPinned = featuredIds.includes(item.id);
@@ -5056,6 +5111,19 @@ export function AdminDashboard({
                   />
                   <Sparkles className="w-3.5 h-3.5 text-[#fdba74] shrink-0" />
                   <span>Feature this title on the Home Hero carousel</span>
+                </label>
+
+                <label className="flex items-center gap-2.5 rounded-xl border border-[#2b2b2b] bg-[#050505] px-3.5 py-2.5 text-xs font-medium text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formIsNew}
+                    onChange={(e) => setFormIsNew(e.target.checked)}
+                    className="h-4 w-4 accent-[#fb923c]"
+                  />
+                  <span className="px-1.5 py-0.5 rounded bg-[#fb923c] text-[#1f1308] text-[9px] font-bold uppercase tracking-wide shrink-0">
+                    NEW
+                  </span>
+                  <span>Show NEW badge on this poster</span>
                 </label>
 
                 {(formType === 'movie' || formType === 'series') && (

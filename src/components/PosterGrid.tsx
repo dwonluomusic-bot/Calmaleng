@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Check, Download, Film, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -56,7 +56,6 @@ export function PosterGrid({
   activeLabel,
   afterFeaturedSlot,
 }: PosterGridProps) {
-  const [mountNowMs] = useState(() => Date.now());
   const displayedItems = items;
 
   const isEmptyCatalog = items.length === 0;
@@ -315,9 +314,7 @@ export function PosterGrid({
         {gridItems.map((item) => {
           const durationText = getDisplayDuration(item, resolvedDurations);
           const posterLabel = item.title;
-          const isRecentUpload = Boolean(
-            item.createdAtMs && mountNowMs - item.createdAtMs < 48 * 3600 * 1000
-          );
+          const showNewBadge = item.isNew === true;
           const episodeCount = item.type === 'series' && item.episodes ? item.episodes.length : 0;
           const isItemDownloaded = downloadSet.has(item.id);
 
@@ -353,7 +350,7 @@ export function PosterGrid({
                       </span>
                     </div>
                   )}
-                  {isRecentUpload && (
+                  {showNewBadge && (
                     <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-brand text-brand-foreground text-[8px] font-bold uppercase tracking-wide shadow-sm">
                       NEW
                     </span>

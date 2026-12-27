@@ -10158,6 +10158,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     updatedAtMs: number;
     agentExclusiveUntilMs?: number;
     agentAutoTargets?: ServerAgentReleaseTarget[];
+    isNew?: boolean;
   }
 
   const AGENT_MOVIES_FILE = path.join(AGENT_REG_DATA_DIR, 'agent-movies.json');
@@ -10323,6 +10324,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? Math.round(rawExclusive)
           : undefined;
       const agentAutoTargets = sanitizeAgentTargets(body.agentAutoTargets);
+      const isNew = typeof body.isNew === 'boolean' ? body.isNew : undefined;
 
       const saved = await enqueueAgentMovieOp(async () => {
         const records = await readServerAgentMovies();
@@ -10347,6 +10349,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           updatedAtMs: now,
           ...(typeof agentExclusiveUntilMs === 'number' ? { agentExclusiveUntilMs } : {}),
           ...(agentAutoTargets ? { agentAutoTargets } : {}),
+          ...(typeof isNew === 'boolean' ? { isNew } : {}),
         };
         if (idx >= 0) {
           records[idx] = record;

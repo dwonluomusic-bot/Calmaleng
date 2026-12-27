@@ -1461,6 +1461,7 @@ export default function App() {
         agentExclusiveUntilMs: item.agentExclusiveUntilMs ?? srv.agentExclusiveUntilMs,
         agentAutoTargets: item.agentAutoTargets ?? srv.agentAutoTargets,
         createdAtMs: item.createdAtMs ?? srv.createdAtMs,
+        isNew: typeof item.isNew === 'boolean' ? item.isNew : srv.isNew,
       };
     });
     const mergedIds = new Set(mergedBase.map((item) => item.id));

@@ -53,6 +53,7 @@ export interface CatalogItem {
   createdAtMs?: number;
   agentExclusiveUntilMs?: number;
   agentAutoTargets?: AgentReleaseTarget[];
+  isNew?: boolean;
 }
 
 export const RETIRED_DEFAULT_CATALOG_IDS: readonly string[] = [
