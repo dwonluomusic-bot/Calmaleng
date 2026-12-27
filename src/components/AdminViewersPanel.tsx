@@ -43,8 +43,6 @@ function formatPageLabel(page: string): string {
       return 'Nigerians';
     case 'series':
       return 'Action';
-    case 'shorts':
-      return 'Shorts';
     case 'live-tv':
       return 'Live Tv';
     case 'agent':

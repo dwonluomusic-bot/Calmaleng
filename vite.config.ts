@@ -23,7 +23,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'Wanluomovies — Nigerians & Action',
           short_name: 'Wanluomovies',
-          description: 'Watch Nigerian movies, action films, series, shorts, and live TV with fast mobile streaming and downloads.',
+          description: 'Watch Nigerian movies, action films, series, and live TV with fast mobile streaming and downloads.',
           lang: 'en',
           dir: 'ltr',
           categories: ['entertainment', 'video'],

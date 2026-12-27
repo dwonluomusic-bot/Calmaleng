@@ -1226,12 +1226,16 @@ export function SubscribeModal({
             </div>
           )}
 
-          {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
+          {!activeGateway && !isGatewayLoading && (isGatewaySetupUnlocked || isAdmin) && onOpenGatewaySetup && (
             <div className="rounded-2xl glass-panel p-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground">First-time payment setup</p>
+                <p className="text-xs font-semibold text-foreground">
+                  {isGatewaySetupUnlocked ? 'First-time payment setup' : 'Payment credentials needed'}
+                </p>
                 <p className="text-[11px] text-muted">
-                  Connect your payment provider’s API keys to enable checkout.
+                  {isGatewaySetupUnlocked
+                    ? 'Connect your payment provider’s API keys to enable checkout.'
+                    : 'Re-enter your payment provider’s API keys on this server to enable checkout.'}
                 </p>
               </div>
               <button
@@ -1568,12 +1572,16 @@ export function SubscribeModal({
 
             {(gatewayError || error) && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error || gatewayError}</p>}
 
-            {!activeGateway && !isGatewayLoading && isGatewaySetupUnlocked && onOpenGatewaySetup && (
+            {!activeGateway && !isGatewayLoading && (isGatewaySetupUnlocked || isAdmin) && onOpenGatewaySetup && (
               <div className="rounded-2xl glass-panel p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-foreground">First-time payment setup</p>
+                  <p className="text-xs font-semibold text-foreground">
+                    {isGatewaySetupUnlocked ? 'First-time payment setup' : 'Payment credentials needed'}
+                  </p>
                   <p className="text-[11px] text-muted">
-                    Connect your payment provider’s API keys to enable checkout.
+                    {isGatewaySetupUnlocked
+                      ? 'Connect your payment provider’s API keys to enable checkout.'
+                      : 'Re-enter your payment provider’s API keys on this server to enable checkout.'}
                   </p>
                 </div>
                 <button

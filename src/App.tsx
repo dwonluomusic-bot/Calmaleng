@@ -66,7 +66,6 @@ import { PosterGrid } from './components/PosterGrid';
 import { sortCatalogWithOrderedParts } from './utils/mediaPart';
 import { StarTimesDecoder } from './components/StarTimesDecoder';
 import { AgentPage } from './components/AgentPage';
-import { ShortsFeed } from './components/ShortsFeed';
 import { BottomNav, NavTab } from './components/BottomNav';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DetailModal, type WatchDisplayMode } from './components/DetailModal';
@@ -78,9 +77,6 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay } from './components/OpeningAdOverlay';
 import { LiveTvPhoneModal } from './components/LiveTvPhoneModal';
-import { LiveRadioPage } from './components/LiveRadioPage';
-import { RadioMiniPlayer } from './components/RadioMiniPlayer';
-import { useLiveRadio } from './hooks/useLiveRadio';
 import {
   adminDeleteLiveTvPhone,
   fetchServerLiveTvPhones,
@@ -201,9 +197,6 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [adminInitialCatalogType, setAdminInitialCatalogType] = useState<MediaType | null>(null);
-  const [adminInitialSection, setAdminInitialSection] = useState<'radio' | null>(null);
-  const liveRadio = useLiveRadio();
-  const [focusedShortId, setFocusedShortId] = useState<string | null>(null);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
   const isCheckoutRelayFrame =
     typeof window !== 'undefined' &&
@@ -1054,7 +1047,7 @@ export default function App() {
   }, [isCheckoutRelayFrame, resolvedSoundtrackSrc]);
 
   useEffect(() => {
-    const isWatching = Boolean(selectedItem || pendingLiveTvChannel || activeTab === 'shorts');
+    const isWatching = Boolean(selectedItem || pendingLiveTvChannel);
     isMediaWatchActiveRef.current = isWatching;
     if (isWatching) {
       stopPostOpenAudioRef.current();
@@ -1903,7 +1896,13 @@ export default function App() {
       fetchActivePaymentGateway()
         .then((gateway) => {
           setActivePaymentGateway(gateway);
-          if (!gateway) setGatewayLoadError('No payment gateway is active. Contact the site administrator.');
+          if (!gateway) {
+            setGatewayLoadError(
+              isAdmin
+                ? 'Payment gateway credentials are not loaded on this server. Re-enter your API keys in Payment Gateways or set them in environment secrets.'
+                : 'No payment gateway is active. Contact the site administrator.'
+            );
+          }
         })
         .catch((error) => {
           setGatewayLoadError(error instanceof Error ? error.message : 'Payment settings are unavailable.');
@@ -1960,18 +1959,6 @@ export default function App() {
       return;
     }
     if (item.type === 'short') {
-      if (selectedItem && watchMode === 'full') {
-        setWatchMode('mini');
-      }
-      const shortsNav = siteAppearance.navigationItems.find(
-        (nav) => nav.actionType === 'shorts'
-      );
-      setActiveNavItemId(shortsNav?.id || 'shorts');
-      setShowWatchlistOnly(false);
-      setShowDownloadedOnly(false);
-      setActiveTab('shorts');
-      setSelectedGenre('All');
-      setFocusedShortId(item.id);
       return;
     }
     setSelectedItem(item);
@@ -2235,7 +2222,7 @@ export default function App() {
           : 'Payment confirmed — your pass is active and unlocked.'
       );
     }
-    if (matchedMovie?.type === 'short' || (activeTab === 'shorts' && !matchedMovie)) {
+    if (matchedMovie?.type === 'short') {
       setShowOpeningAd(false);
       return;
     }
@@ -2286,9 +2273,7 @@ export default function App() {
     const mappedTab: NavTab =
       item.actionType === 'movies' ||
       item.actionType === 'series' ||
-      item.actionType === 'shorts' ||
       item.actionType === 'live-tv' ||
-      item.actionType === 'radio' ||
       item.actionType === 'agent'
         ? item.actionType
         : 'home';
@@ -2329,24 +2314,6 @@ export default function App() {
     setSelectedGenre('All');
   };
 
-  const handleOpenRadio = () => {
-    const radioItem = siteAppearance.navigationItems.find(
-      (item) => item.actionType === 'radio'
-    );
-    if (radioItem) {
-      handleSelectNavigationItem(radioItem);
-      return;
-    }
-    if (selectedItem && watchMode === 'full') {
-      setWatchMode('mini');
-    }
-    setShowWatchlistOnly(false);
-    setShowDownloadedOnly(false);
-    setActiveTab('radio');
-    setActiveNavItemId('radio');
-    setSelectedGenre('All');
-  };
-
   const catalogById = useMemo(
     () => new Map(catalogItems.map((item) => [item.id, item])),
     [catalogItems]
@@ -2358,11 +2325,6 @@ export default function App() {
       (item) => (item.type === 'movie' || item.type === 'series') && downloadSet.has(item.id)
     ).length;
   }, [catalogItems, downloads]);
-
-  const shortItems = useMemo(
-    () => catalogItems.filter((item) => item.type === 'short'),
-    [catalogItems]
-  );
 
   const starTimesChannels = useMemo(
     () => catalogItems.filter((item) => item.type === 'live-tv'),
@@ -2493,8 +2455,6 @@ export default function App() {
           ? activeNavItem.label
           : siteAppearance.navigationLabels.liveTv || 'Live TV'
       );
-    } else if (activeTab === 'radio') {
-      parts.push(activeNavItem?.actionType === 'radio' ? activeNavItem.label : '100.6 FM Radio');
     } else if (activeTab === 'agent') {
       parts.push(
         activeNavItem?.actionType === 'agent'
@@ -2764,7 +2724,6 @@ export default function App() {
             setWatchMode('mini');
           }
           setAdminInitialCatalogType(null);
-          setAdminInitialSection(null);
           setIsAdminOpen(true);
         }}
         isSubscribed={isSubscribed}
@@ -2814,45 +2773,11 @@ export default function App() {
               onOpenAuth={() => setIsAuthOpen(true)}
               onCatalogChanged={refreshServerAgentMovies}
             />
-          ) : activeTab === 'shorts' && !showWatchlistOnly ? (
-            <ShortsFeed
-              shorts={shortItems}
-              initialShortId={focusedShortId}
-              onInitialShortHandled={() => setFocusedShortId(null)}
-              searchQuery={searchQuery}
-              isAdmin={isAdmin}
-              hasFullCatalogPass={hasFullCatalogPass}
-              hasActiveTimedPass={hasActiveTimedPass}
-              unlockedMovies={unlockedMovies}
-              watchlist={watchlist}
-              onToggleWatchlist={handleToggleWatchlist}
-              onRequireSubscribe={(shortItem) => handleOpenSubscribe(shortItem)}
-              onOpenAdminUploadShort={() => {
-                setAdminInitialCatalogType('short');
-                setIsAdminOpen(true);
-              }}
-              onClearSearch={() => setSearchQuery('')}
-              onBrowseMovies={handleResetFilters}
-            />
           ) : activeTab === 'live-tv' && !showWatchlistOnly ? (
             <StarTimesDecoder
               channels={starTimesChannels}
               searchQuery={searchQuery}
               onSelectChannel={handleOpenWatchItem}
-            />
-          ) : activeTab === 'radio' && !showWatchlistOnly ? (
-            <LiveRadioPage
-              radio={liveRadio}
-              user={currentUser}
-              isAdmin={isAdmin}
-              onOpenAdminStudio={() => {
-                if (selectedItem && watchMode === 'full') {
-                  setWatchMode('mini');
-                }
-                setAdminInitialCatalogType(null);
-                setAdminInitialSection('radio');
-                setIsAdminOpen(true);
-              }}
             />
           ) : (
             <PosterGrid
@@ -2897,16 +2822,6 @@ export default function App() {
           )}
         </div>
       </div>
-
-      {liveRadio.isTunedIn &&
-        activeTab !== 'radio' &&
-        !isAdminOpen &&
-        !(activeSelectedItem && watchMode === 'full') && (
-          <RadioMiniPlayer
-            radio={liveRadio}
-            onOpenRadioPage={handleOpenRadio}
-          />
-        )}
 
       <BottomNav
         items={siteAppearance.navigationItems}
@@ -3180,12 +3095,10 @@ export default function App() {
             }));
           }}
           initialCreateType={adminInitialCatalogType}
-          initialSection={adminInitialSection}
           resolvedDurations={resolvedDurations}
           syncError={adminSyncError}
           onClose={() => {
             setAdminInitialCatalogType(null);
-            setAdminInitialSection(null);
             setIsAdminOpen(false);
           }}
         />

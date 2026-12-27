@@ -2,8 +2,6 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
-import { StandaloneRadioShell } from './components/StandaloneRadioShell.tsx';
-import { RadioEmbedPlayer } from './components/RadioEmbedPlayer.tsx';
 import './index.css';
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -28,20 +26,8 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   }
 }
 
-const currentPath =
-  typeof window !== 'undefined'
-    ? window.location.pathname.replace(/\/+$/, '').toLowerCase()
-    : '';
-
-const rootView =
-  currentPath === '/embed/radio' ? (
-    <RadioEmbedPlayer />
-  ) : currentPath === '/listen' || currentPath === '/radio' ? (
-    <StandaloneRadioShell />
-  ) : (
-    <App />
-  );
-
 createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>{rootView}</ErrorBoundary>
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>
 );

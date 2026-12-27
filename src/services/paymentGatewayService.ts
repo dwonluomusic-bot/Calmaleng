@@ -158,7 +158,7 @@ export async function fetchPaymentGatewayAdminStatus(): Promise<PaymentGatewayAd
 }
 
 export async function fetchPaymentGatewaySetupState(): Promise<PaymentGatewaySetupState> {
-  const response = await fetch('/api/payments/gateway-setup-state');
+  const response = await fetch('/api/payments/gateway-setup-state', { cache: 'no-store' });
   return readJson<PaymentGatewaySetupState>(
     response,
     'Unable to check payment gateway setup state.'
@@ -293,9 +293,15 @@ export async function deleteCustomPaymentGateway(
 }
 
 export async function fetchActivePaymentGateway(): Promise<ActivePaymentGateway | null> {
-  const response = await fetch('/api/payments/config');
-  const data = await readJson<{ gateway: ActivePaymentGateway | null }>(response, 'Payment settings are unavailable.');
-  return data.gateway;
+  const response = await fetch('/api/payments/config', { cache: 'no-store' });
+  const data = await readJson<{ gateway?: ActivePaymentGateway | null }>(
+    response,
+    'Payment settings are unavailable.'
+  );
+  if (!Object.prototype.hasOwnProperty.call(data, 'gateway')) {
+    throw new Error('Payment settings are unavailable.');
+  }
+  return data.gateway ?? null;
 }
 
 export async function startPaymentGatewayCheckout(

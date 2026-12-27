@@ -35,7 +35,6 @@ import {
   AlertTriangle,
   Database,
   Tv,
-  Radio,
   Wallet,
 } from 'lucide-react';
 import {
@@ -141,14 +140,12 @@ import { AdminWalletPanel } from './AdminWalletPanel';
 import { AdminPaymentBackendPanel } from './AdminPaymentBackendPanel';
 import { AdminSiteLayoutPanel } from './AdminSiteLayoutPanel';
 import { AdminPosterOrderPanel } from './AdminPosterOrderPanel';
-import { AdminRadioPanel } from './AdminRadioPanel';
 import type { FooterContactItem } from '../data/siteAppearance';
 
 export type AdminSection =
   | 'overview'
   | 'catalog'
   | 'live-tv'
-  | 'radio'
   | 'storage'
   | 'users'
   | 'live-tv-phones'
@@ -191,7 +188,6 @@ interface AdminDashboardProps {
     welcomeAudioUrl?: string;
   }) => void;
   initialCreateType?: MediaType | null;
-  initialSection?: AdminSection | null;
   resolvedDurations?: Record<string, string>;
   syncError?: string | null;
   onClose: () => void;
@@ -333,15 +329,12 @@ export function AdminDashboard({
   welcomeAudioOverride,
   onSiteLayoutUpdated,
   initialCreateType = null,
-  initialSection = null,
   resolvedDurations,
   syncError,
   onClose,
 }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>(
-    initialSection
-      ? initialSection
-      : initialCreateType === 'live-tv'
+    initialCreateType === 'live-tv'
       ? 'live-tv'
       : initialCreateType
       ? 'catalog'
@@ -586,14 +579,13 @@ export function AdminDashboard({
   }, [isFormOpen, formType, formStreamUrl, formDownloadUrl, formDuration]);
 
   const movieCatalog = useMemo(
-    () => catalog.filter((c) => !isMusicCatalogEntry(c)),
+    () => catalog.filter((c) => !isMusicCatalogEntry(c) && c.type !== 'short'),
     [catalog]
   );
 
   const stats = useMemo(() => {
     const moviesCount = movieCatalog.filter((c) => c.type === 'movie').length;
     const seriesCount = movieCatalog.filter((c) => c.type === 'series').length;
-    const shortsCount = movieCatalog.filter((c) => c.type === 'short').length;
     const liveTvCount = movieCatalog.filter((c) => c.type === 'live-tv').length;
     const activeSubs = subscriptions.filter((s) => s.status === 'active');
     const totalRevenueUgx = subscriptions
@@ -602,10 +594,9 @@ export function AdminDashboard({
     const subscribedUsersCount = users.filter((u) => u.isSubscribed).length;
 
     return {
-      catalogCount: moviesCount + seriesCount + shortsCount,
+      catalogCount: moviesCount + seriesCount,
       moviesCount,
       seriesCount,
-      shortsCount,
       liveTvCount,
       activeSubsCount: activeSubs.length,
       totalRevenueUgx,
@@ -826,7 +817,6 @@ export function AdminDashboard({
     const resolvedPreset: MediaType =
       presetType === 'movie' ||
       presetType === 'series' ||
-      presetType === 'short' ||
       presetType === 'live-tv' ||
       presetType === 'music'
         ? presetType
@@ -837,9 +827,7 @@ export function AdminDashboard({
     setFormYear('2026');
     setFormType(resolvedPreset);
     setFormGenre(
-      resolvedPreset === 'short'
-        ? 'Shorts'
-        : resolvedPreset === 'music'
+      resolvedPreset === 'music'
         ? 'Music'
         : resolvedPreset === 'live-tv'
         ? 'Live TV'
@@ -847,7 +835,7 @@ export function AdminDashboard({
     );
     setFormDuration(resolvedPreset === 'music' ? 'Audio' : '');
     setFormRating(
-      resolvedPreset === 'short' || resolvedPreset === 'music'
+      resolvedPreset === 'music'
         ? 'FREE'
         : resolvedPreset === 'live-tv'
         ? 'LIVE'
@@ -883,12 +871,6 @@ export function AdminDashboard({
       openCreateForm(initialCreateType === 'music' ? 'movie' : initialCreateType);
     }
   }, [initialCreateType]);
-
-  useEffect(() => {
-    if (initialSection) {
-      setSection(initialSection);
-    }
-  }, [initialSection]);
 
   const openEditForm = (item: CatalogItem) => {
     setEditingItem(item);
@@ -1199,8 +1181,6 @@ export function AdminDashboard({
               ? 'Series'
               : formType === 'live-tv'
               ? 'Live Stream'
-              : formType === 'short'
-              ? 'Short'
               : isMusic
               ? 'Audio'
               : 'Full Movie'),
@@ -1663,7 +1643,6 @@ export function AdminDashboard({
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog', icon: Film },
     { id: 'live-tv', label: 'Live TV', icon: Tv },
-    { id: 'radio', label: 'Live Radio', icon: Radio },
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
@@ -1679,7 +1658,6 @@ export function AdminDashboard({
     overview: 'A live snapshot of your catalog, members, viewers, and Uganda pass sales.',
     catalog: 'Publish and maintain the films and series available to your audience.',
     'live-tv': 'Manage live TV channels separately from the movie catalog.',
-    radio: 'Broadcast live on Wanluo 100.6 FM, manage Auto-DJ, schedule, chat, and song requests.',
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
@@ -1929,7 +1907,7 @@ export function AdminDashboard({
                     {stats.catalogCount}
                   </p>
                   <p className="text-[11px] text-[#6d778a] mt-1 tabular-nums">
-                    {stats.moviesCount} Nigerians · {stats.seriesCount} Action · {stats.shortsCount} shorts
+                    {stats.moviesCount} Nigerians · {stats.seriesCount} Action
                   </p>
                   {stats.liveTvCount > 0 && (
                     <button
@@ -2120,7 +2098,7 @@ export function AdminDashboard({
                     </button>
                   )}
                   <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] self-start">
-                    {(['all', 'movie', 'series', 'short'] as const).map((typeOpt) => (
+                    {(['all', 'movie', 'series'] as const).map((typeOpt) => (
                       <button
                         key={typeOpt}
                         type="button"
@@ -2135,9 +2113,7 @@ export function AdminDashboard({
                           ? 'All'
                           : typeOpt === 'movie'
                           ? 'Nigerians'
-                          : typeOpt === 'series'
-                          ? 'Action'
-                          : 'Shorts'}
+                          : 'Action'}
                       </button>
                     ))}
                   </div>
@@ -3101,14 +3077,6 @@ export function AdminDashboard({
                   await onDeleteLiveTvPhone?.(entry);
                 })
               }
-            />
-          )}
-
-          {/* LIVE RADIO 100.6 FM STUDIO SECTION */}
-          {section === 'radio' && (
-            <AdminRadioPanel
-              catalog={catalog}
-              onNotify={(msg) => setMigrationNotice(msg)}
             />
           )}
 
@@ -4644,26 +4612,20 @@ export function AdminDashboard({
                       const next = e.target.value as MediaType;
                       setFormType(next);
                       if (next === 'music') {
-                        if (!formGenre || formGenre === 'Action' || formGenre === 'Shorts') setFormGenre('Music');
+                        if (!formGenre || formGenre === 'Action') setFormGenre('Music');
                         if (!formDuration || formDuration === '1h 45m') setFormDuration('Audio');
-                        if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
-                          setFormRating('FREE');
-                        }
-                      } else if (next === 'short') {
-                        if (formDuration === 'Audio') setFormDuration('');
-                        if (!formGenre || formGenre === 'Action' || formGenre === 'Music') setFormGenre('Shorts');
                         if (!formRating || formRating === 'PG-13' || formRating === 'LIVE') {
                           setFormRating('FREE');
                         }
                       } else if (next === 'live-tv') {
                         if (formDuration === 'Audio') setFormDuration('');
-                        if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Live TV');
+                        if (formGenre === 'Music') setFormGenre('Live TV');
                         if (!formRating || formRating === 'PG-13' || formRating === 'FREE') {
                           setFormRating('LIVE');
                         }
                       } else {
                         if (formDuration === 'Audio') setFormDuration('');
-                        if (formGenre === 'Shorts' || formGenre === 'Music') setFormGenre('Action');
+                        if (formGenre === 'Music') setFormGenre('Action');
                         if (!formRating || formRating === 'FREE' || formRating === 'LIVE') {
                           setFormRating('PG-13');
                         }
@@ -4673,7 +4635,6 @@ export function AdminDashboard({
                   >
                     <option value="movie">Movie</option>
                     <option value="series">Series</option>
-                    <option value="short">Short Video (2-min Preview)</option>
                   </select>
                 )}
               </div>

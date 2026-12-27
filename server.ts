@@ -63,7 +63,6 @@ import {
   getAllowedCorsOrigin,
   isCrossSiteMediaLeech,
 } from './serverSecurity.ts';
-import { LiveRadioHub } from './liveRadioHub.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
 dotenv.config({ override: false });
@@ -6987,6 +6986,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   }
 
   app.get('/api/payments/config', async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       let activeGateway: PaymentGatewayId | null = null;
       let storeGateways: PaymentGatewayDefinition[] = [];
@@ -7088,6 +7088,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   }
 
   app.get('/api/payments/gateway-setup-state', async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const state = await getFirstTimeGatewaySetupState();
       res.json({
@@ -11028,7 +11029,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     'home',
     'movies',
     'series',
-    'shorts',
     'live-tv',
     'agent',
     'login',
@@ -12657,35 +12657,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
-  const liveRadioHub = new LiveRadioHub({
-    verifyAdminRequest: async (req) => {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) return null;
-      const ok = await isServerAdmin(authResult.user, authResult.idToken);
-      if (!ok) return null;
-      return {
-        uid: authResult.user.uid,
-        email: authResult.user.email,
-        displayName: authResult.user.displayName,
-      };
-    },
-    verifyAdminToken: async (idToken) => {
-      const authResult = await verifyFirebaseToken(idToken);
-      if (!authResult) return null;
-      const ok = await isServerAdmin(authResult.user, authResult.idToken);
-      if (!ok) return null;
-      return {
-        uid: authResult.user.uid,
-        email: authResult.user.email,
-        displayName: authResult.user.displayName,
-      };
-    },
-  });
-  liveRadioHub.registerRoutes(app);
-  if (httpServer) {
-    liveRadioHub.attachWebSocketServer(httpServer);
-  }
-
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });
@@ -12705,7 +12676,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           id: '/',
           name: 'Wanluomovies — Nigerians & Action',
           short_name: 'Wanluomovies',
-          description: 'Watch Nigerian movies, action films, series, shorts, and live TV with fast mobile streaming and downloads.',
+          description: 'Watch Nigerian movies, action films, series, and live TV with fast mobile streaming and downloads.',
           lang: 'en',
           dir: 'ltr',
           categories: ['entertainment', 'video'],
