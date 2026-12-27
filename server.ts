@@ -29,7 +29,9 @@ import {
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   hasMtnDisbursementCredentials,
+  hasPesajetDisbursementCredentials,
   initiateMtnDisbursement,
+  initiatePesajetDisbursement,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
@@ -39,10 +41,12 @@ import {
   probeGatewayCredentials,
   queryGatewayPayment,
   queryMtnDisbursement,
+  queryPesajetDisbursement,
   readGatewayStore,
   resolveGatewayDefinition,
   testGatewayCredentials,
   validateCustomGatewayDefinitionInput,
+  verifyPesajetWebhookSignature,
   verifySignedPaymentOrder,
   verifySignedSplitPaymentSession,
   writeGatewayStore,
@@ -1015,6 +1019,42 @@ async function savePesapalCredentials(credentials: PesapalCredentials, updatedBy
   store.validatedAt.pesapal = new Date().toISOString();
   store.activeGateway = 'pesapal';
   await writeGatewayStore(store, updatedBy);
+}
+
+function getPesajetEnvCredentials(): PaymentGatewayCredentials | null {
+  const publicKey = (process.env.PESAJET_PUBLIC_KEY || '').trim();
+  const secretKey = (process.env.PESAJET_SECRET_KEY || '').trim();
+  if (!publicKey || !secretKey) return null;
+  const mode = (process.env.PESAJET_ENV || 'live').trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'live';
+  const webhookSecret = (process.env.PESAJET_WEBHOOK_SECRET || '').trim();
+  const apiBaseUrl = (process.env.PESAJET_BASE_URL || '').trim();
+  return {
+    publicKey,
+    secretKey,
+    mode,
+    ...(webhookSecret ? { webhookSecret } : {}),
+    ...(apiBaseUrl ? { apiBaseUrl } : {}),
+  };
+}
+
+interface PesajetWebhookCacheEntry {
+  status: 'COMPLETED' | 'FAILED' | 'PENDING';
+  amount: number | null;
+  currency: string | null;
+  reference: string | null;
+  receivedAt: number;
+}
+const pesajetWebhookEvents = new Map<string, PesajetWebhookCacheEntry>();
+const MAX_PESAJET_WEBHOOK_EVENTS = 2000;
+
+function recordPesajetWebhookEvent(key: string, entry: PesajetWebhookCacheEntry): void {
+  const cleanKey = key.trim();
+  if (!cleanKey) return;
+  if (pesajetWebhookEvents.size >= MAX_PESAJET_WEBHOOK_EVENTS) {
+    const oldestKey = pesajetWebhookEvents.keys().next().value;
+    if (oldestKey) pesajetWebhookEvents.delete(oldestKey);
+  }
+  pesajetWebhookEvents.set(cleanKey, entry);
 }
 
 interface R2Config {
@@ -5662,6 +5702,138 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     await handleR2RawUpload(req, res, { allowMusicUser: true });
   });
 
+  app.post(
+    '/api/pesajet/webhook',
+    express.raw({ type: 'application/json', limit: '64kb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const rawBody = Buffer.isBuffer(req.body)
+          ? req.body
+          : Buffer.from(typeof req.body === 'string' ? req.body : '');
+        if (rawBody.length === 0) {
+          res.status(400).json({ error: 'Empty webhook payload.' });
+          return;
+        }
+
+        let storeCreds: PaymentGatewayCredentials | null = null;
+        try {
+          const gwStore = await readGatewayStore();
+          storeCreds = gwStore.credentials.pesajet || null;
+        } catch {
+          storeCreds = null;
+        }
+        const envCreds = getPesajetEnvCredentials();
+        const webhookSecret = (
+          storeCreds?.webhookSecret ||
+          envCreds?.webhookSecret ||
+          process.env.PESAJET_WEBHOOK_SECRET ||
+          ''
+        ).trim();
+
+        const sigHeader =
+          req.get('x-pesajet-signature') ||
+          req.get('x-webhook-signature') ||
+          req.get('x-signature') ||
+          '';
+
+        if (!webhookSecret || !verifyPesajetWebhookSignature(rawBody, sigHeader, webhookSecret)) {
+          res.status(401).json({ error: 'Invalid webhook signature.' });
+          return;
+        }
+
+        let parsed: Record<string, any> = {};
+        try {
+          const jsonVal = JSON.parse(rawBody.toString('utf8'));
+          if (jsonVal && typeof jsonVal === 'object' && !Array.isArray(jsonVal)) {
+            parsed = jsonVal as Record<string, any>;
+          }
+        } catch {
+          res.status(400).json({ error: 'Malformed webhook JSON payload.' });
+          return;
+        }
+
+        const payload =
+          parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+            ? (parsed.data as Record<string, any>)
+            : parsed;
+        const eventType = String(parsed.event || parsed.type || payload.type || '').trim().toUpperCase();
+        const rawStatus = String(payload.status || '').trim().toUpperCase();
+        const status: 'COMPLETED' | 'FAILED' | 'PENDING' = [
+          'SUCCESS',
+          'SUCCESSFUL',
+          'COMPLETED',
+          'PAID',
+          'SETTLED',
+          'TS',
+        ].includes(rawStatus)
+          ? 'COMPLETED'
+          : ['FAILED', 'FAILURE', 'REJECTED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'TIMEOUT', 'TF'].includes(
+              rawStatus
+            )
+          ? 'FAILED'
+          : 'PENDING';
+
+        const providerId = typeof payload.id === 'string' ? payload.id.trim() : '';
+        const extRef = typeof payload.reference === 'string' ? payload.reference.trim() : '';
+        const rawAmount = payload.amount;
+        const amount =
+          rawAmount !== undefined && rawAmount !== null && Number.isFinite(Number(rawAmount))
+            ? Number(rawAmount)
+            : null;
+        const currency =
+          typeof payload.currency === 'string' && payload.currency.trim()
+            ? payload.currency.trim().toUpperCase()
+            : null;
+
+        if (eventType.includes('DISBURSEMENT') || eventType.includes('PAYOUT')) {
+          if (providerId || extRef) {
+            await ensureWalletLoaded();
+            const matchedPayout = persistedWallet.payouts.find(
+              (p) =>
+                (providerId && p.pesajetReferenceId === providerId) ||
+                (extRef && (p.id === extRef || p.pesajetReferenceId === extRef))
+            );
+            if (matchedPayout && matchedPayout.status === 'pending') {
+              matchedPayout.disbursementStatus =
+                status === 'COMPLETED' ? 'SUCCESSFUL' : status;
+              if (status === 'COMPLETED') {
+                matchedPayout.status = 'paid';
+                matchedPayout.reference =
+                  (typeof payload.providerReference === 'string' && payload.providerReference.trim()) ||
+                  providerId ||
+                  extRef;
+                matchedPayout.disbursementError = '';
+                matchedPayout.reviewedAtMs = Date.now();
+              } else if (status === 'FAILED') {
+                matchedPayout.disbursementError =
+                  typeof payload.reason === 'string' && payload.reason.trim()
+                    ? payload.reason.trim().slice(0, 220)
+                    : 'Transfer failed on PesaJet.';
+              }
+              await persistWallet();
+            }
+          }
+          res.json({ received: true });
+          return;
+        }
+
+        const entry: PesajetWebhookCacheEntry = {
+          status,
+          amount,
+          currency,
+          reference: extRef || providerId || null,
+          receivedAt: Date.now(),
+        };
+        if (providerId) recordPesajetWebhookEvent(providerId, entry);
+        if (extRef) recordPesajetWebhookEvent(extRef, entry);
+
+        res.json({ received: true });
+      } catch {
+        res.status(500).json({ error: 'Unable to process PesaJet webhook.' });
+      }
+    }
+  );
+
   app.use(express.json({ limit: '512kb' }));
   app.use(securityShield.bodyInspectionMiddleware);
 
@@ -6642,9 +6814,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!hasStoreCreds) {
-        const pesapalState = await getPesapalCredentialState().catch(() => ({ credentials: null }));
-        if (pesapalState.credentials) {
-          activeGateway = 'pesapal';
+        const pesajetEnvCreds = getPesajetEnvCredentials();
+        if (pesajetEnvCreds) {
+          activeGateway = 'pesajet';
+        } else {
+          const pesapalState = await getPesapalCredentialState().catch(() => ({ credentials: null }));
+          if (pesapalState.credentials) {
+            activeGateway = 'pesapal';
+          }
         }
       }
 
@@ -6653,6 +6830,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         gateway: details ? toPublicActiveGateway(details) : null,
       });
     } catch {
+      const pesajetEnvCreds = getPesajetEnvCredentials();
+      if (pesajetEnvCreds) {
+        const details = getPaymentGateway('pesajet');
+        res.json({
+          gateway: details ? toPublicActiveGateway(details) : null,
+        });
+        return;
+      }
       const pesapalState = await getPesapalCredentialState().catch(() => ({ credentials: null }));
       if (pesapalState.credentials) {
         const details = getPaymentGateway('pesapal');
@@ -6694,7 +6879,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       store.activeGateway && resolveGatewayDefinition(store.activeGateway, store.gateways)
         ? store.activeGateway
         : null;
-    const envActiveFallback = pesapalState.credentials ? 'pesapal' : '';
+    const envActiveFallback = getPesajetEnvCredentials()
+      ? 'pesajet'
+      : pesapalState.credentials
+      ? 'pesapal'
+      : '';
     const unlocked = isInitialGatewaySetupUnlocked(store, fsActiveId || envActiveFallback);
     return {
       unlocked,
@@ -6802,14 +6991,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           .map((docItem) => String(docItem.id))
       );
       const pesapalState = await getPesapalCredentialState();
+      const pesajetEnvCreds = getPesajetEnvCredentials();
       const configured: Record<string, boolean> = {};
       const staleConfigured: string[] = [];
       const validatedAt: Record<string, string> = {};
 
       for (const gw of allGateways) {
         const isPesapalEnv = gw.id === 'pesapal' && Boolean(pesapalState.credentials);
+        const isPesajetEnv = gw.id === 'pesajet' && Boolean(pesajetEnvCreds);
         const isStoreReady = Boolean(store.credentials[gw.id] && store.validatedAt[gw.id]);
-        const isReady = isStoreReady || isPesapalEnv;
+        const isReady = isStoreReady || isPesapalEnv || isPesajetEnv;
         configured[gw.id] = isReady;
         if (store.validatedAt[gw.id]) {
           validatedAt[gw.id] = store.validatedAt[gw.id];
@@ -7367,22 +7558,28 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (!provider || !credentials) {
-        const pesapalState = await getPesapalCredentialState();
-        if (pesapalState.credentials) {
-          provider = 'pesapal';
-          credentials = {
-            consumerKey: pesapalState.credentials.consumerKey,
-            consumerSecret: pesapalState.credentials.consumerSecret,
-            mode: ((process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live'),
-          };
+        const pesajetEnvCreds = getPesajetEnvCredentials();
+        if (pesajetEnvCreds) {
+          provider = 'pesajet';
+          credentials = pesajetEnvCreds;
         } else {
-          provider = null;
-          credentials = null;
+          const pesapalState = await getPesapalCredentialState();
+          if (pesapalState.credentials) {
+            provider = 'pesapal';
+            credentials = {
+              consumerKey: pesapalState.credentials.consumerKey,
+              consumerSecret: pesapalState.credentials.consumerSecret,
+              mode: ((process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live'),
+            };
+          } else {
+            provider = null;
+            credentials = null;
+          }
         }
       }
 
       if (!provider || !credentials) {
-        res.status(503).json({ error: 'No payment gateway is configured. Ask an admin to connect Pesapal, Airtel Money, or a custom gateway.' });
+        res.status(503).json({ error: 'No payment gateway is configured. Ask an admin to connect PesaJet, Pesapal, Airtel Money, or MTN MoMo.' });
         return;
       }
       const body = req.body as {
@@ -7552,7 +7749,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
                   : undefined,
               reference,
               callbackUrl,
-              ipnUrl: `${origin}/api/pesapal/ipn`,
+              ipnUrl:
+                provider === 'pesajet'
+                  ? `${origin}/api/pesajet/webhook`
+                  : `${origin}/api/pesapal/ipn`,
             },
           };
         },
@@ -7698,6 +7898,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         store.credentials[order.provider] && store.validatedAt[order.provider]
           ? store.credentials[order.provider]
           : undefined;
+      if (!credentials && order.provider === 'pesajet') {
+        credentials = getPesajetEnvCredentials() || undefined;
+      }
       if (!credentials && order.provider === 'pesapal') {
         const pesapalState = await getPesapalCredentialState();
         if (pesapalState.credentials) {
@@ -7712,12 +7915,25 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.status(503).json({ error: `${gatewayDef?.name || 'Payment gateway'} credentials are unavailable.` });
         return;
       }
-      const status = await queryGatewayPayment(
-        order.provider,
-        credentials,
-        providerReference,
-        gatewayDef
-      );
+      const webhookEvent =
+        order.provider === 'pesajet'
+          ? pesajetWebhookEvents.get(providerReference) || pesajetWebhookEvents.get(order.reference)
+          : undefined;
+      const status =
+        webhookEvent && webhookEvent.status === 'COMPLETED'
+          ? {
+              verified: true,
+              status: 'COMPLETED',
+              amount: webhookEvent.amount,
+              currency: webhookEvent.currency,
+              reference: webhookEvent.reference,
+            }
+          : await queryGatewayPayment(
+              order.provider,
+              credentials,
+              providerReference,
+              gatewayDef
+            );
       const verified = isGatewayPaymentVerified(order, status);
       const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
       if (verified) {
@@ -11073,6 +11289,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     requestedAtMs: number;
     reviewedAtMs?: number;
     mtnReferenceId?: string;
+    pesajetReferenceId?: string;
     disbursementStatus?: 'PENDING' | 'SUCCESSFUL' | 'FAILED';
     disbursementError?: string;
   }
@@ -11436,17 +11653,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         });
 
       let mtnDisbursementConfigured = false;
+      let pesajetDisbursementConfigured = false;
       try {
         const gwStore = await readGatewayStore();
         const mtnCreds = gwStore.credentials.mtn || null;
         mtnDisbursementConfigured = hasMtnDisbursementCredentials(mtnCreds);
+        const pesajetCreds = gwStore.credentials.pesajet || getPesajetEnvCredentials();
+        pesajetDisbursementConfigured = hasPesajetDisbursementCredentials(pesajetCreds);
       } catch {
         mtnDisbursementConfigured = false;
+        pesajetDisbursementConfigured = hasPesajetDisbursementCredentials(getPesajetEnvCredentials());
       }
 
       res.json({
         config: persistedWallet.config,
         mtnDisbursementConfigured,
+        pesajetDisbursementConfigured,
         summary: {
           grossCollectedUgx: Math.round(grossCollectedUgx),
           ownerNetUgx: Math.round(ownerNetUgx),
@@ -11660,6 +11882,117 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     } catch (err) {
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Unable to check MTN MoMo transfer status.',
+      });
+    }
+  });
+
+  app.post('/api/admin/wallet/payouts/:id/pesajet-transfer', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can send PesaJet payouts.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      const payoutId = String(req.params.id || '').trim();
+      const payout = persistedWallet.payouts.find((p) => p.id === payoutId);
+      if (!payout) {
+        res.status(404).json({ error: 'Payout request not found.' });
+        return;
+      }
+      if (payout.status !== 'pending') {
+        res.status(409).json({ error: `This payout is already ${payout.status}.` });
+        return;
+      }
+      if (payout.pesajetReferenceId && payout.disbursementStatus === 'PENDING') {
+        res.status(409).json({
+          error: 'A PesaJet transfer is already pending for this payout. Use Check Status instead.',
+        });
+        return;
+      }
+
+      const gwStore = await readGatewayStore();
+      const pesajetCreds = gwStore.credentials.pesajet || getPesajetEnvCredentials();
+      if (!pesajetCreds || !hasPesajetDisbursementCredentials(pesajetCreds)) {
+        res.status(400).json({
+          error: 'Add your PesaJet Public and Secret Keys in Admin Settings → Payment gateways or server secrets first.',
+        });
+        return;
+      }
+
+      const idempotencyRef = `pj-payout-${crypto.randomUUID()}`;
+      payout.pesajetReferenceId = idempotencyRef;
+      payout.disbursementStatus = 'PENDING';
+      payout.disbursementError = '';
+      await persistWallet();
+
+      try {
+        const started = await initiatePesajetDisbursement(pesajetCreds, {
+          referenceId: idempotencyRef,
+          phone: payout.phoneNumber,
+          amountUgx: payout.amountUgx,
+          externalId: payout.id,
+          note: `Payout for ${payout.recipientName}`,
+        });
+        payout.pesajetReferenceId = started.referenceId || idempotencyRef;
+        await persistWallet();
+        res.json({ payout });
+      } catch (err) {
+        payout.disbursementStatus = 'FAILED';
+        payout.disbursementError =
+          err instanceof Error ? err.message.slice(0, 220) : 'PesaJet transfer failed.';
+        await persistWallet();
+        res.status(502).json({ error: payout.disbursementError, payout });
+      }
+    } catch {
+      res.status(500).json({ error: 'Unable to initiate PesaJet payout.' });
+    }
+  });
+
+  app.post('/api/admin/wallet/payouts/:id/pesajet-status', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      if (!isServerRootOwner(authResult.user)) {
+        res.status(403).json({ error: 'Only the root owner can check PesaJet payout status.' });
+        return;
+      }
+      await ensureWalletLoaded();
+      const payoutId = String(req.params.id || '').trim();
+      const payout = persistedWallet.payouts.find((p) => p.id === payoutId);
+      if (!payout || !payout.pesajetReferenceId) {
+        res.status(404).json({ error: 'No PesaJet transfer reference found for this payout.' });
+        return;
+      }
+      const gwStore = await readGatewayStore();
+      const pesajetCreds = gwStore.credentials.pesajet || getPesajetEnvCredentials();
+      if (!pesajetCreds || !hasPesajetDisbursementCredentials(pesajetCreds)) {
+        res.status(400).json({ error: 'PesaJet credentials are not configured.' });
+        return;
+      }
+
+      const result = await queryPesajetDisbursement(pesajetCreds, payout.pesajetReferenceId);
+      payout.disbursementStatus = result.status;
+      if (result.status === 'SUCCESSFUL') {
+        payout.status = 'paid';
+        payout.reference = result.financialTransactionId || payout.pesajetReferenceId;
+        payout.disbursementError = '';
+        payout.reviewedAtMs = Date.now();
+      } else if (result.status === 'FAILED') {
+        payout.disbursementError = result.reason || 'Transfer failed on PesaJet.';
+      }
+      await persistWallet();
+      res.json({ payout, result });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to check PesaJet transfer status.',
       });
     }
   });

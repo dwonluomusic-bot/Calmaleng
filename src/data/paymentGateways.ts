@@ -46,6 +46,21 @@ export const PAYMENT_GATEWAYS = [
       { id: 'mode', label: 'Environment', type: 'environment', optional: false },
     ],
   },
+  {
+    id: 'pesajet',
+    name: 'PesaJet',
+    description: 'Unified East African mobile money API for MTN MoMo & Airtel Money collections and payouts.',
+    checkoutMode: 'push',
+    phoneRequired: true,
+    networks: 'mtn-airtel',
+    fields: [
+      { id: 'publicKey', label: 'Public Key (pk_...)', type: 'text', optional: false },
+      { id: 'secretKey', label: 'Secret Key (sk_...)', type: 'password', optional: false },
+      { id: 'webhookSecret', label: 'Webhook Signing Secret (optional)', type: 'password', optional: true },
+      { id: 'apiBaseUrl', label: 'API Base URL override (optional)', type: 'text', optional: true },
+      { id: 'mode', label: 'Environment', type: 'environment', optional: false },
+    ],
+  },
 ] as const;
 
 export type PresetProviderId = (typeof PAYMENT_GATEWAYS)[number]['id'];

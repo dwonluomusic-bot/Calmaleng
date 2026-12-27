@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState, FormEvent } from 'react';
 import { RefreshCw, Check, X, Search, Wallet, Users, ArrowUpRight, Send } from 'lucide-react';
 import {
   checkWalletPayoutMtnStatus,
+  checkWalletPayoutPesajetStatus,
   fetchAdminWallet,
   reviewAdminWalletPayout,
   sendWalletPayoutViaMtn,
+  sendWalletPayoutViaPesajet,
   updateAdminWalletConfig,
   type AdminWalletResponse,
   type WalletPayoutRequest,
@@ -144,6 +146,47 @@ export function AdminWalletPanel() {
       await loadWallet();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to check MTN MoMo payout status.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleSendViaPesajet = async (payout: WalletPayoutRequest) => {
+    setError(null);
+    setNotice(null);
+    setReviewingId(payout.id);
+    try {
+      const updated = await sendWalletPayoutViaPesajet(payout.id);
+      setNotice(
+        `PesaJet transfer initiated for ${payout.recipientName} (${formatUgx(payout.amountUgx)}). Ref: ${updated.pesajetReferenceId || 'pending'}. Click Check PesaJet Status to confirm delivery.`
+      );
+      await loadWallet();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send PesaJet payout.');
+      await loadWallet();
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleCheckPesajetStatus = async (payout: WalletPayoutRequest) => {
+    setError(null);
+    setNotice(null);
+    setReviewingId(payout.id);
+    try {
+      const { result } = await checkWalletPayoutPesajetStatus(payout.id);
+      if (result.status === 'SUCCESSFUL') {
+        setNotice(
+          `PesaJet confirmed payout to ${payout.recipientName} (${formatUgx(payout.amountUgx)}). Ref: ${result.financialTransactionId || payout.pesajetReferenceId}.`
+        );
+      } else if (result.status === 'FAILED') {
+        setError(result.reason || 'PesaJet transfer failed.');
+      } else {
+        setNotice(`PesaJet transfer for ${payout.recipientName} is still PENDING. Check again shortly.`);
+      }
+      await loadWallet();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to check PesaJet payout status.');
     } finally {
       setReviewingId(null);
     }
@@ -347,7 +390,8 @@ export function AdminWalletPanel() {
                     <p className="text-xs text-[#9aa5ba] tabular-nums">
                       {p.phoneNumber} · {p.recipientEmail || p.recipientUid} · {formatDate(p.requestedAtMs)}
                       {p.reference ? ` · Ref: ${p.reference}` : ''}
-                      {p.mtnReferenceId && !p.reference ? ` · MTN Ref: ${p.mtnReferenceId}` : ''}
+                      {p.pesajetReferenceId && !p.reference ? ` · PesaJet Ref: ${p.pesajetReferenceId}` : ''}
+                      {p.mtnReferenceId && !p.reference && !p.pesajetReferenceId ? ` · MTN Ref: ${p.mtnReferenceId}` : ''}
                     </p>
                     {p.disbursementStatus && p.status === 'pending' && (
                       <p
@@ -355,7 +399,7 @@ export function AdminWalletPanel() {
                           p.disbursementStatus === 'FAILED' ? 'text-[#fca5a5]' : 'text-[#fde68a]'
                         }`}
                       >
-                        MTN Disbursement: {p.disbursementStatus}
+                        {p.pesajetReferenceId ? 'PesaJet Disbursement' : 'MTN Disbursement'}: {p.disbursementStatus}
                         {p.disbursementError ? ` — ${p.disbursementError}` : ''}
                       </p>
                     )}
@@ -363,6 +407,29 @@ export function AdminWalletPanel() {
 
                   {p.status === 'pending' && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {data.pesajetDisbursementConfigured &&
+                        (!p.pesajetReferenceId || p.disbursementStatus === 'FAILED') && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSendViaPesajet(p)}
+                            className="h-9 px-3 rounded-lg bg-[#fb923c] hover:bg-[#fdba74] disabled:opacity-50 text-[#1f1308] text-xs font-semibold inline-flex items-center gap-1.5"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>Send via PesaJet</span>
+                          </button>
+                        )}
+                      {data.pesajetDisbursementConfigured && p.pesajetReferenceId && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleCheckPesajetStatus(p)}
+                          className="h-9 px-3 rounded-lg bg-[#161616] hover:bg-[#222222] border border-[#fb923c]/40 disabled:opacity-50 text-[#fdba74] text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                          <span>Check PesaJet Status</span>
+                        </button>
+                      )}
                       {data.mtnDisbursementConfigured &&
                         (!p.mtnReferenceId || p.disbursementStatus === 'FAILED') && (
                           <button

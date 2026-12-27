@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { after, afterEach, before, describe, it } from 'node:test';
 import {
   assertSafeCustomGatewayUrl,
@@ -10,7 +11,9 @@ import {
   GatewayAmountLimitError,
   hasConfiguredGatewayCredentials,
   hasMtnDisbursementCredentials,
+  hasPesajetDisbursementCredentials,
   initiateMtnDisbursement,
+  initiatePesajetDisbursement,
   isGatewayAmountLimitError,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
@@ -21,10 +24,12 @@ import {
   probeGatewayCredentials,
   queryGatewayPayment,
   queryMtnDisbursement,
+  queryPesajetDisbursement,
   resolveGatewayDefinition,
   startGatewayPayment,
   testGatewayCredentials,
   validateCustomGatewayDefinitionInput,
+  verifyPesajetWebhookSignature,
   verifySignedPaymentOrder,
   verifySignedSplitPaymentSession,
   type GatewayCredentialStore,
@@ -912,3 +917,137 @@ describe('MTN MoMo Uganda gateway', () => {
   });
 });
 
+describe('PesaJet gateway integration', () => {
+  const pesajetCreds = {
+    mode: 'live',
+    publicKey: 'pk_test_example',
+    secretKey: 'sk_test_example',
+    webhookSecret: 'whsec_test_example',
+  };
+
+  it('registers PesaJet definition, rejects non-PesaJet base URL overrides, and locks initial setup', async () => {
+    const def = resolveGatewayDefinition('pesajet');
+    assert.ok(def);
+    assert.equal(def.checkoutMode, 'push');
+    assert.equal(def.networks, 'mtn-airtel');
+    assert.equal(hasPesajetDisbursementCredentials(pesajetCreds), true);
+    assert.equal(hasPesajetDisbursementCredentials({ publicKey: 'pk_only' }), false);
+
+    const emptyStore: GatewayCredentialStore = {
+      activeGateway: null,
+      credentials: {},
+      validatedAt: {},
+      gateways: [],
+    };
+    assert.equal(isInitialGatewaySetupUnlocked(emptyStore, 'pesajet'), false);
+
+    await assert.rejects(
+      testGatewayCredentials('pesajet', { ...pesajetCreds, apiBaseUrl: 'https://evil.example.com' }),
+      /PesaJet host/i
+    );
+
+    stubFetch([json({ data: [] }, 200)]);
+    await assert.doesNotReject(testGatewayCredentials('pesajet', pesajetCreds));
+  });
+
+  it('starts PesaJet collection push with normalized Uganda E.164 phone and checks status', async () => {
+    let reqUrl = '';
+    let reqAuth = '';
+    let reqBody: Record<string, unknown> = {};
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/v1/collections')) {
+        reqUrl = url;
+        reqAuth = String((init?.headers as Record<string, string>)?.Authorization || '');
+        reqBody = JSON.parse(String(init?.body || '{}'));
+        return json({ data: { id: 'pj_tx_123', status: 'PENDING' } }, 201);
+      }
+      if (url.endsWith('/v1/collections/pj_tx_123')) {
+        return json({ error: 'not found' }, 404);
+      }
+      if (url.endsWith('/v1/payments/pj_tx_123')) {
+        return json({
+          data: {
+            id: 'pj_tx_123',
+            reference: 'order-ref-1',
+            status: 'SUCCESSFUL',
+            amount: 3500,
+            currency: 'UGX',
+          },
+        });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    const started = await startGatewayPayment({
+      provider: 'pesajet',
+      credentials: pesajetCreds,
+      amountUgx: 3500,
+      currency: 'UGX',
+      email: 'member@example.com',
+      displayName: 'Member User',
+      phone: '0751 234 567',
+      reference: 'order-ref-1',
+      callbackUrl: 'https://app.example/?payment_order=t',
+      ipnUrl: 'https://app.example/api/pesajet/webhook',
+    });
+    assert.equal(started.mode, 'push');
+    assert.equal(started.providerReference, 'pj_tx_123');
+    assert.equal(reqUrl, 'https://pay.pesajet.com/v1/collections');
+    assert.equal(reqAuth, 'Bearer sk_test_example');
+    assert.equal(reqBody.phoneNumber, '+256751234567');
+    assert.equal(reqBody.provider, 'airtel');
+    assert.equal(reqBody.amount, 3500);
+
+    const status = await queryGatewayPayment('pesajet', pesajetCreds, 'pj_tx_123');
+    assert.equal(status.verified, true);
+    assert.equal(status.status, 'COMPLETED');
+    assert.equal(status.amount, 3500);
+    assert.equal(status.currency, 'UGX');
+    assert.equal(status.reference, 'order-ref-1');
+  });
+
+  it('initiates and checks PesaJet disbursements', async () => {
+    let bodySent: Record<string, unknown> = {};
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/v1/disbursements')) {
+        bodySent = JSON.parse(String(init?.body || '{}'));
+        return json({ data: { id: 'pj_disb_1', status: 'PENDING' } }, 202);
+      }
+      if (url.endsWith('/v1/disbursements/pj_disb_1')) {
+        return json({
+          data: {
+            id: 'pj_disb_1',
+            status: 'COMPLETED',
+            providerReference: 'momo-fin-42',
+          },
+        });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    const initRes = await initiatePesajetDisbursement(pesajetCreds, {
+      referenceId: 'pj-payout-1',
+      phone: '0772123456',
+      amountUgx: 15000,
+      externalId: 'payout-9',
+    });
+    assert.equal(initRes.referenceId, 'pj_disb_1');
+    assert.equal(bodySent.phoneNumber, '+256772123456');
+    assert.equal(bodySent.provider, 'mtn');
+
+    const status = await queryPesajetDisbursement(pesajetCreds, 'pj_disb_1');
+    assert.equal(status.status, 'SUCCESSFUL');
+    assert.equal(status.financialTransactionId, 'momo-fin-42');
+  });
+
+  it('verifies HMAC-SHA256 PesaJet webhook signatures using timing-safe comparison', () => {
+    const raw = Buffer.from(JSON.stringify({ event: 'collection.completed', data: { id: 'pj_1' } }));
+    const validSig = crypto.createHmac('sha256', 'whsec_test_example').update(raw).digest('hex');
+    assert.equal(verifyPesajetWebhookSignature(raw, validSig, 'whsec_test_example'), true);
+    assert.equal(verifyPesajetWebhookSignature(raw, `sha256=${validSig}`, 'whsec_test_example'), true);
+    assert.equal(verifyPesajetWebhookSignature(raw, '0'.repeat(64), 'whsec_test_example'), false);
+    assert.equal(verifyPesajetWebhookSignature(raw, validSig, ''), false);
+  });
+});

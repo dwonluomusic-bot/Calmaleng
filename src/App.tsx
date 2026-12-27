@@ -2539,6 +2539,7 @@ export default function App() {
     const gw = (new URLSearchParams(window.location.search).get('payment_gateway') || '').trim().toLowerCase();
     if (gw === 'pesapal') return 'Pesapal';
     if (gw === 'airtel') return 'Airtel Money';
+    if (gw === 'pesajet') return 'PesaJet';
     if (activePaymentGateway?.id === gw && activePaymentGateway.name) {
       return activePaymentGateway.name;
     }

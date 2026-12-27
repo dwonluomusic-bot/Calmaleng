@@ -153,6 +153,7 @@ const GATEWAY_FIELDS: Record<PresetProviderId, string[]> = {
   pesapal: ['consumerKey', 'consumerSecret'],
   airtel: ['clientId', 'clientSecret'],
   mtn: ['apiUser', 'apiKey', 'subscriptionKey'],
+  pesajet: ['publicKey', 'secretKey'],
 };
 
 const VAULT_DIR = process.env.VERCEL
@@ -658,7 +659,7 @@ export function isInitialGatewaySetupUnlocked(
   if (hasConfiguredGatewayCredentials(store)) return false;
   if (typeof firestoreActiveGatewayId === 'string') {
     const clean = firestoreActiveGatewayId.trim();
-    if (clean === 'pesapal' || clean === 'airtel' || clean === 'mtn') {
+    if (clean === 'pesapal' || clean === 'airtel' || clean === 'mtn' || clean === 'pesajet') {
       return false;
     }
     if (store.gateways.some((g) => g.id === clean)) {
@@ -971,6 +972,106 @@ async function mtnAccessToken(
   return String(token);
 }
 
+function pesajetBase(mode: string | undefined, apiBaseUrl: string | undefined): string {
+  const override = (apiBaseUrl || '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
+  if (override) {
+    let parsed: URL;
+    try {
+      parsed = new URL(override);
+    } catch {
+      throw new Error('PesaJet API Base URL override must be a valid https:// URL.');
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isAllowedHost = host === 'pesajet.com' || host.endsWith('.pesajet.com');
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !isAllowedHost) {
+      throw new Error('PesaJet API Base URL override must be an https:// PesaJet host (*.pesajet.com).');
+    }
+    return override;
+  }
+  return mode === 'sandbox' ? 'https://pay.pesajet.com' : 'https://pay.pesajet.com';
+}
+
+function normalizePesajetUgandaPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (/^256(7\d{8}|39\d{7})$/.test(digits)) return `+${digits}`;
+  if (/^0(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits.slice(1)}`;
+  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits}`;
+  throw new Error('Enter a valid Uganda MTN or Airtel phone number (e.g. 0771 234 567 or 0751 234 567).');
+}
+
+function resolvePesajetNetwork(phone: string, network?: string): 'mtn' | 'airtel' {
+  if (network === 'mtn' || network === 'airtel') return network;
+  const digits = phone.replace(/\D/g, '');
+  const localPrefix = digits.startsWith('256')
+    ? digits.slice(3, 5)
+    : digits.startsWith('0')
+    ? digits.slice(1, 3)
+    : digits.slice(0, 2);
+  if (['70', '74', '75'].includes(localPrefix)) return 'airtel';
+  return 'mtn';
+}
+
+function pesajetHeaders(credentials: PaymentGatewayCredentials, extra?: Record<string, string>): Record<string, string> {
+  const secretKey = (credentials.secretKey || '').trim();
+  if (!secretKey) {
+    throw new Error('PesaJet Secret Key is required.');
+  }
+  return {
+    Authorization: `Bearer ${secretKey}`,
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    ...extra,
+  };
+}
+
+export function hasPesajetDisbursementCredentials(
+  credentials: PaymentGatewayCredentials | null | undefined
+): boolean {
+  if (!credentials) return false;
+  return Boolean((credentials.secretKey || '').trim() && (credentials.publicKey || '').trim());
+}
+
+export function verifyPesajetWebhookSignature(
+  rawBody: Buffer | string,
+  signatureHeader: string | undefined,
+  webhookSecret: string | undefined
+): boolean {
+  const secret = (webhookSecret || '').trim();
+  const rawSig = (signatureHeader || '').trim();
+  if (!secret || !rawSig) return false;
+  const normalizedSig = rawSig.replace(/^sha256=/i, '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(normalizedSig)) return false;
+  const expectedHex = crypto.createHmac('sha256', secret).update(rawBody).digest('hex').toLowerCase();
+  try {
+    const a = Buffer.from(normalizedSig, 'hex');
+    const b = Buffer.from(expectedHex, 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+function mapPesajetStatus(rawStatus: unknown): {
+  verified: boolean;
+  status: 'COMPLETED' | 'FAILED' | 'PENDING';
+} {
+  const upper = String(rawStatus || '').trim().toUpperCase();
+  if (['SUCCESS', 'SUCCESSFUL', 'COMPLETED', 'PAID', 'SETTLED', 'TS'].includes(upper)) {
+    return { verified: true, status: 'COMPLETED' };
+  }
+  if (['FAILED', 'FAILURE', 'REJECTED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'TIMEOUT', 'TF'].includes(upper)) {
+    return { verified: false, status: 'FAILED' };
+  }
+  return { verified: false, status: 'PENDING' };
+}
+
+function extractPesajetPayload(data: Record<string, any>): Record<string, any> {
+  if (data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
+    return data.data as Record<string, any>;
+  }
+  return data;
+}
+
 function safeDotPathGet(obj: unknown, pathExpr: string): unknown {
   const clean = pathExpr.trim();
   if (!clean) return undefined;
@@ -1094,6 +1195,17 @@ export async function testGatewayCredentials(
     await mtnAccessToken('collection', cleanCredentials);
     if (cleanCredentials.disbursementSubscriptionKey?.trim()) {
       await mtnAccessToken('disbursement', cleanCredentials);
+    }
+    return;
+  }
+  if (provider === 'pesajet') {
+    const base = pesajetBase(cleanCredentials.mode, cleanCredentials.apiBaseUrl);
+    const { response, data } = await jsonRequest(`${base}/v1/collections?limit=1`, {
+      method: 'GET',
+      headers: pesajetHeaders(cleanCredentials),
+    });
+    if (response.status === 401 || response.status === 403 || response.status >= 500) {
+      throw providerError('PesaJet', response.status, data);
     }
     return;
   }
@@ -1227,6 +1339,44 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     }
     return {
       providerReference: referenceId,
+      mode: 'push',
+    };
+  }
+
+  if (provider === 'pesajet') {
+    if (!phone || !phone.trim()) {
+      throw new Error('Enter your MTN MoMo or Airtel Money phone number to approve payment.');
+    }
+    const phoneNumber = normalizePesajetUgandaPhone(phone);
+    const resolvedNetwork = resolvePesajetNetwork(phone, network);
+    const base = pesajetBase(mode, credentials.apiBaseUrl);
+    const externalRef = reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || `PJ-${Date.now()}`;
+    const { response, data } = await jsonRequest(`${base}/v1/collections`, {
+      method: 'POST',
+      headers: pesajetHeaders(credentials, {
+        'Idempotency-Key': externalRef,
+      }),
+      body: JSON.stringify({
+        type: 'COLLECTION',
+        amount: Math.round(amountValue),
+        currency,
+        phoneNumber,
+        provider: resolvedNetwork,
+        reference: externalRef,
+        description: description.slice(0, 100),
+        callbackUrl: ipnUrl,
+        ...(credentials.mode === 'sandbox' ? { environment: 'sandbox' } : {}),
+      }),
+    });
+    if (!response.ok) {
+      throw providerError('PesaJet', response.status, data);
+    }
+    const payload = extractPesajetPayload(data);
+    const providerRefRaw =
+      payload.id ?? payload.transactionId ?? payload.transaction_id ?? payload.reference ?? externalRef;
+    const providerReference = String(providerRefRaw || externalRef).trim();
+    return {
+      providerReference,
       mode: 'push',
     };
   }
@@ -1549,6 +1699,47 @@ export async function queryGatewayPayment(
     };
   }
 
+  if (provider === 'pesajet') {
+    const base = pesajetBase(credentials.mode, credentials.apiBaseUrl);
+    const encodedRef = encodeURIComponent(providerReference);
+    let result = await jsonRequest(`${base}/v1/collections/${encodedRef}`, {
+      headers: pesajetHeaders(credentials),
+    });
+    if (result.response.status === 404) {
+      result = await jsonRequest(`${base}/v1/payments/${encodedRef}`, {
+        headers: pesajetHeaders(credentials),
+      });
+    }
+    const { response, data } = result;
+    if (!response.ok) {
+      if ([404, 409].includes(response.status)) {
+        return { verified: false, status: 'PENDING', amount: null, currency: null, reference: null };
+      }
+      throw providerError('PesaJet', response.status, data);
+    }
+    const payload = extractPesajetPayload(data);
+    const mapped = mapPesajetStatus(payload.status);
+    const rawAmount = payload.amount;
+    const parsedAmount = rawAmount !== undefined && rawAmount !== null ? Number(rawAmount) : null;
+    const rawCurrency =
+      typeof payload.currency === 'string' && payload.currency.trim()
+        ? payload.currency.trim().toUpperCase()
+        : 'UGX';
+    const refOut =
+      typeof payload.reference === 'string' && payload.reference.trim()
+        ? payload.reference.trim()
+        : typeof payload.id === 'string' && payload.id.trim()
+        ? payload.id.trim()
+        : providerReference;
+    return {
+      verified: mapped.verified,
+      status: mapped.status,
+      amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
+      currency: rawCurrency,
+      reference: refOut,
+    };
+  }
+
   if (isCustom && resolved?.customConfig) {
     const cfg = resolved.customConfig;
     const authHeaders = buildCustomAuthHeaders(cfg, credentials);
@@ -1831,3 +2022,84 @@ export async function queryMtnDisbursement(
   return { status, financialTransactionId: finTxId, reason };
 }
 
+export async function initiatePesajetDisbursement(
+  credentials: PaymentGatewayCredentials,
+  params: {
+    referenceId: string;
+    phone: string;
+    amountUgx: number;
+    externalId: string;
+    note?: string;
+  }
+): Promise<{ referenceId: string; status: 'PENDING' }> {
+  const phoneNumber = normalizePesajetUgandaPhone(params.phone);
+  const resolvedNetwork = resolvePesajetNetwork(params.phone);
+  const cleanAmount = Math.round(Number(params.amountUgx));
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 100) {
+    throw new Error('Disbursement amount must be at least 100 UGX.');
+  }
+  const base = pesajetBase(credentials.mode, credentials.apiBaseUrl);
+  const reference = params.externalId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || params.referenceId;
+  const { response, data } = await jsonRequest(`${base}/v1/disbursements`, {
+    method: 'POST',
+    headers: pesajetHeaders(credentials, {
+      'Idempotency-Key': params.referenceId,
+    }),
+    body: JSON.stringify({
+      type: 'DISBURSEMENT',
+      amount: cleanAmount,
+      currency: 'UGX',
+      phoneNumber,
+      provider: resolvedNetwork,
+      reference,
+      description: (params.note || 'Wanluomovies commission payout').slice(0, 100),
+      ...(credentials.mode === 'sandbox' ? { environment: 'sandbox' } : {}),
+    }),
+  });
+  if (!response.ok) {
+    throw providerError('PesaJet Disbursement', response.status, data);
+  }
+  const payload = extractPesajetPayload(data);
+  const providerRef = String(payload.id ?? payload.transactionId ?? payload.reference ?? reference).trim();
+  return { referenceId: providerRef || params.referenceId, status: 'PENDING' };
+}
+
+export async function queryPesajetDisbursement(
+  credentials: PaymentGatewayCredentials,
+  referenceId: string
+): Promise<{
+  status: 'SUCCESSFUL' | 'FAILED' | 'PENDING';
+  financialTransactionId: string;
+  reason: string;
+}> {
+  const base = pesajetBase(credentials.mode, credentials.apiBaseUrl);
+  const { response, data } = await jsonRequest(
+    `${base}/v1/disbursements/${encodeURIComponent(referenceId)}`,
+    { headers: pesajetHeaders(credentials) }
+  );
+  if (!response.ok) {
+    if ([404, 409].includes(response.status)) {
+      return { status: 'PENDING', financialTransactionId: '', reason: '' };
+    }
+    throw providerError('PesaJet Disbursement', response.status, data);
+  }
+  const payload = extractPesajetPayload(data);
+  const mapped = mapPesajetStatus(payload.status);
+  const status: 'SUCCESSFUL' | 'FAILED' | 'PENDING' =
+    mapped.status === 'COMPLETED' ? 'SUCCESSFUL' : mapped.status;
+  const finTxId =
+    typeof payload.providerReference === 'string' && payload.providerReference.trim()
+      ? payload.providerReference.trim()
+      : typeof payload.reference === 'string' && payload.reference.trim()
+      ? payload.reference.trim()
+      : typeof payload.id === 'string' && payload.id.trim()
+      ? payload.id.trim()
+      : '';
+  const reason =
+    typeof payload.reason === 'string'
+      ? payload.reason
+      : typeof payload.message === 'string'
+      ? payload.message
+      : '';
+  return { status, financialTransactionId: finTxId, reason };
+}

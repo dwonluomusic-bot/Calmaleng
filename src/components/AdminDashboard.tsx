@@ -4170,6 +4170,8 @@ export function AdminDashboard({
                             ? 'Enter your Airtel Africa Developers Client ID and Client Secret. Saving runs a read-only OAuth check — no money is charged.'
                             : selectedGateway.id === 'mtn'
                             ? 'Enter your MTN MoMo Collection API User, API Key, and Subscription Key (add Disbursement keys to send payouts from Wallet & Splits). Sandbox uses EUR test currency; Live targets mtnuganda in UGX. Saving runs a token check only — no money is charged.'
+                            : selectedGateway.id === 'pesajet'
+                            ? 'Enter your PesaJet Public Key (pk_...) and Secret Key (sk_...) — add your Webhook Signing Secret to verify instant callbacks at /api/pesajet/webhook. Keys are encrypted with AES-256-GCM before saving; no payment is initiated during validation.'
                             : selectedGateway.kind === 'custom'
                             ? `Endpoint: ${selectedGateway.customConfig?.initializeUrl || ''} · Keys are encrypted with AES-256-GCM before saving.`
                             : `Saving first makes a read-only credential check with ${selectedGateway.name}. No payment is initiated.`}
