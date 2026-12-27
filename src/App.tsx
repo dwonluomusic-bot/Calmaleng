@@ -2617,7 +2617,21 @@ export default function App() {
             setIsSubscribeOpen(true);
             return;
           }
-          if (['FAILED', 'REJECTED', 'CANCELLED', 'TF', 'REVERSED'].includes(data.status.toUpperCase())) return;
+          if (
+            [
+              'FAILED',
+              'FAILURE',
+              'REJECTED',
+              'CANCELLED',
+              'CANCELED',
+              'TIMEOUT',
+              'EXPIRED',
+              'TF',
+              'REVERSED',
+            ].includes(data.status.toUpperCase())
+          ) {
+            return;
+          }
         } catch (error) {
           console.error('Payment return verification failed:', error);
         }

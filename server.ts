@@ -1042,6 +1042,7 @@ interface PesajetWebhookCacheEntry {
   amount: number | null;
   currency: string | null;
   reference: string | null;
+  reason?: string | null;
   receivedAt: number;
 }
 const pesajetWebhookEvents = new Map<string, PesajetWebhookCacheEntry>();
@@ -5834,11 +5835,27 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           return;
         }
 
+        const rawCollectionReason =
+          status === 'COMPLETED'
+            ? ''
+            : typeof payload.failureReason === 'string' && payload.failureReason.trim()
+            ? payload.failureReason.trim()
+            : typeof payload.failure_reason === 'string' && payload.failure_reason.trim()
+            ? payload.failure_reason.trim()
+            : typeof payload.reason === 'string' && payload.reason.trim()
+            ? payload.reason.trim()
+            : typeof payload.message === 'string' && payload.message.trim()
+            ? payload.message.trim()
+            : '';
+        const collectionReason = rawCollectionReason
+          ? rawCollectionReason.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 220)
+          : null;
         const entry: PesajetWebhookCacheEntry = {
           status,
           amount,
           currency,
           reference: extRef || providerId || null,
+          reason: collectionReason,
           receivedAt: Date.now(),
         };
         if (providerId) recordPesajetWebhookEvent(providerId, entry);
@@ -8001,7 +8018,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         order.provider === 'pesajet'
           ? pesajetWebhookEvents.get(providerReference) || pesajetWebhookEvents.get(order.reference)
           : undefined;
-      const status =
+      const webhookCompletedCandidate =
         webhookEvent && webhookEvent.status === 'COMPLETED'
           ? {
               verified: true,
@@ -8009,13 +8026,27 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               amount: webhookEvent.amount,
               currency: webhookEvent.currency,
               reference: webhookEvent.reference,
+              reason: null as string | null,
             }
+          : null;
+      const status =
+        webhookCompletedCandidate && isGatewayPaymentVerified(order, webhookCompletedCandidate)
+          ? webhookCompletedCandidate
           : await queryGatewayPayment(
               order.provider,
               credentials,
               providerReference,
               gatewayDef
             );
+      const failureReason =
+        status.reason ||
+        (status.status === 'FAILED' || webhookEvent?.status === 'FAILED'
+          ? webhookEvent?.reason || null
+          : null);
+      const effectiveStatus =
+        !status.verified && status.status === 'PENDING' && webhookEvent?.status === 'FAILED'
+          ? 'FAILED'
+          : status.status;
       const verified = isGatewayPaymentVerified(order, status);
       const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
       if (verified) {
@@ -8042,7 +8073,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             : 0;
           res.json({
             verified: false,
-            status: status.status,
+            status: effectiveStatus,
+            reason: failureReason,
             amount: status.amount,
             requestedAmount: order.amountUgx,
             totalAmount: splitSession.totalAmount,
@@ -8194,7 +8226,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
       res.json({
         verified,
-        status: status.status,
+        status: verified ? status.status : effectiveStatus,
+        reason: verified ? null : failureReason,
         amount: status.amount,
         requestedAmount: order.amountUgx,
         totalAmount: order.amountUgx,

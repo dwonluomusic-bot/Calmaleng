@@ -94,6 +94,34 @@ function detectUgandaNetwork(raw: string): 'mtn' | 'airtel' | undefined {
   return undefined;
 }
 
+function formatPaymentFailureMessage(status: string, reason?: string | null): string {
+  const cleanReason = typeof reason === 'string' ? reason.trim() : '';
+  const combined = `${status} ${cleanReason}`.toUpperCase();
+  if (/INSUFFICIENT|LOW_BALANCE|NOT_ENOUGH_FUNDS/.test(combined)) {
+    return 'Payment failed due to insufficient mobile money balance. Top up and try again.';
+  }
+  if (/INVALID_PIN|WRONG_PIN|INCORRECT_PIN/.test(combined)) {
+    return 'Payment failed because an incorrect PIN was entered. Please try again.';
+  }
+  if (/CANCEL|REJECT|DECLIN/.test(combined)) {
+    return 'The payment prompt was cancelled or declined on your phone. Please try again to complete checkout.';
+  }
+  if (/TIMEOUT|TIMED OUT|EXPIR/.test(combined)) {
+    return 'The payment request expired before it was approved. Please try again and confirm the prompt on your phone.';
+  }
+  if (/PAYER_NOT_FOUND|NOT_REGISTERED|INVALID_NUMBER|INVALID_PHONE/.test(combined)) {
+    return 'This phone number is not registered for mobile money or could not be reached. Check the number and try again.';
+  }
+  if (/LIMIT/.test(combined)) {
+    return 'This payment exceeded your mobile money transaction limit. Try a smaller amount or contact your network provider.';
+  }
+  if (cleanReason && cleanReason.toUpperCase() !== status.toUpperCase()) {
+    const withPeriod = /[.!?]$/.test(cleanReason) ? cleanReason : `${cleanReason}.`;
+    return `The payment was not completed: ${withPeriod} You can try again or contact support if you were charged.`;
+  }
+  return 'The payment was not completed. You can try again or contact support if you were charged.';
+}
+
 async function copyTextToClipboard(text: string): Promise<boolean> {
   const value = text.trim();
   if (!value || typeof window === 'undefined') return false;
@@ -583,11 +611,22 @@ export function SubscribeModal({
           return true;
         }
         const normalizedStatus = result.status.toUpperCase();
-        if (['FAILED', 'REJECTED', 'CANCELLED', 'TIMEOUT', 'EXPIRED', 'TF', 'REVERSED'].includes(normalizedStatus)) {
+        if (
+          [
+            'FAILED',
+            'FAILURE',
+            'REJECTED',
+            'CANCELLED',
+            'CANCELED',
+            'TIMEOUT',
+            'EXPIRED',
+            'TF',
+            'REVERSED',
+          ].includes(normalizedStatus)
+        ) {
           completedTokensRef.current.add(token);
           const failedPlan = plansRef.current.find((p) => p.id === (result.planId || activePlanIdRef.current));
-          const failureMessage =
-            'The payment was not completed. You can try again or contact support if you were charged.';
+          const failureMessage = formatPaymentFailureMessage(normalizedStatus, result.reason);
           void reportFailedPayment({
             phone: phoneRef.current.trim(),
             planId: result.planId || activePlanIdRef.current,
@@ -596,7 +635,9 @@ export function SubscribeModal({
             currency: result.currency || 'UGX',
             stage: 'verify',
             status: normalizedStatus,
-            reason: `Payment verification returned status ${normalizedStatus}.`,
+            reason: result.reason
+              ? `${normalizedStatus}: ${result.reason}`
+              : `Payment verification returned status ${normalizedStatus}.`,
             movieId: result.movieId ?? resolvedSelectedMovieRef.current?.id,
             movieTitle: result.movieTitle ?? resolvedSelectedMovieRef.current?.title,
             reference: reference || result.paymentId || token,

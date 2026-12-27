@@ -1040,6 +1040,41 @@ describe('PesaJet gateway integration', () => {
     assert.equal(status.reference, 'order-ref-1');
   });
 
+  it('surfaces sanitized failure reasons and handles REVERSED on PesaJet collection status', async () => {
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/payments/pj_tx_fail')) {
+        return json({
+          transactionId: 'pj_tx_fail',
+          reference: 'order-ref-fail',
+          status: 'FAILED',
+          failureReason: 'Insufficient funds\non wallet',
+          amount: 3500,
+          currency: 'UGX',
+        });
+      }
+      if (url.endsWith('/api/v1/payments/pj_tx_rev')) {
+        return json({
+          transactionId: 'pj_tx_rev',
+          reference: 'order-ref-rev',
+          status: 'REVERSED',
+          amount: 3500,
+          currency: 'UGX',
+        });
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    const failed = await queryGatewayPayment('pesajet', pesajetCreds, 'pj_tx_fail');
+    assert.equal(failed.verified, false);
+    assert.equal(failed.status, 'FAILED');
+    assert.equal(failed.reason, 'Insufficient funds on wallet');
+
+    const reversed = await queryGatewayPayment('pesajet', pesajetCreds, 'pj_tx_rev');
+    assert.equal(reversed.verified, false);
+    assert.equal(reversed.status, 'FAILED');
+  });
+
   it('initiates and checks PesaJet disbursements', async () => {
     let bodySent: Record<string, unknown> = {};
     globalThis.fetch = (async (input, init) => {

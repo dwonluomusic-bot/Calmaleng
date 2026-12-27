@@ -124,6 +124,28 @@ export interface GatewayPaymentStatus {
   amount: number | null;
   currency: string | null;
   reference: string | null;
+  reason?: string | null;
+}
+
+function sanitizeFailureReason(raw: unknown): string | null {
+  if (typeof raw === 'string') {
+    const clean = raw.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (!clean || clean.startsWith('<') || clean.startsWith('{') || clean.startsWith('[')) {
+      return null;
+    }
+    return clean.slice(0, 220);
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    return (
+      sanitizeFailureReason(obj.message) ||
+      sanitizeFailureReason(obj.description) ||
+      sanitizeFailureReason(obj.reason) ||
+      sanitizeFailureReason(obj.error) ||
+      sanitizeFailureReason(obj.code)
+    );
+  }
+  return null;
 }
 
 export class GatewayAmountLimitError extends Error {
@@ -1132,7 +1154,7 @@ function mapPesajetStatus(rawStatus: unknown): {
   if (['SUCCESS', 'SUCCESSFUL', 'COMPLETED', 'PAID', 'SETTLED', 'TS'].includes(upper)) {
     return { verified: true, status: 'COMPLETED' };
   }
-  if (['FAILED', 'FAILURE', 'REJECTED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'TIMEOUT', 'TF'].includes(upper)) {
+  if (['FAILED', 'FAILURE', 'REJECTED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'TIMEOUT', 'TF', 'REVERSED'].includes(upper)) {
     return { verified: false, status: 'FAILED' };
   }
   return { verified: false, status: 'PENDING' };
@@ -1732,12 +1754,22 @@ export async function queryGatewayPayment(
     const rawAmount = tx.amount;
     const parsedAmount = rawAmount !== undefined && rawAmount !== null ? Number(rawAmount) : null;
     const txId = typeof tx.id === 'string' && tx.id.trim() ? tx.id.trim() : providerReference;
+    const airtelReason =
+      rawStatus === 'TS'
+        ? null
+        : sanitizeFailureReason(tx.message) ||
+          sanitizeFailureReason(
+            data.status && typeof data.status === 'object'
+              ? (data.status as Record<string, unknown>).message
+              : null
+          );
     return {
       verified: rawStatus === 'TS',
       status: mappedStatus,
       amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
       currency: typeof tx.currency === 'string' && tx.currency.trim() ? tx.currency.trim().toUpperCase() : currency,
       reference: txId,
+      ...(airtelReason ? { reason: airtelReason } : {}),
     };
   }
 
@@ -1777,12 +1809,15 @@ export async function queryGatewayPayment(
       typeof data.financialTransactionId === 'string' && data.financialTransactionId.trim()
         ? data.financialTransactionId.trim()
         : providerReference;
+    const mtnReason =
+      rawStatus === 'SUCCESSFUL' ? null : sanitizeFailureReason(data.reason);
     return {
       verified: rawStatus === 'SUCCESSFUL',
       status: mappedStatus,
       amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
       currency: reportedCurrency,
       reference: refOut,
+      ...(mtnReason ? { reason: mtnReason } : {}),
     };
   }
 
@@ -1814,12 +1849,24 @@ export async function queryGatewayPayment(
         : typeof payload.id === 'string' && payload.id.trim()
         ? payload.id.trim()
         : providerReference;
+    const pesajetReason = mapped.verified
+      ? null
+      : sanitizeFailureReason(payload.failureReason) ||
+        sanitizeFailureReason(payload.failure_reason) ||
+        sanitizeFailureReason(payload.reason) ||
+        sanitizeFailureReason(payload.statusMessage) ||
+        sanitizeFailureReason(payload.status_message) ||
+        sanitizeFailureReason(payload.message) ||
+        sanitizeFailureReason(payload.error) ||
+        sanitizeFailureReason(data.message) ||
+        sanitizeFailureReason(data.error);
     return {
       verified: mapped.verified,
       status: mapped.status,
       amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
       currency: rawCurrency,
       reference: refOut,
+      ...(pesajetReason ? { reason: pesajetReason } : {}),
     };
   }
 
@@ -1863,12 +1910,20 @@ export async function queryGatewayPayment(
     const numAmount = rawAmount !== undefined && rawAmount !== null ? Number(rawAmount) : null;
     const rawCurrency = cfg.currencyPath ? safeDotPathGet(data, cfg.currencyPath) : undefined;
     const rawRef = cfg.referencePath ? safeDotPathGet(data, cfg.referencePath) : undefined;
+    const customVerified = successSet.has(statusText);
+    const customReason = customVerified
+      ? null
+      : sanitizeFailureReason(data.reason) ||
+        sanitizeFailureReason(data.failureReason) ||
+        sanitizeFailureReason(data.message) ||
+        sanitizeFailureReason(data.error);
     return {
-      verified: successSet.has(statusText),
+      verified: customVerified,
       status: statusText || 'PENDING',
       amount: numAmount !== null && Number.isFinite(numAmount) ? numAmount : null,
       currency: typeof rawCurrency === 'string' && rawCurrency.trim() ? rawCurrency.trim().toUpperCase() : null,
       reference: typeof rawRef === 'string' && rawRef.trim() ? rawRef.trim() : typeof rawRef === 'number' ? String(rawRef) : null,
+      ...(customReason ? { reason: customReason } : {}),
     };
   }
 
@@ -1885,12 +1940,19 @@ export async function queryGatewayPayment(
     throw providerError(provider, response.status, data);
   }
   const description = String(data.payment_status_description || '').toUpperCase();
+  const pesapalVerified = data.status_code === 1 || description === 'COMPLETED';
+  const pesapalReason = pesapalVerified
+    ? null
+    : sanitizeFailureReason(data.description) ||
+      sanitizeFailureReason(data.error?.message) ||
+      sanitizeFailureReason(data.payment_status_description);
   return {
-    verified: data.status_code === 1 || description === 'COMPLETED',
+    verified: pesapalVerified,
     status: description || 'PENDING',
     amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
     currency: data.currency || null,
     reference: data.merchant_reference || null,
+    ...(pesapalReason ? { reason: pesapalReason } : {}),
   };
 }
 

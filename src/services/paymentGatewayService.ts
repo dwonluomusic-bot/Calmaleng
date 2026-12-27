@@ -66,6 +66,7 @@ export interface GatewayPaymentStart {
 export interface GatewayPaymentStatus {
   verified: boolean;
   status: string;
+  reason?: string | null;
   amount: number | null;
   trancheAmount?: number | null;
   requestedAmount?: number | null;
