@@ -62,7 +62,6 @@ import {
   adminDeleteSubscription,
   adminGrantUserPass,
   adminIndexStorageAssets,
-  adminRevokeUserMusicUploadPass,
   adminSavePricingPlans,
   adminSetUserRole,
   adminUpdateAgentRegistrationStatus,
@@ -139,6 +138,9 @@ import {
 } from '../services/failedPaymentService';
 import { AdminWalletPanel } from './AdminWalletPanel';
 import { AdminPaymentBackendPanel } from './AdminPaymentBackendPanel';
+import { AdminSiteLayoutPanel } from './AdminSiteLayoutPanel';
+import { AdminPosterOrderPanel } from './AdminPosterOrderPanel';
+import type { FooterContactItem } from '../data/siteAppearance';
 
 type AdminSection =
   | 'overview'
@@ -175,6 +177,16 @@ interface AdminDashboardProps {
   onPricingPlansUpdated?: (plans: PricingPlan[]) => void;
   siteAppearance: SiteAppearanceSettings;
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
+  posterOrderIds?: string[];
+  scrollingContactsOverride?: FooterContactItem[];
+  showProducerStripOverride?: boolean;
+  welcomeAudioOverride?: string;
+  onSiteLayoutUpdated?: (patch: {
+    posterOrderIds?: string[];
+    scrollingContacts?: FooterContactItem[];
+    showProducerStrip?: boolean;
+    welcomeAudioUrl?: string;
+  }) => void;
   initialCreateType?: MediaType | null;
   resolvedDurations?: Record<string, string>;
   syncError?: string | null;
@@ -311,6 +323,11 @@ export function AdminDashboard({
   onPricingPlansUpdated,
   siteAppearance,
   onSaveSiteAppearance,
+  posterOrderIds = [],
+  scrollingContactsOverride,
+  showProducerStripOverride,
+  welcomeAudioOverride,
+  onSiteLayoutUpdated,
   initialCreateType = null,
   resolvedDurations,
   syncError,
@@ -321,6 +338,7 @@ export function AdminDashboard({
   );
   const viewerStatsState = useAdminViewerStats(section === 'overview');
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [showPosterOrder, setShowPosterOrder] = useState(false);
   const [liveTvSearch, setLiveTvSearch] = useState('');
   const [catalogTypeFilter, setCatalogTypeFilter] = useState<'all' | MediaType>('all');
   const [catalogHealthFilter, setCatalogHealthFilter] = useState<'all' | 'broken' | 'agent-exclusive'>('all');
@@ -1642,7 +1660,7 @@ export function AdminDashboard({
     payments: 'Monitor pass records and manage subscription access.',
     'failed-payments': 'Track users whose subscription payments failed along with their phone numbers.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
-    settings: 'Configure payment services and secure provider credentials.',
+    settings: 'Manage scrolling contacts, opening advert sound, storage, and payment services.',
   };
 
   const brandSiteName = siteAppearance.branding?.siteName || 'Wanluomovies';
@@ -2042,6 +2060,18 @@ export function AdminDashboard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPosterOrder((curr) => !curr)}
+                    className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      showPosterOrder
+                        ? 'border-[#fdba74] bg-[#fb923c] text-[#1f1308]'
+                        : 'border-[#2b2b2b] bg-[#111111] hover:bg-[#1c1c1c] text-[#fdba74]'
+                    }`}
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                    <span>{showPosterOrder ? 'Hide Poster Order' : 'Arrange Posters'}</span>
+                  </button>
                   {(siteAppearance.dismissedDefaultCatalogIds?.length ?? 0) > 0 && (
                     <button
                       type="button"
@@ -2109,6 +2139,16 @@ export function AdminDashboard({
                   </div>
                 </div>
               </div>
+
+              {showPosterOrder && (
+                <AdminPosterOrderPanel
+                  catalog={catalog}
+                  posterOrderIds={posterOrderIds}
+                  onPosterOrderSaved={(nextIds) => {
+                    onSiteLayoutUpdated?.({ posterOrderIds: nextIds });
+                  }}
+                />
+              )}
 
               <div className="rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] overflow-hidden">
                 <div className="overflow-x-auto">
@@ -2687,25 +2727,6 @@ export function AdminDashboard({
                                       </button>
                                     </div>
                                   )}
-                                  {typeof u.musicUploadExpiresAtMs === 'number' &&
-                                    u.musicUploadExpiresAtMs > Date.now() && (
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className="text-[11px] text-[#fdba74] font-medium tabular-nums">
-                                          Music Upload · until {new Date(u.musicUploadExpiresAtMs).toLocaleDateString()}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            runAction(`Revoking ${u.displayName}'s music pass...`, () =>
-                                              adminRevokeUserMusicUploadPass(u)
-                                            )
-                                          }
-                                          className="text-[10px] font-medium text-[#fca5a5] hover:underline"
-                                        >
-                                          Revoke Music
-                                        </button>
-                                      </div>
-                                    )}
                                 </div>
                               )}
                             </td>
@@ -3528,15 +3549,12 @@ export function AdminDashboard({
                         <option value="timed">Timed Pass (Full Access)</option>
                         <option value="all-movies">All Movies &amp; Series</option>
                         <option value="per-movie">Single Title (Per Movie)</option>
-                        <option value="music-upload">Music Upload Pass</option>
                       </select>
                     </div>
 
                     <div className="space-y-1.5 sm:col-span-2">
                       <label htmlFor="new-plan-duration" className="text-xs font-medium text-white">
-                        {newPlanDraft.accessType === 'music-upload'
-                          ? 'Subscription Duration (optional, blank = 2 months)'
-                          : newPlanDraft.accessType === 'per-movie' || newPlanDraft.accessType === 'all-movies'
+                        {newPlanDraft.accessType === 'per-movie' || newPlanDraft.accessType === 'all-movies'
                           ? 'Subscription Duration (optional, blank = no expiry)'
                           : 'Subscription Duration / Hours'}
                       </label>
@@ -3551,11 +3569,7 @@ export function AdminDashboard({
                             setNewPlanDraft((p) => ({ ...p, durationValue: e.target.value }))
                           }
                           placeholder={
-                            newPlanDraft.accessType === 'music-upload'
-                              ? '2'
-                              : newPlanDraft.accessType === 'timed'
-                              ? '1'
-                              : 'No expiry'
+                            newPlanDraft.accessType === 'timed' ? '1' : 'No expiry'
                           }
                           className="w-28 h-10 px-3 rounded-lg bg-[#0a0a0a] border border-[#2b2b2b] text-sm text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
                         />
@@ -3798,7 +3812,6 @@ export function AdminDashboard({
                             <option value="timed">Timed Pass (Full Access)</option>
                             <option value="all-movies">All Movies &amp; Series</option>
                             <option value="per-movie">Per Movie</option>
-                            <option value="music-upload">Music Upload</option>
                           </select>
 
                           <input
@@ -3824,8 +3837,6 @@ export function AdminDashboard({
                               Duration / Hours
                               {draft.accessType === 'all-movies' || draft.accessType === 'per-movie'
                                 ? ' (blank = no expiry)'
-                                : draft.accessType === 'music-upload'
-                                ? ' (blank = 2 months)'
                                 : ''}
                             </span>
                             {draft.accessType !== 'timed' && draft.durationValue.trim() && (
@@ -3865,10 +3876,8 @@ export function AdminDashboard({
                                 );
                               }}
                               placeholder={
-                                draft.accessType === 'music-upload'
-                                  ? 'Default 2mo'
-                                  : draft.accessType === 'per-movie' ||
-                                    draft.accessType === 'all-movies'
+                                draft.accessType === 'per-movie' ||
+                                draft.accessType === 'all-movies'
                                   ? 'No expiry'
                                   : '1'
                               }
@@ -3995,6 +4004,15 @@ export function AdminDashboard({
 
           {section === 'settings' && (
             <div className="max-w-4xl space-y-6">
+              <AdminSiteLayoutPanel
+                siteAppearance={siteAppearance}
+                welcomeAudioOverride={welcomeAudioOverride}
+                scrollingContactsOverride={scrollingContactsOverride}
+                showProducerStripOverride={showProducerStripOverride}
+                onSaveSiteAppearance={onSaveSiteAppearance}
+                onLayoutSaved={(patch) => onSiteLayoutUpdated?.(patch)}
+              />
+
               <section className="space-y-5" aria-labelledby="r2-heading">
                 <div>
                   <h2 id="r2-heading" className="text-base font-semibold text-white">Cloudflare R2 Storage</h2>

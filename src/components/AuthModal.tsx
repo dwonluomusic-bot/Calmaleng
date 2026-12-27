@@ -470,11 +470,6 @@ export function AuthModal({
                     </p>
                     <p className="text-sm font-bold text-foreground truncate">{planHeadline}</p>
                     <p className="text-xs text-muted mt-0.5 leading-snug">{planSubtext}</p>
-                    {hasMusicUploadPass && !isAdmin && musicUploadExpiresAtMs > nowMs && (
-                      <p className="text-[11px] font-medium text-brand-ink mt-1">
-                        Music Upload Pass · {formatPassRemaining(musicUploadExpiresAtMs - nowMs)}
-                      </p>
-                    )}
                   </div>
                 </div>
                 {onOpenSubscribe && !isAdmin && (

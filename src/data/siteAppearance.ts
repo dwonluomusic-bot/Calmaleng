@@ -760,7 +760,9 @@ function sanitizeWelcomeAd(raw: unknown): WelcomeAdSettings {
       : DEFAULT_WELCOME_AD.durationSeconds;
   const audioUrl =
     typeof input.audioUrl === 'string'
-      ? sanitizeSiteAssetUrl(input.audioUrl, '')
+      ? input.audioUrl.trim() === '' || input.audioUrl.trim() === MUTED_SOUNDTRACK_SENTINEL
+        ? MUTED_SOUNDTRACK_SENTINEL
+        : sanitizeSiteAssetUrl(input.audioUrl, '')
       : DEFAULT_WELCOME_AD.audioUrl;
   return {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_WELCOME_AD.enabled,

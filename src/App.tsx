@@ -3,7 +3,6 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   CATALOG_ITEMS,
   CatalogItem,
-  DEFAULT_KAMPALA_SONGS,
   isActionCatalogItem,
   isNigerianCatalogItem,
   type MediaType,
@@ -98,6 +97,12 @@ import {
 import type { ActivePaymentGateway } from './data/paymentGateways';
 import { useResolvedDurations } from './hooks/useResolvedDurations';
 import { useViewerHeartbeat } from './hooks/useViewerHeartbeat';
+import {
+  fetchSiteLayout,
+  readCachedSiteLayout,
+  type SiteLayoutState,
+} from './services/siteLayoutService';
+import { sortItemsByPosterOrder } from './components/AdminPosterOrderPanel';
 
 interface LocalVerifiedPassCache {
   timedPass?: {
@@ -211,16 +216,9 @@ export default function App() {
   const isAdminOpenRef = useRef(isAdminOpen);
   isAdminOpenRef.current = isAdminOpen;
   const isMediaWatchActiveRef = useRef(false);
-  const [dismissedDefaultSongIds, setDismissedDefaultSongIds] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const raw = window.localStorage.getItem('wanluomovies-dismissed-default-songs');
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-    } catch {
-      return [];
-    }
-  });
+  const [siteLayout, setSiteLayout] = useState<SiteLayoutState>(
+    () => readCachedSiteLayout() ?? { hasSaved: false, posterOrderIds: [], updatedAtMs: 0 }
+  );
   const [pendingAutoStartDraft, setPendingAutoStartDraft] = useState<AutoStartCheckoutDraft | null>(null);
   const [preferredSubscribePlan, setPreferredSubscribePlan] = useState<CheckoutPlanId | null>(null);
   const [confirmedCustomReceipt, setConfirmedCustomReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
@@ -365,10 +363,15 @@ export default function App() {
   const [siteAppearance, setSiteAppearance] = useState<SiteAppearanceSettings>(DEFAULT_SITE_APPEARANCE);
 
   const resolvedSoundtrackSrc = useMemo(() => {
-    const raw = (siteAppearance.welcomeAd?.audioUrl || '').trim();
-    if (raw === MUTED_SOUNDTRACK_SENTINEL) return '';
-    return raw || DEFAULT_POST_OPEN_SOUNDTRACK_URL;
-  }, [siteAppearance.welcomeAd?.audioUrl]);
+    const raw =
+      siteLayout.welcomeAudioUrl !== undefined
+        ? siteLayout.welcomeAudioUrl
+        : siteAppearance.welcomeAd?.audioUrl;
+    if (raw === undefined) return DEFAULT_POST_OPEN_SOUNDTRACK_URL;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === MUTED_SOUNDTRACK_SENTINEL) return '';
+    return trimmed;
+  }, [siteLayout.welcomeAudioUrl, siteAppearance.welcomeAd?.audioUrl]);
   const prevSoundtrackSrcRef = useRef(resolvedSoundtrackSrc);
 
   useEffect(() => {
@@ -376,6 +379,25 @@ export default function App() {
     const siteName = siteAppearance.branding?.siteName?.trim() || 'Wanluomovies';
     const tagline = siteAppearance.branding?.tagline?.trim();
     document.title = tagline ? `${siteName} — ${tagline}` : siteName;
+
+    if (typeof window !== 'undefined') {
+      const canonicalHref = `${window.location.origin}${window.location.pathname}`;
+      let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+      if (!canonicalLink) {
+        canonicalLink = document.createElement('link');
+        canonicalLink.rel = 'canonical';
+        document.head.appendChild(canonicalLink);
+      }
+      canonicalLink.href = canonicalHref;
+
+      let ogUrlMeta = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+      if (!ogUrlMeta) {
+        ogUrlMeta = document.createElement('meta');
+        ogUrlMeta.setAttribute('property', 'og:url');
+        document.head.appendChild(ogUrlMeta);
+      }
+      ogUrlMeta.content = canonicalHref;
+    }
 
     const theme = siteAppearance.theme;
     const rootStyle = document.documentElement.style;
@@ -527,6 +549,9 @@ export default function App() {
       }),
       fetchSiteAppearanceOnce().then((settings) => {
         if (active) setSiteAppearance(settings);
+      }),
+      fetchSiteLayout().then((layout) => {
+        if (active && layout.hasSaved) setSiteLayout(layout);
       }),
     ]).finally(() => {
       if (active) setIsInitialContentReady(true);
@@ -1446,27 +1471,17 @@ export default function App() {
         !mergedIds.has(item.id) &&
         item.type !== 'live-tv'
     );
-    const combinedCore = [...serverOnly, ...mergedBase];
+    const combinedCore = [...serverOnly, ...mergedBase].filter((item) => item.type !== 'music');
     const orderedCore = sortCatalogWithOrderedParts(combinedCore);
 
     const existingIds = new Set(orderedCore.map((item) => item.id));
-    const existingTitles = new Set(orderedCore.map((item) => item.title.trim().toUpperCase()));
-    const dismissedSongs = new Set(dismissedDefaultSongIds);
     const starTimesChannels = STARTIMES_DECODER_CHANNELS.filter(
       (ch) => !dismissedGlobal.has(ch.id) && !existingIds.has(ch.id)
     );
-    const fallbackKampalaSongs = DEFAULT_KAMPALA_SONGS.filter(
-      (song) =>
-        !dismissedSongs.has(song.id) &&
-        !dismissedGlobal.has(song.id) &&
-        !existingIds.has(song.id) &&
-        !existingTitles.has(song.title.trim().toUpperCase())
-    );
-    return [...orderedCore, ...starTimesChannels, ...fallbackKampalaSongs];
+    return [...orderedCore, ...starTimesChannels];
   }, [
     firestoreCatalog,
     serverAgentMovies,
-    dismissedDefaultSongIds,
     siteAppearance.dismissedDefaultCatalogIds,
   ]);
 
@@ -1554,48 +1569,135 @@ export default function App() {
       : activeLocalTimedPass?.passExpiresAtMs ?? 0
     : userProfile?.passExpiresAtMs ?? 0;
 
-  const soonestPerMovieExpiryMs = useMemo(() => {
-    const now = Date.now();
+  const nextExpiryMs = useMemo(() => {
     let soonest = 0;
+    const consider = (ts: number | undefined) => {
+      if (typeof ts === 'number' && Number.isFinite(ts) && ts > nowMs) {
+        if (soonest === 0 || ts < soonest) {
+          soonest = ts;
+        }
+      }
+    };
+    consider(passExpiresAtMs);
     for (const sub of mergedUserSubscriptions) {
       if (sub.status !== 'active') continue;
       if (inferPlanAccessType(sub.planId, planAccessTypeMap.get(sub.planId)) !== 'per-movie' || !sub.movieId) continue;
-      if (typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > now) {
-        if (soonest === 0 || sub.expiresAtMs < soonest) {
-          soonest = sub.expiresAtMs;
-        }
-      }
+      consider(sub.expiresAtMs);
     }
     for (const exp of Object.values(localVerifiedPasses.perMovieUnlocks)) {
-      if (typeof exp === 'number' && exp > now) {
-        if (soonest === 0 || exp < soonest) {
-          soonest = exp;
-        }
-      }
+      consider(exp);
     }
+    consider(userProfile?.musicUploadExpiresAtMs);
+    consider(localVerifiedPasses.musicUploadExpiresAtMs);
     return soonest;
-  }, [mergedUserSubscriptions, localVerifiedPasses.perMovieUnlocks, planAccessTypeMap]);
+  }, [
+    nowMs,
+    passExpiresAtMs,
+    mergedUserSubscriptions,
+    localVerifiedPasses.perMovieUnlocks,
+    localVerifiedPasses.musicUploadExpiresAtMs,
+    userProfile?.musicUploadExpiresAtMs,
+    planAccessTypeMap,
+  ]);
 
   useEffect(() => {
-    const nextExpiry =
-      passExpiresAtMs > Date.now() && soonestPerMovieExpiryMs > Date.now()
-        ? Math.min(passExpiresAtMs, soonestPerMovieExpiryMs)
-        : passExpiresAtMs > Date.now()
-        ? passExpiresAtMs
-        : soonestPerMovieExpiryMs;
-    if (nextExpiry <= Date.now()) {
-      return;
-    }
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => {
-      const current = Date.now();
-      setNowMs(current);
-      if (current >= nextExpiry) {
-        window.clearInterval(timer);
+    const hasAnyExpiringPass =
+      nextExpiryMs > 0 ||
+      passExpiresAtMs > 0 ||
+      (userProfile?.musicUploadExpiresAtMs ?? 0) > 0 ||
+      (localVerifiedPasses.musicUploadExpiresAtMs ?? 0) > 0;
+    if (!hasAnyExpiringPass) return;
+
+    const syncNow = () => {
+      setNowMs(Date.now());
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncNow();
       }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [passExpiresAtMs, soonestPerMovieExpiryMs]);
+    };
+
+    window.addEventListener('focus', syncNow);
+    window.addEventListener('pageshow', syncNow);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let timeoutId: number | null = null;
+    let intervalId: number | null = null;
+
+    if (nextExpiryMs > 0) {
+      const remainingMs = nextExpiryMs - Date.now();
+      if (remainingMs <= 0) {
+        syncNow();
+      } else {
+        const MAX_TIMEOUT_MS = 2_147_483_647;
+        const clampedDelay = Math.min(MAX_TIMEOUT_MS, Math.max(50, remainingMs + 25));
+        timeoutId = window.setTimeout(syncNow, clampedDelay);
+        intervalId = window.setInterval(syncNow, 1000);
+      }
+    }
+
+    return () => {
+      window.removeEventListener('focus', syncNow);
+      window.removeEventListener('pageshow', syncNow);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [
+    nextExpiryMs,
+    passExpiresAtMs,
+    userProfile?.musicUploadExpiresAtMs,
+    localVerifiedPasses.musicUploadExpiresAtMs,
+  ]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const tp = localVerifiedPasses.timedPass;
+    const timedPassExpired = Boolean(tp && !tp.isUnlimited && tp.passExpiresAtMs <= nowMs);
+    const musicPassExpired = Boolean(
+      typeof localVerifiedPasses.musicUploadExpiresAtMs === 'number' &&
+        localVerifiedPasses.musicUploadExpiresAtMs > 0 &&
+        localVerifiedPasses.musicUploadExpiresAtMs <= nowMs
+    );
+    const profileUnlockedSet = new Set(userProfile?.unlockedMovies ?? []);
+    const subTrackedMovies = new Set(
+      mergedUserSubscriptions
+        .filter((s) => inferPlanAccessType(s.planId, planAccessTypeMap.get(s.planId)) === 'per-movie' && s.movieId)
+        .map((s) => s.movieId as string)
+    );
+    const hasPrunablePerMovie = Object.entries(localVerifiedPasses.perMovieUnlocks).some(
+      ([movieId, exp]) =>
+        typeof exp === 'number' &&
+        exp > 0 &&
+        exp <= nowMs &&
+        (subTrackedMovies.has(movieId) || !profileUnlockedSet.has(movieId))
+    );
+    if (!timedPassExpired && !musicPassExpired && !hasPrunablePerMovie) return;
+
+    const nextPerMovieUnlocks: Record<string, number> = {};
+    for (const [movieId, exp] of Object.entries(localVerifiedPasses.perMovieUnlocks)) {
+      const isExpired = typeof exp === 'number' && exp > 0 && exp <= nowMs;
+      if (isExpired && (subTrackedMovies.has(movieId) || !profileUnlockedSet.has(movieId))) {
+        continue;
+      }
+      nextPerMovieUnlocks[movieId] = exp;
+    }
+    const nextCache: LocalVerifiedPassCache = {
+      timedPass: timedPassExpired ? undefined : localVerifiedPasses.timedPass,
+      musicUploadExpiresAtMs: musicPassExpired ? undefined : localVerifiedPasses.musicUploadExpiresAtMs,
+      perMovieUnlocks: nextPerMovieUnlocks,
+      subscriptions: localVerifiedPasses.subscriptions,
+    };
+    setLocalVerifiedPasses(nextCache);
+    writeLocalVerifiedPasses(currentUser.uid, nextCache);
+  }, [
+    currentUser,
+    localVerifiedPasses,
+    nowMs,
+    userProfile?.unlockedMovies,
+    mergedUserSubscriptions,
+    planAccessTypeMap,
+  ]);
 
   const hasActiveTimedExpiry = passExpiresAtMs > 0;
   const activePlanObj = pricingPlans.find((p) => p.id === effectiveActivePlanId);
@@ -1640,9 +1742,12 @@ export default function App() {
     for (const [movieId, exp] of Object.entries(localVerifiedPasses.perMovieUnlocks)) {
       if (exp === 0) {
         permanentMovieIds.add(movieId);
-      } else if (exp > nowMs) {
-        const prev = maxExpiryByMovie.get(movieId) ?? 0;
-        if (exp > prev) maxExpiryByMovie.set(movieId, exp);
+      } else if (exp > 0) {
+        trackedMovieIds.add(movieId);
+        if (exp > nowMs) {
+          const prev = maxExpiryByMovie.get(movieId) ?? 0;
+          if (exp > prev) maxExpiryByMovie.set(movieId, exp);
+        }
       }
     }
 
@@ -2255,7 +2360,7 @@ export default function App() {
     const isNigerianTab = moviesTabLabel.includes('nigerian');
     const isActionTab = seriesTabLabel.includes('action');
 
-    return catalogItems.filter((item) => {
+    const filtered = catalogItems.filter((item) => {
       if (item.type === 'music' || item.type === 'short') return false;
       const isInAgentExclusiveWindow =
         typeof item.agentExclusiveUntilMs === 'number' && item.agentExclusiveUntilMs > nowMs;
@@ -2316,8 +2421,10 @@ export default function App() {
       }
       return true;
     });
+    return sortItemsByPosterOrder(filtered, siteLayout.posterOrderIds);
   }, [
     catalogItems,
+    siteLayout.posterOrderIds,
     activeTab,
     searchQuery,
     selectedGenre,
@@ -2689,10 +2796,14 @@ export default function App() {
               resolvedDurations={resolvedDurations}
               onSelectItem={handleOpenWatchItem}
               onResetFilters={handleResetFilters}
-              homeSections={siteAppearance.homeSections}
+              homeSections={{
+                ...siteAppearance.homeSections,
+                showProducerStrip:
+                  siteLayout.showProducerStrip ?? siteAppearance.homeSections.showProducerStrip,
+              }}
               promoAds={siteAppearance.promoAds}
               featuredSlides={siteAppearance.featuredSlides}
-              footerContacts={siteAppearance.footer.contacts}
+              footerContacts={siteLayout.scrollingContacts ?? siteAppearance.footer.contacts}
               isHomeTab={activeTab === 'home' && !showWatchlistOnly}
               showDownloadFilter={!showWatchlistOnly && activeTab !== 'agent'}
               downloads={downloads}
@@ -2759,24 +2870,7 @@ export default function App() {
         onDownloadComplete={handleDownloadComplete}
         onRemoveDownload={handleRemoveDownload}
         onDeleteMusic={async (song) => {
-          if (DEFAULT_KAMPALA_SONGS.some((d) => d.id === song.id)) {
-            setDismissedDefaultSongIds((prev) => {
-              const next = prev.includes(song.id) ? prev : [...prev, song.id];
-              try {
-                window.localStorage.setItem(
-                  'wanluomovies-dismissed-default-songs',
-                  JSON.stringify(next)
-                );
-              } catch {
-                // Ignore storage write errors
-              }
-              return next;
-            });
-          }
-          if (
-            firestoreCatalog?.some((c) => c.id === song.id) ||
-            (isAdmin && DEFAULT_KAMPALA_SONGS.some((d) => d.id === song.id))
-          ) {
+          if (firestoreCatalog?.some((c) => c.id === song.id)) {
             await deleteCatalogItem(song.id, isAdmin && currentUser ? currentUser.uid : undefined);
           }
         }}
@@ -2994,6 +3088,21 @@ export default function App() {
           onSaveSiteAppearance={async (settings) => {
             await adminUpdateSiteAppearance(settings, currentUser.uid);
             setSiteAppearance(sanitizeSiteAppearance(settings));
+          }}
+          posterOrderIds={siteLayout.posterOrderIds}
+          scrollingContactsOverride={siteLayout.scrollingContacts}
+          showProducerStripOverride={siteLayout.showProducerStrip}
+          welcomeAudioOverride={siteLayout.welcomeAudioUrl}
+          onSiteLayoutUpdated={(patch) => {
+            setSiteLayout((prev) => ({
+              ...prev,
+              hasSaved: true,
+              ...(patch.posterOrderIds !== undefined ? { posterOrderIds: patch.posterOrderIds } : {}),
+              ...(patch.scrollingContacts !== undefined ? { scrollingContacts: patch.scrollingContacts } : {}),
+              ...(patch.showProducerStrip !== undefined ? { showProducerStrip: patch.showProducerStrip } : {}),
+              ...(patch.welcomeAudioUrl !== undefined ? { welcomeAudioUrl: patch.welcomeAudioUrl } : {}),
+              updatedAtMs: Date.now(),
+            }));
           }}
           initialCreateType={adminInitialCatalogType}
           resolvedDurations={resolvedDurations}

@@ -249,6 +249,7 @@ export function DetailModal({
   const [liveEpisodeDurations, setLiveEpisodeDurations] = useState<Record<number, string>>({});
   const [isSynopsisExpanded, setIsSynopsisExpanded] = useState(false);
   const [miniProgress, setMiniProgress] = useState({ currentTime: 0, duration: 0 });
+  const [didExpireWhileOpen, setDidExpireWhileOpen] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const watchScrollRef = useRef<HTMLDivElement | null>(null);
@@ -281,6 +282,7 @@ export function DetailModal({
     setLiveEpisodeDurations({});
     setIsSynopsisExpanded(false);
     setMiniProgress({ currentTime: 0, duration: 0 });
+    setDidExpireWhileOpen(false);
     if (!controlledWatchMode) {
       setInternalWatchMode('full');
     }
@@ -319,11 +321,27 @@ export function DetailModal({
       prev.itemId === currentItemId &&
       !prev.canWatch &&
       canWatch;
+    const justExpiredSameItem =
+      Boolean(item) &&
+      item?.type !== 'live-tv' &&
+      prev.itemId === currentItemId &&
+      prev.canWatch &&
+      !canWatch;
     prevCanWatchRef.current = { itemId: currentItemId, canWatch };
 
     if (!canWatch) {
       setIsPlaying(false);
+      setResolvedProxyStream(null);
+      setIsResolvingProxyStream(false);
+      setResolvedLiveEmbedUrl(null);
+      setIsResolvingLive(false);
+      setStreamError(null);
+      audioRef.current?.pause();
+      if (justExpiredSameItem) {
+        setDidExpireWhileOpen(true);
+      }
     } else if (justUnlockedSameItem) {
+      setDidExpireWhileOpen(false);
       setGateNotice(null);
       setWatchMode('full');
       setIsPlaying(true);
@@ -332,7 +350,10 @@ export function DetailModal({
         void audioRef.current.play().catch(() => undefined);
       }
     } else if (gateNotice === 'watch') {
+      setDidExpireWhileOpen(false);
       setGateNotice(null);
+    } else {
+      setDidExpireWhileOpen(false);
     }
   }, [canWatch, gateNotice, item, setWatchMode]);
 
@@ -344,6 +365,8 @@ export function DetailModal({
     if (!canDownload) {
       setIsPreparingDownload(false);
       setDownloadError(null);
+      setPreparedDownload(null);
+      setPendingSaveDownload(null);
     }
   }, [canDownload]);
 
@@ -1526,10 +1549,14 @@ export function DetailModal({
                 <p className="text-[11px] text-muted truncate tabular-nums mt-0.5">
                   {isLiveTv
                     ? 'Live TV'
+                    : !canWatch
+                    ? didExpireWhileOpen
+                      ? 'Pass expired · Locked'
+                      : 'Locked · Choose a pass'
                     : miniProgress.duration > 0
                     ? `${formatPlaybackClock(miniProgress.currentTime)} / ${formatPlaybackClock(miniProgress.duration)}`
                     : isMusic
-                    ? item.artist || item.cast[0] || 'Music Video'
+                    ? item.artist || item.cast[0] || item.genre
                     : item.genre}
                 </p>
               </button>
@@ -1608,7 +1635,7 @@ export function DetailModal({
                     <span>{item.year}</span>
                     <span aria-hidden="true">·</span>
                     <span className="capitalize">
-                      {item.type === 'live-tv' ? 'Live TV' : isMusicVideo ? 'Music Video' : item.type}
+                      {item.type === 'live-tv' ? 'Live TV' : item.type}
                     </span>
                     {!isMusic && (
                       <>
@@ -1659,14 +1686,16 @@ export function DetailModal({
                     <span>
                       {isAudioOnlyMusic
                         ? isPlaying
-                          ? 'Pause Song'
-                          : 'Listen Free'
+                          ? 'Pause'
+                          : 'Play'
                         : isMusicVideo
                         ? isPlaying
                           ? 'Pause Video'
                           : 'Watch Video'
                         : !canWatch
-                        ? 'Unlock to Watch'
+                        ? didExpireWhileOpen
+                          ? 'Renew to Watch'
+                          : 'Unlock to Watch'
                         : isPlaying
                         ? 'Pause'
                         : item.type === 'series'

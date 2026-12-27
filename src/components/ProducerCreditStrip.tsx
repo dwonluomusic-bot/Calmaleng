@@ -31,6 +31,9 @@ export function ProducerCreditStrip({ contacts }: ProducerCreditStripProps) {
   const validContacts = (contacts ?? []).filter(
     (c) => Boolean(c?.name?.trim()) && Boolean(c?.phone?.trim())
   );
+  if (Array.isArray(contacts) && validContacts.length === 0) {
+    return null;
+  }
   const resolvedContacts = validContacts.length > 0 ? validContacts : DEFAULT_PRODUCER_CONTACTS;
   const halfTrack = buildHalfTrack(resolvedContacts);
 

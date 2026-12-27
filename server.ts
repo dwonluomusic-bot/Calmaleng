@@ -10599,6 +10599,225 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
+  // --- Server-Persisted Site Layout (Poster Order, Scrolling Contacts & Opening Advert Audio) ---
+  const SITE_LAYOUT_FILE = path.join(AGENT_REG_DATA_DIR, 'site-layout.json');
+  let siteLayoutOpChain: Promise<unknown> = Promise.resolve();
+
+  function enqueueSiteLayoutOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = siteLayoutOpChain.then(fn, fn);
+    siteLayoutOpChain = next.catch(() => undefined);
+    return next;
+  }
+
+  interface ServerScrollingContact {
+    name: string;
+    phone: string;
+  }
+
+  interface ServerSiteLayoutState {
+    hasSaved: boolean;
+    posterOrderIds: string[];
+    scrollingContacts?: ServerScrollingContact[];
+    showProducerStrip?: boolean;
+    welcomeAudioUrl?: string;
+    updatedAtMs: number;
+  }
+
+  function sanitizePosterOrderIds(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const entry of raw) {
+      if (typeof entry !== 'string') continue;
+      const trimmed = entry.trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(trimmed) || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      out.push(trimmed);
+      if (out.length >= 2000) break;
+    }
+    return out;
+  }
+
+  function sanitizeServerScrollingContacts(raw: unknown): ServerScrollingContact[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const out: ServerScrollingContact[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const rec = entry as Partial<ServerScrollingContact>;
+      const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 60) : '';
+      const phone = typeof rec.phone === 'string' ? rec.phone.trim().slice(0, 32) : '';
+      if (!name || !phone) continue;
+      out.push({ name, phone });
+      if (out.length >= 10) break;
+    }
+    return out;
+  }
+
+  function sanitizeServerWelcomeAudioUrl(raw: unknown): string | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === '/audio/off') return '/audio/off';
+    if (
+      (trimmed.startsWith('/uploads/') ||
+        trimmed.startsWith('/audio/') ||
+        trimmed.startsWith('/images/') ||
+        trimmed.startsWith('/assets/') ||
+        trimmed.startsWith('/src/assets/') ||
+        trimmed.startsWith('/api/media/')) &&
+      !/\s/.test(trimmed)
+    ) {
+      return trimmed.slice(0, 500);
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString().slice(0, 500);
+      }
+    } catch {
+      // Invalid URL
+    }
+    return undefined;
+  }
+
+  async function readServerSiteLayout(): Promise<ServerSiteLayoutState> {
+    try {
+      const raw = await fs.promises.readFile(SITE_LAYOUT_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<ServerSiteLayoutState> | null;
+      if (!parsed || typeof parsed !== 'object') {
+        return { hasSaved: false, posterOrderIds: [], updatedAtMs: 0 };
+      }
+      return {
+        hasSaved: Boolean(parsed.hasSaved),
+        posterOrderIds: sanitizePosterOrderIds(parsed.posterOrderIds),
+        scrollingContacts: sanitizeServerScrollingContacts(parsed.scrollingContacts),
+        showProducerStrip:
+          typeof parsed.showProducerStrip === 'boolean' ? parsed.showProducerStrip : undefined,
+        welcomeAudioUrl:
+          typeof parsed.welcomeAudioUrl === 'string'
+            ? sanitizeServerWelcomeAudioUrl(parsed.welcomeAudioUrl)
+            : undefined,
+        updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : 0,
+      };
+    } catch {
+      return { hasSaved: false, posterOrderIds: [], updatedAtMs: 0 };
+    }
+  }
+
+  async function writeServerSiteLayout(state: ServerSiteLayoutState): Promise<void> {
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${SITE_LAYOUT_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(state, null, 2), 'utf8');
+    await fs.promises.rename(tempPath, SITE_LAYOUT_FILE);
+  }
+
+  app.get('/api/site-layout', async (_req: Request, res: Response) => {
+    try {
+      const state = await readServerSiteLayout();
+      res.json(state);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load site layout.',
+      });
+    }
+  });
+
+  app.put('/api/site-layout', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to update site layout settings.' });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const saved = await enqueueSiteLayoutOp(async () => {
+        const current = await readServerSiteLayout();
+        const nextState: ServerSiteLayoutState = {
+          hasSaved: true,
+          posterOrderIds:
+            'posterOrderIds' in body
+              ? sanitizePosterOrderIds(body.posterOrderIds)
+              : current.posterOrderIds,
+          scrollingContacts:
+            'scrollingContacts' in body
+              ? sanitizeServerScrollingContacts(body.scrollingContacts) ?? []
+              : current.scrollingContacts,
+          showProducerStrip:
+            typeof body.showProducerStrip === 'boolean'
+              ? body.showProducerStrip
+              : current.showProducerStrip,
+          welcomeAudioUrl:
+            'welcomeAudioUrl' in body
+              ? sanitizeServerWelcomeAudioUrl(body.welcomeAudioUrl) ?? '/audio/off'
+              : current.welcomeAudioUrl,
+          updatedAtMs: Date.now(),
+        };
+        await writeServerSiteLayout(nextState);
+        return nextState;
+      });
+
+      res.json(saved);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save site layout.',
+      });
+    }
+  });
+
+  function resolvePublicOrigin(req: Request): string {
+    const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    if (/^https?:\/\//i.test(envUrl)) return envUrl;
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      .trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'wanluomovies.com')
+      .split(',')[0]
+      .trim();
+    return `${proto}://${host}`;
+  }
+
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const origin = resolvePublicOrigin(req);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const origin = resolvePublicOrigin(req);
+    const lastMod = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`
+    );
+  });
+
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    const assetLinksPath = path.join(__dirname, 'public', '.well-known', 'assetlinks.json');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    if (fs.existsSync(assetLinksPath)) {
+      res.sendFile(assetLinksPath);
+      return;
+    }
+    res.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'com.wanluomovies.app',
+          sha256_cert_fingerprints: ['REPLACE_WITH_GOOGLE_PLAY_APP_SIGNING_SHA256_FINGERPRINT'],
+        },
+      },
+    ]);
+  });
+
   // --- Live Viewers & Analytics Tracking ---
   const VIEWER_STATS_FILE = path.join(AGENT_REG_DATA_DIR, 'viewer-stats.json');
   const ACTIVE_VIEWER_WINDOW_MS = 90_000;
@@ -10612,7 +10831,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     'agent',
     'login',
   ]);
-  const ALLOWED_WATCHING_TYPES = new Set(['movie', 'series', 'short', 'live-tv', 'music']);
+  const ALLOWED_WATCHING_TYPES = new Set(['movie', 'series', 'short', 'live-tv']);
 
   interface ActiveViewerSession {
     sessionId: string;
@@ -12187,16 +12406,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache');
         res.json({
+          id: '/',
           name: 'Wanluomovies — Nigerians & Action',
           short_name: 'Wanluomovies',
-          description: 'Mobile-first movie, series, shorts, live TV, and music streaming catalog.',
-          start_url: '/',
-          display: 'standalone',
-          background_color: '#ffffff',
-          theme_color: '#ffffff',
+          description: 'Watch Nigerian movies, action films, series, shorts, and live TV with fast mobile streaming and downloads.',
           lang: 'en',
+          dir: 'ltr',
+          categories: ['entertainment', 'video'],
+          prefer_related_applications: false,
+          start_url: '/',
           scope: '/',
-          id: '/',
+          display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          background_color: '#f0f5fc',
+          theme_color: '#f0f5fc',
           orientation: 'any',
           icons: [
             {
@@ -12216,6 +12439,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
+            },
+          ],
+          shortcuts: [
+            {
+              name: 'Home Catalog',
+              short_name: 'Home',
+              url: '/',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
         });

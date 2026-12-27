@@ -371,6 +371,11 @@ export function YouTubeVideoPlayer({
   const [detectedVideoHeight, setDetectedVideoHeight] = useState<number | null>(null);
   const [upNextCountdown, setUpNextCountdown] = useState<number | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
+  const [didExpireWhileOpen, setDidExpireWhileOpen] = useState(false);
+  const prevCanWatchRef = useRef<{ itemId: string; canWatch: boolean }>({
+    itemId: item.id,
+    canWatch,
+  });
   const [transcodeFallbackSource, setTranscodeFallbackSource] = useState<string | null>(null);
   const isUsingTranscode = Boolean(
     resolvedStreamUrl &&
@@ -513,13 +518,42 @@ export function YouTubeVideoPlayer({
     }
   }, [canWatch, hasDirectVideo, hasHlsStream, resolvedStreamUrl]);
 
-  // Pause immediately if pass expires or is locked
+  // Pause and lock immediately if pass expires or is revoked
   useEffect(() => {
-    if (!canWatch) {
-      videoRef.current?.pause();
-      onPlayingChange(false);
+    const prev = prevCanWatchRef.current;
+    const expiredSameItem = prev.itemId === item.id && prev.canWatch && !canWatch;
+    prevCanWatchRef.current = { itemId: item.id, canWatch };
+
+    if (canWatch) {
+      setDidExpireWhileOpen(false);
+      return;
     }
-  }, [canWatch, onPlayingChange]);
+
+    if (expiredSameItem) {
+      setDidExpireWhileOpen(true);
+    } else if (prev.itemId !== item.id) {
+      setDidExpireWhileOpen(false);
+    }
+
+    videoRef.current?.pause();
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+    setIsBuffering(false);
+    setUpNextCountdown(null);
+    setIsSettingsOpen(false);
+    setIsMoreOpen(false);
+    setQueueDrawerTab('none');
+    setShowControls(true);
+    if (document.pictureInPictureElement) {
+      void document.exitPictureInPicture().catch(() => undefined);
+    }
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+    onPlayingChange(false);
+  }, [canWatch, item.id, onPlayingChange]);
 
   const onStreamErrorRef = useRef(onStreamError);
   useEffect(() => {
@@ -1564,31 +1598,35 @@ export function YouTubeVideoPlayer({
 
       {/* Lock / Pass Gate Overlay */}
       {!isMini && !canWatch && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center bg-black/55">
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center bg-black/70 backdrop-blur-sm">
           <div className="w-12 h-12 rounded-full bg-[#1f140c]/90 border border-brand-bright/60 text-brand-bright flex items-center justify-center mb-3 shadow-lg">
             <Lock className="w-5 h-5" aria-hidden="true" />
           </div>
-          <p className="text-sm font-semibold text-white">Unlock to Watch</p>
+          <p className="text-sm font-semibold text-white">
+            {didExpireWhileOpen ? 'Subscription Expired' : 'Unlock to Watch'}
+          </p>
           <p className="text-xs text-slate-300 mt-1 max-w-xs">
-            {(() => {
-              const watchPlans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
-              if (watchPlans.length === 0) {
-                return isVideoCatalogType(item.type)
-                  ? 'Choose a pass to watch or download this title.'
-                  : `Choose a pass to watch or download ${item.title}.`;
-              }
-              return watchPlans
-                .slice(0, 4)
-                .map((p) => `${p.label} (${p.priceUgx.toLocaleString()} UGX)`)
-                .join(' · ');
-            })()}
+            {didExpireWhileOpen
+              ? 'Your pass has ended and this title is now locked. Renew to continue watching.'
+              : (() => {
+                  const watchPlans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
+                  if (watchPlans.length === 0) {
+                    return isVideoCatalogType(item.type)
+                      ? 'Choose a pass to watch or download this title.'
+                      : `Choose a pass to watch or download ${item.title}.`;
+                  }
+                  return watchPlans
+                    .slice(0, 4)
+                    .map((p) => `${p.label} (${p.priceUgx.toLocaleString()} UGX)`)
+                    .join(' · ');
+                })()}
           </p>
           <button
             type="button"
             onClick={onRequireSubscribe}
             className="mt-4 h-11 px-5 rounded-full bg-brand hover:brightness-110 text-brand-foreground text-xs font-bold shadow-lg shadow-black/30 transition-all active:scale-95"
           >
-            Choose Pass &amp; Price
+            {didExpireWhileOpen ? 'Renew Pass' : 'Choose Pass & Price'}
           </button>
         </div>
       )}
@@ -1606,7 +1644,7 @@ export function YouTubeVideoPlayer({
       )}
 
       {/* Up Next Countdown Overlay */}
-      {!isMini && upNextCountdown !== null && onNextUp && (
+      {!isMini && canWatch && upNextCountdown !== null && onNextUp && (
         <div className="absolute inset-0 z-30 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-5 text-center space-y-3">
           <p className="text-xs font-medium text-slate-300 tabular-nums">
             Up next in {upNextCountdown}s

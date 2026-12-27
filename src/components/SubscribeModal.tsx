@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Music, Play, ExternalLink } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -148,7 +148,7 @@ const PLAN_BENEFITS = [
 
 function getPlanIcon(plan: PricingPlan, index: number, totalCount: number) {
   if (plan.accessType === 'per-movie') return Film;
-  if (plan.accessType === 'music-upload') return Music;
+  if (plan.accessType === 'music-upload') return Film;
   if (
     plan.id === 'agent' ||
     plan.accessType === 'all-movies' ||
@@ -241,7 +241,7 @@ export function SubscribeModal({
   onWatchNow,
   onClose,
 }: SubscribeModalProps) {
-  const plans = pricingPlans;
+  const plans = pricingPlans.filter((p) => p.accessType !== 'music-upload');
 
   const [selectedPlan, setSelectedPlan] = useState<UgandaPlanId>(() => {
     const defaultPlan =
@@ -1076,17 +1076,6 @@ export function SubscribeModal({
             </div>
           )}
 
-          {hasMusicUploadPass && musicUploadExpiresAtMs > nowMs && (
-            <div className="p-3.5 rounded-2xl bg-emerald-500/12 border border-emerald-600/30 dark:border-emerald-400/35 flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-emerald-800 dark:text-emerald-300">
-                Music Upload Pass Active
-              </span>
-              <span className="text-emerald-900/85 dark:text-emerald-200 tabular-nums">
-                Expires {new Date(musicUploadExpiresAtMs).toLocaleDateString()}
-              </span>
-            </div>
-          )}
-
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1">
             {PLAN_BENEFITS.map((benefit) => (
               <div key={benefit} className="flex items-start gap-1.5 text-[11px] sm:text-xs text-foreground leading-snug">
@@ -1243,8 +1232,6 @@ export function SubscribeModal({
                       ? confirmedReceipt.movieTitle
                         ? `${confirmedReceipt.movieTitle} is unlocked for watching & download.`
                         : 'Your selected movie is unlocked for watching & download.'
-                      : confirmedReceipt.accessType === 'music-upload'
-                      ? 'Your music upload pass is now active.'
                       : 'All movies & series are unlocked for watching & download.'}
                   </p>
                 )}

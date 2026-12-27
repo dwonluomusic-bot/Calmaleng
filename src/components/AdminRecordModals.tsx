@@ -384,39 +384,6 @@ export function AdminUserEditModal({
               className="w-full h-9 px-2.5 rounded-lg bg-[#0a0a0a] border border-[#222222] text-xs text-white"
             />
           </div>
-
-          <div className="space-y-1.5 pt-2 border-t border-[#1c1c1c]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="edit-user-music-expiry" className="text-[11px] text-[#9aa5ba]">
-                Artist Music Upload Pass Expiry
-              </label>
-              <div className="flex flex-wrap gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMusicExpiryInput(toLocalDateTimeValue(Date.now() + 60 * 24 * 3600 * 1000))
-                  }
-                  className="px-2 py-0.5 rounded bg-[#141414] text-[10px] font-medium text-[#fdba74]"
-                >
-                  +2 Months
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMusicExpiryInput('')}
-                  className="px-2 py-0.5 rounded bg-[#25171c] text-[10px] font-medium text-[#fca5a5]"
-                >
-                  Revoke Music Pass
-                </button>
-              </div>
-            </div>
-            <input
-              id="edit-user-music-expiry"
-              type="datetime-local"
-              value={musicExpiryInput}
-              onChange={(e) => setMusicExpiryInput(e.target.value)}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#0a0a0a] border border-[#222222] text-xs text-white"
-            />
-          </div>
         </div>
 
         {/* Individual Unlocked Movies */}
