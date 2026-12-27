@@ -297,7 +297,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.description is string && data.description.size() <= 240
         && data.kind in ['preset', 'custom']
-        && data.presetProvider in ['nardopay', 'pesapal', 'flutterwave', 'mtn', 'airtel', 'relworx', 'pawapay', 'custom']
+        && data.presetProvider in ['nardopay', 'pesapal', 'flutterwave', 'mtn', 'airtel', 'pesajet', 'relworx', 'pawapay', 'custom']
         && (
           (data.kind == 'preset' && data.presetProvider != 'custom') ||
           (data.kind == 'custom' && data.presetProvider == 'custom' && 'customConfig' in data && isValidCustomGatewayConfig(data.customConfig))
@@ -305,7 +305,7 @@ service cloud.firestore {
         && data.checkoutMode in ['redirect', 'push']
         && data.phoneRequired is bool
         && data.networks in ['none', 'mtn-airtel']
-        && data.fields is list && data.fields.size() >= 1 && data.fields.size() <= 8
+        && data.fields is list && data.fields.size() >= 1 && data.fields.size() <= 12
         && data.fields[0] is map
         && data.configured is bool
         && data.validatedAt is string && data.validatedAt.size() <= 64

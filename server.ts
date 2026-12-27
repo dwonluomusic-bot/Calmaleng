@@ -7299,6 +7299,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       if (useSaved && hydrated) {
         let savedCredentials = hydrated.store.credentials[provider];
         let credentialSource: 'admin' | 'environment' | 'none' = savedCredentials ? 'admin' : 'none';
+        if (!savedCredentials && provider === 'pesajet') {
+          const pesajetEnvCreds = getPesajetEnvCredentials();
+          if (pesajetEnvCreds) {
+            savedCredentials = pesajetEnvCreds;
+            credentialSource = 'environment';
+          }
+        }
         if (!savedCredentials && provider === 'pesapal') {
           const pesapalState = await getPesapalCredentialState();
           if (pesapalState.credentials) {
