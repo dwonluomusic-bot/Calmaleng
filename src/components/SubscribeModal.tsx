@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink, Copy, RefreshCw } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -67,6 +67,17 @@ function savePhone(value: string): void {
   }
 }
 
+function stripUgandaCountryCode(raw: string): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('256') && digits.length > 3) {
+    digits = digits.slice(3);
+  }
+  if (digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  return digits.slice(0, 9);
+}
+
 function normalizeUgandaPhone(raw: string): string | null {
   const digits = raw.replace(/\D/g, '');
   if (/^0(7\d{8}|39\d{7})$/.test(digits)) return `256${digits.slice(1)}`;
@@ -124,7 +135,7 @@ function formatPaymentFailureMessage(status: string, reason?: string | null): st
       const withPeriod = /[.!?]$/.test(detail) ? detail : `${detail}.`;
       return `The payment details were rejected: ${withPeriod} Check your phone number and try again.`;
     }
-    return 'The payment details were rejected by the mobile money network. Verify your MTN or Airtel number (e.g. 0771 234 567) and try again.';
+    return 'The payment details were rejected by the mobile money network. Verify your MTN or Airtel number (e.g. +256 771234567) and try again.';
   }
   if (cleanReason && cleanReason.toUpperCase() !== status.toUpperCase()) {
     const withPeriod = /[.!?]$/.test(cleanReason) ? cleanReason : `${cleanReason}.`;
@@ -291,7 +302,7 @@ export function SubscribeModal({
   });
   const [modalStep, setModalStep] = useState<'plans' | 'phone'>('plans');
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
-  const [phone, setPhone] = useState(() => readSavedPhone());
+  const [phone, setPhone] = useState(() => stripUgandaCountryCode(readSavedPhone()));
   const [selectedNetwork, setSelectedNetwork] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
@@ -303,9 +314,6 @@ export function SubscribeModal({
   const [providerReference, setProviderReference] = useState<string | undefined>(undefined);
   const [splitProgress, setSplitProgress] = useState<ClientSplitPaymentProgress | null>(null);
   const [isAdvancingSplit, setIsAdvancingSplit] = useState(false);
-  const [isManualChecking, setIsManualChecking] = useState(false);
-  const [manualCheckNote, setManualCheckNote] = useState('');
-  const [copiedReference, setCopiedReference] = useState(false);
   const wasOpenRef = useRef(false);
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
@@ -358,8 +366,6 @@ export function SubscribeModal({
     setIsWaitingForPayment(false);
     setOrderToken(null);
     setProviderReference(undefined);
-    setManualCheckNote('');
-    setCopiedReference(false);
     setError('');
     if (typeof window !== 'undefined') {
       window.sessionStorage.removeItem('calmaleng-pending-payment');
@@ -719,34 +725,6 @@ export function SubscribeModal({
     [checkPendingPayment]
   );
 
-  const handleManualCheckPayment = useCallback(async () => {
-    if (!orderToken || isManualChecking) return;
-    setIsManualChecking(true);
-    setManualCheckNote('');
-    setError('');
-    try {
-      const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
-      const complete = await checkPendingPayment(
-        orderToken,
-        providerReferenceRef.current,
-        signal
-      );
-      if (!complete) {
-        setManualCheckNote(
-          'Still waiting for confirmation from the mobile money network. If you already approved the prompt, wait a few seconds and check again.'
-        );
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to verify payment status right now. Please try again.'
-      );
-    } finally {
-      setIsManualChecking(false);
-    }
-  }, [orderToken, isManualChecking, checkPendingPayment]);
-
   const hasPendingCheckout = Boolean(checkoutUrl || isWaitingForPayment);
   useEffect(() => {
     if (!isOpen) {
@@ -820,7 +798,7 @@ export function SubscribeModal({
       }
       const normalizedUgandaPhone = cleanPhone ? normalizeUgandaPhone(cleanPhone) : null;
       if (cleanPhone && !normalizedUgandaPhone) {
-        setError('Enter a valid Uganda mobile number (e.g. 0771 234 567 or 0751 234 567).');
+        setError('Enter a valid Uganda mobile number after +256 (e.g. 771234567 or 751234567).');
         return;
       }
       const checkoutPhone = cleanPhone ? formatLocalClipboardPhone(cleanPhone) : '';
@@ -1428,58 +1406,10 @@ export function SubscribeModal({
                   {splitProgress
                     ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
                     : formattedActivePrice}{' '}
-                  payment{phone ? ` for ${phone}` : ''}. Keep this window open while we confirm your transaction.
+                  payment{phone ? ` for +256${phone}` : ''}. Keep this window open while we confirm your transaction.
                 </p>
-                {providerReference && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-surface/60 px-3 py-2">
-                    <div className="min-w-0">
-                      <p className="text-[10px] uppercase tracking-wider text-muted">Transaction Reference</p>
-                      <p className="truncate font-mono text-[11px] font-medium text-foreground" title={providerReference}>
-                        {providerReference}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void copyTextToClipboard(providerReference).then((ok) => {
-                          if (ok) {
-                            setCopiedReference(true);
-                            window.setTimeout(() => setCopiedReference(false), 1800);
-                          }
-                        });
-                      }}
-                      className="h-7 px-2.5 rounded-lg border border-subtle bg-surface-strong hover:bg-surface-hover text-[11px] font-medium text-foreground inline-flex items-center gap-1 shrink-0 transition-colors"
-                    >
-                      {copiedReference ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3 text-muted" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
               </div>
-              {manualCheckNote && (
-                <p className="text-xs text-muted leading-relaxed" role="status">
-                  {manualCheckNote}
-                </p>
-              )}
               {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error}</p>}
-              <button
-                type="button"
-                disabled={isManualChecking || !orderToken}
-                onClick={() => void handleManualCheckPayment()}
-                className="w-full h-11 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-xs font-bold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isManualChecking ? 'animate-spin' : ''}`} />
-                <span>{isManualChecking ? 'Checking payment status…' : 'Check Payment Status'}</span>
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1602,22 +1532,31 @@ export function SubscribeModal({
                   <label htmlFor="payment-phone" className="block text-xs sm:text-sm font-semibold text-foreground">
                     Phone Number ({activeGateway.phoneRequired ? 'required' : 'optional'})
                   </label>
-                  <input
-                    id="payment-phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel-national"
-                    required={activeGateway.phoneRequired}
-                    value={phone}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      setError('');
-                      setPhone(next);
-                      savePhone(next);
-                    }}
-                    placeholder="e.g. 0771 234 567"
-                    className="mt-1.5 h-11 sm:h-12 w-full rounded-xl border border-subtle bg-surface-strong px-3.5 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums shadow-sm focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"
-                  />
+                  <div className="mt-1.5 flex items-stretch overflow-hidden rounded-xl border border-subtle bg-surface-strong shadow-sm focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30">
+                    <span
+                      aria-hidden="true"
+                      className="flex items-center border-r border-subtle bg-surface px-3 text-base sm:text-lg font-semibold text-foreground tabular-nums select-none shrink-0"
+                    >
+                      +256
+                    </span>
+                    <input
+                      id="payment-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      maxLength={15}
+                      required={activeGateway.phoneRequired}
+                      value={phone}
+                      onChange={(event) => {
+                        const next = stripUgandaCountryCode(event.target.value);
+                        setError('');
+                        setPhone(next);
+                        savePhone(next);
+                      }}
+                      placeholder="771234567"
+                      className="h-11 sm:h-12 w-full min-w-0 bg-transparent px-3 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums focus:outline-none"
+                    />
+                  </div>
                   <p className="text-xs text-muted mt-1.5">
                     {(() => {
                       const detected =
