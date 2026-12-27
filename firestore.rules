@@ -166,7 +166,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'userId', 'userEmail', 'planId', 'planLabel',
-          'amountUgx', 'movieId', 'movieTitle', 'expiresAtMs',
+          'amountUgx', 'phoneNumber', 'movieId', 'movieTitle', 'expiresAtMs',
           'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -175,6 +175,12 @@ service cloud.firestore {
         && isValidId(data.planId) && data.planId != 'none'
         && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 80
         && data.amountUgx is number && data.amountUgx > 0 && data.amountUgx <= 500000000
+        && (!('phoneNumber' in data) || (
+          data.phoneNumber is string
+          && data.phoneNumber.size() >= 7
+          && data.phoneNumber.size() <= 32
+          && data.phoneNumber.matches('^[0-9+()\\- ]{7,32}$')
+        ))
         && (!('movieId' in data) || (data.movieId is string && data.movieId.size() <= 128))
         && (!('movieTitle' in data) || (data.movieTitle is string && data.movieTitle.size() <= 120))
         && (!('expiresAtMs' in data) || (data.expiresAtMs is int && data.expiresAtMs >= 0))
@@ -897,7 +903,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'planId', 'planLabel', 'amountUgx', 'movieId', 'movieTitle', 'expiresAtMs', 'status', 'updatedAt'
+            'planId', 'planLabel', 'amountUgx', 'phoneNumber', 'movieId', 'movieTitle', 'expiresAtMs', 'status', 'updatedAt'
           ])) ||
           (existing().userId == request.auth.uid
             && existing().status != 'revoked'

@@ -28,6 +28,7 @@ export interface ConfirmedCustomPaymentReceipt {
   durationMinutes?: number;
   movieId?: string;
   movieTitle?: string;
+  phoneNumber?: string;
 }
 
 export interface AutoStartCheckoutDraft {
@@ -246,6 +247,7 @@ interface SubscribeModalProps {
       movieTitle?: string;
       accessType?: PlanAccessType;
       durationMinutes?: number;
+      phoneNumber?: string;
     }
   ) => Promise<void>;
   onCancelPlan: () => Promise<void>;
@@ -599,12 +601,21 @@ export function SubscribeModal({
               ? result.movieTitle ?? perMovieTarget?.title
               : result.movieTitle ?? undefined;
 
+          const rawEnteredPhone = phoneRef.current.trim();
+          const normalizedEnteredPhone = rawEnteredPhone
+            ? normalizeUgandaPhone(rawEnteredPhone)
+            : null;
+          const activationPhoneNumber =
+            (result.payerPhone && result.payerPhone.trim()) ||
+            (normalizedEnteredPhone ? `+${normalizedEnteredPhone}` : undefined);
+
           try {
             await onActivateRef.current(result.planId, result.planLabel, finalAmount, result.paymentId, {
               movieId: activationMovieId,
               movieTitle: activationMovieTitle,
               accessType: resolvedAccessType,
               durationMinutes: resolvedDurationMinutes,
+              phoneNumber: activationPhoneNumber,
             });
           } catch (err) {
             console.error('Subscription persistence warning:', err);
@@ -624,6 +635,7 @@ export function SubscribeModal({
             durationMinutes: resolvedDurationMinutes,
             movieId: watchMovieId,
             movieTitle: watchMovieTitle,
+            phoneNumber: activationPhoneNumber,
           };
           if (resolvedAccessType !== 'music-upload' && onWatchNowRef.current) {
             onWatchNowRef.current(receipt, { autoUnlocked: true });
@@ -1401,13 +1413,6 @@ export function SubscribeModal({
                       : 'Approve the request on your phone'}
                   </p>
                 </div>
-                <p className="text-xs leading-relaxed text-muted">
-                  {gatewayDisplayName} is verifying your{' '}
-                  {splitProgress
-                    ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency} (Paid ${formatAmountText(splitProgress.paidAmount)} / ${formatAmountText(splitProgress.totalAmount)} ${activeCurrency})`
-                    : formattedActivePrice}{' '}
-                  payment{phone ? ` for +256${phone}` : ''}. Keep this window open while we confirm your transaction.
-                </p>
               </div>
               {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error}</p>}
               <button
@@ -1557,21 +1562,6 @@ export function SubscribeModal({
                       className="h-11 sm:h-12 w-full min-w-0 bg-transparent px-3 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums focus:outline-none"
                     />
                   </div>
-                  <p className="text-xs text-muted mt-1.5">
-                    {(() => {
-                      const detected =
-                        activeGateway.networks.length > 1 && phone.trim()
-                          ? detectUgandaNetwork(phone)
-                          : undefined;
-                      if (detected) {
-                        const label = detected === 'airtel' ? 'Airtel Money' : 'MTN MoMo';
-                        return `Detected network: ${label} · We will send a payment approval prompt to this number.`;
-                      }
-                      return activeGateway.checkoutMode === 'push'
-                        ? 'We will send a payment approval prompt to this number.'
-                        : `Prefills your phone number inside ${gatewayDisplayName} checkout.`;
-                    })()}
-                  </p>
                 </div>
               </div>
             )}

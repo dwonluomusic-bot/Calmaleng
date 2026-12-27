@@ -21,6 +21,7 @@ import {
   normalizeGatewayCredentials,
   normalizePaymentAmount,
   normalizePaymentCurrency,
+  normalizeSubscriptionPhone,
   probeAndStartGatewayPayment,
   probeGatewayCredentials,
   queryGatewayPayment,
@@ -1400,5 +1401,42 @@ describe('PesaJet gateway integration', () => {
     const status = await queryGatewayPayment('pesajet', pesajetCreds, 'pj_val_1');
     assert.equal(status.status, 'FAILED');
     assert.equal(status.reason, 'VALIDATION_ERROR - Phone number format is invalid');
+  });
+
+  it('normalizes and preserves payerPhone inside signed payment orders and rejects invalid phones', () => {
+    assert.equal(normalizeSubscriptionPhone('0771234567'), '+256771234567');
+    assert.equal(normalizeSubscriptionPhone('771234567'), '+256771234567');
+    assert.equal(normalizeSubscriptionPhone('256751234567'), '+256751234567');
+    assert.equal(normalizeSubscriptionPhone('+256 781 234 567'), '+256781234567');
+    assert.equal(normalizeSubscriptionPhone('abc-not-a-phone'), undefined);
+
+    const token = createSignedPaymentOrder({
+      version: 1,
+      provider: 'pesajet',
+      uid: 'user-phone-1',
+      planId: 'all-movies',
+      planLabel: 'All Movies Pass',
+      amountUgx: 5000,
+      currency: 'UGX',
+      payerPhone: normalizeSubscriptionPhone('0771234567'),
+      reference: 'ref-phone-1',
+      issuedAt: Date.now(),
+    });
+    const verified = verifySignedPaymentOrder(token, 'user-phone-1');
+    assert.equal(verified.payerPhone, '+256771234567');
+
+    const badToken = createSignedPaymentOrder({
+      version: 1,
+      provider: 'pesajet',
+      uid: 'user-phone-1',
+      planId: 'all-movies',
+      planLabel: 'All Movies Pass',
+      amountUgx: 5000,
+      currency: 'UGX',
+      payerPhone: 'invalid<script>',
+      reference: 'ref-phone-2',
+      issuedAt: Date.now(),
+    });
+    assert.throws(() => verifySignedPaymentOrder(badToken, 'user-phone-1'), /expired|belong/i);
   });
 });

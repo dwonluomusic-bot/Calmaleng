@@ -38,6 +38,7 @@ import {
   normalizeGatewayCredentials,
   normalizePaymentAmount,
   normalizePaymentCurrency,
+  normalizeSubscriptionPhone,
   probeAndStartGatewayPayment,
   probeGatewayCredentials,
   queryGatewayPayment,
@@ -7960,6 +7961,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         currency,
         buildAttempt: (trancheAmount) => {
           const reference = createPesapalMerchantReference(uid, planId, trancheAmount, currency);
+          const payerPhone = normalizeSubscriptionPhone(body.phone);
           const orderClaims = {
             version: 1 as const,
             provider,
@@ -7972,6 +7974,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             currency,
             ...(movieId ? { movieId } : {}),
             ...(movieTitle ? { movieTitle } : {}),
+            ...(payerPhone ? { payerPhone } : {}),
             reference,
             issuedAt: Date.now(),
           };
@@ -8357,6 +8360,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           },
           movieId: splitSession.movieId || null,
           movieTitle: splitSession.movieTitle || null,
+          payerPhone: order.payerPhone || null,
         });
         return;
       }
@@ -8403,6 +8407,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         splitProgress: null,
         movieId: verified ? order.movieId || null : null,
         movieTitle: verified ? order.movieTitle || null : null,
+        payerPhone: verified ? order.payerPhone || null : null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to verify payment status.';

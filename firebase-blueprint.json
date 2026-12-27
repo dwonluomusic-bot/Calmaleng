@@ -258,6 +258,13 @@
           "type": "number",
           "description": "Payment amount in Ugandan Shillings (any positive amount)."
         },
+        "phoneNumber": {
+          "type": "string",
+          "description": "Mobile money phone number used for the subscription payment.",
+          "minLength": 7,
+          "maxLength": 32,
+          "pattern": "^[0-9+()\\- ]{7,32}$"
+        },
         "movieId": {
           "type": "string",
           "description": "Catalog item ID unlocked for per-movie purchases.",

@@ -744,6 +744,7 @@ export function AdminSubscriptionModal({
   const [amountUgx, setAmountUgx] = useState(
     String(subscription?.amountUgx ?? defaultPlan?.priceUgx ?? 10000)
   );
+  const [phoneNumber, setPhoneNumber] = useState(subscription?.phoneNumber ?? '');
   const [status, setStatus] = useState<'active' | 'paused' | 'revoked'>(
     subscription?.status ?? 'active'
   );
@@ -791,6 +792,7 @@ export function AdminSubscriptionModal({
             planId,
             planLabel,
             amountUgx: Number(amountUgx),
+            phoneNumber,
             status,
             expiresAtMs: parsedExpiry > 0 ? parsedExpiry : undefined,
             movieId: isPerMovie ? movieId : '',
@@ -811,6 +813,7 @@ export function AdminSubscriptionModal({
         planId,
         planLabel,
         amountUgx: Number(amountUgx),
+        phoneNumber: phoneNumber.trim() || undefined,
         status,
         expiresAtMs: parsedExpiry > 0 ? parsedExpiry : undefined,
         movieId: isPerMovie ? movieId : '',
@@ -841,7 +844,7 @@ export function AdminSubscriptionModal({
             </h3>
             <p className="text-xs text-[#8e98ad] mt-0.5">
               {subscription
-                ? `${subscription.userEmail} · ID: ${subscription.id}`
+                ? `${subscription.userEmail}${subscription.phoneNumber ? ` · ${subscription.phoneNumber}` : ''} · ID: ${subscription.id}`
                 : 'Create a payment record and automatically activate the user pass.'}
             </p>
           </div>
@@ -941,6 +944,21 @@ export function AdminSubscriptionModal({
                 value={amountUgx}
                 onChange={(e) => setAmountUgx(e.target.value)}
                 className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1 sm:col-span-2">
+              <label htmlFor="sub-phone" className="text-xs text-[#b7c0d1]">
+                Mobile Money Number (optional)
+              </label>
+              <input
+                id="sub-phone"
+                type="tel"
+                maxLength={32}
+                placeholder="+256771234567"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white placeholder-[#6d778a] tabular-nums"
               />
             </div>
           </div>

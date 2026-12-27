@@ -784,11 +784,16 @@ export function AdminDashboard({
 
   const filteredSubscriptions = useMemo(() => {
     const q = paymentSearch.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '').replace(/^(?:256|0)/, '');
     return subscriptions.filter((s) => {
       if (paymentFilter !== 'all' && s.status !== paymentFilter) return false;
       if (!q) return true;
+      const phoneRaw = (s.phoneNumber || '').toLowerCase();
+      const phoneDigits = phoneRaw.replace(/\D/g, '');
       return (
         s.userEmail.toLowerCase().includes(q) ||
+        phoneRaw.includes(q) ||
+        (qDigits.length >= 3 && phoneDigits.includes(qDigits)) ||
         s.planLabel.toLowerCase().includes(q) ||
         s.planId.toLowerCase().includes(q) ||
         s.id.toLowerCase().includes(q) ||
@@ -3295,7 +3300,7 @@ export function AdminDashboard({
                     type="search"
                     value={paymentSearch}
                     onChange={(e) => setPaymentSearch(e.target.value)}
-                    placeholder="Search payments by user email, plan, movie, or ID..."
+                    placeholder="Search by user email, phone number, plan, movie, or ID..."
                     className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#0a0a0a] border border-[#222222] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
                   />
                 </div>
@@ -3344,6 +3349,7 @@ export function AdminDashboard({
                     <thead className="bg-[#0a0a0a] text-[#7c869a] border-b border-[#1f1f1f]">
                       <tr>
                         <th className="py-2.5 px-4 font-medium">User</th>
+                        <th className="py-2.5 px-4 font-medium">Mobile Money</th>
                         <th className="py-2.5 px-4 font-medium">Plan</th>
                         <th className="py-2.5 px-4 font-medium text-right">Amount</th>
                         <th className="py-2.5 px-4 font-medium">Status</th>
@@ -3354,6 +3360,13 @@ export function AdminDashboard({
                       {filteredSubscriptions.map((sub) => (
                         <tr key={sub.id} className="hover:bg-[#141414]/60">
                           <td className="py-3 px-4 text-white font-medium">{sub.userEmail}</td>
+                          <td className="py-3 px-4 text-[#d1d5db] tabular-nums whitespace-nowrap">
+                            {sub.phoneNumber ? (
+                              <span>{sub.phoneNumber}</span>
+                            ) : (
+                              <span className="text-[#6d778a]">—</span>
+                            )}
+                          </td>
                           <td className="py-3 px-4 text-[#b7c0d1]">
                             <span>{sub.planLabel}</span>
                             {sub.movieTitle && (
@@ -3467,7 +3480,7 @@ export function AdminDashboard({
                       ))}
                       {filteredSubscriptions.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="py-10 text-center text-[#7c869a]">
+                          <td colSpan={6} className="py-10 text-center text-[#7c869a]">
                             No Uganda pass payments recorded yet.
                           </td>
                         </tr>

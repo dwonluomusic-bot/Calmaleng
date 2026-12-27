@@ -44,6 +44,7 @@ export interface SignedPaymentOrder {
   movieTitle?: string;
   reference: string;
   providerReference?: string;
+  payerPhone?: string;
   issuedAt: number;
 }
 
@@ -79,6 +80,20 @@ export function normalizePaymentAmount(raw: unknown): number {
 export function normalizePaymentCurrency(raw: unknown): string {
   const cleaned = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
   return /^[A-Z]{3}$/.test(cleaned) ? cleaned : 'UGX';
+}
+
+export function normalizeSubscriptionPhone(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return undefined;
+  const digits = cleaned.replace(/\D/g, '');
+  if (/^0(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits.slice(1)}`;
+  if (/^256(7\d{8}|39\d{7})$/.test(digits)) return `+${digits}`;
+  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits}`;
+  if (cleaned.length >= 7 && cleaned.length <= 32 && /^[0-9+()\- ]{7,32}$/.test(cleaned)) {
+    return cleaned;
+  }
+  return undefined;
 }
 
 export interface GatewayPaymentStart {
@@ -2207,6 +2222,11 @@ export function verifySignedPaymentOrder(token: string, uid: string): SignedPaym
     order.amountUgx <= 0 ||
     (order.currency !== undefined &&
       (typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency))) ||
+    (order.payerPhone !== undefined &&
+      (typeof order.payerPhone !== 'string' ||
+        order.payerPhone.length < 7 ||
+        order.payerPhone.length > 32 ||
+        !/^[0-9+()\- ]{7,32}$/.test(order.payerPhone))) ||
     Date.now() - order.issuedAt > 3 * 24 * 60 * 60 * 1000
   ) {
     throw new Error('Payment order is expired or does not belong to this account.');

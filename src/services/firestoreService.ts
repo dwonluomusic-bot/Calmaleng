@@ -547,12 +547,27 @@ export interface SubscriptionRecord {
   planId: UgandaPlanId | LegacyUgandaPlanId;
   planLabel: string;
   amountUgx: number;
+  phoneNumber?: string;
   movieId?: string;
   movieTitle?: string;
   expiresAtMs?: number;
   status: 'active' | 'paused' | 'revoked';
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export function sanitizeSubscriptionPhoneNumber(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return undefined;
+  const digits = cleaned.replace(/\D/g, '');
+  if (/^0(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits.slice(1)}`;
+  if (/^256(7\d{8}|39\d{7})$/.test(digits)) return `+${digits}`;
+  if (/^(7\d{8}|39\d{7})$/.test(digits)) return `+256${digits}`;
+  if (cleaned.length >= 7 && cleaned.length <= 32 && /^[0-9+()\- ]{7,32}$/.test(cleaned)) {
+    return cleaned;
+  }
+  return undefined;
 }
 
 export interface StorageAssetRecord {
@@ -987,6 +1002,7 @@ export async function activateUgandaSubscription(
     movieTitle?: string;
     accessType?: PlanAccessType;
     durationMinutes?: number;
+    phoneNumber?: string;
   }
 ): Promise<ActivatedUgandaSubscriptionResult | undefined> {
   const safePlanId = sanitizePricingPlanId(planId);
@@ -1002,6 +1018,7 @@ export async function activateUgandaSubscription(
   const rawMovieId = options?.movieId?.trim() || '';
   const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
   const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
+  const safePhoneNumber = sanitizeSubscriptionPhoneNumber(options?.phoneNumber);
   const durationMinutes =
     typeof options?.durationMinutes === 'number' && options.durationMinutes >= 0
       ? Math.round(options.durationMinutes)
@@ -1052,6 +1069,9 @@ export async function activateUgandaSubscription(
         amountUgx: resolvedAmount,
         status: 'active',
       };
+      if (safePhoneNumber) {
+        subRecord.phoneNumber = safePhoneNumber;
+      }
       if (accessType === 'per-movie' && safeMovieId) {
         subRecord.movieId = safeMovieId;
         if (safeMovieTitle) subRecord.movieTitle = safeMovieTitle;
@@ -1076,6 +1096,9 @@ export async function activateUgandaSubscription(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
+        if (subRecord.phoneNumber) {
+          subDoc.phoneNumber = subRecord.phoneNumber;
+        }
         if (subRecord.movieId) {
           subDoc.movieId = subRecord.movieId;
           if (subRecord.movieTitle) subDoc.movieTitle = subRecord.movieTitle;
@@ -1716,7 +1739,7 @@ export function subscribeToAllSubscriptions(
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'subscriptions';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(500));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -2563,6 +2586,7 @@ export interface AdminSubscriptionUpdateInput {
   planId: string;
   planLabel: string;
   amountUgx: number;
+  phoneNumber?: string;
   status: 'active' | 'paused' | 'revoked';
   expiresAtMs?: number;
   movieId?: string;
@@ -2593,6 +2617,11 @@ export async function adminUpdateSubscription(
       ? updates.movieId.trim()
       : '';
   const cleanMovieTitle = (updates.movieTitle || '').trim().slice(0, 120);
+  const rawPhoneInput = typeof updates.phoneNumber === 'string' ? updates.phoneNumber.trim() : '';
+  const cleanPhoneNumber = rawPhoneInput ? sanitizeSubscriptionPhoneNumber(rawPhoneInput) : undefined;
+  if (rawPhoneInput && !cleanPhoneNumber) {
+    throw new Error('Enter a valid mobile money phone number (7 to 32 digits/characters).');
+  }
   const cleanExpiresAtMs =
     typeof updates.expiresAtMs === 'number' &&
     Number.isFinite(updates.expiresAtMs) &&
@@ -2617,6 +2646,14 @@ export async function adminUpdateSubscription(
       status: updates.status,
       updatedAt: serverTimestamp(),
     };
+
+    if (updates.phoneNumber !== undefined) {
+      if (cleanPhoneNumber) {
+        subPatch.phoneNumber = cleanPhoneNumber;
+      } else if ('phoneNumber' in existingSubData) {
+        subPatch.phoneNumber = deleteField();
+      }
+    }
 
     if (cleanMovieId) {
       subPatch.movieId = cleanMovieId;
@@ -2774,6 +2811,7 @@ export async function adminCreateManualSubscription(input: {
   planId: string;
   planLabel: string;
   amountUgx: number;
+  phoneNumber?: string;
   status: 'active' | 'paused' | 'revoked';
   expiresAtMs?: number;
   movieId?: string;
@@ -2791,6 +2829,11 @@ export async function adminCreateManualSubscription(input: {
   const cleanAmount = Math.round(Number(input.amountUgx));
   if (!Number.isFinite(cleanAmount) || cleanAmount < 1) {
     throw new Error('Amount must be at least 1 UGX.');
+  }
+  const rawPhoneInput = typeof input.phoneNumber === 'string' ? input.phoneNumber.trim() : '';
+  const cleanPhoneNumber = rawPhoneInput ? sanitizeSubscriptionPhoneNumber(rawPhoneInput) : undefined;
+  if (rawPhoneInput && !cleanPhoneNumber) {
+    throw new Error('Enter a valid mobile money phone number (7 to 32 digits/characters).');
   }
   const cleanMovieId =
     input.movieId && /^[a-zA-Z0-9_-]{1,128}$/.test(input.movieId.trim())
@@ -2817,6 +2860,9 @@ export async function adminCreateManualSubscription(input: {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (cleanPhoneNumber) {
+    subPayload.phoneNumber = cleanPhoneNumber;
+  }
   if (cleanMovieId) {
     subPayload.movieId = cleanMovieId;
     if (cleanMovieTitle) subPayload.movieTitle = cleanMovieTitle;

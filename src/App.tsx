@@ -1984,6 +1984,7 @@ export default function App() {
       movieTitle?: string;
       accessType?: PlanAccessType;
       durationMinutes?: number;
+      phoneNumber?: string;
     }
   ): ActivatedUgandaSubscriptionResult => {
     const safePlanId = sanitizePricingPlanId(planId);
@@ -2025,6 +2026,7 @@ export default function App() {
       planLabel: planLabel.slice(0, 80),
       amountUgx: resolvedAmount,
       status: 'active',
+      ...(options?.phoneNumber ? { phoneNumber: options.phoneNumber } : {}),
       ...(accessType === 'per-movie' && safeMovieId ? { movieId: safeMovieId } : {}),
       ...(accessType === 'per-movie' && safeMovieId && safeMovieTitle
         ? { movieTitle: safeMovieTitle }
@@ -2179,6 +2181,7 @@ export default function App() {
       movieTitle?: string;
       accessType?: PlanAccessType;
       durationMinutes?: number;
+      phoneNumber?: string;
     }
   ): Promise<ActivatedUgandaSubscriptionResult> => {
     try {
@@ -2582,6 +2585,10 @@ export default function App() {
                 : null;
             const activationMovieId = data.movieId ?? fallbackMovie?.id ?? undefined;
             const activationMovieTitle = data.movieTitle ?? fallbackMovie?.title ?? undefined;
+            const activationPhoneNumber =
+              typeof data.payerPhone === 'string' && data.payerPhone.trim()
+                ? data.payerPhone.trim()
+                : undefined;
             const activation = await activateVerifiedPlanWithFallback(
               currentUser,
               data.planId,
@@ -2593,6 +2600,7 @@ export default function App() {
                 movieTitle: activationMovieTitle,
                 accessType: resolvedAccessType,
                 durationMinutes: resolvedDurationMinutes,
+                phoneNumber: activationPhoneNumber,
               }
             );
             applyActivatedSubscriptionOptimistic(activation, currentUser);
@@ -2607,6 +2615,7 @@ export default function App() {
               durationMinutes: resolvedDurationMinutes,
               movieId: activationMovieId,
               movieTitle: activationMovieTitle,
+              phoneNumber: activationPhoneNumber,
             };
             window.history.replaceState({}, document.title, window.location.pathname);
             if (resolvedAccessType !== 'music-upload') {

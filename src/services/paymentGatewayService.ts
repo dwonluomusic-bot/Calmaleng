@@ -84,6 +84,7 @@ export interface GatewayPaymentStatus {
   splitProgress?: ClientSplitPaymentProgress | null;
   movieId?: string | null;
   movieTitle?: string | null;
+  payerPhone?: string | null;
 }
 
 async function getCurrentUser(): Promise<User | null> {
