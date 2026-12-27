@@ -54,6 +54,7 @@ const FOOTER_LINK_TARGETS: ReadonlyArray<{ value: FooterLinkTarget; label: strin
   { value: 'series', label: 'Action' },
   { value: 'shorts', label: 'Short' },
   { value: 'live-tv', label: 'Live Tv' },
+  { value: 'radio', label: 'Live Radio (100.6 FM)' },
   { value: 'agent', label: 'Agent Page' },
 ];
 

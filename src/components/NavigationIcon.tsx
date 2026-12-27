@@ -7,6 +7,7 @@ import {
   Folder,
   Globe,
   Heart,
+  Radio,
   Sparkles,
   Star,
 } from 'lucide-react';
@@ -137,6 +138,7 @@ export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] 
   { id: 'series', label: 'Action' },
   { id: 'shorts', label: 'Shorts' },
   { id: 'live-tv', label: 'Live Tv' },
+  { id: 'radio', label: '100.6 FM Radio' },
   { id: 'music', label: 'Agent' },
   { id: 'login', label: 'Profile' },
   { id: 'flame', label: 'Trending' },
@@ -170,6 +172,8 @@ export function NavigationIcon({
       return <ShortsIcon className={className} />;
     case 'live-tv':
       return <LiveTvIcon className={className} />;
+    case 'radio':
+      return <Radio className={className} aria-hidden="true" />;
     case 'music':
       return <MusicIcon className={className} />;
     case 'login':

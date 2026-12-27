@@ -892,6 +892,65 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RadioStationSettings": {
+      "title": "RadioStationSettings",
+      "description": "Configuration for the Wanluo 100.6 FM live radio station and Auto-DJ playlist.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "frequency": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "unit": { "type": "string", "enum": ["FM", "AM", "WEB"] },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "autoDjEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "frequency", "unit", "updatedAt"]
+    },
+    "RadioScheduleSlot": {
+      "title": "RadioScheduleSlot",
+      "description": "Weekly show schedule entry for Wanluo 100.6 FM.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "host": { "type": "string", "maxLength": 60 },
+        "day": { "type": "string", "enum": ["daily", "mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+        "startTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "endTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "description": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "day", "startTime", "endTime", "updatedAt"]
+    },
+    "RadioChatMessage": {
+      "title": "RadioChatMessage",
+      "description": "Listener shoutout or chat message posted on Wanluo 100.6 FM.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderName", "message", "createdAt"]
+    },
+    "RadioSongRequest": {
+      "title": "RadioSongRequest",
+      "description": "Song request submitted by a listener to the Wanluo 100.6 FM admin studio.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "songTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "artist": { "type": "string", "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "played", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "requesterName", "songTitle", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -934,6 +993,22 @@
     "/live_tv_phones/{entryId}": {
       "schema": { "$ref": "#/entities/LiveTvPhoneEntry" },
       "description": "Viewer phone numbers submitted before watching Live TV; strictly readable and deletable by admins only (PII isolated)."
+    },
+    "/radio_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/RadioStationSettings" },
+      "description": "Publicly readable live radio station settings (Wanluo 100.6 FM); writable strictly by admins."
+    },
+    "/radio_schedule/{slotId}": {
+      "schema": { "$ref": "#/entities/RadioScheduleSlot" },
+      "description": "Publicly readable weekly radio show schedule; writable strictly by admins."
+    },
+    "/radio_chat/{messageId}": {
+      "schema": { "$ref": "#/entities/RadioChatMessage" },
+      "description": "Publicly readable live radio shoutouts and chat; moderated strictly by admins."
+    },
+    "/radio_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/RadioSongRequest" },
+      "description": "Listener song requests for the radio studio; readable and managed strictly by admins."
     }
   }
 }

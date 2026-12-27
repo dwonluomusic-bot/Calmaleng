@@ -63,6 +63,7 @@ import {
   getAllowedCorsOrigin,
   isCrossSiteMediaLeech,
 } from './serverSecurity.ts';
+import { LiveRadioHub } from './liveRadioHub.ts';
 
 dotenv.config({ path: '.env.development.local', override: false });
 dotenv.config({ override: false });
@@ -12655,6 +12656,35 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.status(500).json({ error: 'Unable to load PesaJet diagnostics.' });
     }
   });
+
+  const liveRadioHub = new LiveRadioHub({
+    verifyAdminRequest: async (req) => {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) return null;
+      const ok = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!ok) return null;
+      return {
+        uid: authResult.user.uid,
+        email: authResult.user.email,
+        displayName: authResult.user.displayName,
+      };
+    },
+    verifyAdminToken: async (idToken) => {
+      const authResult = await verifyFirebaseToken(idToken);
+      if (!authResult) return null;
+      const ok = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!ok) return null;
+      return {
+        uid: authResult.user.uid,
+        email: authResult.user.email,
+        displayName: authResult.user.displayName,
+      };
+    },
+  });
+  liveRadioHub.registerRoutes(app);
+  if (httpServer) {
+    liveRadioHub.attachWebSocketServer(httpServer);
+  }
 
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });

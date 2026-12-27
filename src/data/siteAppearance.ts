@@ -3,7 +3,7 @@ import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from './brand';
 export type PublicNavigationId = 'home' | 'movies' | 'series' | 'liveTv' | 'music' | 'login';
 export type PublicNavigationStyle = 'bar' | 'floating';
 export type SiteFontStyle = 'cinematic' | 'editorial' | 'system';
-export type FooterLinkTarget = 'home' | 'movies' | 'series' | 'shorts' | 'live-tv' | 'agent';
+export type FooterLinkTarget = 'home' | 'movies' | 'series' | 'shorts' | 'live-tv' | 'radio' | 'agent';
 
 export const NAVIGATION_ICON_IDS = [
   'home',
@@ -11,6 +11,7 @@ export const NAVIGATION_ICON_IDS = [
   'series',
   'shorts',
   'live-tv',
+  'radio',
   'music',
   'login',
   'flame',
@@ -34,6 +35,7 @@ export const NAVIGATION_ACTION_TYPES = [
   'series',
   'shorts',
   'live-tv',
+  'radio',
   'agent',
   'watchlist',
   'genre',
@@ -187,6 +189,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'movies', label: 'Nigerians', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
   { id: 'startimes', label: 'Live Tv', icon: 'live-tv', actionType: 'live-tv' },
+  { id: 'radio', label: 'Radio', icon: 'radio', actionType: 'radio' },
   { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
@@ -254,6 +257,7 @@ export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
     { target: 'movies', label: 'Nigerians' },
     { target: 'series', label: 'Action' },
     { target: 'live-tv', label: 'Live Tv' },
+    { target: 'radio', label: '100.6 FM Radio' },
     { target: 'agent', label: 'Agent' },
   ],
 };
@@ -408,7 +412,7 @@ export const THEME_COLOR_PRESETS: Array<{ name: string; theme: SiteThemeSettings
 
 const ICON_SET = new Set<string>(NAVIGATION_ICON_IDS);
 const ACTION_SET = new Set<string>(NAVIGATION_ACTION_TYPES);
-const FOOTER_TARGET_SET = new Set<string>(['home', 'movies', 'series', 'shorts', 'live-tv', 'agent']);
+const FOOTER_TARGET_SET = new Set<string>(['home', 'movies', 'series', 'shorts', 'live-tv', 'radio', 'agent']);
 
 export function sanitizeNavigationId(raw: string, fallbackIndex = 0): string {
   const cleaned = raw
@@ -533,6 +537,7 @@ export function buildNavigationItemsFromLabels(
     { id: 'movies', label: moviesLabel, icon: 'movies', actionType: 'movies' },
     { id: 'series', label: seriesLabel, icon: 'series', actionType: 'series' },
     { id: 'startimes', label: liveTvLabel, icon: 'live-tv', actionType: 'live-tv' },
+    { id: 'radio', label: 'Radio', icon: 'radio', actionType: 'radio' },
     { id: 'agent', label: agentLabel, icon: 'music', actionType: 'agent' },
     { id: 'login', label: profileLabel, icon: 'login', actionType: 'login' },
   ];
@@ -607,6 +612,7 @@ export function sanitizeNavigationItems(
         actionType === 'series' ||
         actionType === 'shorts' ||
         actionType === 'live-tv' ||
+        actionType === 'radio' ||
         actionType === 'login' ||
         actionType === 'home'
       ? actionType
@@ -1138,6 +1144,35 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       navigationItems = [
         ...navigationItems.slice(0, insertAt),
         startimesItem,
+        ...navigationItems.slice(insertAt),
+      ];
+    }
+  }
+
+  const hasRadioNav = navigationItems.some(
+    (item) => item.actionType === 'radio' || item.id === 'radio'
+  );
+  if (!hasRadioNav && navigationItems.length < MAX_NAVIGATION_ITEMS) {
+    const radioItem: NavigationItem = {
+      id: 'radio',
+      label: 'Radio',
+      icon: 'radio',
+      actionType: 'radio',
+    };
+    const liveTvIdx = navigationItems.findIndex(
+      (item) => item.actionType === 'live-tv' || item.id === 'startimes' || item.id === 'live-tv'
+    );
+    if (liveTvIdx >= 0) {
+      navigationItems = [
+        ...navigationItems.slice(0, liveTvIdx + 1),
+        radioItem,
+        ...navigationItems.slice(liveTvIdx + 1),
+      ];
+    } else {
+      const insertAt = Math.max(0, navigationItems.length - 1);
+      navigationItems = [
+        ...navigationItems.slice(0, insertAt),
+        radioItem,
         ...navigationItems.slice(insertAt),
       ];
     }

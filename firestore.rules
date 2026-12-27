@@ -718,6 +718,53 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRadioStation(data) {
+      return data.keys().hasAll(['id', 'name', 'frequency', 'unit', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'frequency', 'unit', 'tagline', 'autoDjEnabled', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.frequency is string && data.frequency.size() >= 1 && data.frequency.size() <= 16
+        && data.unit in ['FM', 'AM', 'WEB']
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 160))
+        && (!('autoDjEnabled' in data) || data.autoDjEnabled is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRadioScheduleSlot(data) {
+      return data.keys().hasAll(['id', 'title', 'day', 'startTime', 'endTime', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'host', 'day', 'startTime', 'endTime', 'description', 'updatedAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && (!('host' in data) || (data.host is string && data.host.size() <= 60))
+        && data.day in ['daily', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+        && data.startTime is string && data.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && data.endTime is string && data.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && (!('description' in data) || (data.description is string && data.description.size() <= 200))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRadioChatMessage(data) {
+      return data.keys().hasAll(['id', 'senderName', 'message', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'senderName', 'message', 'createdAt'])
+        && isValidId(data.id)
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 280
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRadioSongRequest(data) {
+      return data.keys().hasAll(['id', 'requesterName', 'songTitle', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'requesterName', 'songTitle', 'artist', 'note', 'status', 'createdAt'])
+        && isValidId(data.id)
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 40
+        && data.songTitle is string && data.songTitle.size() >= 1 && data.songTitle.size() <= 120
+        && (!('artist' in data) || (data.artist is string && data.artist.size() <= 80))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.status in ['pending', 'played', 'dismissed']
+        && data.createdAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -1118,6 +1165,72 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // --- Live Radio Station Settings (Public Read; Admin-Only Write) ---
+    match /radio_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && isValidRadioStation(incoming())
+        && incoming().id == settingId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // --- Live Radio Weekly Show Schedule (Public Read; Admin-Only Write) ---
+    match /radio_schedule/{slotId} {
+      allow get: if isValidId(slotId);
+      allow list: if true;
+
+      allow create, update: if isAdmin()
+        && isValidId(slotId)
+        && isValidRadioScheduleSlot(incoming())
+        && incoming().id == slotId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // --- Live Radio Chat (Public Read; Signed-In Member Create; Admin Delete) ---
+    match /radio_chat/{messageId} {
+      allow get: if isValidId(messageId);
+      allow list: if true;
+
+      allow create: if isNonAnonymousMember()
+        && isValidId(messageId)
+        && isValidRadioChatMessage(incoming())
+        && incoming().id == messageId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // --- Live Radio Song Requests (Admin-Only Read/Update/Delete) ---
+    match /radio_requests/{requestId} {
+      allow get: if isValidId(requestId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isNonAnonymousMember()
+        && isValidId(requestId)
+        && isValidRadioSongRequest(incoming())
+        && incoming().id == requestId
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidRadioSongRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isAdmin() && isValidId(requestId);
     }
   }
 }

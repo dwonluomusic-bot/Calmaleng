@@ -78,6 +78,9 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallButton';
 import { OpeningAdOverlay } from './components/OpeningAdOverlay';
 import { LiveTvPhoneModal } from './components/LiveTvPhoneModal';
+import { LiveRadioPage } from './components/LiveRadioPage';
+import { RadioMiniPlayer } from './components/RadioMiniPlayer';
+import { useLiveRadio } from './hooks/useLiveRadio';
 import {
   adminDeleteLiveTvPhone,
   fetchServerLiveTvPhones,
@@ -198,6 +201,8 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [adminInitialCatalogType, setAdminInitialCatalogType] = useState<MediaType | null>(null);
+  const [adminInitialSection, setAdminInitialSection] = useState<'radio' | null>(null);
+  const liveRadio = useLiveRadio();
   const [focusedShortId, setFocusedShortId] = useState<string | null>(null);
   const [isGatewaySetupOpen, setIsGatewaySetupOpen] = useState(false);
   const isCheckoutRelayFrame =
@@ -2283,6 +2288,7 @@ export default function App() {
       item.actionType === 'series' ||
       item.actionType === 'shorts' ||
       item.actionType === 'live-tv' ||
+      item.actionType === 'radio' ||
       item.actionType === 'agent'
         ? item.actionType
         : 'home';
@@ -2320,6 +2326,24 @@ export default function App() {
     setShowDownloadedOnly(false);
     setActiveTab('live-tv');
     setActiveNavItemId('startimes');
+    setSelectedGenre('All');
+  };
+
+  const handleOpenRadio = () => {
+    const radioItem = siteAppearance.navigationItems.find(
+      (item) => item.actionType === 'radio'
+    );
+    if (radioItem) {
+      handleSelectNavigationItem(radioItem);
+      return;
+    }
+    if (selectedItem && watchMode === 'full') {
+      setWatchMode('mini');
+    }
+    setShowWatchlistOnly(false);
+    setShowDownloadedOnly(false);
+    setActiveTab('radio');
+    setActiveNavItemId('radio');
     setSelectedGenre('All');
   };
 
@@ -2469,6 +2493,8 @@ export default function App() {
           ? activeNavItem.label
           : siteAppearance.navigationLabels.liveTv || 'Live TV'
       );
+    } else if (activeTab === 'radio') {
+      parts.push(activeNavItem?.actionType === 'radio' ? activeNavItem.label : '100.6 FM Radio');
     } else if (activeTab === 'agent') {
       parts.push(
         activeNavItem?.actionType === 'agent'
@@ -2738,6 +2764,7 @@ export default function App() {
             setWatchMode('mini');
           }
           setAdminInitialCatalogType(null);
+          setAdminInitialSection(null);
           setIsAdminOpen(true);
         }}
         isSubscribed={isSubscribed}
@@ -2813,6 +2840,20 @@ export default function App() {
               searchQuery={searchQuery}
               onSelectChannel={handleOpenWatchItem}
             />
+          ) : activeTab === 'radio' && !showWatchlistOnly ? (
+            <LiveRadioPage
+              radio={liveRadio}
+              user={currentUser}
+              isAdmin={isAdmin}
+              onOpenAdminStudio={() => {
+                if (selectedItem && watchMode === 'full') {
+                  setWatchMode('mini');
+                }
+                setAdminInitialCatalogType(null);
+                setAdminInitialSection('radio');
+                setIsAdminOpen(true);
+              }}
+            />
           ) : (
             <PosterGrid
               items={filteredItems}
@@ -2856,6 +2897,16 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {liveRadio.isTunedIn &&
+        activeTab !== 'radio' &&
+        !isAdminOpen &&
+        !(activeSelectedItem && watchMode === 'full') && (
+          <RadioMiniPlayer
+            radio={liveRadio}
+            onOpenRadioPage={handleOpenRadio}
+          />
+        )}
 
       <BottomNav
         items={siteAppearance.navigationItems}
@@ -3129,10 +3180,12 @@ export default function App() {
             }));
           }}
           initialCreateType={adminInitialCatalogType}
+          initialSection={adminInitialSection}
           resolvedDurations={resolvedDurations}
           syncError={adminSyncError}
           onClose={() => {
             setAdminInitialCatalogType(null);
+            setAdminInitialSection(null);
             setIsAdminOpen(false);
           }}
         />

@@ -35,6 +35,7 @@ import {
   AlertTriangle,
   Database,
   Tv,
+  Radio,
   Wallet,
 } from 'lucide-react';
 import {
@@ -140,12 +141,14 @@ import { AdminWalletPanel } from './AdminWalletPanel';
 import { AdminPaymentBackendPanel } from './AdminPaymentBackendPanel';
 import { AdminSiteLayoutPanel } from './AdminSiteLayoutPanel';
 import { AdminPosterOrderPanel } from './AdminPosterOrderPanel';
+import { AdminRadioPanel } from './AdminRadioPanel';
 import type { FooterContactItem } from '../data/siteAppearance';
 
-type AdminSection =
+export type AdminSection =
   | 'overview'
   | 'catalog'
   | 'live-tv'
+  | 'radio'
   | 'storage'
   | 'users'
   | 'live-tv-phones'
@@ -188,6 +191,7 @@ interface AdminDashboardProps {
     welcomeAudioUrl?: string;
   }) => void;
   initialCreateType?: MediaType | null;
+  initialSection?: AdminSection | null;
   resolvedDurations?: Record<string, string>;
   syncError?: string | null;
   onClose: () => void;
@@ -329,12 +333,19 @@ export function AdminDashboard({
   welcomeAudioOverride,
   onSiteLayoutUpdated,
   initialCreateType = null,
+  initialSection = null,
   resolvedDurations,
   syncError,
   onClose,
 }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>(
-    initialCreateType === 'live-tv' ? 'live-tv' : initialCreateType ? 'catalog' : 'overview'
+    initialSection
+      ? initialSection
+      : initialCreateType === 'live-tv'
+      ? 'live-tv'
+      : initialCreateType
+      ? 'catalog'
+      : 'overview'
   );
   const viewerStatsState = useAdminViewerStats(section === 'overview');
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -872,6 +883,12 @@ export function AdminDashboard({
       openCreateForm(initialCreateType === 'music' ? 'movie' : initialCreateType);
     }
   }, [initialCreateType]);
+
+  useEffect(() => {
+    if (initialSection) {
+      setSection(initialSection);
+    }
+  }, [initialSection]);
 
   const openEditForm = (item: CatalogItem) => {
     setEditingItem(item);
@@ -1646,6 +1663,7 @@ export function AdminDashboard({
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog', icon: Film },
     { id: 'live-tv', label: 'Live TV', icon: Tv },
+    { id: 'radio', label: 'Live Radio', icon: Radio },
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
@@ -1661,6 +1679,7 @@ export function AdminDashboard({
     overview: 'A live snapshot of your catalog, members, viewers, and Uganda pass sales.',
     catalog: 'Publish and maintain the films and series available to your audience.',
     'live-tv': 'Manage live TV channels separately from the movie catalog.',
+    radio: 'Broadcast live on Wanluo 100.6 FM, manage Auto-DJ, schedule, chat, and song requests.',
     storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
@@ -3082,6 +3101,14 @@ export function AdminDashboard({
                   await onDeleteLiveTvPhone?.(entry);
                 })
               }
+            />
+          )}
+
+          {/* LIVE RADIO 100.6 FM STUDIO SECTION */}
+          {section === 'radio' && (
+            <AdminRadioPanel
+              catalog={catalog}
+              onNotify={(msg) => setMigrationNotice(msg)}
             />
           )}
 
