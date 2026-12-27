@@ -2012,6 +2012,9 @@ function computeAgentPlanExpiryMs(
   const safePlanId = (planId || 'agent').trim();
   const resolvedAccessType = inferServerPlanAccessType(safePlanId, accessType);
   if (resolvedAccessType === 'all-movies') {
+    if (typeof durationMinutes === 'number' && Number.isFinite(durationMinutes) && durationMinutes > 0) {
+      return Date.now() + Math.max(1, Math.round(durationMinutes)) * 60 * 1000;
+    }
     return 0;
   }
   const mins =

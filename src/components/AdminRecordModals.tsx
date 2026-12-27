@@ -66,6 +66,8 @@ export function AdminUserEditModal({
   const [passExpiryInput, setPassExpiryInput] = useState(() =>
     toLocalDateTimeValue(user.passExpiresAtMs)
   );
+  const [customPassDurationValue, setCustomPassDurationValue] = useState('4');
+  const [customPassDurationUnit, setCustomPassDurationUnit] = useState<'minutes' | 'hours' | 'days'>('hours');
   const [musicExpiryInput, setMusicExpiryInput] = useState(() =>
     toLocalDateTimeValue(user.musicUploadExpiresAtMs)
   );
@@ -294,6 +296,9 @@ export function AdminUserEditModal({
               </label>
               <div className="flex flex-wrap gap-1">
                 {[
+                  { label: '+1h', hours: 1 },
+                  { label: '+4h', hours: 4 },
+                  { label: '+12h', hours: 12 },
                   { label: '+1d', hours: 24 },
                   { label: '+3d', hours: 72 },
                   { label: '+7d', hours: 168 },
@@ -331,6 +336,45 @@ export function AdminUserEditModal({
                   Expire Now
                 </button>
               </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                aria-label="Custom watch pass duration"
+                value={customPassDurationValue}
+                onChange={(e) => setCustomPassDurationValue(e.target.value)}
+                className="w-20 h-8 px-2 rounded-lg bg-[#0a0a0a] border border-[#222222] text-xs text-white tabular-nums"
+              />
+              <select
+                aria-label="Custom watch pass duration unit"
+                value={customPassDurationUnit}
+                onChange={(e) =>
+                  setCustomPassDurationUnit(e.target.value as 'minutes' | 'hours' | 'days')
+                }
+                className="h-8 px-2 rounded-lg bg-[#0a0a0a] border border-[#222222] text-[11px] text-white"
+              >
+                <option value="minutes">Minutes</option>
+                <option value="hours">Hours</option>
+                <option value="days">Days</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const val = Math.round(Number(customPassDurationValue));
+                  if (!Number.isFinite(val) || val < 1) return;
+                  const multHours =
+                    customPassDurationUnit === 'days'
+                      ? 24
+                      : customPassDurationUnit === 'hours'
+                      ? 1
+                      : 1 / 60;
+                  applyPassPresetHours(val * multHours);
+                }}
+                className="h-8 px-3 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-[11px] font-medium text-[#fdba74]"
+              >
+                Set from Now
+              </button>
             </div>
             <input
               id="edit-user-pass-expiry"
@@ -739,6 +783,8 @@ export function AdminSubscriptionModal({
   const [expiresAtInput, setExpiresAtInput] = useState(() =>
     toLocalDateTimeValue(subscription?.expiresAtMs)
   );
+  const [customSubDurationValue, setCustomSubDurationValue] = useState('4');
+  const [customSubDurationUnit, setCustomSubDurationUnit] = useState<'minutes' | 'hours' | 'days'>('hours');
   const [movieId, setMovieId] = useState(subscription?.movieId ?? '');
 
   const selectableMovies = useMemo(
@@ -953,17 +999,78 @@ export function AdminSubscriptionModal({
             </div>
           )}
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="sub-expiry" className="text-xs text-[#b7c0d1]">
-                Expiry (optional — empty = never expires)
+                Duration / Expiry (empty = never expires)
               </label>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { label: '+1h', hours: 1 },
+                  { label: '+4h', hours: 4 },
+                  { label: '+12h', hours: 12 },
+                  { label: '+1d', hours: 24 },
+                  { label: '+3d', hours: 72 },
+                  { label: '+7d', hours: 168 },
+                  { label: '+30d', hours: 720 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      setExpiresAtInput(toLocalDateTimeValue(Date.now() + preset.hours * 3600 * 1000))
+                    }
+                    className="px-2 py-0.5 rounded bg-[#141414] hover:bg-[#1f1f1f] text-[10px] font-medium text-[#fdba74]"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setExpiresAtInput('')}
+                  className="text-[11px] text-[#8e98ad] hover:text-white px-1"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                aria-label="Custom subscription duration"
+                value={customSubDurationValue}
+                onChange={(e) => setCustomSubDurationValue(e.target.value)}
+                className="w-20 h-9 px-2.5 rounded-lg bg-[#050505] border border-[#222222] text-xs text-white tabular-nums"
+              />
+              <select
+                aria-label="Custom subscription duration unit"
+                value={customSubDurationUnit}
+                onChange={(e) =>
+                  setCustomSubDurationUnit(e.target.value as 'minutes' | 'hours' | 'days')
+                }
+                className="h-9 px-2.5 rounded-lg bg-[#050505] border border-[#222222] text-[11px] text-white"
+              >
+                <option value="minutes">Minutes</option>
+                <option value="hours">Hours</option>
+                <option value="days">Days</option>
+              </select>
               <button
                 type="button"
-                onClick={() => setExpiresAtInput('')}
-                className="text-[11px] text-[#8e98ad] hover:text-white"
+                onClick={() => {
+                  const val = Math.round(Number(customSubDurationValue));
+                  if (!Number.isFinite(val) || val < 1) return;
+                  const multMs =
+                    customSubDurationUnit === 'days'
+                      ? 86400000
+                      : customSubDurationUnit === 'hours'
+                      ? 3600000
+                      : 60000;
+                  setExpiresAtInput(toLocalDateTimeValue(Date.now() + val * multMs));
+                }}
+                className="h-9 px-3 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-[11px] font-medium text-[#fdba74]"
               >
-                Clear Expiry
+                Set from Now
               </button>
             </div>
             <input

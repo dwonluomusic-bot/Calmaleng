@@ -245,7 +245,7 @@ function draftToPlan(draft: PricingPlanDraft): PricingPlan {
     }
     const mult = draft.durationUnit === 'days' ? 1440 : draft.durationUnit === 'hours' ? 60 : 1;
     durationMinutes = Math.min(5256000, val * mult);
-  } else if (draft.accessType === 'per-movie') {
+  } else if (draft.accessType === 'per-movie' || draft.accessType === 'all-movies') {
     if (draft.durationValue.trim()) {
       const val = Math.round(Number(draft.durationValue));
       if (Number.isInteger(val) && val > 0) {
@@ -3532,48 +3532,79 @@ export function AdminDashboard({
                       </select>
                     </div>
 
-                    {(newPlanDraft.accessType === 'timed' ||
-                      newPlanDraft.accessType === 'per-movie' ||
-                      newPlanDraft.accessType === 'music-upload') && (
-                      <div className="space-y-1.5">
-                        <label htmlFor="new-plan-duration" className="text-xs font-medium text-white">
-                          {newPlanDraft.accessType === 'music-upload'
-                            ? 'Duration (optional, blank = 2 months)'
-                            : newPlanDraft.accessType === 'per-movie'
-                            ? 'Duration (optional, blank = no expiry)'
-                            : 'Pass Duration'}
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            id="new-plan-duration"
-                            type="number"
-                            min={1}
-                            required={newPlanDraft.accessType === 'timed'}
-                            value={newPlanDraft.durationValue}
-                            onChange={(e) =>
-                              setNewPlanDraft((p) => ({ ...p, durationValue: e.target.value }))
-                            }
-                            placeholder={newPlanDraft.accessType === 'music-upload' ? '2' : '1'}
-                            className="w-24 h-10 px-3 rounded-lg bg-[#0a0a0a] border border-[#2b2b2b] text-sm text-white tabular-nums focus:outline-none focus:border-[#fdba74]"
-                          />
-                          <select
-                            aria-label="New plan duration unit"
-                            value={newPlanDraft.durationUnit}
-                            onChange={(e) =>
-                              setNewPlanDraft((p) => ({
-                                ...p,
-                                durationUnit: e.target.value as 'minutes' | 'hours' | 'days',
-                              }))
-                            }
-                            className="flex-1 h-10 px-3 rounded-lg bg-[#0a0a0a] border border-[#2b2b2b] text-xs text-white focus:outline-none focus:border-[#fdba74]"
-                          >
-                            <option value="minutes">Minutes</option>
-                            <option value="hours">Hours</option>
-                            <option value="days">Days</option>
-                          </select>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label htmlFor="new-plan-duration" className="text-xs font-medium text-white">
+                        {newPlanDraft.accessType === 'music-upload'
+                          ? 'Subscription Duration (optional, blank = 2 months)'
+                          : newPlanDraft.accessType === 'per-movie' || newPlanDraft.accessType === 'all-movies'
+                          ? 'Subscription Duration (optional, blank = no expiry)'
+                          : 'Subscription Duration / Hours'}
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          id="new-plan-duration"
+                          type="number"
+                          min={1}
+                          required={newPlanDraft.accessType === 'timed'}
+                          value={newPlanDraft.durationValue}
+                          onChange={(e) =>
+                            setNewPlanDraft((p) => ({ ...p, durationValue: e.target.value }))
+                          }
+                          placeholder={
+                            newPlanDraft.accessType === 'music-upload'
+                              ? '2'
+                              : newPlanDraft.accessType === 'timed'
+                              ? '1'
+                              : 'No expiry'
+                          }
+                          className="w-28 h-10 px-3 rounded-lg bg-[#0a0a0a] border border-[#2b2b2b] text-sm text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
+                        />
+                        <select
+                          aria-label="New plan duration unit"
+                          value={newPlanDraft.durationUnit}
+                          onChange={(e) =>
+                            setNewPlanDraft((p) => ({
+                              ...p,
+                              durationUnit: e.target.value as 'minutes' | 'hours' | 'days',
+                            }))
+                          }
+                          className="w-32 h-10 px-3 rounded-lg bg-[#0a0a0a] border border-[#2b2b2b] text-xs text-white focus:outline-none focus:border-[#fdba74]"
+                        >
+                          <option value="minutes">Minutes</option>
+                          <option value="hours">Hours</option>
+                          <option value="days">Days</option>
+                        </select>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {(
+                            [
+                              { label: '30m', value: '30', unit: 'minutes' },
+                              { label: '1h', value: '1', unit: 'hours' },
+                              { label: '4h', value: '4', unit: 'hours' },
+                              { label: '12h', value: '12', unit: 'hours' },
+                              { label: '1d', value: '1', unit: 'days' },
+                              { label: '3d', value: '3', unit: 'days' },
+                              { label: '7d', value: '7', unit: 'days' },
+                              { label: '30d', value: '30', unit: 'days' },
+                            ] as const
+                          ).map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() =>
+                                setNewPlanDraft((p) => ({
+                                  ...p,
+                                  durationValue: preset.value,
+                                  durationUnit: preset.unit,
+                                }))
+                              }
+                              className="h-8 px-2 rounded-md bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-[11px] font-medium text-[#fdba74]"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
                         </div>
                       </div>
-                    )}
+                    </div>
 
                     <div className="space-y-1.5 sm:col-span-2">
                       <label htmlFor="new-plan-subtitle" className="text-xs font-medium text-white">
@@ -3787,9 +3818,34 @@ export function AdminDashboard({
                           />
                         </div>
 
-                        {(draft.accessType === 'timed' ||
-                          draft.accessType === 'per-movie' ||
-                          draft.accessType === 'music-upload') && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-[#9aa5ba]">
+                              Duration / Hours
+                              {draft.accessType === 'all-movies' || draft.accessType === 'per-movie'
+                                ? ' (blank = no expiry)'
+                                : draft.accessType === 'music-upload'
+                                ? ' (blank = 2 months)'
+                                : ''}
+                            </span>
+                            {draft.accessType !== 'timed' && draft.durationValue.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPricingNotice(null);
+                                  setIsPricingDirty(true);
+                                  setPlanDrafts((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, durationValue: '' } : item
+                                    )
+                                  );
+                                }}
+                                className="text-[10px] text-[#8e98ad] hover:text-white"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
                           <div className="flex items-center gap-2">
                             <input
                               type="number"
@@ -3811,7 +3867,8 @@ export function AdminDashboard({
                               placeholder={
                                 draft.accessType === 'music-upload'
                                   ? 'Default 2mo'
-                                  : draft.accessType === 'per-movie'
+                                  : draft.accessType === 'per-movie' ||
+                                    draft.accessType === 'all-movies'
                                   ? 'No expiry'
                                   : '1'
                               }
@@ -3837,7 +3894,44 @@ export function AdminDashboard({
                               <option value="days">Days</option>
                             </select>
                           </div>
-                        )}
+                          <div className="flex flex-wrap gap-1">
+                            {(
+                              [
+                                { label: '30m', value: '30', unit: 'minutes' },
+                                { label: '1h', value: '1', unit: 'hours' },
+                                { label: '4h', value: '4', unit: 'hours' },
+                                { label: '12h', value: '12', unit: 'hours' },
+                                { label: '1d', value: '1', unit: 'days' },
+                                { label: '3d', value: '3', unit: 'days' },
+                                { label: '7d', value: '7', unit: 'days' },
+                                { label: '30d', value: '30', unit: 'days' },
+                              ] as const
+                            ).map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setPricingNotice(null);
+                                  setIsPricingDirty(true);
+                                  setPlanDrafts((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? {
+                                            ...item,
+                                            durationValue: preset.value,
+                                            durationUnit: preset.unit,
+                                          }
+                                        : item
+                                    )
+                                  );
+                                }}
+                                className="px-2 py-0.5 rounded bg-[#141414] hover:bg-[#1f1f1f] border border-[#222222] text-[10px] font-medium text-[#fdba74]"
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
                         <input
                           type="text"

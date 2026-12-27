@@ -1009,7 +1009,7 @@ export async function activateUgandaSubscription(
   const expiresAtMs = Math.round(
     accessType === 'timed'
       ? Date.now() + durationMinutes * 60 * 1000
-      : accessType === 'per-movie'
+      : accessType === 'per-movie' || accessType === 'all-movies'
       ? durationMinutes > 0
         ? Date.now() + durationMinutes * 60 * 1000
         : 0
@@ -1914,7 +1914,7 @@ export async function adminGrantUserPass(
     const expiresAtMs =
       accessType === 'timed'
         ? Date.now() + durationMinutes * 60 * 1000
-        : accessType === 'per-movie'
+        : accessType === 'per-movie' || accessType === 'all-movies'
         ? durationMinutes > 0
           ? Date.now() + durationMinutes * 60 * 1000
           : 0

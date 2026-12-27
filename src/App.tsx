@@ -1901,7 +1901,7 @@ export default function App() {
     const expiresAtMs = Math.round(
       accessType === 'timed'
         ? now + durationMinutes * 60 * 1000
-        : accessType === 'per-movie'
+        : accessType === 'per-movie' || accessType === 'all-movies'
         ? durationMinutes > 0
           ? now + durationMinutes * 60 * 1000
           : 0
