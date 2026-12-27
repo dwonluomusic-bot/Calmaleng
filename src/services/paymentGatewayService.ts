@@ -205,6 +205,7 @@ export async function savePaymentGatewayCredentials(
   activeGateway?: PaymentGatewayId | null;
   autoActivated?: boolean;
   unlocked?: boolean;
+  warning?: string;
 }> {
   const user = await getCurrentUser();
   const endpoint = user

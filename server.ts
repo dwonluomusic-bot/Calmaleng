@@ -7058,13 +7058,20 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       nextCustom.push(gatewayDef);
       store.gateways = nextCustom;
       await writeGatewayStore(store, authResult.user.uid);
-      await syncGatewayDocToFirestore({
-        gateway: gatewayDef,
-        configured: Boolean(store.credentials[gatewayDef.id] && store.validatedAt[gatewayDef.id]),
-        validatedAt: store.validatedAt[gatewayDef.id] || '',
-        adminUid: authResult.user.uid,
-        idToken: authResult.idToken,
-      });
+      try {
+        await syncGatewayDocToFirestore({
+          gateway: gatewayDef,
+          configured: Boolean(store.credentials[gatewayDef.id] && store.validatedAt[gatewayDef.id]),
+          validatedAt: store.validatedAt[gatewayDef.id] || '',
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        });
+      } catch (syncErr) {
+        console.warn(
+          `Custom gateway backup sync warning for ${gatewayDef.id}:`,
+          syncErr instanceof Error ? syncErr.message : String(syncErr)
+        );
+      }
 
       const merged = [
         ...BUILTIN_GATEWAY_DEFINITIONS,
@@ -7129,7 +7136,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           })
         );
       }
-      await Promise.all(tasks);
+      const syncResults = await Promise.allSettled(tasks);
+      const failedSyncs = syncResults.filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected'
+      );
+      if (failedSyncs.length > 0) {
+        console.warn(
+          `Custom gateway delete backup sync warning for ${provider}:`,
+          failedSyncs.map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason)))
+        );
+      }
       res.json({ deleted: true, id: provider, activeGateway: store.activeGateway });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to delete custom payment gateway.';
@@ -7162,6 +7178,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           };
         }
       }
+      if (!credentials && provider === 'pesajet') {
+        const pesajetEnv = getPesajetEnvCredentials();
+        if (pesajetEnv) {
+          credentials = pesajetEnv;
+        }
+      }
       if (!credentials) {
         res.status(400).json({ error: `Save and validate ${gatewayDef.name} credentials before activating.` });
         return;
@@ -7173,7 +7195,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         store.validatedAt[provider] = validatedAt;
       }
       await writeGatewayStore(store, authResult.user.uid);
-      await Promise.all([
+      const syncResults = await Promise.allSettled([
         syncGatewayDocToFirestore({
           gateway: gatewayDef,
           configured: true,
@@ -7187,6 +7209,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           idToken: authResult.idToken,
         }),
       ]);
+      const failedSyncs = syncResults.filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected'
+      );
+      if (failedSyncs.length > 0) {
+        console.warn(
+          `Gateway activation backup sync warning for ${provider}:`,
+          failedSyncs.map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason)))
+        );
+      }
       res.json({ activeGateway: provider });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to activate payment gateway.';
@@ -7250,7 +7281,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         );
       }
 
-      await Promise.all(tasks);
+      const syncResults = await Promise.allSettled(tasks);
+      const failedSyncs = syncResults.filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected'
+      );
+      if (failedSyncs.length > 0) {
+        console.warn(
+          `Gateway disconnect backup sync warning for ${provider}:`,
+          failedSyncs.map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason)))
+        );
+      }
       res.json({
         disconnected: true,
         id: provider,
@@ -7443,7 +7483,24 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             })
           );
         }
-        await Promise.all(syncTasks);
+        const syncResults = await Promise.allSettled(syncTasks);
+        const failedSyncs = syncResults.filter(
+          (result): result is PromiseRejectedResult => result.status === 'rejected'
+        );
+        let warning: string | undefined;
+        if (failedSyncs.length > 0) {
+          console.warn(
+            `Gateway backup sync warning for ${provider}:`,
+            failedSyncs.map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason)))
+          );
+          const isPermissionDenied = failedSyncs.some((f) => {
+            const msg = f.reason instanceof Error ? f.reason.message : String(f.reason);
+            return msg.includes('403') || msg.includes('PERMISSION_DENIED');
+          });
+          warning = isPermissionDenied
+            ? 'Firestore backup sync was denied by the currently deployed database rules. Publish the updated firestore.rules in Firebase Console to enable cloud backup sync.'
+            : 'Firestore backup sync could not complete right now. Credentials remain saved and active in the encrypted server vault.';
+        }
         res.json({
           saved: true,
           configured: true,
@@ -7451,6 +7508,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           activeGateway: store.activeGateway,
           autoActivated,
           unlocked: false,
+          ...(warning ? { warning } : {}),
         });
         return;
       }

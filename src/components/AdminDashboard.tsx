@@ -1533,7 +1533,8 @@ export function AdminDashboard({
           justSavedAt: result.validatedAt,
           justSavedActiveGateway: result.activeGateway ?? selectedGateway.id,
         });
-        setGatewayNotice(`Credentials validated and encrypted. ${selectedGateway.name} is active for checkout.`);
+        const baseNotice = `Credentials validated and encrypted. ${selectedGateway.name} is active for checkout.`;
+        setGatewayNotice(result.warning ? `${baseNotice} ${result.warning}` : baseNotice);
       } catch (err) {
         const message = err instanceof Error ? err.message : `Unable to save ${selectedGateway.name} credentials.`;
         setGatewayError(message);
