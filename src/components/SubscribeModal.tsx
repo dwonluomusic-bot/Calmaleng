@@ -686,17 +686,29 @@ export function SubscribeModal({
           setError(result.reason);
           return true;
         }
+        const isInsufficientDirect =
+          !result.verified && isInsufficientBalanceFailure(normalizedStatus, result.reason);
         if (
+          isInsufficientDirect ||
           [
             'FAILED',
             'FAILURE',
+            'DECLINED',
             'REJECTED',
             'CANCELLED',
             'CANCELED',
+            'UNSUCCESSFUL',
+            'ABORTED',
+            'ERROR',
+            'VOIDED',
             'TIMEOUT',
             'EXPIRED',
             'TF',
             'REVERSED',
+            'INSUFFICIENT_FUNDS',
+            'INSUFFICIENT_BALANCE',
+            'LOW_BALANCE',
+            'NOT_ENOUGH_FUNDS',
           ].includes(normalizedStatus)
         ) {
           completedTokensRef.current.add(token);
@@ -755,7 +767,7 @@ export function SubscribeModal({
         let polls = 0;
         while (!controller.signal.aborted) {
           polls += 1;
-          let nextDelayMs = polls < 12 ? 1200 : polls < 22 ? 2500 : 4000;
+          let nextDelayMs = polls < 15 ? 1000 : polls < 30 ? 2000 : 4000;
           try {
             const complete = await checkPendingPayment(
               token,
@@ -913,6 +925,7 @@ export function SubscribeModal({
       setSplitProgress(null);
       setIsAdvancingSplit(false);
       setConfirmedReceipt(null);
+      setInsufficientBalanceNotice(null);
       setError('');
       setIsLoading(true);
       try {

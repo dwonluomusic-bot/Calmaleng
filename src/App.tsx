@@ -109,6 +109,7 @@ import {
 import { sortItemsByPosterOrder } from './components/AdminPosterOrderPanel';
 import {
   classifyPaymentFailure,
+  isInsufficientBalanceFailure,
   type PaymentFailureNotice,
 } from './utils/paymentFailure';
 
@@ -2661,7 +2662,7 @@ export default function App() {
       const savedPending = readPendingPaymentState(currentUser.uid);
       let consecutiveErrors = 0;
       for (let attempt = 0; attempt < 60 && active; attempt += 1) {
-        let nextDelayMs = attempt < 12 ? 1200 : attempt < 22 ? 2500 : 4000;
+        let nextDelayMs = attempt < 15 ? 1000 : attempt < 30 ? 2000 : 4000;
         try {
           const data = await verifyPaymentGatewayCheckout(
             orderToken,
@@ -2747,17 +2748,29 @@ export default function App() {
             showUnlockToast(data.reason);
             return;
           }
+          const isInsufficientDirect =
+            !data.verified && isInsufficientBalanceFailure(upperStatus, data.reason);
           if (
+            isInsufficientDirect ||
             [
               'FAILED',
               'FAILURE',
+              'DECLINED',
               'REJECTED',
               'CANCELLED',
               'CANCELED',
+              'UNSUCCESSFUL',
+              'ABORTED',
+              'ERROR',
+              'VOIDED',
               'TIMEOUT',
               'EXPIRED',
               'TF',
               'REVERSED',
+              'INSUFFICIENT_FUNDS',
+              'INSUFFICIENT_BALANCE',
+              'LOW_BALANCE',
+              'NOT_ENOUGH_FUNDS',
             ].includes(upperStatus)
           ) {
             clearPendingPaymentState(currentUser.uid);
@@ -2870,7 +2883,7 @@ export default function App() {
       if (isSubscribeOpenRef.current && isModalIframePollingRef.current) return false;
       if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
       const now = Date.now();
-      if (!force && now - lastCheckAtMs < 800) return false;
+      if (!force && now - lastCheckAtMs < 500) return false;
       lastCheckAtMs = now;
       checking = true;
       checksRun += 1;
@@ -2985,17 +2998,29 @@ export default function App() {
           showUnlockToast(data.reason);
           return true;
         }
+        const isInsufficientDirect =
+          !data.verified && isInsufficientBalanceFailure(upperStatus, data.reason);
         if (
+          isInsufficientDirect ||
           [
             'FAILED',
             'FAILURE',
+            'DECLINED',
             'REJECTED',
             'CANCELLED',
             'CANCELED',
+            'UNSUCCESSFUL',
+            'ABORTED',
+            'ERROR',
+            'VOIDED',
             'TIMEOUT',
             'EXPIRED',
             'TF',
             'REVERSED',
+            'INSUFFICIENT_FUNDS',
+            'INSUFFICIENT_BALANCE',
+            'LOW_BALANCE',
+            'NOT_ENOUGH_FUNDS',
           ].includes(upperStatus)
         ) {
           clearPendingPaymentState(currentUser.uid);
@@ -3080,7 +3105,7 @@ export default function App() {
 
     const getNextDelayMs = () => {
       if (nextDelayOverrideMs !== null) return nextDelayOverrideMs;
-      return checksRun < 12 ? 1200 : checksRun < 22 ? 2500 : 4000;
+      return checksRun < 15 ? 1000 : checksRun < 30 ? 2000 : 4000;
     };
 
     const scheduleNext = async (delayMs: number) => {

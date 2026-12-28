@@ -1343,7 +1343,28 @@ function mapPesajetStatus(rawStatus: unknown): {
   ) {
     return { verified: true, status: 'COMPLETED' };
   }
-  if (['FAILED', 'FAILURE', 'REJECTED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'TIMEOUT', 'TF', 'REVERSED'].includes(upper)) {
+  if (
+    [
+      'FAILED',
+      'FAILURE',
+      'DECLINED',
+      'REJECTED',
+      'CANCELLED',
+      'CANCELED',
+      'UNSUCCESSFUL',
+      'ABORTED',
+      'ERROR',
+      'VOIDED',
+      'EXPIRED',
+      'TIMEOUT',
+      'TF',
+      'REVERSED',
+      'INSUFFICIENT_FUNDS',
+      'INSUFFICIENT_BALANCE',
+      'LOW_BALANCE',
+      'NOT_ENOUGH_FUNDS',
+    ].includes(upper)
+  ) {
     return { verified: false, status: 'FAILED' };
   }
   return { verified: false, status: 'PENDING' };
