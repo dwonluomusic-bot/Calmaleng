@@ -241,6 +241,11 @@ export default function App() {
   const handleWatchNowRef = useRef<
     (receipt: ConfirmedCustomPaymentReceipt, options?: { autoUnlocked?: boolean }) => void
   >(() => {});
+  const prevSubscribeAccessRef = useRef<{
+    isOpen: boolean;
+    movieId: string | null;
+    unlocked: boolean;
+  }>({ isOpen: false, movieId: null, unlocked: false });
 
   // Firebase Auth & Profile State
   const [authReady, setAuthReady] = useState(false);
@@ -2331,6 +2336,69 @@ export default function App() {
     setAutoPlayNonce((n) => n + 1);
   }, [pendingAutoWatch, catalogItems]);
 
+  // Auto-unlock and start playback if a subscription is confirmed externally
+  // (e.g., Firestore sync, admin grant, or another device) while SubscribeModal is open.
+  useEffect(() => {
+    const targetMovieId =
+      checkoutTargetMovie?.id ??
+      (activeSelectedItem && activeSelectedItem.type !== 'music' && activeSelectedItem.type !== 'live-tv'
+        ? activeSelectedItem.id
+        : null);
+    const isTargetUnlocked = Boolean(
+      currentUser &&
+        !isAdmin &&
+        (hasFullCatalogPass ||
+          hasActiveTimedPass ||
+          (targetMovieId ? unlockedMovies.includes(targetMovieId) : false))
+    );
+    const prev = prevSubscribeAccessRef.current;
+    prevSubscribeAccessRef.current = {
+      isOpen: isSubscribeOpen,
+      movieId: targetMovieId,
+      unlocked: isTargetUnlocked,
+    };
+
+    if (!isSubscribeOpen || confirmedCustomReceipt || !prev.isOpen) return;
+    if (prev.movieId !== targetMovieId || prev.unlocked || !isTargetUnlocked) return;
+
+    const targetMovieTitle =
+      checkoutTargetMovie?.title ??
+      (activeSelectedItem && activeSelectedItem.id === targetMovieId
+        ? activeSelectedItem.title
+        : undefined);
+    setPendingAutoStartDraft(null);
+    setPreferredSubscribePlan(null);
+    setIsSubscribeOpen(false);
+    setShowOpeningAd(false);
+    setNowMs(Date.now());
+    showUnlockToast(
+      targetMovieTitle
+        ? `Subscription confirmed — "${targetMovieTitle}" is unlocked and playing.`
+        : 'Subscription confirmed — your pass is active and unlocked.'
+    );
+    if (targetMovieId) {
+      const matchedMovie = catalogItemsRef.current.find((item) => item.id === targetMovieId) ?? null;
+      if (matchedMovie && matchedMovie.type !== 'short') {
+        setSelectedItem(matchedMovie);
+        setWatchMode('full');
+        setAutoPlayNonce((n) => n + 1);
+      } else if (!matchedMovie) {
+        setPendingAutoWatch({ id: targetMovieId, title: targetMovieTitle });
+      }
+    }
+  }, [
+    isSubscribeOpen,
+    confirmedCustomReceipt,
+    checkoutTargetMovie,
+    activeSelectedItem,
+    currentUser,
+    isAdmin,
+    hasFullCatalogPass,
+    hasActiveTimedPass,
+    unlockedMovies,
+    showUnlockToast,
+  ]);
+
   const handleSelectNavigationItem = (item: NavigationItem) => {
     if (item.actionType === 'login') {
       setIsAuthOpen(true);
@@ -2744,15 +2812,13 @@ export default function App() {
   }, [authReady, currentUser]);
 
   // Recover and auto-unlock any in-flight payment if the user closed the modal,
-  // switched to their mobile money prompt, or reloaded the tab before confirmation arrived.
+  // reopened it during a push payment, switched to their mobile money prompt,
+  // or reloaded the tab before confirmation arrived.
   useEffect(() => {
-    if (!authReady || !currentUser || isSubscribeOpen || isCheckoutRelayFrame) return;
+    if (!authReady || !currentUser || isCheckoutRelayFrame) return;
     if (typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('payment_order') && urlParams.get('payment_gateway')) return;
-
-    let pending = readPendingPaymentState(currentUser.uid);
-    if (!pending) return;
 
     let active = true;
     let timerId: number | null = null;
@@ -2760,7 +2826,11 @@ export default function App() {
     let lastCheckAtMs = 0;
 
     const runCheck = async (force = false): Promise<boolean> => {
-      if (!active || checking || !pending || isSubscribeOpenRef.current) return false;
+      if (!active || checking) return false;
+      const pending = readPendingPaymentState(currentUser.uid);
+      if (!pending) return true;
+      // SubscribeModal actively polls its own redirect checkout iframe while open.
+      if (isSubscribeOpenRef.current && pending.redirectUrl) return false;
       if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
       const now = Date.now();
       if (!force && now - lastCheckAtMs < 1500) return false;
@@ -2772,7 +2842,8 @@ export default function App() {
           pending.providerReference,
           pending.splitToken
         );
-        if (!active || isSubscribeOpenRef.current) return false;
+        if (!active) return false;
+        if (isSubscribeOpenRef.current && pending.redirectUrl) return false;
         if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
         if (data.verified && data.isSplitPayment && !data.splitComplete && data.nextSplitToken) {
           const nextPlanId = data.planId || pending.planId || 'single-movie';
@@ -2781,7 +2852,7 @@ export default function App() {
               splitToken: data.nextSplitToken,
               phone: pending.phone || undefined,
             });
-            pending = {
+            savePendingPaymentState({
               token: nextPayment.orderToken,
               providerReference: nextPayment.providerReference,
               phone: pending.phone,
@@ -2792,8 +2863,7 @@ export default function App() {
               splitToken: nextPayment.splitToken || data.nextSplitToken,
               uid: currentUser.uid,
               createdAtMs: Date.now(),
-            };
-            savePendingPaymentState(pending);
+            });
           } catch {
             // Keep polling / wait for next resume
           }
@@ -2823,8 +2893,15 @@ export default function App() {
           );
           const resolvedDurationMinutes = data.durationMinutes ?? matchedPlan?.durationMinutes;
           const resolvedAmount = data.totalAmount ?? data.amount ?? pricingRef.current[data.planId];
-          const activationMovieId = data.movieId ?? pending.movieId ?? undefined;
-          const activationMovieTitle = data.movieTitle ?? pending.movieTitle ?? undefined;
+          const currentSelected = activeSelectedItemRef.current;
+          const fallbackMovie =
+            currentSelected && currentSelected.type !== 'music' && currentSelected.type !== 'live-tv'
+              ? currentSelected
+              : null;
+          const activationMovieId =
+            data.movieId ?? pending.movieId ?? fallbackMovie?.id ?? undefined;
+          const activationMovieTitle =
+            data.movieTitle ?? pending.movieTitle ?? fallbackMovie?.title ?? undefined;
           const activationPhoneNumber =
             (typeof data.payerPhone === 'string' && data.payerPhone.trim()) ||
             pending.phone?.trim() ||
@@ -2893,7 +2970,7 @@ export default function App() {
       timerId = window.setTimeout(async () => {
         const done = await runCheck();
         if (!done && active) {
-          void scheduleNext(3500);
+          void scheduleNext(2500);
         }
       }, delayMs);
     };
@@ -2905,10 +2982,11 @@ export default function App() {
 
     window.addEventListener('focus', handleResume);
     window.addEventListener('pageshow', handleResume);
+    window.addEventListener('online', handleResume);
     document.addEventListener('visibilitychange', handleResume);
     void runCheck(true).then((done) => {
       if (!done && active) {
-        void scheduleNext(3500);
+        void scheduleNext(2500);
       }
     });
 
@@ -2916,6 +2994,7 @@ export default function App() {
       active = false;
       window.removeEventListener('focus', handleResume);
       window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('online', handleResume);
       document.removeEventListener('visibilitychange', handleResume);
       if (timerId !== null) window.clearTimeout(timerId);
     };

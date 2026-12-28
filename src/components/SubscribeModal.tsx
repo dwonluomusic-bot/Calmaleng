@@ -10,6 +10,7 @@ import {
 import type { ActivePaymentGateway } from '../data/paymentGateways';
 import {
   clearPendingPaymentState,
+  readPendingPaymentState,
   savePendingPaymentState,
   startPaymentGatewayCheckout,
   verifyPaymentGatewayCheckout,
@@ -357,6 +358,7 @@ export function SubscribeModal({
 
   const userUidRef = useRef<string | undefined>(user?.uid);
   userUidRef.current = user?.uid;
+  const prevUserUidRef = useRef<string | undefined>(user?.uid);
 
   const clearPendingCheckoutState = useCallback((options?: { forgetPending?: boolean }) => {
     const forgetPending = options?.forgetPending !== false;
@@ -447,8 +449,16 @@ export function SubscribeModal({
   ]);
 
   useEffect(() => {
+    const prevUid = prevUserUidRef.current;
+    const nextUid = user?.uid;
+    prevUserUidRef.current = nextUid;
     completedTokensRef.current.clear();
-    clearPendingCheckoutState();
+    if (prevUid && prevUid !== nextUid) {
+      clearPendingPaymentState(prevUid);
+      clearPendingCheckoutState({ forgetPending: false });
+    } else if (!nextUid) {
+      clearPendingCheckoutState({ forgetPending: false });
+    }
   }, [user?.uid, clearPendingCheckoutState]);
 
   const resolvedSelectedMovie = useMemo(() => {
@@ -495,8 +505,7 @@ export function SubscribeModal({
           result.verified &&
           result.planId &&
           result.planLabel &&
-          result.paymentId &&
-          (result.amount !== null || (typeof result.totalAmount === 'number' && result.totalAmount > 0))
+          result.paymentId
         ) {
           completedTokensRef.current.add(token);
 
@@ -1079,7 +1088,9 @@ export function SubscribeModal({
   }
 
   const handleCloseModal = () => {
-    const keepPending = Boolean(checkoutUrl);
+    const keepPending =
+      Boolean(checkoutUrl) ||
+      Boolean(userUidRef.current && readPendingPaymentState(userUidRef.current));
     clearPendingCheckoutState({ forgetPending: !keepPending });
     setConfirmedReceipt(null);
     setModalStep('plans');
