@@ -16,6 +16,7 @@ import {
   initiateMtnDisbursement,
   initiatePesajetDisbursement,
   isGatewayAmountLimitError,
+  isChosenPlanPaymentVerified,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
@@ -444,6 +445,27 @@ describe('Pesapal payment verification and vault security', () => {
     assert.equal(isGatewayPaymentVerified(makeOrder(), { ...complete, currency: 'KES' }), false);
     assert.equal(isGatewayPaymentVerified(makeOrder(), { ...complete, reference: 'other' }), false);
     assert.equal(isGatewayPaymentVerified(makeOrder(), { ...complete, verified: false }), false);
+  });
+
+  it('unlocks chosen plan orders even when reported amount differs or is omitted, while guarding ref, currency, status, and custom amounts', () => {
+    const planOrder = makeOrder();
+    const complete: GatewayPaymentStatus = { verified: true, status: 'COMPLETED', amount: 1000, currency: 'UGX', reference };
+
+    // Chosen plan allows differing or missing amount and omitted currency
+    assert.equal(isChosenPlanPaymentVerified(planOrder, { ...complete, amount: 970 }), true);
+    assert.equal(isChosenPlanPaymentVerified(planOrder, { ...complete, amount: 1050 }), true);
+    assert.equal(isChosenPlanPaymentVerified(planOrder, { ...complete, amount: null }), true);
+    assert.equal(isChosenPlanPaymentVerified(planOrder, { ...complete, amount: 970, currency: null }), true);
+
+    // Still strictly rejects wrong explicit currency, wrong reference, or unconfirmed status
+    assert.equal(isChosenPlanPaymentVerified(planOrder, { ...complete, currency: 'KES' }), false);
+    assert.equal(isChosenPlanPaymentVerified(planOrder, { ...complete, reference: 'other' }), false);
+    assert.equal(isChosenPlanPaymentVerified(planOrder, { ...complete, verified: false }), false);
+
+    // Custom-amount orders stay strict on exact amount
+    const customOrder = { ...planOrder, planId: 'custom-amount' };
+    assert.equal(isChosenPlanPaymentVerified(customOrder, { ...complete, amount: 970 }), false);
+    assert.equal(isChosenPlanPaymentVerified(customOrder, complete), true);
   });
 
   it('signs order context including per-movie metadata and rejects tampering or another user', () => {

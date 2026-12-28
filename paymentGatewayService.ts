@@ -2316,6 +2316,37 @@ export function isGatewayPaymentVerified(order: SignedPaymentOrder, status: Gate
   );
 }
 
+/**
+ * Verifies a payment against a server-signed chosen plan order (movie purchase or subscription).
+ * Allows amount differences (e.g. fees, rounding, or omitted amount in gateway response) and
+ * omitted currency while strictly requiring provider confirmation, matching reference, and
+ * matching explicit currency. Custom-amount orders stay strict.
+ */
+export function isChosenPlanPaymentVerified(
+  order: SignedPaymentOrder,
+  status: GatewayPaymentStatus
+): boolean {
+  if (order.planId === 'custom-amount') {
+    return isGatewayPaymentVerified(order, status);
+  }
+  const expectedCurrency = normalizePaymentCurrency(order.currency);
+  const candidateRefs = new Set<string>();
+  if (typeof status.reference === 'string' && status.reference.trim()) {
+    candidateRefs.add(status.reference.trim());
+  }
+  if (Array.isArray(status.alternateReferences)) {
+    for (const ref of status.alternateReferences) {
+      if (typeof ref === 'string' && ref.trim()) candidateRefs.add(ref.trim());
+    }
+  }
+  const matchesReference =
+    candidateRefs.has(order.reference) ||
+    (Boolean(order.providerReference) && candidateRefs.has(order.providerReference!));
+  const receivedCurrency = status.currency?.trim().toUpperCase() || '';
+  const matchesCurrency = !receivedCurrency || receivedCurrency === expectedCurrency;
+  return status.verified && matchesReference && matchesCurrency;
+}
+
 export function createSignedSplitPaymentSession(
   session: Omit<SignedSplitPaymentSession, 'version' | 'kind'>
 ): string {

@@ -34,6 +34,7 @@ import {
   hasPesajetDisbursementCredentials,
   initiateMtnDisbursement,
   initiatePesajetDisbursement,
+  isChosenPlanPaymentVerified,
   isGatewayPaymentVerified,
   isInitialGatewaySetupUnlocked,
   normalizeGatewayCredentials,
@@ -55,6 +56,7 @@ import {
   writeGatewayStore,
   type EncryptedSecretEnvelope,
   type GatewayCredentialStore,
+  type GatewayPaymentStatus,
   type SplitPaymentProgress,
 } from './paymentGatewayService.ts';
 import {
@@ -8179,8 +8181,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               reason: webhookEvent.reason || null,
             }
           : null;
+      const verifyOrderStatus = (candidate: GatewayPaymentStatus): boolean =>
+        !splitSession && order.planId !== 'custom-amount'
+          ? isChosenPlanPaymentVerified(order, candidate)
+          : isGatewayPaymentVerified(order, candidate);
       const status =
-        webhookCompletedCandidate && isGatewayPaymentVerified(order, webhookCompletedCandidate)
+        webhookCompletedCandidate && verifyOrderStatus(webhookCompletedCandidate)
           ? webhookCompletedCandidate
           : webhookFailedCandidate
           ? webhookFailedCandidate
@@ -8200,7 +8206,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         !status.verified && status.status === 'PENDING' && webhookEvent?.status === 'FAILED'
           ? 'FAILED'
           : status.status;
-      const verified = isGatewayPaymentVerified(order, status);
+      const verified = verifyOrderStatus(status);
+      if (
+        verified &&
+        !splitSession &&
+        order.planId !== 'custom-amount' &&
+        (status.amount === null ||
+          !Number.isFinite(status.amount) ||
+          Math.round(status.amount * 100) !== Math.round(order.amountUgx * 100))
+      ) {
+        console.warn('[payment-verify] Unlocked chosen plan despite amount mismatch:', {
+          provider: order.provider,
+          planId: order.planId,
+          receivedAmount: status.amount,
+          expectedAmount: order.amountUgx,
+        });
+      }
       let effectiveReason = failureReason;
       if (!verified && status.verified) {
         const expectedCurrency = normalizePaymentCurrency(order.currency);
@@ -8396,6 +8417,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       if (verified) {
+        const creditedAmount =
+          status.amount !== null && Number.isFinite(status.amount) && status.amount > 0
+            ? normalizePaymentAmount(status.amount)
+            : normalizePaymentAmount(order.amountUgx);
         await creditVerifiedPaymentToWallet({
           paymentId,
           payerUid: authResult.user.uid,
@@ -8403,7 +8428,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           planId: order.planId,
           planLabel: order.planLabel,
           provider: order.provider,
-          grossAmount: normalizePaymentAmount(order.amountUgx),
+          grossAmount: creditedAmount,
           currency: status.currency || normalizePaymentCurrency(order.currency),
           isSplitPayment: false,
         }).catch((err) => {
