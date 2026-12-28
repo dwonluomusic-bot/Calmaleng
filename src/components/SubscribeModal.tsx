@@ -9,6 +9,8 @@ import {
 } from '../services/firestoreService';
 import type { ActivePaymentGateway } from '../data/paymentGateways';
 import {
+  clearPendingPaymentState,
+  savePendingPaymentState,
   startPaymentGatewayCheckout,
   verifyPaymentGatewayCheckout,
   type CheckoutPlanId,
@@ -354,7 +356,11 @@ export function SubscribeModal({
     }
   }, [activeGateway?.id, activeGateway?.networks, selectedNetwork]);
 
-  const clearPendingCheckoutState = useCallback(() => {
+  const userUidRef = useRef<string | undefined>(user?.uid);
+  userUidRef.current = user?.uid;
+
+  const clearPendingCheckoutState = useCallback((options?: { forgetPending?: boolean }) => {
+    const forgetPending = options?.forgetPending !== false;
     pollControllerRef.current?.abort();
     pollControllerRef.current = null;
     pollOrderTokenRef.current = null;
@@ -369,8 +375,8 @@ export function SubscribeModal({
     setOrderToken(null);
     setProviderReference(undefined);
     setError('');
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem('calmaleng-pending-payment');
+    if (forgetPending) {
+      clearPendingPaymentState(userUidRef.current);
     }
   }, []);
 
@@ -389,7 +395,7 @@ export function SubscribeModal({
     if (!isOpen) {
       wasOpenRef.current = false;
       completedTokensRef.current.clear();
-      clearPendingCheckoutState();
+      clearPendingCheckoutState({ forgetPending: false });
       setConfirmedReceipt(null);
       setModalStep('plans');
       return;
@@ -487,7 +493,13 @@ export function SubscribeModal({
           splitTokenRef.current || undefined
         );
         if (signal.aborted) return false;
-        if (result.verified && result.planId && result.planLabel && result.amount !== null && result.paymentId) {
+        if (
+          result.verified &&
+          result.planId &&
+          result.planLabel &&
+          result.paymentId &&
+          (result.amount !== null || (typeof result.totalAmount === 'number' && result.totalAmount > 0))
+        ) {
           completedTokensRef.current.add(token);
 
           if (result.isSplitPayment && !result.splitComplete && result.nextSplitToken) {
@@ -525,26 +537,28 @@ export function SubscribeModal({
                 setCheckoutUrl(nextPayment.redirectUrl);
                 setIsIframeLoaded(false);
                 setIsWaitingForPayment(false);
-                window.sessionStorage.setItem(
-                  'calmaleng-pending-payment',
-                  JSON.stringify({
-                    token: nextPayment.orderToken,
-                    providerReference: nextPayment.providerReference,
-                    phone: phoneRef.current.trim(),
-                    redirectUrl: nextPayment.redirectUrl,
-                  })
-                );
+                savePendingPaymentState({
+                  token: nextPayment.orderToken,
+                  providerReference: nextPayment.providerReference,
+                  phone: phoneRef.current.trim(),
+                  redirectUrl: nextPayment.redirectUrl,
+                  movieId: result.movieId ?? resolvedSelectedMovieRef.current?.id ?? targetMovieRef.current?.id,
+                  movieTitle: result.movieTitle ?? resolvedSelectedMovieRef.current?.title ?? targetMovieRef.current?.title,
+                  planId: activePlanIdRef.current,
+                  uid: userUidRef.current,
+                });
               } else {
                 setCheckoutUrl(null);
                 setIsWaitingForPayment(true);
-                window.sessionStorage.setItem(
-                  'calmaleng-pending-payment',
-                  JSON.stringify({
-                    token: nextPayment.orderToken,
-                    providerReference: nextPayment.providerReference,
-                    phone: phoneRef.current.trim(),
-                  })
-                );
+                savePendingPaymentState({
+                  token: nextPayment.orderToken,
+                  providerReference: nextPayment.providerReference,
+                  phone: phoneRef.current.trim(),
+                  movieId: result.movieId ?? resolvedSelectedMovieRef.current?.id ?? targetMovieRef.current?.id,
+                  movieTitle: result.movieTitle ?? resolvedSelectedMovieRef.current?.title ?? targetMovieRef.current?.title,
+                  planId: activePlanIdRef.current,
+                  uid: userUidRef.current,
+                });
               }
             } catch (err) {
               const paidSoFar = result.splitProgress?.paidAmount ?? 0;
@@ -574,7 +588,7 @@ export function SubscribeModal({
             return true;
           }
 
-          const finalAmount = result.totalAmount ?? result.amount;
+          const finalAmount = result.totalAmount ?? result.amount ?? 0;
           if (result.planId === 'custom-amount') {
             clearPendingCheckoutState();
             setConfirmedReceipt({
@@ -749,12 +763,23 @@ export function SubscribeModal({
     if (hasPendingCheckout && orderToken && pollOrderTokenRef.current !== orderToken) {
       startPollingStatus(orderToken);
     }
+    const triggerImmediateVerify = () => {
+      if (!orderToken || document.visibilityState === 'hidden') return;
+      const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
+      void checkPendingPayment(orderToken, providerReferenceRef.current, signal).catch(() => undefined);
+    };
+    window.addEventListener('focus', triggerImmediateVerify);
+    window.addEventListener('pageshow', triggerImmediateVerify);
+    document.addEventListener('visibilitychange', triggerImmediateVerify);
     return () => {
+      window.removeEventListener('focus', triggerImmediateVerify);
+      window.removeEventListener('pageshow', triggerImmediateVerify);
+      document.removeEventListener('visibilitychange', triggerImmediateVerify);
       pollControllerRef.current?.abort();
       pollControllerRef.current = null;
       pollOrderTokenRef.current = null;
     };
-  }, [isOpen, hasPendingCheckout, orderToken, startPollingStatus]);
+  }, [isOpen, hasPendingCheckout, orderToken, startPollingStatus, checkPendingPayment]);
 
   useEffect(() => {
     if (!isOpen || !orderToken) return;
@@ -852,28 +877,30 @@ export function SubscribeModal({
           setCheckoutUrl(payment.redirectUrl);
           setIsIframeLoaded(false);
           setIsWaitingForPayment(false);
-          window.sessionStorage.setItem(
-            'calmaleng-pending-payment',
-            JSON.stringify({
-              token: payment.orderToken,
-              providerReference: payment.providerReference,
-              phone: cleanPhone,
-              redirectUrl: payment.redirectUrl,
-            })
-          );
+          savePendingPaymentState({
+            token: payment.orderToken,
+            providerReference: payment.providerReference,
+            phone: cleanPhone,
+            redirectUrl: payment.redirectUrl,
+            movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : targetMovie?.id,
+            movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : targetMovie?.title,
+            planId,
+            uid: user.uid,
+          });
           return;
         }
 
         setCheckoutUrl(null);
         setIsWaitingForPayment(true);
-        window.sessionStorage.setItem(
-          'calmaleng-pending-payment',
-          JSON.stringify({
-            token: payment.orderToken,
-            providerReference: payment.providerReference,
-            phone: cleanPhone,
-          })
-        );
+        savePendingPaymentState({
+          token: payment.orderToken,
+          providerReference: payment.providerReference,
+          phone: cleanPhone,
+          movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : targetMovie?.id,
+          movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : targetMovie?.title,
+          planId,
+          uid: user.uid,
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to start this payment.';
         void reportFailedPayment({
@@ -901,6 +928,7 @@ export function SubscribeModal({
       phone,
       selectedNetwork,
       resolvedSelectedMovie,
+      targetMovie,
       onRequireAuth,
     ]
   );
@@ -937,7 +965,7 @@ export function SubscribeModal({
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={clearPendingCheckoutState}
+              onClick={() => clearPendingCheckoutState()}
               aria-label="Back to plans and prices"
               className="w-10 h-10 rounded-full bg-[#1c1c22] hover:bg-[#27272f] text-zinc-200 hover:text-white flex items-center justify-center transition-colors shrink-0"
             >
@@ -971,7 +999,7 @@ export function SubscribeModal({
             <button
               type="button"
               onClick={() => {
-                clearPendingCheckoutState();
+                clearPendingCheckoutState({ forgetPending: false });
                 onClose();
               }}
               aria-label="Close checkout"
@@ -1049,7 +1077,8 @@ export function SubscribeModal({
   }
 
   const handleCloseModal = () => {
-    clearPendingCheckoutState();
+    const keepPending = Boolean(isWaitingForPayment || checkoutUrl);
+    clearPendingCheckoutState({ forgetPending: !keepPending });
     setConfirmedReceipt(null);
     setModalStep('plans');
     onDismissReceipt?.();

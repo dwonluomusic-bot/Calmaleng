@@ -86,9 +86,11 @@ import {
 } from './services/liveTvPhoneService';
 import { trackReferralCode } from './services/referralService';
 import {
+  clearPendingPaymentState,
   fetchActivePaymentGateway,
   fetchPaymentGatewayAdminStatus,
   fetchPaymentGatewaySetupState,
+  readPendingPaymentState,
   verifyPaymentGatewayCheckout,
   type CheckoutPlanId,
   type PaymentGatewaySetupState,
@@ -221,6 +223,7 @@ export default function App() {
   const [preferredSubscribePlan, setPreferredSubscribePlan] = useState<CheckoutPlanId | null>(null);
   const [confirmedCustomReceipt, setConfirmedCustomReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
   const [checkoutTargetMovie, setCheckoutTargetMovie] = useState<{ id: string; title: string } | null>(null);
+  const [pendingAutoWatch, setPendingAutoWatch] = useState<{ id: string; title?: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [gatewaySetupState, setGatewaySetupState] = useState<PaymentGatewaySetupState | null>(null);
   const [activePaymentGateway, setActivePaymentGateway] = useState<ActivePaymentGateway | null>(null);
@@ -228,6 +231,13 @@ export default function App() {
   const [gatewayLoadError, setGatewayLoadError] = useState<string | null>(null);
   const openSubscribeRef = useRef<
     (targetMovie?: CatalogItem | { id: string; title: string } | null, preferredPlan?: CheckoutPlanId) => void
+  >(() => {});
+  const isSubscribeOpenRef = useRef(isSubscribeOpen);
+  isSubscribeOpenRef.current = isSubscribeOpen;
+  const catalogItemsRef = useRef<CatalogItem[]>([]);
+  const activeSelectedItemRef = useRef<CatalogItem | null>(null);
+  const handleWatchNowRef = useRef<
+    (receipt: ConfirmedCustomPaymentReceipt, options?: { autoUnlocked?: boolean }) => void
   >(() => {});
 
   // Firebase Auth & Profile State
@@ -1117,6 +1127,8 @@ export default function App() {
         setFirestoreAgentRegs([]);
         setServerAgentRegs([]);
         setAdminSyncErrors({});
+        setPendingAutoWatch(null);
+        clearPendingPaymentState();
         return;
       }
       setLocalVerifiedPasses(readLocalVerifiedPasses(user.uid));
@@ -1504,10 +1516,12 @@ export default function App() {
 
   const isCatalogSeeded = Boolean(firestoreCatalog && firestoreCatalog.length > 0);
   const { resolvedDurations, recordDuration } = useResolvedDurations(catalogItems);
+  catalogItemsRef.current = catalogItems;
   const activeSelectedItem = useMemo(() => {
     if (!selectedItem) return null;
     return catalogItems.find((c) => c.id === selectedItem.id) ?? selectedItem;
   }, [catalogItems, selectedItem]);
+  activeSelectedItemRef.current = activeSelectedItem;
   const mergedUserSubscriptions = useMemo(() => {
     const byId = new Map<string, SubscriptionRecord>();
     for (const sub of localVerifiedPasses.subscriptions) {
@@ -2153,7 +2167,9 @@ export default function App() {
         passExpiresAtMs: result.passExpiresAtMs,
         musicUploadExpiresAtMs:
           result.musicUploadExpiresAtMs ?? base.musicUploadExpiresAtMs,
-        unlockedMovies: result.unlockedMovies,
+        unlockedMovies: Array.from(
+          new Set([...(base.unlockedMovies ?? []), ...result.unlockedMovies])
+        ),
       };
     });
     setUserSubscriptions((prev) => {
@@ -2201,6 +2217,44 @@ export default function App() {
     );
   };
 
+  const activateAndSyncVerifiedSubscription = (
+    user: User,
+    planId: UgandaPlanId,
+    planLabel: string,
+    amountUgx: number | undefined,
+    paymentId: string,
+    options?: {
+      movieId?: string;
+      movieTitle?: string;
+      accessType?: PlanAccessType;
+      durationMinutes?: number;
+      phoneNumber?: string;
+    }
+  ): ActivatedUgandaSubscriptionResult => {
+    const optimistic = buildVerifiedSubscriptionFallback(
+      user,
+      planId,
+      planLabel,
+      amountUgx,
+      paymentId,
+      options
+    );
+    applyActivatedSubscriptionOptimistic(optimistic, user);
+    void activateVerifiedPlanWithFallback(
+      user,
+      planId,
+      planLabel,
+      amountUgx,
+      paymentId,
+      options
+    ).then((persisted) => {
+      if (auth.currentUser?.uid === user.uid) {
+        applyActivatedSubscriptionOptimistic(persisted, user);
+      }
+    });
+    return optimistic;
+  };
+
   const handleWatchNowFromReceipt = (
     receipt: ConfirmedCustomPaymentReceipt,
     options?: { autoUnlocked?: boolean }
@@ -2209,10 +2263,12 @@ export default function App() {
     setPreferredSubscribePlan(null);
     setConfirmedCustomReceipt(null);
     setIsSubscribeOpen(false);
+    setShowOpeningAd(false);
     setNowMs(Date.now());
 
+    const liveCatalog = catalogItemsRef.current;
     const matchedMovie = receipt.movieId
-      ? catalogItems.find((item) => item.id === receipt.movieId) ?? null
+      ? liveCatalog.find((item) => item.id === receipt.movieId) ?? null
       : null;
     if (options?.autoUnlocked) {
       const targetTitle = matchedMovie?.title || receipt.movieTitle;
@@ -2223,22 +2279,40 @@ export default function App() {
       );
     }
     if (matchedMovie?.type === 'short') {
-      setShowOpeningAd(false);
+      setPendingAutoWatch(null);
       return;
     }
+    if (receipt.movieId && !matchedMovie) {
+      setPendingAutoWatch({ id: receipt.movieId, title: receipt.movieTitle });
+      return;
+    }
+    setPendingAutoWatch(null);
+    const currentSelected = activeSelectedItemRef.current;
     const targetToWatch =
       matchedMovie ??
-      (activeSelectedItem && activeSelectedItem.type !== 'music' ? activeSelectedItem : null) ??
-      catalogItems.find((item) => item.type === 'movie' || item.type === 'series') ??
+      (currentSelected && currentSelected.type !== 'music' ? currentSelected : null) ??
+      liveCatalog.find((item) => item.type === 'movie' || item.type === 'series') ??
       null;
 
     if (targetToWatch) {
-      setShowOpeningAd(false);
       setSelectedItem(targetToWatch);
       setWatchMode('full');
       setAutoPlayNonce((n) => n + 1);
     }
   };
+  handleWatchNowRef.current = handleWatchNowFromReceipt;
+
+  useEffect(() => {
+    if (!pendingAutoWatch) return;
+    const matched = catalogItems.find((item) => item.id === pendingAutoWatch.id);
+    if (!matched) return;
+    setPendingAutoWatch(null);
+    if (matched.type === 'short') return;
+    setShowOpeningAd(false);
+    setSelectedItem(matched);
+    setWatchMode('full');
+    setAutoPlayNonce((n) => n + 1);
+  }, [pendingAutoWatch, catalogItems]);
 
   const handleSelectNavigationItem = (item: NavigationItem) => {
     if (item.actionType === 'login') {
@@ -2524,6 +2598,8 @@ export default function App() {
     const gateway = params.get('payment_gateway');
     if (!orderToken || !gateway) return;
 
+    setShowOpeningAd(false);
+
     if (!currentUser) {
       setIsAuthOpen(true);
       return;
@@ -2538,13 +2614,19 @@ export default function App() {
 
     let active = true;
     const verifyCallback = async () => {
+      const savedPending = readPendingPaymentState(currentUser.uid);
       for (let attempt = 0; attempt < 60 && active; attempt += 1) {
         try {
           const data = await verifyPaymentGatewayCheckout(
             orderToken,
             providerReference
           );
+          if (!active) return;
+          if (data.isSplitPayment && !data.splitComplete) {
+            return;
+          }
           if (data.verified && data.planId && data.planLabel && data.paymentId) {
+            clearPendingPaymentState(currentUser.uid);
             if (data.planId === 'custom-amount') {
               setConfirmedCustomReceipt({
                 amount: data.totalAmount ?? data.amount ?? 0,
@@ -2565,17 +2647,20 @@ export default function App() {
             );
             const resolvedDurationMinutes = data.durationMinutes ?? matchedPlan?.durationMinutes;
             const resolvedAmount = data.totalAmount ?? data.amount ?? pricingRef.current[data.planId];
+            const currentSelected = activeSelectedItemRef.current;
             const fallbackMovie =
-              resolvedAccessType === 'per-movie' && activeSelectedItem && activeSelectedItem.type !== 'music'
-                ? activeSelectedItem
+              currentSelected && currentSelected.type !== 'music'
+                ? currentSelected
                 : null;
-            const activationMovieId = data.movieId ?? fallbackMovie?.id ?? undefined;
-            const activationMovieTitle = data.movieTitle ?? fallbackMovie?.title ?? undefined;
+            const activationMovieId =
+              data.movieId ?? savedPending?.movieId ?? fallbackMovie?.id ?? undefined;
+            const activationMovieTitle =
+              data.movieTitle ?? savedPending?.movieTitle ?? fallbackMovie?.title ?? undefined;
             const activationPhoneNumber =
               typeof data.payerPhone === 'string' && data.payerPhone.trim()
                 ? data.payerPhone.trim()
                 : undefined;
-            const activation = await activateVerifiedPlanWithFallback(
+            activateAndSyncVerifiedSubscription(
               currentUser,
               data.planId,
               data.planLabel,
@@ -2589,7 +2674,6 @@ export default function App() {
                 phoneNumber: activationPhoneNumber,
               }
             );
-            applyActivatedSubscriptionOptimistic(activation, currentUser);
             const receipt: ConfirmedCustomPaymentReceipt = {
               amount: resolvedAmount ?? 0,
               currency: data.currency || 'UGX',
@@ -2605,7 +2689,7 @@ export default function App() {
             };
             window.history.replaceState({}, document.title, window.location.pathname);
             if (resolvedAccessType !== 'music-upload') {
-              handleWatchNowFromReceipt(receipt, { autoUnlocked: true });
+              handleWatchNowRef.current(receipt, { autoUnlocked: true });
               return;
             }
             setConfirmedCustomReceipt(receipt);
@@ -2625,6 +2709,8 @@ export default function App() {
               'REVERSED',
             ].includes(data.status.toUpperCase())
           ) {
+            clearPendingPaymentState(currentUser.uid);
+            window.history.replaceState({}, document.title, window.location.pathname);
             return;
           }
         } catch (error) {
@@ -2639,6 +2725,152 @@ export default function App() {
       active = false;
     };
   }, [authReady, currentUser]);
+
+  // Recover and auto-unlock any in-flight payment if the user closed the modal,
+  // switched to their mobile money prompt, or reloaded the tab before confirmation arrived.
+  useEffect(() => {
+    if (!authReady || !currentUser || isSubscribeOpen || isCheckoutRelayFrame) return;
+    if (typeof window === 'undefined') return;
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('payment_order') && urlParams.get('payment_gateway')) return;
+
+    const pending = readPendingPaymentState(currentUser.uid);
+    if (!pending) return;
+
+    let active = true;
+    let timerId: number | null = null;
+    let checking = false;
+
+    const runCheck = async (): Promise<boolean> => {
+      if (!active || checking || isSubscribeOpenRef.current) return false;
+      checking = true;
+      try {
+        const data = await verifyPaymentGatewayCheckout(
+          pending.token,
+          pending.providerReference
+        );
+        if (!active || isSubscribeOpenRef.current) return false;
+        if (data.isSplitPayment && !data.splitComplete) {
+          return false;
+        }
+        if (data.verified && data.planId && data.planLabel && data.paymentId) {
+          clearPendingPaymentState(currentUser.uid);
+          if (data.planId === 'custom-amount') {
+            setConfirmedCustomReceipt({
+              amount: data.totalAmount ?? data.amount ?? 0,
+              currency: data.currency || 'UGX',
+              planLabel: data.planLabel,
+              paymentId: data.paymentId,
+              completedPaymentIds: data.completedPaymentIds,
+              planId: 'custom-amount',
+            });
+            setIsSubscribeOpen(true);
+            return true;
+          }
+          const matchedPlan = pricingPlansRef.current.find((p) => p.id === data.planId);
+          const resolvedAccessType = inferPlanAccessType(
+            data.planId,
+            data.accessType ?? matchedPlan?.accessType
+          );
+          const resolvedDurationMinutes = data.durationMinutes ?? matchedPlan?.durationMinutes;
+          const resolvedAmount = data.totalAmount ?? data.amount ?? pricingRef.current[data.planId];
+          const activationMovieId = data.movieId ?? pending.movieId ?? undefined;
+          const activationMovieTitle = data.movieTitle ?? pending.movieTitle ?? undefined;
+          const activationPhoneNumber =
+            (typeof data.payerPhone === 'string' && data.payerPhone.trim()) ||
+            pending.phone?.trim() ||
+            undefined;
+          activateAndSyncVerifiedSubscription(
+            currentUser,
+            data.planId,
+            data.planLabel,
+            resolvedAmount,
+            data.paymentId,
+            {
+              movieId: activationMovieId,
+              movieTitle: activationMovieTitle,
+              accessType: resolvedAccessType,
+              durationMinutes: resolvedDurationMinutes,
+              phoneNumber: activationPhoneNumber,
+            }
+          );
+          const receipt: ConfirmedCustomPaymentReceipt = {
+            amount: resolvedAmount ?? 0,
+            currency: data.currency || 'UGX',
+            planLabel: data.planLabel,
+            paymentId: data.paymentId,
+            completedPaymentIds: data.completedPaymentIds,
+            planId: data.planId,
+            accessType: resolvedAccessType,
+            durationMinutes: resolvedDurationMinutes,
+            movieId: activationMovieId,
+            movieTitle: activationMovieTitle,
+            phoneNumber: activationPhoneNumber,
+          };
+          if (resolvedAccessType !== 'music-upload') {
+            handleWatchNowRef.current(receipt, { autoUnlocked: true });
+            return true;
+          }
+          setConfirmedCustomReceipt(receipt);
+          setIsSubscribeOpen(true);
+          return true;
+        }
+        if (
+          [
+            'FAILED',
+            'FAILURE',
+            'REJECTED',
+            'CANCELLED',
+            'CANCELED',
+            'TIMEOUT',
+            'EXPIRED',
+            'TF',
+            'REVERSED',
+          ].includes(data.status.toUpperCase())
+        ) {
+          clearPendingPaymentState(currentUser.uid);
+          return true;
+        }
+      } catch {
+        // Keep polling transiently while network resumes
+      } finally {
+        checking = false;
+      }
+      return false;
+    };
+
+    const scheduleNext = async (delayMs: number) => {
+      if (!active) return;
+      timerId = window.setTimeout(async () => {
+        const done = await runCheck();
+        if (!done && active) {
+          void scheduleNext(3500);
+        }
+      }, delayMs);
+    };
+
+    const handleResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      void runCheck();
+    };
+
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+    void runCheck().then((done) => {
+      if (!done && active) {
+        void scheduleNext(3500);
+      }
+    });
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [authReady, currentUser, isSubscribeOpen, isCheckoutRelayFrame]);
 
   const isEmbeddedPaymentReturn = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -2902,7 +3134,7 @@ export default function App() {
         onOpenGatewaySetup={handleOpenGatewaySetup}
         onActivate={async (planId, planLabel, amountUgx, paymentId, options) => {
           if (!currentUser) return;
-          const activation = await activateVerifiedPlanWithFallback(
+          activateAndSyncVerifiedSubscription(
             currentUser,
             planId,
             planLabel,
@@ -2910,7 +3142,6 @@ export default function App() {
             paymentId,
             options
           );
-          applyActivatedSubscriptionOptimistic(activation, currentUser);
         }}
         onCancelPlan={async () => {
           if (!currentUser) return;

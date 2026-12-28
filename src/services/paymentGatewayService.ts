@@ -350,6 +350,127 @@ export async function verifyPaymentGatewayCheckout(
   return readJson<GatewayPaymentStatus>(response, 'Unable to verify payment status.');
 }
 
+export interface PendingPaymentState {
+  token: string;
+  providerReference?: string;
+  phone?: string;
+  redirectUrl?: string;
+  movieId?: string;
+  movieTitle?: string;
+  planId?: CheckoutPlanId;
+  uid?: string;
+  createdAtMs: number;
+}
+
+const PENDING_PAYMENT_SESSION_KEY = 'calmaleng-pending-payment';
+const PENDING_PAYMENT_TTL_MS = 30 * 60 * 1000;
+
+function getPendingPaymentLocalKey(uid: string): string {
+  return `calmaleng-pending-payment-v1:${uid}`;
+}
+
+export function savePendingPaymentState(
+  state: Omit<PendingPaymentState, 'createdAtMs'> & { createdAtMs?: number }
+): void {
+  if (typeof window === 'undefined') return;
+  const payload: PendingPaymentState = {
+    token: state.token,
+    ...(state.providerReference ? { providerReference: state.providerReference } : {}),
+    ...(state.phone ? { phone: state.phone } : {}),
+    ...(state.redirectUrl ? { redirectUrl: state.redirectUrl } : {}),
+    ...(state.movieId ? { movieId: state.movieId } : {}),
+    ...(state.movieTitle ? { movieTitle: state.movieTitle } : {}),
+    ...(state.planId ? { planId: state.planId } : {}),
+    ...(state.uid ? { uid: state.uid } : {}),
+    createdAtMs: state.createdAtMs ?? Date.now(),
+  };
+  const serialized = JSON.stringify(payload);
+  try {
+    window.sessionStorage.setItem(PENDING_PAYMENT_SESSION_KEY, serialized);
+  } catch {
+    // Ignore storage quota errors
+  }
+  if (payload.uid) {
+    try {
+      window.localStorage.setItem(getPendingPaymentLocalKey(payload.uid), serialized);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
+export function readPendingPaymentState(uid: string): PendingPaymentState | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  const now = Date.now();
+  const candidates: (string | null)[] = [];
+  try {
+    candidates.push(window.sessionStorage.getItem(PENDING_PAYMENT_SESSION_KEY));
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    candidates.push(window.localStorage.getItem(getPendingPaymentLocalKey(uid)));
+  } catch {
+    // Ignore storage errors
+  }
+  for (const raw of candidates) {
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as Partial<PendingPaymentState>;
+      if (!parsed || typeof parsed.token !== 'string' || !parsed.token.trim()) continue;
+      if (parsed.uid && parsed.uid !== uid) continue;
+      const createdAtMs =
+        typeof parsed.createdAtMs === 'number' && Number.isFinite(parsed.createdAtMs)
+          ? parsed.createdAtMs
+          : now;
+      if (now - createdAtMs > PENDING_PAYMENT_TTL_MS) {
+        clearPendingPaymentState(uid);
+        return null;
+      }
+      return {
+        token: parsed.token.trim(),
+        ...(typeof parsed.providerReference === 'string' && parsed.providerReference.trim()
+          ? { providerReference: parsed.providerReference.trim() }
+          : {}),
+        ...(typeof parsed.phone === 'string' ? { phone: parsed.phone } : {}),
+        ...(typeof parsed.redirectUrl === 'string' && parsed.redirectUrl.trim()
+          ? { redirectUrl: parsed.redirectUrl.trim() }
+          : {}),
+        ...(typeof parsed.movieId === 'string' && parsed.movieId.trim()
+          ? { movieId: parsed.movieId.trim() }
+          : {}),
+        ...(typeof parsed.movieTitle === 'string' && parsed.movieTitle.trim()
+          ? { movieTitle: parsed.movieTitle.trim() }
+          : {}),
+        ...(typeof parsed.planId === 'string' && parsed.planId.trim()
+          ? { planId: parsed.planId.trim() }
+          : {}),
+        uid: parsed.uid || uid,
+        createdAtMs,
+      };
+    } catch {
+      // Ignore malformed JSON
+    }
+  }
+  return null;
+}
+
+export function clearPendingPaymentState(uid?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PENDING_PAYMENT_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  if (uid) {
+    try {
+      window.localStorage.removeItem(getPendingPaymentLocalKey(uid));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
 export interface PesajetWebhookDiagEntry {
   receivedAtMs: number;
   accepted: boolean;
