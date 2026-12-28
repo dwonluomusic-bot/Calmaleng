@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink, AlertCircle } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -20,6 +20,11 @@ import {
 } from '../services/paymentGatewayService';
 import { reportFailedPayment } from '../services/failedPaymentService';
 import { extractPartCode } from '../utils/mediaPart';
+import {
+  classifyPaymentFailure,
+  isInsufficientBalanceFailure,
+  type PaymentFailureNotice,
+} from '../utils/paymentFailure';
 
 export interface ConfirmedCustomPaymentReceipt {
   amount: number;
@@ -110,44 +115,6 @@ function detectUgandaNetwork(raw: string): 'mtn' | 'airtel' | undefined {
   return undefined;
 }
 
-function formatPaymentFailureMessage(status: string, reason?: string | null): string {
-  const cleanReason = typeof reason === 'string' ? reason.trim() : '';
-  const combined = `${status} ${cleanReason}`.toUpperCase();
-  if (/INSUFFICIENT|LOW_BALANCE|NOT_ENOUGH_FUNDS/.test(combined)) {
-    return 'Payment failed due to insufficient mobile money balance. Top up and try again.';
-  }
-  if (/INVALID_PIN|WRONG_PIN|INCORRECT_PIN/.test(combined)) {
-    return 'Payment failed because an incorrect PIN was entered. Please try again.';
-  }
-  if (/CANCEL|REJECT|DECLIN/.test(combined)) {
-    return 'The payment prompt was cancelled or declined on your phone. Please try again to complete checkout.';
-  }
-  if (/TIMEOUT|TIMED OUT|EXPIR/.test(combined)) {
-    return 'The payment request expired before it was approved. Please try again and confirm the prompt on your phone.';
-  }
-  if (/PAYER_NOT_FOUND|NOT_REGISTERED|INVALID_NUMBER|INVALID_PHONE/.test(combined)) {
-    return 'This phone number is not registered for mobile money or could not be reached. Check the number and try again.';
-  }
-  if (/LIMIT/.test(combined)) {
-    return 'This payment exceeded your mobile money transaction limit. Try a smaller amount or contact your network provider.';
-  }
-  if (/VALIDATION_ERROR/.test(combined)) {
-    const detail = cleanReason
-      .replace(/^VALIDATION_ERROR\s*[-:]\s*/i, '')
-      .replace(/^VALIDATION_ERROR$/i, '')
-      .trim();
-    if (detail) {
-      const withPeriod = /[.!?]$/.test(detail) ? detail : `${detail}.`;
-      return `The payment details were rejected: ${withPeriod} Check your phone number and try again.`;
-    }
-    return 'The payment details were rejected by the mobile money network. Verify your MTN or Airtel number (e.g. +256 771234567) and try again.';
-  }
-  if (cleanReason && cleanReason.toUpperCase() !== status.toUpperCase()) {
-    const withPeriod = /[.!?]$/.test(cleanReason) ? cleanReason : `${cleanReason}.`;
-    return `The payment was not completed: ${withPeriod} You can try again or contact support if you were charged.`;
-  }
-  return 'The payment was not completed. You can try again or contact support if you were charged.';
-}
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   const value = text.trim();
@@ -238,8 +205,10 @@ interface SubscribeModalProps {
   isGatewaySetupUnlocked?: boolean;
   autoStartDraft?: AutoStartCheckoutDraft | null;
   externalReceipt?: ConfirmedCustomPaymentReceipt | null;
+  externalFailure?: PaymentFailureNotice | null;
   onConsumeAutoStart?: () => void;
   onDismissReceipt?: () => void;
+  onDismissFailure?: () => void;
   onOpenGatewaySetup?: () => void;
   onActivate: (
     planId: UgandaPlanId,
@@ -288,8 +257,10 @@ export function SubscribeModal({
   isGatewaySetupUnlocked,
   autoStartDraft,
   externalReceipt,
+  externalFailure,
   onConsumeAutoStart,
   onDismissReceipt,
+  onDismissFailure,
   onOpenGatewaySetup,
   onActivate,
   onCancelPlan,
@@ -315,6 +286,10 @@ export function SubscribeModal({
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
   const [iframeTimedOut, setIframeTimedOut] = useState(false);
   const [error, setError] = useState('');
+  const [insufficientBalanceNotice, setInsufficientBalanceNotice] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
   const [orderToken, setOrderToken] = useState<string | null>(null);
   const [providerReference, setProviderReference] = useState<string | undefined>(undefined);
   const [splitProgress, setSplitProgress] = useState<ClientSplitPaymentProgress | null>(null);
@@ -376,6 +351,7 @@ export function SubscribeModal({
     setOrderToken(null);
     setProviderReference(undefined);
     setError('');
+    setInsufficientBalanceNotice(null);
     if (forgetPending) {
       clearPendingPaymentState(userUidRef.current);
     }
@@ -421,7 +397,26 @@ export function SubscribeModal({
     const preferredPlanId =
       preferredPlan && preferredPlan !== 'custom-amount' ? preferredPlan : null;
 
-    if (draftPlanId && plans.some((p) => p.id === draftPlanId)) {
+    if (externalFailure && externalFailure.isInsufficientBalance) {
+      const failurePlanId =
+        externalFailure.planId && plans.some((p) => p.id === externalFailure.planId)
+          ? externalFailure.planId
+          : preferredPlanId && plans.some((p) => p.id === preferredPlanId)
+          ? preferredPlanId
+          : pickDefaultPlanId();
+      if (failurePlanId) {
+        setSelectedPlan(failurePlanId);
+      }
+      if (externalFailure.phone) {
+        setPhone(stripUgandaCountryCode(externalFailure.phone));
+      }
+      setError('');
+      setInsufficientBalanceNotice({
+        title: externalFailure.title,
+        message: externalFailure.message,
+      });
+      setModalStep('phone');
+    } else if (draftPlanId && plans.some((p) => p.id === draftPlanId)) {
       setSelectedPlan(draftPlanId);
       setModalStep('phone');
       onConsumeAutoStart?.();
@@ -442,6 +437,7 @@ export function SubscribeModal({
     isOpen,
     autoStartDraft,
     externalReceipt,
+    externalFailure,
     targetMovie,
     preferredPlan,
     plans,
@@ -705,7 +701,7 @@ export function SubscribeModal({
         ) {
           completedTokensRef.current.add(token);
           const failedPlan = plansRef.current.find((p) => p.id === (result.planId || activePlanIdRef.current));
-          const failureMessage = formatPaymentFailureMessage(normalizedStatus, result.reason);
+          const classifiedFailure = classifyPaymentFailure(normalizedStatus, result.reason);
           void reportFailedPayment({
             phone: phoneRef.current.trim(),
             planId: result.planId || activePlanIdRef.current,
@@ -722,7 +718,15 @@ export function SubscribeModal({
             reference: reference || result.paymentId || token,
           });
           clearPendingCheckoutState();
-          setError(failureMessage);
+          if (classifiedFailure.isInsufficientBalance) {
+            setModalStep('phone');
+            setInsufficientBalanceNotice({
+              title: classifiedFailure.title,
+              message: classifiedFailure.message,
+            });
+          } else {
+            setError(classifiedFailure.message);
+          }
           return true;
         }
         return false;
@@ -961,6 +965,14 @@ export function SubscribeModal({
           movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : undefined,
         });
         setError(message);
+        if (isInsufficientBalanceFailure('', message)) {
+          const classified = classifyPaymentFailure('FAILED', message);
+          setError('');
+          setInsufficientBalanceNotice({
+            title: classified.title,
+            message: classified.message,
+          });
+        }
       } finally {
         setIsLoading(false);
       }
@@ -1114,9 +1126,35 @@ export function SubscribeModal({
           />
         </div>
 
-        {error && (
+        {(error || insufficientBalanceNotice) && (
           <div className="px-4 py-2.5 bg-[#121216] border-t border-white/10 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shrink-0">
-            <p className="text-xs text-rose-400" role="alert">{error}</p>
+            {insufficientBalanceNotice ? (
+              <div className="flex items-center justify-between gap-3" role="alert">
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="text-xs text-amber-200 leading-snug">
+                    <span className="font-semibold text-amber-300">{insufficientBalanceNotice.title}: </span>
+                    {insufficientBalanceNotice.message}
+                  </p>
+                </div>
+                {currentPassPlan && (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => {
+                      setInsufficientBalanceNotice(null);
+                      onDismissFailure?.();
+                      void startCheckoutForPlan(currentPassPlan.id);
+                    }}
+                    className="h-8 px-3 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-xs font-semibold whitespace-nowrap shrink-0 transition-all"
+                  >
+                    Try Again
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-rose-400" role="alert">{error}</p>
+            )}
           </div>
         )}
       </div>
@@ -1129,8 +1167,10 @@ export function SubscribeModal({
       Boolean(userUidRef.current && readPendingPaymentState(userUidRef.current));
     clearPendingCheckoutState({ forgetPending: !keepPending });
     setConfirmedReceipt(null);
+    setInsufficientBalanceNotice(null);
     setModalStep('plans');
     onDismissReceipt?.();
+    onDismissFailure?.();
     onClose();
   };
 
@@ -1269,6 +1309,8 @@ export function SubscribeModal({
                     onClick={() => {
                       setSelectedPlan(plan.id);
                       setError('');
+                      setInsufficientBalanceNotice(null);
+                      onDismissFailure?.();
                       setModalStep('phone');
                     }}
                     title={plan.subtitle}
@@ -1510,6 +1552,8 @@ export function SubscribeModal({
                   type="button"
                   onClick={() => {
                     setError('');
+                    setInsufficientBalanceNotice(null);
+                    onDismissFailure?.();
                     setModalStep('plans');
                   }}
                   aria-label="Back to plans"
@@ -1592,6 +1636,8 @@ export function SubscribeModal({
                       onChange={(event) => {
                         const next = stripUgandaCountryCode(event.target.value);
                         setError('');
+                        setInsufficientBalanceNotice(null);
+                        onDismissFailure?.();
                         setPhone(next);
                         savePhone(next);
                       }}
@@ -1603,7 +1649,48 @@ export function SubscribeModal({
               </div>
             )}
 
-            {(gatewayError || error) && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error || gatewayError}</p>}
+            {insufficientBalanceNotice ? (
+              <div
+                className="rounded-2xl bg-amber-500/12 border border-amber-500/35 p-3.5 space-y-2.5"
+                role="alert"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle
+                    className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                      {insufficientBalanceNotice.title}
+                    </p>
+                    <p className="text-xs text-amber-900/85 dark:text-amber-100/90 leading-relaxed">
+                      {insufficientBalanceNotice.message}
+                    </p>
+                  </div>
+                </div>
+                {currentPassPlan && (
+                  <button
+                    type="button"
+                    disabled={isLoading || (Boolean(user) && (isGatewayLoading || !activeGateway))}
+                    onClick={() => {
+                      setInsufficientBalanceNotice(null);
+                      setError('');
+                      onDismissFailure?.();
+                      void startCheckoutForPlan(currentPassPlan.id);
+                    }}
+                    className="h-9 px-4 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-xs font-bold shadow-sm transition-all active:scale-[0.98]"
+                  >
+                    {isLoading ? 'Retrying…' : 'Try Again'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              (gatewayError || error) && (
+                <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">
+                  {error || gatewayError}
+                </p>
+              )
+            )}
 
             {!activeGateway && !isGatewayLoading && (isGatewaySetupUnlocked || isAdmin) && onOpenGatewaySetup && (
               <div className="rounded-2xl glass-panel p-3.5 flex items-center justify-between gap-3">

@@ -107,6 +107,10 @@ import {
   type SiteLayoutState,
 } from './services/siteLayoutService';
 import { sortItemsByPosterOrder } from './components/AdminPosterOrderPanel';
+import {
+  classifyPaymentFailure,
+  type PaymentFailureNotice,
+} from './utils/paymentFailure';
 
 interface LocalVerifiedPassCache {
   timedPass?: {
@@ -225,6 +229,7 @@ export default function App() {
   const [pendingAutoStartDraft, setPendingAutoStartDraft] = useState<AutoStartCheckoutDraft | null>(null);
   const [preferredSubscribePlan, setPreferredSubscribePlan] = useState<CheckoutPlanId | null>(null);
   const [confirmedCustomReceipt, setConfirmedCustomReceipt] = useState<ConfirmedCustomPaymentReceipt | null>(null);
+  const [paymentFailureNotice, setPaymentFailureNotice] = useState<PaymentFailureNotice | null>(null);
   const [checkoutTargetMovie, setCheckoutTargetMovie] = useState<{ id: string; title: string } | null>(null);
   const [pendingAutoWatch, setPendingAutoWatch] = useState<{ id: string; title?: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1895,6 +1900,7 @@ export default function App() {
     preferredPlan?: CheckoutPlanId
   ) => {
     setNowMs(Date.now());
+    setPaymentFailureNotice(null);
     setPreferredSubscribePlan(preferredPlan ?? null);
     if (targetMovie && 'id' in targetMovie) {
       setCheckoutTargetMovie({ id: targetMovie.id, title: targetMovie.title });
@@ -2820,6 +2826,48 @@ export default function App() {
           ) {
             clearPendingPaymentState(currentUser.uid);
             window.history.replaceState({}, document.title, window.location.pathname);
+            const classifiedFailure = classifyPaymentFailure(upperStatus, data.reason);
+            const failurePlanId = data.planId ?? savedPending?.planId ?? undefined;
+            const failureAccessType =
+              data.accessType ??
+              (failurePlanId
+                ? pricingPlansRef.current.find((p) => p.id === failurePlanId)?.accessType
+                : undefined);
+            if (
+              classifiedFailure.isInsufficientBalance &&
+              failurePlanId !== 'custom-amount' &&
+              failureAccessType !== 'music-upload'
+            ) {
+              const failureMovieId = data.movieId ?? savedPending?.movieId ?? undefined;
+              const failureMovieTitle = data.movieTitle ?? savedPending?.movieTitle ?? undefined;
+              const failurePhone =
+                (typeof data.payerPhone === 'string' && data.payerPhone.trim()) ||
+                savedPending?.phone?.trim() ||
+                undefined;
+              if (failureMovieId) {
+                const matched = catalogItemsRef.current.find((item) => item.id === failureMovieId);
+                setCheckoutTargetMovie({
+                  id: failureMovieId,
+                  title: failureMovieTitle || matched?.title || '',
+                });
+              }
+              if (failurePlanId && failurePlanId !== 'custom-amount') {
+                setPreferredSubscribePlan(failurePlanId);
+              }
+              setConfirmedCustomReceipt(null);
+              setPaymentFailureNotice({
+                planId: failurePlanId,
+                movieId: failureMovieId,
+                movieTitle: failureMovieTitle,
+                phone: failurePhone,
+                status: upperStatus,
+                reason: data.reason,
+                title: classifiedFailure.title,
+                message: classifiedFailure.message,
+                isInsufficientBalance: true,
+              });
+              setIsSubscribeOpen(true);
+            }
             return;
           }
         } catch (error) {
@@ -3018,6 +3066,53 @@ export default function App() {
           ].includes(upperStatus)
         ) {
           clearPendingPaymentState(currentUser.uid);
+          const classifiedFailure = classifyPaymentFailure(upperStatus, data.reason);
+          const failurePlanId = data.planId ?? pending.planId ?? undefined;
+          const failureAccessType =
+            data.accessType ??
+            (failurePlanId
+              ? pricingPlansRef.current.find((p) => p.id === failurePlanId)?.accessType
+              : undefined);
+          if (
+            classifiedFailure.isInsufficientBalance &&
+            failurePlanId !== 'custom-amount' &&
+            failureAccessType !== 'music-upload'
+          ) {
+            const failureMovieId = data.movieId ?? pending.movieId ?? undefined;
+            const failureMovieTitle = data.movieTitle ?? pending.movieTitle ?? undefined;
+            const failurePhone =
+              (typeof data.payerPhone === 'string' && data.payerPhone.trim()) ||
+              pending.phone?.trim() ||
+              undefined;
+            if (failureMovieId) {
+              const matched = catalogItemsRef.current.find((item) => item.id === failureMovieId);
+              setCheckoutTargetMovie({
+                id: failureMovieId,
+                title: failureMovieTitle || matched?.title || '',
+              });
+            }
+            if (failurePlanId && failurePlanId !== 'custom-amount') {
+              setPreferredSubscribePlan(failurePlanId);
+            }
+            setConfirmedCustomReceipt(null);
+            setPaymentFailureNotice({
+              planId: failurePlanId,
+              movieId: failureMovieId,
+              movieTitle: failureMovieTitle,
+              phone: failurePhone,
+              status: upperStatus,
+              reason: data.reason,
+              title: classifiedFailure.title,
+              message: classifiedFailure.message,
+              isInsufficientBalance: true,
+            });
+            setIsSubscribeOpen(true);
+            setIsGatewayLoading(true);
+            void fetchActivePaymentGateway()
+              .then((gateway) => setActivePaymentGateway(gateway))
+              .catch(() => undefined)
+              .finally(() => setIsGatewayLoading(false));
+          }
           return true;
         }
       } catch (err) {
@@ -3345,8 +3440,10 @@ export default function App() {
         isGatewaySetupUnlocked={Boolean(gatewaySetupState?.unlocked)}
         autoStartDraft={pendingAutoStartDraft}
         externalReceipt={confirmedCustomReceipt}
+        externalFailure={paymentFailureNotice}
         onConsumeAutoStart={() => setPendingAutoStartDraft(null)}
         onDismissReceipt={() => setConfirmedCustomReceipt(null)}
+        onDismissFailure={() => setPaymentFailureNotice(null)}
         onOpenGatewaySetup={handleOpenGatewaySetup}
         onActivate={async (planId, planLabel, amountUgx, paymentId, options) => {
           if (!currentUser) return;
@@ -3400,6 +3497,7 @@ export default function App() {
           setPendingAutoStartDraft(null);
           setPreferredSubscribePlan(null);
           setConfirmedCustomReceipt(null);
+          setPaymentFailureNotice(null);
           setIsSubscribeOpen(false);
         }}
       />
