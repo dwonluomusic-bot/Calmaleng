@@ -358,6 +358,7 @@ export interface PendingPaymentState {
   movieId?: string;
   movieTitle?: string;
   planId?: CheckoutPlanId;
+  splitToken?: string;
   uid?: string;
   createdAtMs: number;
 }
@@ -381,6 +382,7 @@ export function savePendingPaymentState(
     ...(state.movieId ? { movieId: state.movieId } : {}),
     ...(state.movieTitle ? { movieTitle: state.movieTitle } : {}),
     ...(state.planId ? { planId: state.planId } : {}),
+    ...(state.splitToken ? { splitToken: state.splitToken } : {}),
     ...(state.uid ? { uid: state.uid } : {}),
     createdAtMs: state.createdAtMs ?? Date.now(),
   };
@@ -444,6 +446,9 @@ export function readPendingPaymentState(uid: string): PendingPaymentState | null
           : {}),
         ...(typeof parsed.planId === 'string' && parsed.planId.trim()
           ? { planId: parsed.planId.trim() }
+          : {}),
+        ...(typeof parsed.splitToken === 'string' && parsed.splitToken.trim()
+          ? { splitToken: parsed.splitToken.trim() }
           : {}),
         uid: parsed.uid || uid,
         createdAtMs,

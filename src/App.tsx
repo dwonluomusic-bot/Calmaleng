@@ -91,6 +91,8 @@ import {
   fetchPaymentGatewayAdminStatus,
   fetchPaymentGatewaySetupState,
   readPendingPaymentState,
+  savePendingPaymentState,
+  startPaymentGatewayCheckout,
   verifyPaymentGatewayCheckout,
   type CheckoutPlanId,
   type PaymentGatewaySetupState,
@@ -2734,7 +2736,7 @@ export default function App() {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('payment_order') && urlParams.get('payment_gateway')) return;
 
-    const pending = readPendingPaymentState(currentUser.uid);
+    let pending = readPendingPaymentState(currentUser.uid);
     if (!pending) return;
 
     let active = true;
@@ -2742,14 +2744,40 @@ export default function App() {
     let checking = false;
 
     const runCheck = async (): Promise<boolean> => {
-      if (!active || checking || isSubscribeOpenRef.current) return false;
+      if (!active || checking || !pending || isSubscribeOpenRef.current) return false;
       checking = true;
       try {
         const data = await verifyPaymentGatewayCheckout(
           pending.token,
-          pending.providerReference
+          pending.providerReference,
+          pending.splitToken
         );
         if (!active || isSubscribeOpenRef.current) return false;
+        if (data.verified && data.isSplitPayment && !data.splitComplete && data.nextSplitToken) {
+          const nextPlanId = data.planId || pending.planId || 'single-movie';
+          try {
+            const nextPayment = await startPaymentGatewayCheckout(nextPlanId, {
+              splitToken: data.nextSplitToken,
+              phone: pending.phone || undefined,
+            });
+            pending = {
+              token: nextPayment.orderToken,
+              providerReference: nextPayment.providerReference,
+              phone: pending.phone,
+              redirectUrl: nextPayment.redirectUrl || undefined,
+              movieId: data.movieId ?? pending.movieId,
+              movieTitle: data.movieTitle ?? pending.movieTitle,
+              planId: nextPlanId,
+              splitToken: nextPayment.splitToken || data.nextSplitToken,
+              uid: currentUser.uid,
+              createdAtMs: Date.now(),
+            };
+            savePendingPaymentState(pending);
+          } catch {
+            // Keep polling / wait for next resume
+          }
+          return false;
+        }
         if (data.isSplitPayment && !data.splitComplete) {
           return false;
         }

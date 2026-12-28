@@ -312,7 +312,6 @@ export function SubscribeModal({
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [isIframeLoaded, setIsIframeLoaded] = useState(false);
   const [iframeTimedOut, setIframeTimedOut] = useState(false);
-  const [isWaitingForPayment, setIsWaitingForPayment] = useState(false);
   const [error, setError] = useState('');
   const [orderToken, setOrderToken] = useState<string | null>(null);
   const [providerReference, setProviderReference] = useState<string | undefined>(undefined);
@@ -371,7 +370,6 @@ export function SubscribeModal({
     setCheckoutUrl(null);
     setIsIframeLoaded(false);
     setIframeTimedOut(false);
-    setIsWaitingForPayment(false);
     setOrderToken(null);
     setProviderReference(undefined);
     setError('');
@@ -536,7 +534,6 @@ export function SubscribeModal({
               if (nextPayment.mode === 'redirect' && nextPayment.redirectUrl) {
                 setCheckoutUrl(nextPayment.redirectUrl);
                 setIsIframeLoaded(false);
-                setIsWaitingForPayment(false);
                 savePendingPaymentState({
                   token: nextPayment.orderToken,
                   providerReference: nextPayment.providerReference,
@@ -545,11 +542,10 @@ export function SubscribeModal({
                   movieId: result.movieId ?? resolvedSelectedMovieRef.current?.id ?? targetMovieRef.current?.id,
                   movieTitle: result.movieTitle ?? resolvedSelectedMovieRef.current?.title ?? targetMovieRef.current?.title,
                   planId: activePlanIdRef.current,
+                  splitToken: resolvedSplitToken,
                   uid: userUidRef.current,
                 });
               } else {
-                setCheckoutUrl(null);
-                setIsWaitingForPayment(true);
                 savePendingPaymentState({
                   token: nextPayment.orderToken,
                   providerReference: nextPayment.providerReference,
@@ -557,8 +553,11 @@ export function SubscribeModal({
                   movieId: result.movieId ?? resolvedSelectedMovieRef.current?.id ?? targetMovieRef.current?.id,
                   movieTitle: result.movieTitle ?? resolvedSelectedMovieRef.current?.title ?? targetMovieRef.current?.title,
                   planId: activePlanIdRef.current,
+                  splitToken: resolvedSplitToken,
                   uid: userUidRef.current,
                 });
+                clearPendingCheckoutState({ forgetPending: false });
+                onClose();
               }
             } catch (err) {
               const paidSoFar = result.splitProgress?.paidAmount ?? 0;
@@ -751,7 +750,7 @@ export function SubscribeModal({
     [checkPendingPayment]
   );
 
-  const hasPendingCheckout = Boolean(checkoutUrl || isWaitingForPayment);
+  const hasPendingCheckout = Boolean(checkoutUrl);
   useEffect(() => {
     if (!isOpen) {
       pollControllerRef.current?.abort();
@@ -876,7 +875,6 @@ export function SubscribeModal({
         if (payment.mode === 'redirect' && payment.redirectUrl) {
           setCheckoutUrl(payment.redirectUrl);
           setIsIframeLoaded(false);
-          setIsWaitingForPayment(false);
           savePendingPaymentState({
             token: payment.orderToken,
             providerReference: payment.providerReference,
@@ -885,13 +883,12 @@ export function SubscribeModal({
             movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : targetMovie?.id,
             movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : targetMovie?.title,
             planId,
+            splitToken: payment.splitToken || undefined,
             uid: user.uid,
           });
           return;
         }
 
-        setCheckoutUrl(null);
-        setIsWaitingForPayment(true);
         savePendingPaymentState({
           token: payment.orderToken,
           providerReference: payment.providerReference,
@@ -899,8 +896,11 @@ export function SubscribeModal({
           movieId: isPerMoviePlan ? resolvedSelectedMovie?.id : targetMovie?.id,
           movieTitle: isPerMoviePlan ? resolvedSelectedMovie?.title : targetMovie?.title,
           planId,
+          splitToken: payment.splitToken || undefined,
           uid: user.uid,
         });
+        clearPendingCheckoutState({ forgetPending: false });
+        onClose();
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to start this payment.';
         void reportFailedPayment({
@@ -930,6 +930,8 @@ export function SubscribeModal({
       resolvedSelectedMovie,
       targetMovie,
       onRequireAuth,
+      clearPendingCheckoutState,
+      onClose,
     ]
   );
 
@@ -1077,7 +1079,7 @@ export function SubscribeModal({
   }
 
   const handleCloseModal = () => {
-    const keepPending = Boolean(isWaitingForPayment || checkoutUrl);
+    const keepPending = Boolean(checkoutUrl);
     clearPendingCheckoutState({ forgetPending: !keepPending });
     setConfirmedReceipt(null);
     setModalStep('plans');
@@ -1085,10 +1087,9 @@ export function SubscribeModal({
     onClose();
   };
 
-  const isPhoneStep =
-    !confirmedReceipt && !isWaitingForPayment && !isAdmin && modalStep === 'phone';
+  const isPhoneStep = !confirmedReceipt && !isAdmin && modalStep === 'phone';
 
-  if (modalStep === 'plans' && !confirmedReceipt && !isWaitingForPayment && !isAdmin) {
+  if (modalStep === 'plans' && !confirmedReceipt && !isAdmin) {
     return (
       <div
         className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
@@ -1414,50 +1415,6 @@ export function SubscribeModal({
                   </button>
                 </div>
               )}
-            </div>
-          </>
-        ) : isWaitingForPayment ? (
-          <>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 id="subscribe-modal-title" className="font-display text-xl font-bold text-foreground">
-                  Waiting for payment
-                </h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  {activeGateway?.name || gatewayDisplayName} &middot; {activeCheckoutLabel} &middot; {formattedActivePrice}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                aria-label="Close subscription modal"
-                className="w-10 h-10 rounded-full bg-surface hover:bg-surface-hover border border-subtle text-muted hover:text-foreground shadow-sm flex items-center justify-center transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-4">
-              <div className="rounded-2xl glass-panel p-4 space-y-2.5">
-                <div className="flex items-center gap-2.5">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent shrink-0" />
-                  <p className="text-sm font-semibold text-foreground">
-                    {splitProgress
-                      ? `Approve payment ${splitProgress.currentPart} of ${splitProgress.totalParts} on your phone`
-                      : 'Approve the request on your phone'}
-                  </p>
-                </div>
-              </div>
-              {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium" role="alert">{error}</p>}
-              <button
-                type="button"
-                onClick={() => {
-                  clearPendingCheckoutState();
-                  setModalStep('plans');
-                }}
-                className="w-full h-11 rounded-full bg-surface hover:bg-surface-hover border border-subtle text-xs font-semibold text-foreground shadow-sm transition-colors"
-              >
-                Back to plans
-              </button>
             </div>
           </>
         ) : isAdmin ? (
