@@ -311,7 +311,7 @@ export function DetailModal({
   }, [autoPlayNonce, item, canWatch, setWatchMode]);
 
   // Enforce: stop playback immediately if watch access expires or becomes inactive,
-  // and auto-start playback when access unlocks while the player modal is open.
+  // and clear gate notices once access unlocks (playback starts when the user clicks Watch Now).
   useEffect(() => {
     const currentItemId = item?.id ?? null;
     const prev = prevCanWatchRef.current;

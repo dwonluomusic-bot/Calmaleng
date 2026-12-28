@@ -380,7 +380,10 @@ export function SubscribeModal({
       return;
     }
     if (externalReceipt) {
+      clearPendingCheckoutState({ forgetPending: false });
       setConfirmedReceipt(externalReceipt);
+      wasOpenRef.current = true;
+      return;
     }
     const pickDefaultPlanId = (): string => {
       if (targetMovie) {
@@ -1029,7 +1032,7 @@ export function SubscribeModal({
   const gatewayDisplayName = activeGateway?.name || 'Payment Gateway';
   const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
-  if (checkoutUrl) {
+  if (checkoutUrl && !confirmedReceipt) {
     const splitPct = splitProgress
       ? Math.min(100, Math.round((splitProgress.paidAmount / Math.max(splitProgress.totalAmount, 0.01)) * 100))
       : 0;

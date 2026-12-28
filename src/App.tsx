@@ -2309,10 +2309,8 @@ export default function App() {
           : 'Payment confirmed — your pass is active and unlocked.'
       );
     }
-    if (matchedMovie?.type === 'short') {
-      setPendingAutoWatch(null);
-      return;
-    }
+    const isPlayableFullItem = (item: CatalogItem) =>
+      item.type !== 'music' && item.type !== 'short' && item.type !== 'live-tv';
     if (receipt.movieId && !matchedMovie) {
       setPendingAutoWatch({ id: receipt.movieId, title: receipt.movieTitle });
       return;
@@ -2320,8 +2318,8 @@ export default function App() {
     setPendingAutoWatch(null);
     const currentSelected = activeSelectedItemRef.current;
     const targetToWatch =
-      matchedMovie ??
-      (currentSelected && currentSelected.type !== 'music' ? currentSelected : null) ??
+      (matchedMovie && isPlayableFullItem(matchedMovie) ? matchedMovie : null) ??
+      (currentSelected && isPlayableFullItem(currentSelected) ? currentSelected : null) ??
       liveCatalog.find((item) => item.type === 'movie' || item.type === 'series') ??
       null;
 
@@ -2329,6 +2327,8 @@ export default function App() {
       setSelectedItem(targetToWatch);
       setWatchMode('full');
       setAutoPlayNonce((n) => n + 1);
+    } else if (receipt.planLabel) {
+      showUnlockToast(`Payment confirmed — ${receipt.planLabel} is unlocked and ready.`);
     }
   };
   handleWatchNowRef.current = handleWatchNowFromReceipt;
@@ -2698,7 +2698,10 @@ export default function App() {
             const resolvedAmount = data.totalAmount ?? data.amount ?? pricingRef.current[data.planId];
             const currentSelected = activeSelectedItemRef.current;
             const fallbackMovie =
-              currentSelected && currentSelected.type !== 'music'
+              currentSelected &&
+              currentSelected.type !== 'music' &&
+              currentSelected.type !== 'live-tv' &&
+              currentSelected.type !== 'short'
                 ? currentSelected
                 : null;
             const activationMovieId =
@@ -2739,6 +2742,11 @@ export default function App() {
             window.history.replaceState({}, document.title, window.location.pathname);
             setConfirmedCustomReceipt(receipt);
             setIsSubscribeOpen(true);
+            if (!activePaymentGatewayRef.current) {
+              void fetchActivePaymentGateway()
+                .then((gateway) => setActivePaymentGateway(gateway))
+                .catch(() => undefined);
+            }
             return;
           }
           const upperStatus = data.status.toUpperCase();
@@ -2950,7 +2958,10 @@ export default function App() {
           const resolvedAmount = data.totalAmount ?? data.amount ?? pricingRef.current[data.planId];
           const currentSelected = activeSelectedItemRef.current;
           const fallbackMovie =
-            currentSelected && currentSelected.type !== 'music' && currentSelected.type !== 'live-tv'
+            currentSelected &&
+            currentSelected.type !== 'music' &&
+            currentSelected.type !== 'live-tv' &&
+            currentSelected.type !== 'short'
               ? currentSelected
               : null;
           const activationMovieId =
@@ -2990,6 +3001,11 @@ export default function App() {
           };
           setConfirmedCustomReceipt(receipt);
           setIsSubscribeOpen(true);
+          if (!activePaymentGatewayRef.current) {
+            void fetchActivePaymentGateway()
+              .then((gateway) => setActivePaymentGateway(gateway))
+              .catch(() => undefined);
+          }
           return true;
         }
         const upperStatus = data.status.toUpperCase();
