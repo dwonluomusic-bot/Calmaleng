@@ -242,16 +242,14 @@ export default function App() {
   >(() => {});
   const isSubscribeOpenRef = useRef(isSubscribeOpen);
   isSubscribeOpenRef.current = isSubscribeOpen;
+  const isModalIframePollingRef = useRef(false);
+  const activePaymentGatewayRef = useRef(activePaymentGateway);
+  activePaymentGatewayRef.current = activePaymentGateway;
   const catalogItemsRef = useRef<CatalogItem[]>([]);
   const activeSelectedItemRef = useRef<CatalogItem | null>(null);
   const handleWatchNowRef = useRef<
     (receipt: ConfirmedCustomPaymentReceipt, options?: { autoUnlocked?: boolean }) => void
   >(() => {});
-  const prevSubscribeAccessRef = useRef<{
-    isOpen: boolean;
-    movieId: string | null;
-    unlocked: boolean;
-  }>({ isOpen: false, movieId: null, unlocked: false });
 
   // Firebase Auth & Profile State
   const [authReady, setAuthReady] = useState(false);
@@ -2288,9 +2286,12 @@ export default function App() {
     receipt: ConfirmedCustomPaymentReceipt,
     options?: { autoUnlocked?: boolean }
   ) => {
+    isMediaWatchActiveRef.current = true;
+    stopPostOpenAudioRef.current();
     setPendingAutoStartDraft(null);
     setPreferredSubscribePlan(null);
     setConfirmedCustomReceipt(null);
+    setPaymentFailureNotice(null);
     setIsSubscribeOpen(false);
     setShowOpeningAd(false);
     setNowMs(Date.now());
@@ -2343,68 +2344,6 @@ export default function App() {
     setAutoPlayNonce((n) => n + 1);
   }, [pendingAutoWatch, catalogItems]);
 
-  // Auto-unlock and start playback if a subscription is confirmed externally
-  // (e.g., Firestore sync, admin grant, or another device) while SubscribeModal is open.
-  useEffect(() => {
-    const targetMovieId =
-      checkoutTargetMovie?.id ??
-      (activeSelectedItem && activeSelectedItem.type !== 'music' && activeSelectedItem.type !== 'live-tv'
-        ? activeSelectedItem.id
-        : null);
-    const isTargetUnlocked = Boolean(
-      currentUser &&
-        !isAdmin &&
-        (hasFullCatalogPass ||
-          hasActiveTimedPass ||
-          (targetMovieId ? unlockedMovies.includes(targetMovieId) : false))
-    );
-    const prev = prevSubscribeAccessRef.current;
-    prevSubscribeAccessRef.current = {
-      isOpen: isSubscribeOpen,
-      movieId: targetMovieId,
-      unlocked: isTargetUnlocked,
-    };
-
-    if (!isSubscribeOpen || confirmedCustomReceipt || !prev.isOpen) return;
-    if (prev.movieId !== targetMovieId || prev.unlocked || !isTargetUnlocked) return;
-
-    const targetMovieTitle =
-      checkoutTargetMovie?.title ??
-      (activeSelectedItem && activeSelectedItem.id === targetMovieId
-        ? activeSelectedItem.title
-        : undefined);
-    setPendingAutoStartDraft(null);
-    setPreferredSubscribePlan(null);
-    setIsSubscribeOpen(false);
-    setShowOpeningAd(false);
-    setNowMs(Date.now());
-    showUnlockToast(
-      targetMovieTitle
-        ? `Subscription confirmed — "${targetMovieTitle}" is unlocked and playing.`
-        : 'Subscription confirmed — your pass is active and unlocked.'
-    );
-    if (targetMovieId) {
-      const matchedMovie = catalogItemsRef.current.find((item) => item.id === targetMovieId) ?? null;
-      if (matchedMovie && matchedMovie.type !== 'short') {
-        setSelectedItem(matchedMovie);
-        setWatchMode('full');
-        setAutoPlayNonce((n) => n + 1);
-      } else if (!matchedMovie) {
-        setPendingAutoWatch({ id: targetMovieId, title: targetMovieTitle });
-      }
-    }
-  }, [
-    isSubscribeOpen,
-    confirmedCustomReceipt,
-    checkoutTargetMovie,
-    activeSelectedItem,
-    currentUser,
-    isAdmin,
-    hasFullCatalogPass,
-    hasActiveTimedPass,
-    unlockedMovies,
-    showUnlockToast,
-  ]);
 
   const handleSelectNavigationItem = (item: NavigationItem) => {
     if (item.actionType === 'login') {
@@ -2722,7 +2661,7 @@ export default function App() {
       const savedPending = readPendingPaymentState(currentUser.uid);
       let consecutiveErrors = 0;
       for (let attempt = 0; attempt < 60 && active; attempt += 1) {
-        let nextDelayMs = attempt < 10 ? 4000 : 5000;
+        let nextDelayMs = attempt < 12 ? 1200 : attempt < 22 ? 2500 : 4000;
         try {
           const data = await verifyPaymentGatewayCheckout(
             orderToken,
@@ -2735,6 +2674,7 @@ export default function App() {
           }
           if (data.verified && data.planId && data.planLabel && data.paymentId) {
             clearPendingPaymentState(currentUser.uid);
+            setPaymentFailureNotice(null);
             if (data.planId === 'custom-amount') {
               setConfirmedCustomReceipt({
                 amount: data.totalAmount ?? data.amount ?? 0,
@@ -2796,10 +2736,6 @@ export default function App() {
               phoneNumber: activationPhoneNumber,
             };
             window.history.replaceState({}, document.title, window.location.pathname);
-            if (resolvedAccessType !== 'music-upload') {
-              handleWatchNowRef.current(receipt, { autoUnlocked: true });
-              return;
-            }
             setConfirmedCustomReceipt(receipt);
             setIsSubscribeOpen(true);
             return;
@@ -2930,11 +2866,11 @@ export default function App() {
       if (!active || checking) return false;
       const pending = readPendingPaymentState(currentUser.uid);
       if (!pending) return true;
-      // SubscribeModal actively polls its own redirect checkout iframe while open.
-      if (isSubscribeOpenRef.current && pending.redirectUrl) return false;
+      // Skip only while SubscribeModal is actively rendering and polling its own checkout iframe.
+      if (isSubscribeOpenRef.current && isModalIframePollingRef.current) return false;
       if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
       const now = Date.now();
-      if (!force && now - lastCheckAtMs < 3000) return false;
+      if (!force && now - lastCheckAtMs < 800) return false;
       lastCheckAtMs = now;
       checking = true;
       checksRun += 1;
@@ -2948,7 +2884,7 @@ export default function App() {
         consecutiveErrors = 0;
         nextDelayOverrideMs = null;
         notifiedTransientError = false;
-        if (isSubscribeOpenRef.current && pending.redirectUrl) return false;
+        if (isSubscribeOpenRef.current && isModalIframePollingRef.current) return false;
         if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
         if (data.verified && data.isSplitPayment && !data.splitComplete && data.nextSplitToken) {
           const nextPlanId = data.planId || pending.planId || 'single-movie';
@@ -2979,6 +2915,7 @@ export default function App() {
         }
         if (data.verified && data.planId && data.planLabel && data.paymentId) {
           clearPendingPaymentState(currentUser.uid);
+          setPaymentFailureNotice(null);
           if (data.planId === 'custom-amount') {
             setConfirmedCustomReceipt({
               amount: data.totalAmount ?? data.amount ?? 0,
@@ -3038,10 +2975,6 @@ export default function App() {
             movieTitle: activationMovieTitle,
             phoneNumber: activationPhoneNumber,
           };
-          if (resolvedAccessType !== 'music-upload') {
-            handleWatchNowRef.current(receipt, { autoUnlocked: true });
-            return true;
-          }
           setConfirmedCustomReceipt(receipt);
           setIsSubscribeOpen(true);
           return true;
@@ -3107,7 +3040,9 @@ export default function App() {
               isInsufficientBalance: true,
             });
             setIsSubscribeOpen(true);
-            setIsGatewayLoading(true);
+            if (!activePaymentGatewayRef.current) {
+              setIsGatewayLoading(true);
+            }
             void fetchActivePaymentGateway()
               .then((gateway) => setActivePaymentGateway(gateway))
               .catch(() => undefined)
@@ -3145,7 +3080,7 @@ export default function App() {
 
     const getNextDelayMs = () => {
       if (nextDelayOverrideMs !== null) return nextDelayOverrideMs;
-      return checksRun < 10 ? 4000 : 5000;
+      return checksRun < 12 ? 1200 : checksRun < 22 ? 2500 : 4000;
     };
 
     const scheduleNext = async (delayMs: number) => {
@@ -3444,6 +3379,9 @@ export default function App() {
         onConsumeAutoStart={() => setPendingAutoStartDraft(null)}
         onDismissReceipt={() => setConfirmedCustomReceipt(null)}
         onDismissFailure={() => setPaymentFailureNotice(null)}
+        onRedirectPollActiveChange={(isPolling) => {
+          isModalIframePollingRef.current = isPolling;
+        }}
         onOpenGatewaySetup={handleOpenGatewaySetup}
         onActivate={async (planId, planLabel, amountUgx, paymentId, options) => {
           if (!currentUser) return;

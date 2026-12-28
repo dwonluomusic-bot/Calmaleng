@@ -209,6 +209,7 @@ interface SubscribeModalProps {
   onConsumeAutoStart?: () => void;
   onDismissReceipt?: () => void;
   onDismissFailure?: () => void;
+  onRedirectPollActiveChange?: (active: boolean) => void;
   onOpenGatewaySetup?: () => void;
   onActivate: (
     planId: UgandaPlanId,
@@ -261,6 +262,7 @@ export function SubscribeModal({
   onConsumeAutoStart,
   onDismissReceipt,
   onDismissFailure,
+  onRedirectPollActiveChange,
   onOpenGatewaySetup,
   onActivate,
   onCancelPlan,
@@ -610,14 +612,16 @@ export function SubscribeModal({
           const resolvedAccessType = result.accessType ?? matchedPlan?.accessType;
           const resolvedDurationMinutes = result.durationMinutes ?? matchedPlan?.durationMinutes;
           const perMovieTarget =
-            resolvedAccessType === 'per-movie' ? resolvedSelectedMovieRef.current : null;
+            resolvedAccessType === 'per-movie'
+              ? resolvedSelectedMovieRef.current ?? targetMovieRef.current
+              : null;
           const activationMovieId =
             resolvedAccessType === 'per-movie'
-              ? result.movieId ?? perMovieTarget?.id
+              ? result.movieId ?? perMovieTarget?.id ?? targetMovieRef.current?.id
               : result.movieId ?? undefined;
           const activationMovieTitle =
             resolvedAccessType === 'per-movie'
-              ? result.movieTitle ?? perMovieTarget?.title
+              ? result.movieTitle ?? perMovieTarget?.title ?? targetMovieRef.current?.title
               : result.movieTitle ?? undefined;
 
           const rawEnteredPhone = phoneRef.current.trim();
@@ -656,10 +660,6 @@ export function SubscribeModal({
             movieTitle: watchMovieTitle,
             phoneNumber: activationPhoneNumber,
           };
-          if (resolvedAccessType !== 'music-upload' && onWatchNowRef.current) {
-            onWatchNowRef.current(receipt, { autoUnlocked: true });
-            return true;
-          }
           setConfirmedReceipt(receipt);
           return true;
         }
@@ -755,7 +755,7 @@ export function SubscribeModal({
         let polls = 0;
         while (!controller.signal.aborted) {
           polls += 1;
-          let nextDelayMs = polls < 10 ? 4000 : 5000;
+          let nextDelayMs = polls < 12 ? 1200 : polls < 22 ? 2500 : 4000;
           try {
             const complete = await checkPendingPayment(
               token,
@@ -800,6 +800,13 @@ export function SubscribeModal({
   );
 
   const hasPendingCheckout = Boolean(checkoutUrl);
+  useEffect(() => {
+    const isPollingActive = Boolean(isOpen && hasPendingCheckout && orderToken);
+    onRedirectPollActiveChange?.(isPollingActive);
+    return () => {
+      onRedirectPollActiveChange?.(false);
+    };
+  }, [isOpen, hasPendingCheckout, orderToken, onRedirectPollActiveChange]);
   useEffect(() => {
     if (!isOpen) {
       pollControllerRef.current?.abort();

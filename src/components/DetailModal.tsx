@@ -343,12 +343,6 @@ export function DetailModal({
     } else if (justUnlockedSameItem) {
       setDidExpireWhileOpen(false);
       setGateNotice(null);
-      setWatchMode('full');
-      setIsPlaying(true);
-      setPlayTrigger((n) => n + 1);
-      if (audioRef.current && item?.type === 'music') {
-        void audioRef.current.play().catch(() => undefined);
-      }
     } else if (gateNotice === 'watch') {
       setDidExpireWhileOpen(false);
       setGateNotice(null);

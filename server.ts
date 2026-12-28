@@ -8154,9 +8154,23 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               reason: null as string | null,
             }
           : null;
+      const webhookFailedCandidate =
+        webhookEvent && webhookEvent.status === 'FAILED'
+          ? {
+              verified: false,
+              status: 'FAILED',
+              amount: webhookEvent.amount,
+              currency: webhookEvent.currency,
+              reference: webhookEvent.reference,
+              alternateReferences: webhookEvent.alternateReferences,
+              reason: webhookEvent.reason || null,
+            }
+          : null;
       const status =
         webhookCompletedCandidate && isGatewayPaymentVerified(order, webhookCompletedCandidate)
           ? webhookCompletedCandidate
+          : webhookFailedCandidate
+          ? webhookFailedCandidate
           : await queryGatewayPayment(
               order.provider,
               credentials,
