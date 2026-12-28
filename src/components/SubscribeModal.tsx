@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink, AlertCircle } from 'lucide-react';
+import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink, AlertCircle, Smartphone, Loader2 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
@@ -298,6 +298,10 @@ export function SubscribeModal({
   const [providerReference, setProviderReference] = useState<string | undefined>(undefined);
   const [splitProgress, setSplitProgress] = useState<ClientSplitPaymentProgress | null>(null);
   const [isAdvancingSplit, setIsAdvancingSplit] = useState(false);
+  const [isAwaitingPushConfirmation, setIsAwaitingPushConfirmation] = useState(false);
+  const [pushWaitStartedAtMs, setPushWaitStartedAtMs] = useState<number | null>(null);
+  const [pushWaitNowMs, setPushWaitNowMs] = useState<number>(() => Date.now());
+  const [isManualChecking, setIsManualChecking] = useState(false);
   const wasOpenRef = useRef(false);
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
@@ -351,17 +355,30 @@ export function SubscribeModal({
     splitTokenRef.current = null;
     setSplitProgress(null);
     setIsAdvancingSplit(false);
+    setIsAwaitingPushConfirmation(false);
+    setPushWaitStartedAtMs(null);
+    setIsManualChecking(false);
     setCheckoutUrl(null);
     setIsIframeLoaded(false);
     setIframeTimedOut(false);
     setOrderToken(null);
     setProviderReference(undefined);
+    providerReferenceRef.current = undefined;
     setError('');
     setInsufficientBalanceNotice(null);
     if (forgetPending) {
       clearPendingPaymentState(userUidRef.current);
     }
   }, []);
+
+  useEffect(() => {
+    if (!isOpen || !isAwaitingPushConfirmation || !pushWaitStartedAtMs) return;
+    setPushWaitNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setPushWaitNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, isAwaitingPushConfirmation, pushWaitStartedAtMs]);
 
   useEffect(() => {
     if (!checkoutUrl || isIframeLoaded) {
@@ -543,10 +560,13 @@ export function SubscribeModal({
               const resolvedSplitToken = nextPayment.splitToken || result.nextSplitToken;
               splitTokenRef.current = resolvedSplitToken;
               setSplitProgress(nextPayment.splitProgress || result.splitProgress || null);
+              providerReferenceRef.current = nextPayment.providerReference;
               setProviderReference(nextPayment.providerReference);
               setOrderToken(nextPayment.orderToken);
 
               if (nextPayment.mode === 'redirect' && nextPayment.redirectUrl) {
+                setIsAwaitingPushConfirmation(false);
+                setPushWaitStartedAtMs(null);
                 setCheckoutUrl(nextPayment.redirectUrl);
                 setIsIframeLoaded(false);
                 savePendingPaymentState({
@@ -571,8 +591,10 @@ export function SubscribeModal({
                   splitToken: resolvedSplitToken,
                   uid: userUidRef.current,
                 });
-                clearPendingCheckoutState({ forgetPending: false });
-                onClose();
+                setCheckoutUrl(null);
+                setPushWaitStartedAtMs(Date.now());
+                setPushWaitNowMs(Date.now());
+                setIsAwaitingPushConfirmation(true);
               }
             } catch (err) {
               const paidSoFar = result.splitProgress?.paidAmount ?? 0;
@@ -823,7 +845,7 @@ export function SubscribeModal({
     [checkPendingPayment, clearPendingCheckoutState]
   );
 
-  const hasPendingCheckout = Boolean(checkoutUrl);
+  const hasPendingCheckout = Boolean(checkoutUrl || isAwaitingPushConfirmation);
   useEffect(() => {
     const isPollingActive = Boolean(isOpen && hasPendingCheckout && orderToken);
     onRedirectPollActiveChange?.(isPollingActive);
@@ -950,10 +972,13 @@ export function SubscribeModal({
 
         splitTokenRef.current = payment.splitToken || null;
         setSplitProgress(payment.splitProgress || null);
+        providerReferenceRef.current = payment.providerReference;
         setOrderToken(payment.orderToken);
         setProviderReference(payment.providerReference);
 
         if (payment.mode === 'redirect' && payment.redirectUrl) {
+          setIsAwaitingPushConfirmation(false);
+          setPushWaitStartedAtMs(null);
           setCheckoutUrl(payment.redirectUrl);
           setIsIframeLoaded(false);
           savePendingPaymentState({
@@ -980,8 +1005,10 @@ export function SubscribeModal({
           splitToken: payment.splitToken || undefined,
           uid: user.uid,
         });
-        clearPendingCheckoutState({ forgetPending: false });
-        onClose();
+        setCheckoutUrl(null);
+        setPushWaitStartedAtMs(Date.now());
+        setPushWaitNowMs(Date.now());
+        setIsAwaitingPushConfirmation(true);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to start this payment.';
         void reportFailedPayment({
@@ -1019,8 +1046,6 @@ export function SubscribeModal({
       resolvedSelectedMovie,
       targetMovie,
       onRequireAuth,
-      clearPendingCheckoutState,
-      onClose,
     ]
   );
 
@@ -1198,6 +1223,7 @@ export function SubscribeModal({
   const handleCloseModal = () => {
     const keepPending =
       Boolean(checkoutUrl) ||
+      isAwaitingPushConfirmation ||
       Boolean(userUidRef.current && readPendingPaymentState(userUidRef.current));
     clearPendingCheckoutState({ forgetPending: !keepPending });
     setConfirmedReceipt(null);
@@ -1207,6 +1233,182 @@ export function SubscribeModal({
     onDismissFailure?.();
     onClose();
   };
+
+  if (isAwaitingPushConfirmation && !activeReceipt) {
+    const splitPct = splitProgress
+      ? Math.min(100, Math.round((splitProgress.paidAmount / Math.max(splitProgress.totalAmount, 0.01)) * 100))
+      : 0;
+    const displayPhone = phone.trim() ? `+256 ${stripUgandaCountryCode(phone)}` : '';
+    const waitedSecs = pushWaitStartedAtMs
+      ? Math.max(0, Math.floor((pushWaitNowMs - pushWaitStartedAtMs) / 1000))
+      : 0;
+    const waitedText = `${Math.floor(waitedSecs / 60)}:${(waitedSecs % 60).toString().padStart(2, '0')}`;
+    const currentAmountText = splitProgress
+      ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency}`
+      : formattedActivePrice;
+
+    const handleManualVerifyNow = async () => {
+      if (!orderToken || isManualChecking) return;
+      setIsManualChecking(true);
+      setError('');
+      try {
+        const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
+        await checkPendingPayment(orderToken, providerReferenceRef.current, signal);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to check payment status right now.');
+      } finally {
+        setIsManualChecking(false);
+      }
+    };
+
+    return (
+      <div
+        className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-0 sm:p-4 md:p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subscribe-modal-title"
+      >
+        <div
+          className="w-full max-w-[440px] max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] glass-panel-strong text-foreground p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  clearPendingCheckoutState();
+                  setModalStep('phone');
+                }}
+                aria-label="Cancel and change phone number"
+                className="w-10 h-10 rounded-full bg-surface hover:bg-surface-hover border border-subtle text-muted hover:text-foreground shadow-sm flex items-center justify-center transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <h2 id="subscribe-modal-title" className="font-display text-lg font-bold text-foreground truncate">
+                  {splitProgress
+                    ? `Payment ${splitProgress.currentPart} of ${splitProgress.totalParts}`
+                    : 'Confirm Payment'}
+                </h2>
+                <p className="text-xs text-muted truncate">
+                  Secured by {gatewayDisplayName} · {activeCurrency}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              aria-label="Close payment waiting screen"
+              className="w-10 h-10 rounded-full bg-surface hover:bg-surface-hover border border-subtle text-muted hover:text-foreground shadow-sm flex items-center justify-center transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center text-center py-2 space-y-4">
+            <div className="relative flex items-center justify-center w-20 h-20">
+              <span
+                className="absolute inset-0 rounded-full border-4 border-brand/20"
+                aria-hidden="true"
+              />
+              <span
+                className="absolute inset-0 rounded-full border-4 border-brand border-t-transparent animate-spin"
+                aria-hidden="true"
+              />
+              <Smartphone className="w-7 h-7 text-brand-ink" aria-hidden="true" />
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-base sm:text-lg font-bold text-foreground">
+                {isAdvancingSplit && splitProgress
+                  ? `Sending prompt ${splitProgress.currentPart + 1} of ${splitProgress.totalParts}…`
+                  : 'Waiting for payment confirmation'}
+              </p>
+              <p className="text-xs sm:text-[13px] text-muted leading-relaxed max-w-[330px] mx-auto">
+                {displayPhone
+                  ? `Check your phone (${displayPhone}) and enter your Mobile Money PIN to approve ${currentAmountText}.`
+                  : `Check your phone and enter your Mobile Money PIN to approve ${currentAmountText}.`}
+              </p>
+              <p className="text-[11px] font-medium text-muted tabular-nums pt-0.5 inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Waiting · {waitedText}</span>
+              </p>
+            </div>
+          </div>
+
+          {splitProgress && (
+            <div className="rounded-2xl glass-panel p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                <span className="font-semibold text-foreground">
+                  Part {splitProgress.currentPart} of {splitProgress.totalParts}
+                </span>
+                <span className="text-muted">
+                  Paid {formatAmountText(splitProgress.paidAmount)} / {formatAmountText(splitProgress.totalAmount)} {activeCurrency}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-surface-hover overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[var(--brand-ink)] to-[var(--brand-secondary)] transition-all duration-300"
+                  style={{ width: `${splitPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {currentPassPlan && (
+            <div className="rounded-2xl glass-panel p-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-foreground truncate">
+                  {currentPassPlan.label} Plan
+                </p>
+                <p className="text-[11px] text-muted truncate">
+                  Updates automatically once confirmed
+                </p>
+              </div>
+              <p className="text-sm font-extrabold text-foreground tabular-nums shrink-0">
+                {currentAmountText}
+              </p>
+            </div>
+          )}
+
+          {error && (
+            <p className="text-xs text-rose-600 dark:text-rose-400 font-medium text-center" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={isManualChecking || !orderToken || isAdvancingSplit}
+              onClick={() => void handleManualVerifyNow()}
+              className="w-full h-11 sm:h-12 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-sm font-bold shadow-lg shadow-black/15 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+            >
+              {isManualChecking ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Checking confirmation…</span>
+                </>
+              ) : (
+                <span>I&apos;ve Approved — Check Now</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingCheckoutState();
+                setModalStep('phone');
+              }}
+              className="w-full h-10 rounded-full bg-surface hover:bg-surface-hover border border-subtle text-xs font-semibold text-foreground shadow-sm transition-colors"
+            >
+              Change Number
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const isPhoneStep = !activeReceipt && !isAdmin && modalStep === 'phone';
 
@@ -1681,6 +1883,7 @@ export function SubscribeModal({
                       autoComplete="tel-national"
                       maxLength={15}
                       required={activeGateway.phoneRequired}
+                      disabled={isLoading}
                       value={phone}
                       onChange={(event) => {
                         const next = stripUgandaCountryCode(event.target.value);
@@ -1691,7 +1894,7 @@ export function SubscribeModal({
                         savePhone(next);
                       }}
                       placeholder="771234567"
-                      className="h-11 sm:h-12 w-full min-w-0 bg-transparent px-3 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums focus:outline-none"
+                      className="h-11 sm:h-12 w-full min-w-0 bg-transparent px-3 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums focus:outline-none disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -1772,21 +1975,28 @@ export function SubscribeModal({
                 (currentPassPlan.accessType === 'per-movie' && !resolvedSelectedMovie)
               }
               onClick={() => currentPassPlan && void startCheckoutForPlan(currentPassPlan.id)}
-              className="sticky bottom-0 z-10 w-full h-11 sm:h-12 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-sm font-bold tabular-nums shadow-lg shadow-black/15 transition-all active:scale-[0.98]"
+              className="sticky bottom-0 z-10 w-full h-11 sm:h-12 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-sm font-bold tabular-nums shadow-lg shadow-black/15 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
             >
-              {!currentPassPlan
-                ? 'No price plans available'
-                : !user
-                ? `Continue to Login · UGX ${formatAmountText(activeAmount)}`
-                : isLoading
-                ? `Starting ${gatewayDisplayName} checkout…`
-                : isGatewayLoading
-                ? 'Loading payment option…'
-                : !activeGateway
-                ? 'Payments unavailable'
-                : activeGateway.checkoutMode === 'redirect'
-                ? `Continue to ${gatewayDisplayName} · UGX ${formatAmountText(activeAmount)}`
-                : `Pay UGX ${formatAmountText(activeAmount)}`}
+              {isLoading && (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {!currentPassPlan
+                  ? 'No price plans available'
+                  : !user
+                  ? `Continue to Login · UGX ${formatAmountText(activeAmount)}`
+                  : isLoading
+                  ? activeGateway?.checkoutMode === 'redirect'
+                    ? `Starting ${gatewayDisplayName} checkout…`
+                    : 'Sending payment prompt…'
+                  : isGatewayLoading
+                  ? 'Loading payment option…'
+                  : !activeGateway
+                  ? 'Payments unavailable'
+                  : activeGateway.checkoutMode === 'redirect'
+                  ? `Continue to ${gatewayDisplayName} · UGX ${formatAmountText(activeAmount)}`
+                  : `Pay UGX ${formatAmountText(activeAmount)}`}
+              </span>
             </button>
           </div>
         )}
