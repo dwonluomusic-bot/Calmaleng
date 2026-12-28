@@ -5848,6 +5848,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const dataNode =
           parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
             ? (parsed.data as Record<string, any>)
+            : parsed.result && typeof parsed.result === 'object' && !Array.isArray(parsed.result)
+            ? (parsed.result as Record<string, any>)
+            : parsed.response && typeof parsed.response === 'object' && !Array.isArray(parsed.response)
+            ? (parsed.response as Record<string, any>)
+            : parsed.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload)
+            ? (parsed.payload as Record<string, any>)
             : parsed;
         const payload =
           dataNode.payment && typeof dataNode.payment === 'object' && !Array.isArray(dataNode.payment)
@@ -5857,14 +5863,27 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             : dataNode;
         const eventType = String(parsed.event || parsed.type || payload.type || 'COLLECTION').trim().toUpperCase();
         const rawStatus = String(
-          payload.status ?? payload.paymentStatus ?? payload.transactionStatus ?? ''
+          payload.status ??
+            payload.paymentStatus ??
+            payload.payment_status ??
+            payload.transactionStatus ??
+            payload.transaction_status ??
+            payload.state ??
+            dataNode.status ??
+            parsed.status ??
+            ''
         )
           .trim()
           .toUpperCase();
         const status: 'COMPLETED' | 'FAILED' | 'PENDING' = [
           'SUCCESS',
+          'SUCCEEDED',
           'SUCCESSFUL',
           'COMPLETED',
+          'COMPLETE',
+          'CONFIRMED',
+          'APPROVED',
+          'VERIFIED',
           'PAID',
           'SETTLED',
           'TS',
@@ -5902,17 +5921,27 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         const providerRef =
           readWebhookRef(payload.providerReference) ||
           readWebhookRef(payload.provider_reference);
+        const rawAmountCandidate =
+          payload.amount ??
+          payload.totalAmount ??
+          payload.total_amount ??
+          payload.grossAmount ??
+          payload.gross_amount ??
+          payload.paidAmount ??
+          payload.paid_amount ??
+          dataNode.amount;
         const rawAmount =
-          typeof payload.amount === 'string'
-            ? payload.amount.replace(/,/g, '').trim()
-            : payload.amount;
+          typeof rawAmountCandidate === 'string'
+            ? rawAmountCandidate.replace(/,/g, '').trim()
+            : rawAmountCandidate;
         const amount =
           rawAmount !== undefined && rawAmount !== null && rawAmount !== '' && Number.isFinite(Number(rawAmount))
             ? Number(rawAmount)
             : null;
+        const currencyCandidate = payload.currency ?? dataNode.currency ?? parsed.currency;
         const currency =
-          typeof payload.currency === 'string' && payload.currency.trim()
-            ? payload.currency.trim().toUpperCase()
+          typeof currencyCandidate === 'string' && currencyCandidate.trim()
+            ? currencyCandidate.trim().toUpperCase()
             : null;
 
         const readWebhookReason = (): string => {

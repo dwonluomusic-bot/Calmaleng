@@ -1020,9 +1020,13 @@ export async function activateUgandaSubscription(
   const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
   const safePhoneNumber = sanitizeSubscriptionPhoneNumber(options?.phoneNumber);
   const durationMinutes =
-    typeof options?.durationMinutes === 'number' && options.durationMinutes >= 0
+    accessType === 'timed'
+      ? typeof options?.durationMinutes === 'number' && options.durationMinutes > 0
+        ? Math.round(options.durationMinutes)
+        : Math.max(1, getDefaultDurationMinutesForPlan(safePlanId))
+      : typeof options?.durationMinutes === 'number' && options.durationMinutes >= 0
       ? Math.round(options.durationMinutes)
-      : accessType === 'timed' || accessType === 'per-movie'
+      : accessType === 'per-movie'
       ? getDefaultDurationMinutesForPlan(safePlanId)
       : 0;
   const expiresAtMs = Math.round(

@@ -2007,9 +2007,13 @@ export default function App() {
     const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
     const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';
     const durationMinutes =
-      typeof options?.durationMinutes === 'number' && options.durationMinutes >= 0
+      accessType === 'timed'
+        ? typeof options?.durationMinutes === 'number' && options.durationMinutes > 0
+          ? Math.round(options.durationMinutes)
+          : Math.max(1, getDefaultDurationMinutesForPlan(safePlanId))
+        : typeof options?.durationMinutes === 'number' && options.durationMinutes >= 0
         ? Math.round(options.durationMinutes)
-        : accessType === 'timed' || accessType === 'per-movie'
+        : accessType === 'per-movie'
         ? getDefaultDurationMinutesForPlan(safePlanId)
         : 0;
     const now = Date.now();
@@ -2112,17 +2116,28 @@ export default function App() {
     setLocalVerifiedPasses((prev) => {
       const nextPerMovie = { ...prev.perMovieUnlocks };
       if (result.accessType === 'per-movie' && result.movieId) {
-        nextPerMovie[result.movieId] = result.expiresAtMs;
+        const existingExp = nextPerMovie[result.movieId];
+        if (existingExp !== 0) {
+          nextPerMovie[result.movieId] =
+            result.expiresAtMs === 0
+              ? 0
+              : Math.max(typeof existingExp === 'number' ? existingExp : 0, result.expiresAtMs);
+        }
       }
+      const prevTp = prev.timedPass;
       const nextTimedPass =
         result.accessType === 'timed'
-          ? {
-              activePlanId: result.activePlanId,
-              activePlanLabel: result.activePlanLabel,
-              passExpiresAtMs: result.passExpiresAtMs,
-              isUnlimited: false,
-              activatedAtMs: now,
-            }
+          ? prevTp?.isUnlimited
+            ? prevTp
+            : prevTp && !prevTp.isUnlimited && prevTp.passExpiresAtMs > result.passExpiresAtMs
+            ? prevTp
+            : {
+                activePlanId: result.activePlanId,
+                activePlanLabel: result.activePlanLabel,
+                passExpiresAtMs: result.passExpiresAtMs,
+                isUnlimited: false,
+                activatedAtMs: now,
+              }
           : result.accessType === 'all-movies'
           ? {
               activePlanId: result.activePlanId,
@@ -2131,7 +2146,7 @@ export default function App() {
               isUnlimited: true,
               activatedAtMs: now,
             }
-          : prev.timedPass;
+          : prevTp;
       const nextMusicExpiry =
         result.accessType === 'music-upload'
           ? Math.max(prev.musicUploadExpiresAtMs ?? 0, result.musicUploadExpiresAtMs ?? result.expiresAtMs)
@@ -2742,9 +2757,14 @@ export default function App() {
     let active = true;
     let timerId: number | null = null;
     let checking = false;
+    let lastCheckAtMs = 0;
 
-    const runCheck = async (): Promise<boolean> => {
+    const runCheck = async (force = false): Promise<boolean> => {
       if (!active || checking || !pending || isSubscribeOpenRef.current) return false;
+      if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
+      const now = Date.now();
+      if (!force && now - lastCheckAtMs < 1500) return false;
+      lastCheckAtMs = now;
       checking = true;
       try {
         const data = await verifyPaymentGatewayCheckout(
@@ -2753,6 +2773,7 @@ export default function App() {
           pending.splitToken
         );
         if (!active || isSubscribeOpenRef.current) return false;
+        if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
         if (data.verified && data.isSplitPayment && !data.splitComplete && data.nextSplitToken) {
           const nextPlanId = data.planId || pending.planId || 'single-movie';
           try {
@@ -2879,13 +2900,13 @@ export default function App() {
 
     const handleResume = () => {
       if (document.visibilityState === 'hidden') return;
-      void runCheck();
+      void runCheck(false);
     };
 
     window.addEventListener('focus', handleResume);
     window.addEventListener('pageshow', handleResume);
     document.addEventListener('visibilitychange', handleResume);
-    void runCheck().then((done) => {
+    void runCheck(true).then((done) => {
       if (!done && active) {
         void scheduleNext(3500);
       }

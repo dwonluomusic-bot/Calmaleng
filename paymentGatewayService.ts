@@ -1326,7 +1326,21 @@ function mapPesajetStatus(rawStatus: unknown): {
   status: 'COMPLETED' | 'FAILED' | 'PENDING';
 } {
   const upper = String(rawStatus || '').trim().toUpperCase();
-  if (['SUCCESS', 'SUCCESSFUL', 'COMPLETED', 'PAID', 'SETTLED', 'TS'].includes(upper)) {
+  if (
+    [
+      'SUCCESS',
+      'SUCCEEDED',
+      'SUCCESSFUL',
+      'COMPLETED',
+      'COMPLETE',
+      'CONFIRMED',
+      'APPROVED',
+      'VERIFIED',
+      'PAID',
+      'SETTLED',
+      'TS',
+    ].includes(upper)
+  ) {
     return { verified: true, status: 'COMPLETED' };
   }
   if (['FAILED', 'FAILURE', 'REJECTED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'TIMEOUT', 'TF', 'REVERSED'].includes(upper)) {
@@ -1336,15 +1350,18 @@ function mapPesajetStatus(rawStatus: unknown): {
 }
 
 function extractPesajetPayload(data: Record<string, any>): Record<string, any> {
-  if (data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
-    const inner = data.data as Record<string, any>;
-    if (inner.payment && typeof inner.payment === 'object' && !Array.isArray(inner.payment)) {
-      return inner.payment as Record<string, any>;
+  for (const key of ['data', 'result', 'response', 'payload'] as const) {
+    const candidate = data[key];
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      const inner = candidate as Record<string, any>;
+      if (inner.payment && typeof inner.payment === 'object' && !Array.isArray(inner.payment)) {
+        return inner.payment as Record<string, any>;
+      }
+      if (inner.transaction && typeof inner.transaction === 'object' && !Array.isArray(inner.transaction)) {
+        return inner.transaction as Record<string, any>;
+      }
+      return inner;
     }
-    if (inner.transaction && typeof inner.transaction === 'object' && !Array.isArray(inner.transaction)) {
-      return inner.transaction as Record<string, any>;
-    }
-    return inner;
   }
   if (data.payment && typeof data.payment === 'object' && !Array.isArray(data.payment)) {
     return data.payment as Record<string, any>;
@@ -2078,12 +2095,29 @@ export async function queryGatewayPayment(
     }
     const payload = extractPesajetPayload(data);
     const mapped = mapPesajetStatus(
-      payload.status ?? payload.paymentStatus ?? payload.transactionStatus
+      payload.status ??
+        payload.paymentStatus ??
+        payload.payment_status ??
+        payload.transactionStatus ??
+        payload.transaction_status ??
+        payload.state ??
+        data.status
     );
-    const parsedAmount = parseFlexibleAmount(payload.amount);
+    const parsedAmount = parseFlexibleAmount(
+      payload.amount ??
+        payload.totalAmount ??
+        payload.total_amount ??
+        payload.grossAmount ??
+        payload.gross_amount ??
+        payload.paidAmount ??
+        payload.paid_amount ??
+        data.amount
+    );
     const rawCurrency =
       typeof payload.currency === 'string' && payload.currency.trim()
         ? payload.currency.trim().toUpperCase()
+        : typeof data.currency === 'string' && data.currency.trim()
+        ? data.currency.trim().toUpperCase()
         : 'UGX';
     const allRefs = collectPesajetReferences(payload, matchedLookupRef);
     const refOut = allRefs[0] || providerReference;
