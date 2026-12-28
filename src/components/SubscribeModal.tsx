@@ -301,7 +301,6 @@ export function SubscribeModal({
   const [isAwaitingPushConfirmation, setIsAwaitingPushConfirmation] = useState(false);
   const [pushWaitStartedAtMs, setPushWaitStartedAtMs] = useState<number | null>(null);
   const [pushWaitNowMs, setPushWaitNowMs] = useState<number>(() => Date.now());
-  const [isManualChecking, setIsManualChecking] = useState(false);
   const wasOpenRef = useRef(false);
   const pollControllerRef = useRef<AbortController | null>(null);
   const pollOrderTokenRef = useRef<string | null>(null);
@@ -357,7 +356,6 @@ export function SubscribeModal({
     setIsAdvancingSplit(false);
     setIsAwaitingPushConfirmation(false);
     setPushWaitStartedAtMs(null);
-    setIsManualChecking(false);
     setCheckoutUrl(null);
     setIsIframeLoaded(false);
     setIframeTimedOut(false);
@@ -546,9 +544,6 @@ export function SubscribeModal({
               const localSplitPhone = rawSplitPhone
                 ? formatLocalClipboardPhone(rawSplitPhone)
                 : '';
-              if (localSplitPhone) {
-                void copyTextToClipboard(localSplitPhone);
-              }
               const nextPayment = await startPaymentGatewayCheckout(activePlanIdRef.current, {
                 splitToken: result.nextSplitToken,
                 phone: localSplitPhone || undefined,
@@ -951,7 +946,6 @@ export function SubscribeModal({
 
       if (checkoutPhone) {
         savePhone(cleanPhone);
-        void copyTextToClipboard(checkoutPhone);
       }
 
       activePlanIdRef.current = planId;
@@ -1247,20 +1241,6 @@ export function SubscribeModal({
       ? `${formatAmountText(splitProgress.trancheAmount)} ${activeCurrency}`
       : formattedActivePrice;
 
-    const handleManualVerifyNow = async () => {
-      if (!orderToken || isManualChecking) return;
-      setIsManualChecking(true);
-      setError('');
-      try {
-        const signal = pollControllerRef.current?.signal ?? new AbortController().signal;
-        await checkPendingPayment(orderToken, providerReferenceRef.current, signal);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to check payment status right now.');
-      } finally {
-        setIsManualChecking(false);
-      }
-    };
-
     return (
       <div
         className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-0 sm:p-4 md:p-6"
@@ -1377,34 +1357,6 @@ export function SubscribeModal({
               {error}
             </p>
           )}
-
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              disabled={isManualChecking || !orderToken || isAdvancingSplit}
-              onClick={() => void handleManualVerifyNow()}
-              className="w-full h-11 sm:h-12 rounded-full bg-brand hover:brightness-110 disabled:opacity-60 text-brand-foreground text-sm font-bold shadow-lg shadow-black/15 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-            >
-              {isManualChecking ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  <span>Checking confirmation…</span>
-                </>
-              ) : (
-                <span>I&apos;ve Approved — Check Now</span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                clearPendingCheckoutState();
-                setModalStep('phone');
-              }}
-              className="w-full h-10 rounded-full bg-surface hover:bg-surface-hover border border-subtle text-xs font-semibold text-foreground shadow-sm transition-colors"
-            >
-              Change Number
-            </button>
-          </div>
         </div>
       </div>
     );
