@@ -57,6 +57,7 @@ import {
   subscribeToStorageAssets,
   subscribeToUserProfile,
   subscribeToUserSubscriptions,
+  syncExpiredUnlockedMovies,
   type UgandaPlanId,
   updateUserDownloads,
   updateUserWatchlist,
@@ -249,6 +250,7 @@ export default function App() {
   activePaymentGatewayRef.current = activePaymentGateway;
   const catalogItemsRef = useRef<CatalogItem[]>([]);
   const activeSelectedItemRef = useRef<CatalogItem | null>(null);
+  const lastSyncedExpiredKeyRef = useRef<string>('');
   const handleWatchNowRef = useRef<
     (receipt: ConfirmedCustomPaymentReceipt, options?: { autoUnlocked?: boolean }) => void
   >(() => {});
@@ -1698,24 +1700,51 @@ export default function App() {
         exp <= nowMs &&
         (subTrackedMovies.has(movieId) || !profileUnlockedSet.has(movieId))
     );
-    if (!timedPassExpired && !musicPassExpired && !hasPrunablePerMovie) return;
-
-    const nextPerMovieUnlocks: Record<string, number> = {};
-    for (const [movieId, exp] of Object.entries(localVerifiedPasses.perMovieUnlocks)) {
-      const isExpired = typeof exp === 'number' && exp > 0 && exp <= nowMs;
-      if (isExpired && (subTrackedMovies.has(movieId) || !profileUnlockedSet.has(movieId))) {
-        continue;
+    if (timedPassExpired || musicPassExpired || hasPrunablePerMovie) {
+      const nextPerMovieUnlocks: Record<string, number> = {};
+      for (const [movieId, exp] of Object.entries(localVerifiedPasses.perMovieUnlocks)) {
+        const isExpired = typeof exp === 'number' && exp > 0 && exp <= nowMs;
+        if (isExpired && (subTrackedMovies.has(movieId) || !profileUnlockedSet.has(movieId))) {
+          continue;
+        }
+        nextPerMovieUnlocks[movieId] = exp;
       }
-      nextPerMovieUnlocks[movieId] = exp;
+      const nextCache: LocalVerifiedPassCache = {
+        timedPass: timedPassExpired ? undefined : localVerifiedPasses.timedPass,
+        musicUploadExpiresAtMs: musicPassExpired ? undefined : localVerifiedPasses.musicUploadExpiresAtMs,
+        perMovieUnlocks: nextPerMovieUnlocks,
+        subscriptions: localVerifiedPasses.subscriptions,
+      };
+      setLocalVerifiedPasses(nextCache);
+      writeLocalVerifiedPasses(currentUser.uid, nextCache);
     }
-    const nextCache: LocalVerifiedPassCache = {
-      timedPass: timedPassExpired ? undefined : localVerifiedPasses.timedPass,
-      musicUploadExpiresAtMs: musicPassExpired ? undefined : localVerifiedPasses.musicUploadExpiresAtMs,
-      perMovieUnlocks: nextPerMovieUnlocks,
-      subscriptions: localVerifiedPasses.subscriptions,
-    };
-    setLocalVerifiedPasses(nextCache);
-    writeLocalVerifiedPasses(currentUser.uid, nextCache);
+
+    // Automatically remove strictly expired tracked per-movie unlocks from Firestore userProfile
+    const rawProfileUnlocked = userProfile?.unlockedMovies ?? [];
+    if (rawProfileUnlocked.length > 0 && mergedUserSubscriptions.length > 0) {
+      const activeOrPermanentMovieIds = new Set<string>();
+      for (const s of mergedUserSubscriptions) {
+        if (inferPlanAccessType(s.planId, planAccessTypeMap.get(s.planId)) !== 'per-movie' || !s.movieId) continue;
+        if (s.status !== 'active') continue;
+        if (typeof s.expiresAtMs !== 'number' || s.expiresAtMs === 0 || s.expiresAtMs > nowMs) {
+          activeOrPermanentMovieIds.add(s.movieId);
+        }
+      }
+      const cleanedUnlocked = rawProfileUnlocked.filter(
+        (id) => !subTrackedMovies.has(id) || activeOrPermanentMovieIds.has(id)
+      );
+      if (cleanedUnlocked.length !== rawProfileUnlocked.length) {
+        const syncKey = `${currentUser.uid}:${cleanedUnlocked.join(',')}`;
+        if (lastSyncedExpiredKeyRef.current !== syncKey) {
+          lastSyncedExpiredKeyRef.current = syncKey;
+          void syncExpiredUnlockedMovies(currentUser.uid, cleanedUnlocked).catch(() => {
+            if (lastSyncedExpiredKeyRef.current === syncKey) {
+              lastSyncedExpiredKeyRef.current = '';
+            }
+          });
+        }
+      }
+    }
   }, [
     currentUser,
     localVerifiedPasses,
@@ -2737,8 +2766,15 @@ export default function App() {
                 : null;
             const activationMovieId =
               data.movieId ?? savedPending?.movieId ?? fallbackMovie?.id ?? undefined;
+            const catalogMatchedTitle = activationMovieId
+              ? catalogItemsRef.current.find((c) => c.id === activationMovieId)?.title
+              : undefined;
             const activationMovieTitle =
-              data.movieTitle ?? savedPending?.movieTitle ?? fallbackMovie?.title ?? undefined;
+              data.movieTitle ??
+              savedPending?.movieTitle ??
+              catalogMatchedTitle ??
+              fallbackMovie?.title ??
+              undefined;
             const activationPhoneNumber =
               typeof data.payerPhone === 'string' && data.payerPhone.trim()
                 ? data.payerPhone.trim()
@@ -2997,8 +3033,15 @@ export default function App() {
               : null;
           const activationMovieId =
             data.movieId ?? pending.movieId ?? fallbackMovie?.id ?? undefined;
+          const catalogMatchedTitle = activationMovieId
+            ? catalogItemsRef.current.find((c) => c.id === activationMovieId)?.title
+            : undefined;
           const activationMovieTitle =
-            data.movieTitle ?? pending.movieTitle ?? fallbackMovie?.title ?? undefined;
+            data.movieTitle ??
+            pending.movieTitle ??
+            catalogMatchedTitle ??
+            fallbackMovie?.title ??
+            undefined;
           const activationPhoneNumber =
             (typeof data.payerPhone === 'string' && data.payerPhone.trim()) ||
             pending.phone?.trim() ||

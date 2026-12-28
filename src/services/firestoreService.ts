@@ -1861,16 +1861,70 @@ export async function adminUpdateUserDisplayName(
   }
 }
 
-export async function adminClearUserUnlockedMovies(targetUser: UserProfile) {
-  const path = `users/${targetUser.uid}`;
+export async function syncExpiredUnlockedMovies(
+  uid: string,
+  nextUnlockedMovies: string[]
+): Promise<void> {
+  const path = `users/${uid}`;
   try {
+    const safeUnlocked = Array.from(
+      new Set(
+        nextUnlockedMovies
+          .map((id) => id.trim())
+          .filter((id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+      )
+    ).slice(0, 200);
+    await updateDoc(doc(db, 'users', uid), {
+      unlockedMovies: safeUnlocked,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminClearUserUnlockedMovies(
+  targetUser: UserProfile,
+  pricingPlans?: PricingPlan[]
+) {
+  const path = `users/${targetUser.uid}`;
+  const planAccessMap = buildPlanAccessTypeMap(pricingPlans);
+  try {
+    const userSubsSnap = await getDocs(
+      query(collection(db, 'subscriptions'), where('userId', '==', targetUser.uid))
+    );
+    const batch = writeBatch(db);
     const userPatch: Record<string, unknown> = {
       unlockedMovies: [],
       updatedAt: serverTimestamp(),
     };
     if (!Array.isArray(targetUser.watchlist)) userPatch.watchlist = [];
     if (!Array.isArray(targetUser.downloads)) userPatch.downloads = [];
-    await updateDoc(doc(db, 'users', targetUser.uid), userPatch);
+    if (
+      targetUser.activePlanId &&
+      inferPlanAccessType(targetUser.activePlanId, planAccessMap.get(targetUser.activePlanId)) ===
+        'per-movie'
+    ) {
+      userPatch.isSubscribed = false;
+      userPatch.activePlanId = 'none';
+      userPatch.activePlanLabel = '';
+      userPatch.passExpiresAtMs = 0;
+    }
+    batch.update(doc(db, 'users', targetUser.uid), userPatch);
+    for (const subDoc of userSubsSnap.docs) {
+      const data = subDoc.data();
+      const subPlanId = String(data.planId || '');
+      if (
+        data.status === 'active' &&
+        inferPlanAccessType(subPlanId, planAccessMap.get(subPlanId)) === 'per-movie'
+      ) {
+        batch.update(subDoc.ref, {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1891,7 +1945,13 @@ export async function adminGrantUserPass(
   targetUser: UserProfile,
   planId: UgandaPlanId | 'none',
   pricesOrPlan: Record<string, number> | PricingPlan = DEFAULT_UGANDA_PRICES,
-  options?: { movieId?: string; movieTitle?: string; plan?: PricingPlan; pricingPlans?: PricingPlan[] }
+  options?: {
+    movieId?: string;
+    movieTitle?: string;
+    durationMinutes?: number;
+    plan?: PricingPlan;
+    pricingPlans?: PricingPlan[];
+  }
 ) {
   const path = `users/${targetUser.uid}`;
   const planAccessMap = buildPlanAccessTypeMap(options?.pricingPlans);
@@ -1956,12 +2016,16 @@ export async function adminGrantUserPass(
       : formatUgandaPlanLabel(safePlanId, priceMap, safeMovieTitle);
     const subId = sanitizeId(`admin-grant-${targetUser.uid.slice(0, 8)}-${Date.now()}`);
     const durationMinutes =
-      resolvedPlan?.durationMinutes !== undefined
+      typeof options?.durationMinutes === 'number' &&
+      Number.isFinite(options.durationMinutes) &&
+      options.durationMinutes >= 0
+        ? Math.round(options.durationMinutes)
+        : resolvedPlan?.durationMinutes !== undefined
         ? Math.max(0, Math.round(resolvedPlan.durationMinutes))
         : accessType === 'timed' || accessType === 'per-movie'
         ? getDefaultDurationMinutesForPlan(safePlanId)
         : 0;
-    const expiresAtMs =
+    const rawExpiresAtMs =
       accessType === 'timed'
         ? Date.now() + durationMinutes * 60 * 1000
         : accessType === 'per-movie' || accessType === 'all-movies'
@@ -1973,6 +2037,8 @@ export async function adminGrantUserPass(
           ? Date.now() + durationMinutes * 60 * 1000
           : calculateTwoMonthExpiryMs()
         : 0;
+    const maxAllowedExpiryMs = Date.now() + 365 * 24 * 60 * 60 * 1000;
+    const expiresAtMs = rawExpiresAtMs > 0 ? Math.min(rawExpiresAtMs, maxAllowedExpiryMs) : 0;
     const existingUnlocked = Array.isArray(targetUser.unlockedMovies)
       ? targetUser.unlockedMovies.filter(
           (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
@@ -2015,6 +2081,30 @@ export async function adminGrantUserPass(
         updatedAt: serverTimestamp(),
       });
     } else {
+      const hasExistingUnlimited =
+        Boolean(targetUser.isSubscribed) &&
+        Boolean(targetUser.activePlanId) &&
+        targetUser.activePlanId !== 'none' &&
+        targetUser.activePlanId !== 'per-movie' &&
+        targetUser.activePlanId !== 'single-movie' &&
+        targetUser.activePlanId !== 'music-upload' &&
+        !(typeof targetUser.passExpiresAtMs === 'number' && targetUser.passExpiresAtMs > 0);
+      const hasActiveTimed =
+        Boolean(targetUser.isSubscribed) &&
+        typeof targetUser.passExpiresAtMs === 'number' &&
+        targetUser.passExpiresAtMs > Date.now();
+      const preserveExistingPassMeta =
+        accessType === 'per-movie' &&
+        (hasExistingUnlimited || hasActiveTimed) &&
+        Boolean(targetUser.activePlanId);
+      const nextActivePlanId =
+        preserveExistingPassMeta && targetUser.activePlanId
+          ? targetUser.activePlanId
+          : safePlanId;
+      const nextActivePlanLabel =
+        preserveExistingPassMeta && targetUser.activePlanLabel
+          ? targetUser.activePlanLabel
+          : planLabel;
       const nextPassExpiresAtMs =
         accessType === 'timed'
           ? Math.round(expiresAtMs)
@@ -2028,8 +2118,8 @@ export async function adminGrantUserPass(
       batch.update(doc(db, 'users', targetUser.uid), {
         ...backfillPatch,
         isSubscribed: true,
-        activePlanId: safePlanId,
-        activePlanLabel: planLabel,
+        activePlanId: nextActivePlanId,
+        activePlanLabel: nextActivePlanLabel,
         passExpiresAtMs: nextPassExpiresAtMs,
         unlockedMovies: nextUnlocked,
         updatedAt: serverTimestamp(),
@@ -2737,21 +2827,26 @@ export async function adminUpdateSubscription(
         .filter((ms) => ms > now);
       const nextMusicExpiry = activeMusicExpiries.length > 0 ? Math.max(...activeMusicExpiries) : 0;
 
+      const trackedPerMovieIds = new Set<string>();
+      for (const item of mergedSubs) {
+        if (
+          inferPlanAccessType(item.planId, planAccessMap.get(item.planId)) === 'per-movie' &&
+          item.movieId
+        ) {
+          trackedPerMovieIds.add(item.movieId);
+        }
+      }
       const unlockedSet = new Set<string>(
         Array.isArray(userData.unlockedMovies)
-          ? userData.unlockedMovies.filter((id): id is string => typeof id === 'string' && id.length <= 128)
+          ? userData.unlockedMovies.filter(
+              (id): id is string =>
+                typeof id === 'string' &&
+                id.length > 0 &&
+                id.length <= 128 &&
+                !trackedPerMovieIds.has(id)
+            )
           : []
       );
-      if (sub.movieId && (updates.status !== 'active' || cleanMovieId !== sub.movieId)) {
-        unlockedSet.delete(sub.movieId);
-      }
-      if (
-        cleanMovieId &&
-        updates.status === 'active' &&
-        inferPlanAccessType(cleanPlanId, planAccessMap.get(cleanPlanId)) === 'per-movie'
-      ) {
-        unlockedSet.add(cleanMovieId);
-      }
       for (const item of mergedSubs) {
         if (
           item.status === 'active' &&

@@ -310,6 +310,7 @@ export function SubscribeModal({
   const onActivateRef = useRef(onActivate);
   const onWatchNowRef = useRef(onWatchNow);
   const plansRef = useRef(plans);
+  const catalogItemsRef = useRef(catalogItems);
   const providerReferenceRef = useRef(providerReference);
   const inFlightVerifyRef = useRef<{
     token: string;
@@ -323,6 +324,7 @@ export function SubscribeModal({
   onActivateRef.current = onActivate;
   onWatchNowRef.current = onWatchNow;
   plansRef.current = plans;
+  catalogItemsRef.current = catalogItems;
   providerReferenceRef.current = providerReference;
 
   useEffect(() => {
@@ -624,10 +626,16 @@ export function SubscribeModal({
             resolvedAccessType === 'per-movie'
               ? result.movieId ?? perMovieTarget?.id ?? targetMovieRef.current?.id
               : result.movieId ?? undefined;
+          const catalogMatchedTitle = activationMovieId
+            ? catalogItemsRef.current.find((c) => c.id === activationMovieId)?.title
+            : undefined;
           const activationMovieTitle =
             resolvedAccessType === 'per-movie'
-              ? result.movieTitle ?? perMovieTarget?.title ?? targetMovieRef.current?.title
-              : result.movieTitle ?? undefined;
+              ? result.movieTitle ??
+                perMovieTarget?.title ??
+                catalogMatchedTitle ??
+                targetMovieRef.current?.title
+              : result.movieTitle ?? catalogMatchedTitle ?? undefined;
 
           const rawEnteredPhone = phoneRef.current.trim();
           const normalizedEnteredPhone = rawEnteredPhone

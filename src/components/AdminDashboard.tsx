@@ -80,6 +80,7 @@ import {
   fetchServerStorageFiles,
   getPosterProxyUrl,
   importMigrationSnapshot,
+  inferPlanAccessType,
   isExternalHttpUrl,
   isGoogleDriveFolderUrl,
   listFirebaseStorageObjects,
@@ -455,6 +456,11 @@ export function AdminDashboard({
     plan: PricingPlan;
   } | null>(null);
   const [perMovieSelectedId, setPerMovieSelectedId] = useState('');
+  const [perMovieSearch, setPerMovieSearch] = useState('');
+  const [perMovieDurationMinutes, setPerMovieDurationMinutes] = useState(1440);
+  const [perMovieCustomValue, setPerMovieCustomValue] = useState('24');
+  const [perMovieCustomUnit, setPerMovieCustomUnit] = useState<'minutes' | 'hours' | 'days'>('hours');
+  const [adminNowMs, setAdminNowMs] = useState(() => Date.now());
   const [editingUserUid, setEditingUserUid] = useState<string | null>(null);
   const [editingUserNameDraft, setEditingUserNameDraft] = useState('');
   const [editingUserModalTarget, setEditingUserModalTarget] = useState<UserProfile | null>(null);
@@ -784,6 +790,113 @@ export function AdminDashboard({
     });
   }, [mergedStorageAssets, storageSearch, storageKindFilter]);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setAdminNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const catalogById = useMemo(() => {
+    const map = new Map<string, CatalogItem>();
+    for (const item of catalog) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [catalog]);
+
+  const defaultPerMoviePlan = useMemo<PricingPlan>(() => {
+    return (
+      pricingPlans.find((p) => p.accessType === 'per-movie') ?? {
+        id: 'single-movie',
+        label: 'Per Movie',
+        priceUgx: prices['single-movie'] ?? 3500,
+        subtitle: 'Watch & download 1 selected movie for 1 day',
+        accessType: 'per-movie',
+        durationMinutes: 1440,
+      }
+    );
+  }, [pricingPlans, prices]);
+
+  const perMovieUnlocksByUser = useMemo(() => {
+    const planAccessMap = new Map<string, PlanAccessType>();
+    for (const p of pricingPlans) {
+      if (p?.id && p?.accessType) planAccessMap.set(p.id, p.accessType);
+    }
+    const result = new Map<
+      string,
+      Array<{
+        movieId: string;
+        movieTitle: string;
+        expiresAtMs: number;
+        isExpired: boolean;
+      }>
+    >();
+    const trackedByUser = new Map<string, Map<string, { movieTitle: string; expiresAtMs: number; hasPermanent: boolean; isActive: boolean }>>();
+
+    for (const sub of subscriptions) {
+      const accessType = inferPlanAccessType(sub.planId, planAccessMap.get(sub.planId));
+      if (accessType !== 'per-movie' || !sub.movieId) continue;
+      let userMap = trackedByUser.get(sub.userId);
+      if (!userMap) {
+        userMap = new Map();
+        trackedByUser.set(sub.userId, userMap);
+      }
+      const prev = userMap.get(sub.movieId);
+      const resolvedTitle =
+        sub.movieTitle?.trim() || catalogById.get(sub.movieId)?.title || sub.movieId;
+      const exp = typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0 ? sub.expiresAtMs : 0;
+      const isActive = sub.status === 'active';
+      const nextHasPermanent = Boolean((prev?.hasPermanent) || (isActive && exp === 0));
+      const nextExp = isActive
+        ? Math.max(prev?.expiresAtMs ?? 0, exp)
+        : prev?.expiresAtMs ?? exp;
+      userMap.set(sub.movieId, {
+        movieTitle: resolvedTitle,
+        expiresAtMs: nextExp,
+        hasPermanent: nextHasPermanent,
+        isActive: Boolean(prev?.isActive || isActive),
+      });
+    }
+
+    for (const u of users) {
+      const list: Array<{
+        movieId: string;
+        movieTitle: string;
+        expiresAtMs: number;
+        isExpired: boolean;
+      }> = [];
+      const seen = new Set<string>();
+      const userMap = trackedByUser.get(u.uid);
+
+      if (userMap) {
+        for (const [movieId, entry] of userMap.entries()) {
+          if (!entry.isActive) continue;
+          const isExpired = !entry.hasPermanent && entry.expiresAtMs > 0 && entry.expiresAtMs <= adminNowMs;
+          list.push({
+            movieId,
+            movieTitle: entry.movieTitle,
+            expiresAtMs: entry.hasPermanent ? 0 : entry.expiresAtMs,
+            isExpired,
+          });
+          seen.add(movieId);
+        }
+      }
+      for (const movieId of u.unlockedMovies ?? []) {
+        if (seen.has(movieId)) continue;
+        if (userMap?.has(movieId)) continue;
+        list.push({
+          movieId,
+          movieTitle: catalogById.get(movieId)?.title || movieId,
+          expiresAtMs: 0,
+          isExpired: false,
+        });
+      }
+      if (list.length > 0) {
+        result.set(u.uid, list);
+      }
+    }
+    return result;
+  }, [subscriptions, users, pricingPlans, catalogById, adminNowMs]);
+
   const filteredSubscriptions = useMemo(() => {
     const q = paymentSearch.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, '').replace(/^(?:256|0)/, '');
@@ -792,6 +905,11 @@ export function AdminDashboard({
       if (!q) return true;
       const phoneRaw = (s.phoneNumber || '').toLowerCase();
       const phoneDigits = phoneRaw.replace(/\D/g, '');
+      const resolvedMovieTitle = (
+        s.movieTitle ||
+        (s.movieId ? catalogById.get(s.movieId)?.title : '') ||
+        ''
+      ).toLowerCase();
       return (
         s.userEmail.toLowerCase().includes(q) ||
         phoneRaw.includes(q) ||
@@ -799,10 +917,11 @@ export function AdminDashboard({
         s.planLabel.toLowerCase().includes(q) ||
         s.planId.toLowerCase().includes(q) ||
         s.id.toLowerCase().includes(q) ||
-        (s.movieTitle || '').toLowerCase().includes(q)
+        (s.movieId || '').toLowerCase().includes(q) ||
+        resolvedMovieTitle.includes(q)
       );
     });
-  }, [subscriptions, paymentFilter, paymentSearch]);
+  }, [subscriptions, paymentFilter, paymentSearch, catalogById]);
 
   const toDateTimeLocalInput = (ms?: number): string => {
     if (!ms || !Number.isFinite(ms) || ms <= 0) return '';
@@ -2764,24 +2883,69 @@ export function AdminDashboard({
                                   ) : (
                                     <span className="block text-[#6d778a]">No watch pass</span>
                                   )}
-                                  {Array.isArray(u.unlockedMovies) && u.unlockedMovies.length > 0 && (
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="text-[11px] text-[#9aa5ba] tabular-nums">
-                                        {u.unlockedMovies.length} unlocked movie{u.unlockedMovies.length > 1 ? 's' : ''}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          runAction(`Clearing ${u.displayName}'s unlocked movies...`, () =>
-                                            adminClearUserUnlockedMovies(u)
-                                          )
-                                        }
-                                        className="text-[10px] font-medium text-[#fca5a5] hover:underline"
-                                      >
-                                        Clear Unlocked
-                                      </button>
-                                    </div>
-                                  )}
+                                  {(() => {
+                                    const userMovieUnlocks = perMovieUnlocksByUser.get(u.uid) ?? [];
+                                    if (userMovieUnlocks.length === 0) return null;
+                                    return (
+                                      <div className="space-y-1">
+                                        {userMovieUnlocks.slice(0, 3).map((entry) => (
+                                          <div
+                                            key={entry.movieId}
+                                            className="flex flex-wrap items-center gap-1.5 text-[11px]"
+                                          >
+                                            <Film
+                                              className={`w-3 h-3 shrink-0 ${
+                                                entry.isExpired ? 'text-[#fca5a5]' : 'text-[#fdba74]'
+                                              }`}
+                                              aria-hidden="true"
+                                            />
+                                            <span
+                                              className={`font-medium truncate max-w-[180px] ${
+                                                entry.isExpired
+                                                  ? 'text-[#fca5a5] line-through'
+                                                  : 'text-white'
+                                              }`}
+                                              title={entry.movieTitle}
+                                            >
+                                              {entry.movieTitle}
+                                            </span>
+                                            {entry.expiresAtMs > 0 ? (
+                                              <span
+                                                className={`text-[10px] tabular-nums ${
+                                                  entry.isExpired ? 'text-[#fca5a5]' : 'text-[#9aa5ba]'
+                                                }`}
+                                              >
+                                                {entry.isExpired
+                                                  ? 'Expired · Locked'
+                                                  : `until ${new Date(entry.expiresAtMs).toLocaleString([], {
+                                                      month: 'short',
+                                                      day: 'numeric',
+                                                      hour: '2-digit',
+                                                      minute: '2-digit',
+                                                    })}`}
+                                              </span>
+                                            ) : null}
+                                          </div>
+                                        ))}
+                                        {userMovieUnlocks.length > 3 && (
+                                          <span className="block text-[10px] text-[#9aa5ba]">
+                                            +{userMovieUnlocks.length - 3} more movie{userMovieUnlocks.length - 3 > 1 ? 's' : ''}
+                                          </span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            runAction(`Clearing ${u.displayName}'s unlocked movies...`, () =>
+                                              adminClearUserUnlockedMovies(u, pricingPlans)
+                                            )
+                                          }
+                                          className="text-[10px] font-medium text-[#fca5a5] hover:underline"
+                                        >
+                                          Clear Unlocked
+                                        </button>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               )}
                             </td>
@@ -2826,6 +2990,12 @@ export function AdminDashboard({
                                             return;
                                           }
                                           setPerMovieSelectedId(defaultMovie.id);
+                                          setPerMovieSearch('');
+                                          setPerMovieDurationMinutes(
+                                            matchedPlan.durationMinutes && matchedPlan.durationMinutes > 0
+                                              ? matchedPlan.durationMinutes
+                                              : 1440
+                                          );
                                           setPerMovieGrantTarget({ user: u, plan: matchedPlan });
                                           return;
                                         }
@@ -2861,6 +3031,37 @@ export function AdminDashboard({
                             </td>
                             <td className="py-3 px-4 text-right">
                               <div className="inline-flex items-center gap-1.5">
+                                {u.role !== 'admin' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const selectableMovies = catalog.filter(
+                                        (c) => c.type !== 'music' && c.type !== 'live-tv'
+                                      );
+                                      const defaultMovie = selectableMovies[0];
+                                      if (!defaultMovie) {
+                                        setErrorBanner(
+                                          'Add a movie or series in Catalog before unlocking a movie.'
+                                        );
+                                        return;
+                                      }
+                                      setPerMovieSelectedId(defaultMovie.id);
+                                      setPerMovieSearch('');
+                                      setPerMovieDurationMinutes(
+                                        defaultPerMoviePlan.durationMinutes &&
+                                          defaultPerMoviePlan.durationMinutes > 0
+                                          ? defaultPerMoviePlan.durationMinutes
+                                          : 1440
+                                      );
+                                      setPerMovieGrantTarget({ user: u, plan: defaultPerMoviePlan });
+                                    }}
+                                    className="h-9 px-2.5 rounded-lg bg-[#fb923c]/15 hover:bg-[#fb923c]/25 border border-[#fdba74]/40 text-xs font-medium text-[#fdba74] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                                    title="Unlock a single movie for this user with automatic lock after expiry"
+                                  >
+                                    <Film className="w-3.5 h-3.5" />
+                                    <span>Unlock Movie</span>
+                                  </button>
+                                )}
                                 {(!isRootAdmin || isRootOwner) && (
                                   <button
                                     type="button"
@@ -3363,12 +3564,47 @@ export function AdminDashboard({
                             )}
                           </td>
                           <td className="py-3 px-4 text-[#b7c0d1]">
-                            <span>{sub.planLabel}</span>
-                            {sub.movieTitle && (
-                              <span className="block text-[11px] text-[#7c869a] mt-0.5">
-                                Title: {sub.movieTitle}
-                              </span>
-                            )}
+                            {(() => {
+                              const resolvedMovieTitle =
+                                sub.movieTitle?.trim() ||
+                                (sub.movieId ? catalogById.get(sub.movieId)?.title : '') ||
+                                '';
+                              const hasExpiry =
+                                typeof sub.expiresAtMs === 'number' && sub.expiresAtMs > 0;
+                              const isExpired =
+                                sub.status === 'active' && hasExpiry && sub.expiresAtMs! <= adminNowMs;
+                              return (
+                                <>
+                                  <span>{sub.planLabel}</span>
+                                  {resolvedMovieTitle && (
+                                    <span className="block text-[11px] font-semibold text-[#fdba74] mt-0.5">
+                                      Movie: {resolvedMovieTitle}
+                                    </span>
+                                  )}
+                                  {hasExpiry && (
+                                    <span
+                                      className={`block text-[10px] tabular-nums mt-0.5 ${
+                                        isExpired ? 'text-[#fca5a5] font-medium' : 'text-[#7c869a]'
+                                      }`}
+                                    >
+                                      {isExpired
+                                        ? `Expired · Locked (${new Date(sub.expiresAtMs!).toLocaleString([], {
+                                            month: 'short',
+                                            day: 'numeric',
+                                            hour: '2-digit',
+                                            minute: '2-digit',
+                                          })})`
+                                        : `Auto-locks ${new Date(sub.expiresAtMs!).toLocaleString([], {
+                                            month: 'short',
+                                            day: 'numeric',
+                                            hour: '2-digit',
+                                            minute: '2-digit',
+                                          })}`}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </td>
                           <td className="py-3 px-4 text-right tabular-nums font-semibold text-white">
                             {sub.amountUgx.toLocaleString()} UGX
@@ -5353,95 +5589,236 @@ export function AdminDashboard({
         </div>
       )}
 
-      {perMovieGrantTarget && (
-        <div
-          className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setPerMovieGrantTarget(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Select title for Per Movie pass"
-        >
+      {perMovieGrantTarget && (() => {
+        const allSelectable = catalog.filter(
+          (c) => c.type !== 'music' && c.type !== 'live-tv'
+        );
+        const searchQ = perMovieSearch.trim().toLowerCase();
+        const filteredSelectable = searchQ
+          ? allSelectable.filter(
+              (item) =>
+                item.title.toLowerCase().includes(searchQ) ||
+                item.genre.toLowerCase().includes(searchQ) ||
+                item.type.toLowerCase().includes(searchQ)
+            )
+          : allSelectable;
+        const chosenPreview =
+          filteredSelectable.find((c) => c.id === perMovieSelectedId) ??
+          allSelectable.find((c) => c.id === perMovieSelectedId) ??
+          filteredSelectable[0] ??
+          allSelectable[0];
+        const safeMinutes = Math.max(1, Math.min(525600, Math.round(perMovieDurationMinutes || 1440)));
+        const expiryPreviewDate = new Date(Date.now() + safeMinutes * 60 * 1000);
+        const durationLabel =
+          safeMinutes % 1440 === 0
+            ? `${safeMinutes / 1440} ${safeMinutes === 1440 ? 'day' : 'days'}`
+            : safeMinutes % 60 === 0
+            ? `${safeMinutes / 60} ${safeMinutes === 60 ? 'hour' : 'hours'}`
+            : `${safeMinutes} min`;
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#0a0a0a] border border-[#2b2b2b] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 shadow-2xl"
+            className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setPerMovieGrantTarget(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Select title for Per Movie pass"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="font-display text-base font-bold text-white">
-                  Unlock Movie for {perMovieGrantTarget.user.displayName}
-                </h3>
-                <p className="text-xs text-[#8e98ad] mt-0.5">
-                  Choose which title to unlock with {perMovieGrantTarget.plan.label}.
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#0a0a0a] border border-[#2b2b2b] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-white">
+                    Unlock Movie for {perMovieGrantTarget.user.displayName}
+                  </h3>
+                  <p className="text-xs text-[#8e98ad] mt-0.5">
+                    Manually unlock a title with {perMovieGrantTarget.plan.label}. It locks automatically when the duration expires.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPerMovieGrantTarget(null)}
+                  aria-label="Cancel movie pass grant"
+                  className="w-8 h-8 rounded-full bg-[#0a0a0a] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <label htmlFor="per-movie-grant-search" className="text-xs font-medium text-white">
+                  Movie or Series
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="per-movie-grant-search"
+                    type="search"
+                    value={perMovieSearch}
+                    onChange={(e) => setPerMovieSearch(e.target.value)}
+                    placeholder="Search movie title..."
+                    className="w-full h-9 pl-8 pr-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
+                  />
+                </div>
+                <select
+                  id="per-movie-grant-select"
+                  value={chosenPreview?.id ?? ''}
+                  onChange={(e) => setPerMovieSelectedId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white focus:outline-none focus:border-[#fdba74]"
+                >
+                  {filteredSelectable.length === 0 ? (
+                    <option value="">No matching titles found</option>
+                  ) : (
+                    filteredSelectable.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title} ({item.type})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-white">
+                    Unlock Duration (Auto-locks after expiry)
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#fdba74] tabular-nums">
+                    {durationLabel}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: '1h', mins: 60 },
+                    { label: '4h', mins: 240 },
+                    { label: '12h', mins: 720 },
+                    { label: '1d', mins: 1440 },
+                    { label: '3d', mins: 4320 },
+                    { label: '7d', mins: 10080 },
+                    { label: '30d', mins: 43200 },
+                  ].map((preset) => {
+                    const active = safeMinutes === preset.mins;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setPerMovieDurationMinutes(preset.mins);
+                          setPerMovieCustomValue(
+                            preset.mins >= 1440
+                              ? String(preset.mins / 1440)
+                              : String(preset.mins / 60)
+                          );
+                          setPerMovieCustomUnit(preset.mins >= 1440 ? 'days' : 'hours');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                          active
+                            ? 'bg-[#fb923c]/20 border-[#fdba74] text-[#fdba74]'
+                            : 'bg-[#141414] border-[#222222] text-[#b7c0d1] hover:text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    aria-label="Custom unlock duration value"
+                    value={perMovieCustomValue}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setPerMovieCustomValue(raw);
+                      const val = Math.round(Number(raw));
+                      if (Number.isFinite(val) && val >= 1) {
+                        const mult =
+                          perMovieCustomUnit === 'days'
+                            ? 1440
+                            : perMovieCustomUnit === 'hours'
+                            ? 60
+                            : 1;
+                        setPerMovieDurationMinutes(Math.min(525600, val * mult));
+                      }
+                    }}
+                    className="w-20 h-9 px-2.5 rounded-lg bg-[#050505] border border-[#222222] text-xs text-white tabular-nums"
+                  />
+                  <select
+                    aria-label="Custom unlock duration unit"
+                    value={perMovieCustomUnit}
+                    onChange={(e) => {
+                      const unit = e.target.value as 'minutes' | 'hours' | 'days';
+                      setPerMovieCustomUnit(unit);
+                      const val = Math.round(Number(perMovieCustomValue));
+                      if (Number.isFinite(val) && val >= 1) {
+                        const mult = unit === 'days' ? 1440 : unit === 'hours' ? 60 : 1;
+                        setPerMovieDurationMinutes(Math.min(525600, val * mult));
+                      }
+                    }}
+                    className="h-9 px-2.5 rounded-lg bg-[#050505] border border-[#222222] text-[11px] text-white"
+                  >
+                    <option value="minutes">Minutes</option>
+                    <option value="hours">Hours</option>
+                    <option value="days">Days</option>
+                  </select>
+                </div>
+                <p className="text-[11px] text-[#9aa5ba] tabular-nums">
+                  Auto-locks on{' '}
+                  <span className="text-white font-medium">
+                    {expiryPreviewDate.toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPerMovieGrantTarget(null)}
-                aria-label="Cancel movie pass grant"
-                className="w-8 h-8 rounded-full bg-[#0a0a0a] text-[#94a3b8] hover:text-white flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="per-movie-grant-select" className="text-xs font-medium text-white">
-                Movie or Series
-              </label>
-              <select
-                id="per-movie-grant-select"
-                value={perMovieSelectedId}
-                onChange={(e) => setPerMovieSelectedId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white focus:outline-none focus:border-[#fdba74]"
-              >
-                {catalog
-                  .filter((c) => c.type !== 'music' && c.type !== 'live-tv')
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title} ({item.type})
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f1f1f]">
-              <button
-                type="button"
-                onClick={() => setPerMovieGrantTarget(null)}
-                className="h-10 px-4 rounded-full bg-[#141414] hover:bg-[#1f1f1f] text-xs font-medium text-[#b7c0d1]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const selectable = catalog.filter(
-                    (c) => c.type !== 'music' && c.type !== 'live-tv'
-                  );
-                  const chosen =
-                    selectable.find((c) => c.id === perMovieSelectedId) ?? selectable[0];
-                  const target = perMovieGrantTarget;
-                  setPerMovieGrantTarget(null);
-                  if (!chosen) {
-                    setErrorBanner('Add a movie or series in Catalog before granting a Per Movie pass.');
-                    return;
-                  }
-                  void runAction(`Unlocking ${chosen.title} for ${target.user.displayName}...`, () =>
-                    adminGrantUserPass(target.user, target.plan.id, target.plan, {
-                      movieId: chosen.id,
-                      movieTitle: chosen.title,
-                      plan: target.plan,
-                    })
-                  );
-                }}
-                className="h-10 px-5 rounded-full bg-[#fb923c] text-[#1f1308] text-xs font-semibold"
-              >
-                Grant Movie Pass
-              </button>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f1f1f]">
+                <button
+                  type="button"
+                  onClick={() => setPerMovieGrantTarget(null)}
+                  className="h-10 px-4 rounded-full bg-[#141414] hover:bg-[#1f1f1f] text-xs font-medium text-[#b7c0d1]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!chosenPreview}
+                  onClick={() => {
+                    const target = perMovieGrantTarget;
+                    setPerMovieGrantTarget(null);
+                    if (!chosenPreview) {
+                      setErrorBanner('Add a movie or series in Catalog before granting a Per Movie pass.');
+                      return;
+                    }
+                    void runAction(
+                      `Unlocking ${chosenPreview.title} (${durationLabel}) for ${target.user.displayName}...`,
+                      () =>
+                        adminGrantUserPass(target.user, target.plan.id, target.plan, {
+                          movieId: chosenPreview.id,
+                          movieTitle: chosenPreview.title,
+                          durationMinutes: safeMinutes,
+                          plan: target.plan,
+                          pricingPlans,
+                        })
+                    );
+                  }}
+                  className="h-10 px-5 rounded-full bg-[#fb923c] disabled:opacity-50 text-[#1f1308] text-xs font-semibold"
+                >
+                  Unlock for {durationLabel}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
