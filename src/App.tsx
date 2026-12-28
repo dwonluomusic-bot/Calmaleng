@@ -39,6 +39,7 @@ import {
   inferPlanAccessType,
   isAgentPlanIdentity,
   isBootstrappedAdminEmail,
+  isWatchOnlyPlan,
   type PlanAccessType,
   PricingPlan,
   pricingPlansToPriceMap,
@@ -1745,7 +1746,12 @@ export default function App() {
       hasActiveTimedExpiry &&
       passExpiresAtMs > nowMs
   );
-  const isWatchOnlyTimedPass = false;
+  const isWatchOnlyTimedPass = Boolean(
+    hasActiveTimedPass &&
+      !hasFullCatalogPass &&
+      !isAgentPlanIdentity(effectiveActivePlanId, effectiveActivePlanLabel) &&
+      isWatchOnlyPlan(activePlanObj ?? effectiveActivePlanId, effectiveActivePlanLabel)
+  );
   const unlockedMovies = useMemo(() => {
     const profileUnlocked = userProfile?.unlockedMovies ?? [];
     const trackedMovieIds = new Set<string>();
@@ -1953,7 +1959,12 @@ export default function App() {
   };
 
   const handleDownloadComplete = async (id: string) => {
-    if (!currentUser || (!hasFullCatalogPass && !hasActiveTimedPass && !unlockedMovies.includes(id))) {
+    if (
+      !currentUser ||
+      (!hasFullCatalogPass &&
+        !(hasActiveTimedPass && !isWatchOnlyTimedPass) &&
+        !unlockedMovies.includes(id))
+    ) {
       return;
     }
     if (downloads.includes(id)) return;
@@ -3391,7 +3402,9 @@ export default function App() {
         isInWatchlist={activeSelectedItem ? watchlist.includes(activeSelectedItem.id) : false}
         isDownloaded={
           activeSelectedItem
-            ? (hasFullCatalogPass || hasActiveTimedPass || unlockedMovies.includes(activeSelectedItem.id)) &&
+            ? (hasFullCatalogPass ||
+                (hasActiveTimedPass && !isWatchOnlyTimedPass) ||
+                unlockedMovies.includes(activeSelectedItem.id)) &&
               downloads.includes(activeSelectedItem.id)
             : false
         }

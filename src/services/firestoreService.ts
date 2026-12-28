@@ -152,7 +152,10 @@ export function isWatchOnlyPlan(
   return (
     combinedText.includes('no download') ||
     combinedText.includes('without download') ||
-    (combinedText.includes('watch only') && !combinedText.includes('watch & download'))
+    ((combinedText.includes('watch only') ||
+      combinedText.includes('stream only') ||
+      combinedText.includes('streaming only')) &&
+      !combinedText.includes('watch & download'))
   );
 }
 

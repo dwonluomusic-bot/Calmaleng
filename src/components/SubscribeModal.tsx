@@ -3,6 +3,7 @@ import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink,
 import { User } from 'firebase/auth';
 import { CatalogItem } from '../data/catalog';
 import {
+  isWatchOnlyPlan,
   PlanAccessType,
   PricingPlan,
   UgandaPlanId,
@@ -241,6 +242,7 @@ export function SubscribeModal({
   isAdmin = false,
   hasFullCatalogPass,
   hasActiveTimedPass,
+  isWatchOnlyTimedPass = false,
   passExpiresAtMs,
   hasMusicUploadPass = false,
   musicUploadExpiresAtMs = 0,
@@ -1283,7 +1285,9 @@ export function SubscribeModal({
                     </span>
                   </div>
                   <p className="text-[11px] text-emerald-900/80 dark:text-emerald-200/90">
-                    Full HD watching and direct device downloads are unlocked across all movies and series.
+                    {isWatchOnlyTimedPass
+                      ? 'Full HD watching is unlocked across all movies and series (without downloading). Upgrade to Per Movie or Agent Pass to download.'
+                      : 'Full HD watching and direct device downloads are unlocked across all movies and series.'}
                   </p>
                 </>
               )}
@@ -1456,11 +1460,21 @@ export function SubscribeModal({
                 </p>
                 {confirmedReceipt.planId && confirmedReceipt.planId !== 'custom-amount' && (
                   <p className="text-xs text-emerald-900/85 dark:text-emerald-100/90 leading-relaxed">
-                    {confirmedReceipt.accessType === 'per-movie'
-                      ? confirmedReceipt.movieTitle
-                        ? `${confirmedReceipt.movieTitle} is unlocked for watching & download.`
-                        : 'Your selected movie is unlocked for watching & download.'
-                      : 'All movies & series are unlocked for watching & download.'}
+                    {(() => {
+                      if (confirmedReceipt.accessType === 'per-movie') {
+                        return confirmedReceipt.movieTitle
+                          ? `${confirmedReceipt.movieTitle} is unlocked for watching & download.`
+                          : 'Your selected movie is unlocked for watching & download.';
+                      }
+                      const matchedPlan = plans.find((p) => p.id === confirmedReceipt.planId);
+                      const receiptIsWatchOnly = isWatchOnlyPlan(
+                        matchedPlan ?? confirmedReceipt.planId,
+                        confirmedReceipt.planLabel
+                      );
+                      return receiptIsWatchOnly
+                        ? 'All movies & series are unlocked for watching (without downloading).'
+                        : 'All movies & series are unlocked for watching & download.';
+                    })()}
                   </p>
                 )}
                 <p className="text-[11px] font-mono text-emerald-800 dark:text-emerald-300/90 break-all pt-1">
@@ -1630,7 +1644,10 @@ export function SubscribeModal({
                           ? `Full HD watching & offline downloads for ${partCode}${durationText}`
                           : `Full HD watching & offline downloads for your selected title${durationText}`;
                       })()
-                    : currentPassPlan.subtitle || 'Full HD watching & offline downloads across all movies and series'}
+                    : currentPassPlan.subtitle ||
+                      (isWatchOnlyPlan(currentPassPlan, currentPassPlan.label)
+                        ? 'Full HD watching across all movies and series (without downloading)'
+                        : 'Full HD watching & offline downloads across all movies and series')}
                 </p>
               </div>
             )}

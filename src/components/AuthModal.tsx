@@ -116,6 +116,7 @@ export function AuthModal({
   activePlanLabel = null,
   hasFullCatalogPass = false,
   hasActiveTimedPass = false,
+  isWatchOnlyTimedPass = false,
   passExpiresAtMs = 0,
   hasMusicUploadPass = false,
   musicUploadExpiresAtMs = 0,
@@ -327,7 +328,7 @@ export function AuthModal({
     : hasFullCatalogPass
     ? 'Unlimited watching & downloads across the catalog'
     : hasActiveTimedPass
-    ? `Watch & download access · ${formatPassRemaining(passExpiresAtMs - nowMs)}`
+    ? `${isWatchOnlyTimedPass ? 'Watch-only access (no downloads)' : 'Watch & download access'} · ${formatPassRemaining(passExpiresAtMs - nowMs)}`
     : unlockedMoviesCount > 0
     ? 'Active single-movie unlocks ready to stream & download'
     : 'Choose a plan to unlock unlimited movies & downloads';

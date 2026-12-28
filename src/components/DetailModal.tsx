@@ -158,6 +158,7 @@ export function DetailModal({
   isAdmin = false,
   hasFullCatalogPass,
   hasActiveTimedPass,
+  isWatchOnlyTimedPass = false,
   passExpiresAtMs,
   unlockedMovies,
   pricingPlans = [],
@@ -196,7 +197,11 @@ export function DetailModal({
     isLiveTv || isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))
   );
   const canDownload = Boolean(
-    isMusic || (user && (hasFullCatalogPass || hasActiveTimedPass || isMovieUnlocked))
+    isMusic ||
+      (user &&
+        (hasFullCatalogPass ||
+          (hasActiveTimedPass && !isWatchOnlyTimedPass) ||
+          isMovieUnlocked))
   );
   const canDeleteMusic = Boolean(
     isMusic && user && (isAdmin || item?.uploadedBy === user.uid) && onDeleteMusic
@@ -1153,7 +1158,9 @@ export function DetailModal({
     setDownloadError(null);
 
     if (!canDownload) {
-      setGateNotice('watch');
+      if (!canWatch) {
+        setGateNotice('watch');
+      }
       onRequireSubscribe(item);
       return;
     }
@@ -1709,7 +1716,9 @@ export function DetailModal({
                       disabled={isPreparingDownload}
                       title={
                         !canDownload
-                          ? 'Unlock a pass to download to your device'
+                          ? canWatch && isWatchOnlyTimedPass
+                            ? 'Watch Only pass — upgrade to Per Movie or Agent Pass to download'
+                            : 'Unlock a pass to download to your device'
                           : isDownloaded && !isMusic
                           ? 'Download file to device again'
                           : 'Download video file to device'
