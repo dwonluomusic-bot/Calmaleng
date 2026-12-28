@@ -1,4 +1,21 @@
+export const DEFAULT_PAYMENT_GATEWAY_ID = 'pesajet' as const;
+
 export const PAYMENT_GATEWAYS = [
+  {
+    id: 'pesajet',
+    name: 'PesaJet',
+    description: 'Unified East African mobile money API for MTN MoMo & Airtel Money collections and payouts.',
+    checkoutMode: 'push',
+    phoneRequired: true,
+    networks: 'mtn-airtel',
+    fields: [
+      { id: 'publicKey', label: 'Public Key (pk_...)', type: 'text', optional: false },
+      { id: 'secretKey', label: 'Secret Key (sk_...)', type: 'password', optional: false },
+      { id: 'webhookSecret', label: 'Webhook Signing Secret (optional)', type: 'password', optional: true },
+      { id: 'apiBaseUrl', label: 'API Base URL override (optional)', type: 'text', optional: true },
+      { id: 'mode', label: 'Environment', type: 'environment', optional: false },
+    ],
+  },
   {
     id: 'pesapal',
     name: 'Pesapal',
@@ -42,21 +59,6 @@ export const PAYMENT_GATEWAYS = [
       { id: 'disbursementApiUser', label: 'Disbursement API User (optional)', type: 'text', optional: true },
       { id: 'disbursementApiKey', label: 'Disbursement API Key (optional)', type: 'password', optional: true },
       { id: 'targetEnvironment', label: 'Target environment (default mtnuganda)', type: 'text', optional: true },
-      { id: 'apiBaseUrl', label: 'API Base URL override (optional)', type: 'text', optional: true },
-      { id: 'mode', label: 'Environment', type: 'environment', optional: false },
-    ],
-  },
-  {
-    id: 'pesajet',
-    name: 'PesaJet',
-    description: 'Unified East African mobile money API for MTN MoMo & Airtel Money collections and payouts.',
-    checkoutMode: 'push',
-    phoneRequired: true,
-    networks: 'mtn-airtel',
-    fields: [
-      { id: 'publicKey', label: 'Public Key (pk_...)', type: 'text', optional: false },
-      { id: 'secretKey', label: 'Secret Key (sk_...)', type: 'password', optional: false },
-      { id: 'webhookSecret', label: 'Webhook Signing Secret (optional)', type: 'password', optional: true },
       { id: 'apiBaseUrl', label: 'API Base URL override (optional)', type: 'text', optional: true },
       { id: 'mode', label: 'Environment', type: 'environment', optional: false },
     ],

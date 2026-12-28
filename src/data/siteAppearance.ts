@@ -185,7 +185,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'movies', label: 'Nigerians', icon: 'movies', actionType: 'movies' },
   { id: 'series', label: 'Action', icon: 'series', actionType: 'series' },
   { id: 'startimes', label: 'Live Tv', icon: 'live-tv', actionType: 'live-tv' },
-  { id: 'agent', label: 'Agent', icon: 'music', actionType: 'agent' },
+  { id: 'agent', label: 'Agents', icon: 'music', actionType: 'agent' },
   { id: 'login', label: 'Profile', icon: 'login', actionType: 'login' },
 ];
 
@@ -252,7 +252,7 @@ export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
     { target: 'movies', label: 'Nigerians' },
     { target: 'series', label: 'Action' },
     { target: 'live-tv', label: 'Live Tv' },
-    { target: 'agent', label: 'Agent' },
+    { target: 'agent', label: 'Agents' },
   ],
 };
 
@@ -277,7 +277,7 @@ export const DEFAULT_SITE_APPEARANCE: SiteAppearanceSettings = {
     movies: 'Nigerians',
     series: 'Action',
     liveTv: 'Live Tv',
-    music: 'Agent',
+    music: 'Agents',
     login: 'Profile',
   },
   navigationItems: DEFAULT_NAVIGATION_ITEMS,
@@ -480,8 +480,8 @@ export function isNavigationActionType(value: unknown): value is NavigationActio
 
 function normalizeAgentLabel(rawLabel?: string | null): string {
   const trimmed = (rawLabel || '').trim();
-  if (!trimmed || /^music(?:\s+videos?)?$/i.test(trimmed)) {
-    return 'Agent';
+  if (!trimmed || /^(?:music(?:\s+videos?)?|agent)$/i.test(trimmed)) {
+    return 'Agents';
   }
   return trimmed.slice(0, 24);
 }
@@ -586,7 +586,7 @@ export function sanitizeNavigationItems(
       ? item.actionType
       : 'home';
 
-    const label = wasLegacyMusic
+    const label = wasLegacyMusic || actionType === 'agent'
       ? normalizeAgentLabel(rawLabel)
       : actionType === 'movies'
       ? normalizeNigeriansLabel(rawLabel)
@@ -891,6 +891,8 @@ function sanitizeFooter(raw: unknown): FooterSettings {
                   ? 'Nigerians'
                   : l.target === 'series' && /^series$/i.test(l.label.trim())
                   ? 'Action'
+                  : l.target === 'agent'
+                  ? normalizeAgentLabel(l.label)
                   : l.label.trim()
                 ).slice(0, 32)
               : '',
@@ -1101,7 +1103,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       { ...navigationItems[1], label: 'Nigerians' },
       { ...navigationItems[2], label: 'Action' },
       navigationItems[3],
-      { ...navigationItems[4], id: 'agent', label: 'Agent', actionType: 'agent' },
+      { ...navigationItems[4], id: 'agent', label: 'Agents', actionType: 'agent' },
       { ...navigationItems[5], label: normalizeProfileLabel(navigationItems[5]?.label) },
     ];
   }

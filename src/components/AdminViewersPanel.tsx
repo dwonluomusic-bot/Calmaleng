@@ -46,7 +46,7 @@ function formatPageLabel(page: string): string {
     case 'live-tv':
       return 'Live Tv';
     case 'agent':
-      return 'Agent';
+      return 'Agents';
     case 'login':
       return 'Profile';
     default:

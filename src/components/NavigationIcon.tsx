@@ -116,7 +116,7 @@ export const NAVIGATION_ICON_OPTIONS: { id: NavigationIconId; label: string }[] 
   { id: 'movies', label: 'Nigerians' },
   { id: 'series', label: 'Action' },
   { id: 'live-tv', label: 'Live Tv' },
-  { id: 'music', label: 'Agent' },
+  { id: 'music', label: 'Agents' },
   { id: 'login', label: 'Profile' },
   { id: 'flame', label: 'Trending' },
   { id: 'star', label: 'Featured' },

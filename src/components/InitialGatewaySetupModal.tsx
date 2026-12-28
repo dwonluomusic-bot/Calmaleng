@@ -3,6 +3,7 @@ import { Check, Eye, EyeOff, Lock, X } from 'lucide-react';
 import type { PaymentGatewayCredentials, PaymentGatewayDefinition } from '../data/paymentGateways';
 import {
   BUILTIN_GATEWAY_DEFINITIONS,
+  DEFAULT_PAYMENT_GATEWAY_ID,
 } from '../data/paymentGateways';
 import {
   savePaymentGatewayCredentials,
@@ -56,7 +57,9 @@ export function InitialGatewaySetupModal({
   }, [gateways]);
 
   const [selectedGatewayId, setSelectedGatewayId] = useState<string>(
-    () => availableGateways[0]?.id || 'pesapal'
+    () =>
+      availableGateways.find((item) => item.id === DEFAULT_PAYMENT_GATEWAY_ID)?.id ||
+      DEFAULT_PAYMENT_GATEWAY_ID
   );
 
   const selectedGateway = useMemo(
@@ -185,7 +188,7 @@ export function InitialGatewaySetupModal({
             <p className="text-xs leading-relaxed text-[#8e98ad] mt-1">
               {isAdmin && !isUnlocked
                 ? `Validate and automatically activate ${selectedGateway.name} for live checkout.`
-                : `Choose Pesapal or Airtel Money and add your API credentials without logging in. Once verified and saved, it activates automatically and locks public setup.`}
+                : `PesaJet is the permanent default payment gateway. Add your PesaJet API credentials to enable checkout and lock public setup.`}
             </p>
           </div>
           <button

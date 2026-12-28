@@ -1899,8 +1899,8 @@ export default function App() {
           if (!gateway) {
             setGatewayLoadError(
               isAdmin
-                ? 'Payment gateway credentials are not loaded on this server. Re-enter your API keys in Payment Gateways or set them in environment secrets.'
-                : 'No payment gateway is active. Contact the site administrator.'
+                ? 'PesaJet credentials are not loaded on this server. Re-enter your PesaJet API keys in Payment Gateways or set PESAJET_PUBLIC_KEY and PESAJET_SECRET_KEY in environment secrets.'
+                : 'PesaJet payments are temporarily unavailable. Contact the site administrator.'
             );
           }
         })

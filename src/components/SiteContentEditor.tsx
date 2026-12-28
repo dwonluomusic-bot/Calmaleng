@@ -53,7 +53,7 @@ const FOOTER_LINK_TARGETS: ReadonlyArray<{ value: FooterLinkTarget; label: strin
   { value: 'movies', label: 'Nigerians' },
   { value: 'series', label: 'Action' },
   { value: 'live-tv', label: 'Live Tv' },
-  { value: 'agent', label: 'Agent Page' },
+  { value: 'agent', label: 'Agents Page' },
 ];
 
 export function SiteContentEditor({
@@ -241,7 +241,7 @@ export function SiteContentEditor({
     { id: 'home', label: 'Home & Hero', icon: Layout },
     { id: 'welcome', label: 'Loading & Audio', icon: Megaphone },
     { id: 'footer', label: 'Footer & Contacts', icon: Phone },
-    { id: 'agent', label: 'Agent Page', icon: UserCheck },
+    { id: 'agent', label: 'Agents Page', icon: UserCheck },
   ];
 
   return (

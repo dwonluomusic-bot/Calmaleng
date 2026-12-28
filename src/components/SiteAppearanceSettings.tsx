@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, GripVertical, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   DEFAULT_SITE_APPEARANCE,
   MAX_NAVIGATION_ITEMS,
@@ -27,7 +27,7 @@ const ACTION_OPTIONS: { value: NavigationActionType; label: string; hint: string
   { value: 'movies', label: 'Nigerians', hint: 'Filters to Nigerians' },
   { value: 'series', label: 'Action', hint: 'Filters to Action' },
   { value: 'live-tv', label: 'Live Tv', hint: 'Opens Live Tv channels' },
-  { value: 'agent', label: 'Agent', hint: 'Opens the Agent portal page' },
+  { value: 'agent', label: 'Agents', hint: 'Opens the Agents portal page' },
   { value: 'genre', label: 'Genre / Category', hint: 'Filters catalog by a genre' },
   { value: 'watchlist', label: 'My Saved List', hint: 'Shows user watchlist' },
   { value: 'login', label: 'Profile / Login', hint: 'Opens profile & sign-in modal' },
@@ -80,6 +80,8 @@ export function SiteAppearanceSettings({
 
   const [openIconPickerForId, setOpenIconPickerForId] = useState<string | null>(null);
   const [editingDetailsId, setEditingDetailsId] = useState<string | null>(null);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newLabel, setNewLabel] = useState('');
@@ -165,6 +167,22 @@ export function SiteAppearanceSettings({
     const next = [...items];
     const [moved] = next.splice(index, 1);
     next.splice(targetIndex, 0, moved);
+    updateItems(next);
+  };
+
+  const handleReorderItem = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= items.length ||
+      toIndex >= items.length
+    ) {
+      return;
+    }
+    const next = [...items];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
     updateItems(next);
   };
 
@@ -598,7 +616,7 @@ export function SiteAppearanceSettings({
           <div>
             <h3 className="text-sm font-semibold text-white">Navigation buttons ({items.length})</h3>
             <p className="mt-0.5 text-xs text-[#7c869a]">
-              Rename any label, pick an icon, reorder left-to-right, or delete buttons.
+              Drag the grip handle or use arrows to arrange navigation order, rename any label, pick an icon, or delete buttons.
             </p>
           </div>
         </div>
@@ -607,9 +625,52 @@ export function SiteAppearanceSettings({
           {items.map((item, index) => {
             const isIconOpen = openIconPickerForId === item.id;
             const isDetailsOpen = editingDetailsId === item.id;
+            const isDragTarget = dragOverIndex === index && draggedIndex !== null && draggedIndex !== index;
             return (
-              <div key={item.id} className="py-3 first:pt-1 last:pb-1 space-y-2.5">
+              <div
+                key={item.id}
+                draggable
+                onDragStart={(e) => {
+                  setDraggedIndex(index);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(index));
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverIndex !== index) {
+                    setDragOverIndex(index);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverIndex === index) {
+                    setDragOverIndex(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const fromRaw = e.dataTransfer.getData('text/plain');
+                  const fromIdx = draggedIndex ?? (fromRaw ? Number(fromRaw) : -1);
+                  handleReorderItem(fromIdx, index);
+                  setDraggedIndex(null);
+                  setDragOverIndex(null);
+                }}
+                onDragEnd={() => {
+                  setDraggedIndex(null);
+                  setDragOverIndex(null);
+                }}
+                className={`py-3 first:pt-1 last:pb-1 space-y-2.5 transition-colors rounded-lg ${
+                  draggedIndex === index ? 'opacity-50' : ''
+                } ${isDragTarget ? 'ring-1 ring-[#fdba74] bg-[#fb923c]/10 px-2' : ''}`}
+              >
                 <div className="flex flex-wrap items-center gap-2.5">
+                  <span
+                    title="Drag to reorder"
+                    aria-hidden="true"
+                    className="cursor-grab active:cursor-grabbing text-[#7c869a] hover:text-white shrink-0"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
                   <span className="w-5 text-xs font-mono tabular-nums text-[#6d778a] text-center shrink-0">
                     {index + 1}
                   </span>

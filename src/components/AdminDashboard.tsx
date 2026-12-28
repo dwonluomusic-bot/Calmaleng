@@ -420,7 +420,7 @@ export function AdminDashboard({
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
-  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesapal');
+  const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesajet');
   const [isAddGatewayModalOpen, setIsAddGatewayModalOpen] = useState(false);
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
     mode: 'live',
@@ -1627,7 +1627,7 @@ export function AdminDashboard({
     await runAction(`Removing ${targetName}...`, async () => {
       try {
         await deleteCustomPaymentGateway(provider);
-        setSelectedGatewayId('pesapal');
+        setSelectedGatewayId('pesajet');
         await refreshGatewayStatus();
         setGatewayCredentialDraft({ mode: 'live' });
         setGatewayNotice(`${targetName} was removed.`);
@@ -4225,7 +4225,7 @@ export function AdminDashboard({
                   <div>
                     <h2 id="gateway-heading" className="text-base font-semibold text-white">Payment gateways</h2>
                     <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                      Configure Pesapal, Airtel Money, MTN MoMo, or add your own HTTPS payment gateway. Credentials remain encrypted on the server and are never exposed to visitors.
+                      PesaJet is permanently set as the default payment gateway for checkout and payouts. Credentials remain encrypted on the server and are never exposed to visitors.
                     </p>
                   </div>
                   <button
@@ -4312,13 +4312,25 @@ export function AdminDashboard({
                                 : 'border-[#2b2b2b] text-[#8e98ad]'
                             }`}
                           >
-                            {isStale ? 'Re-enter' : active ? 'Active' : configured ? 'Ready' : 'Setup'}
+                            {isStale
+                              ? gw.id === 'pesajet'
+                                ? 'Default · Re-enter'
+                                : 'Re-enter'
+                              : gw.id === 'pesajet' && active
+                              ? 'Active · Permanent'
+                              : gw.id === 'pesajet'
+                              ? 'Default · Permanent'
+                              : active
+                              ? 'Active'
+                              : configured
+                              ? 'Ready'
+                              : 'Setup'}
                           </span>
                         </div>
                         <p className="text-[11px] leading-snug text-[#8e98ad] line-clamp-2">
                           {gw.description}
                         </p>
-                        {configured && !active && (
+                        {gw.id === 'pesajet' && configured && !active && (
                           <button
                             type="button"
                             disabled={Boolean(busyMessage)}
