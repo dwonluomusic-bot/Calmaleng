@@ -30,6 +30,7 @@ interface RateLimitRule {
   maxRequests: number;
   windowMs: number;
   blockOnExceedMs: number;
+  skipBlockOnExceed?: boolean;
 }
 
 const SUSPICIOUS_PATH_PATTERNS = [
@@ -180,9 +181,10 @@ function getRateLimitRule(method: string, pathname: string): RateLimitRule | nul
   if (pathname === '/api/payments/status' || pathname === '/api/pesapal/status') {
     return {
       id: 'payment-status',
-      maxRequests: 45,
+      maxRequests: 240,
       windowMs: 120_000,
-      blockOnExceedMs: 5 * 60_000,
+      blockOnExceedMs: 60_000,
+      skipBlockOnExceed: true,
     };
   }
 
@@ -456,6 +458,14 @@ export function createSecurityShield(options: SecurityShieldOptions = {}) {
       } else {
         existing.count += 1;
         if (existing.count > rule.maxRequests) {
+          if (rule.skipBlockOnExceed) {
+            const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+            res.setHeader('Retry-After', String(retryAfterSec));
+            res.status(429).json({
+              error: 'Too many status checks right now. Retrying shortly.',
+            });
+            return;
+          }
           const record = blockIp(ip, `Rate limit exceeded (${rule.id})`, rule.blockOnExceedMs);
           const retryAfterSec = Math.max(1, Math.ceil((record.blockedUntil - now) / 1000));
           res.setHeader('Retry-After', String(retryAfterSec));

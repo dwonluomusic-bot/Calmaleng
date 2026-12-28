@@ -10,6 +10,7 @@ import {
 import type { ActivePaymentGateway } from '../data/paymentGateways';
 import {
   clearPendingPaymentState,
+  PaymentApiError,
   readPendingPaymentState,
   savePendingPaymentState,
   startPaymentGatewayCheckout,
@@ -668,6 +669,28 @@ export function SubscribeModal({
         }
         const normalizedStatus = result.status.toUpperCase();
         if (
+          !result.verified &&
+          [
+            'COMPLETED',
+            'COMPLETE',
+            'CONFIRMED',
+            'APPROVED',
+            'VERIFIED',
+            'SUCCESS',
+            'SUCCEEDED',
+            'SUCCESSFUL',
+            'PAID',
+            'SETTLED',
+            'TS',
+          ].includes(normalizedStatus) &&
+          result.reason
+        ) {
+          completedTokensRef.current.add(token);
+          clearPendingCheckoutState();
+          setError(result.reason);
+          return true;
+        }
+        if (
           [
             'FAILED',
             'FAILURE',
@@ -725,7 +748,10 @@ export function SubscribeModal({
       pollOrderTokenRef.current = token;
       void (async () => {
         let consecutiveErrors = 0;
+        let polls = 0;
         while (!controller.signal.aborted) {
+          polls += 1;
+          let nextDelayMs = polls < 10 ? 4000 : 5000;
           try {
             const complete = await checkPendingPayment(
               token,
@@ -737,13 +763,23 @@ export function SubscribeModal({
           } catch (err) {
             if (controller.signal.aborted) return;
             consecutiveErrors += 1;
+            const msg = err instanceof Error ? err.message : 'Unable to check payment status right now.';
+            if (err instanceof PaymentApiError && [400, 403, 409].includes(err.status)) {
+              clearPendingCheckoutState();
+              setError(msg);
+              return;
+            }
+            if (err instanceof PaymentApiError && err.status === 429 && err.retryAfterSec) {
+              nextDelayMs = Math.min(30_000, Math.max(8000, err.retryAfterSec * 1000));
+            } else {
+              nextDelayMs = Math.min(20_000, 5000 + consecutiveErrors * 3000);
+            }
             if (consecutiveErrors >= 2) {
-              const msg = err instanceof Error ? err.message : 'Unable to check payment status right now.';
               setError(msg);
             }
           }
           await new Promise<void>((resolve) => {
-            const timer = window.setTimeout(resolve, 3500);
+            const timer = window.setTimeout(resolve, nextDelayMs);
             controller.signal.addEventListener(
               'abort',
               () => {
@@ -756,7 +792,7 @@ export function SubscribeModal({
         }
       })();
     },
-    [checkPendingPayment]
+    [checkPendingPayment, clearPendingCheckoutState]
   );
 
   const hasPendingCheckout = Boolean(checkoutUrl);

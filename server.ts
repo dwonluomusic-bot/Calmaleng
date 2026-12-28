@@ -8174,6 +8174,46 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           ? 'FAILED'
           : status.status;
       const verified = isGatewayPaymentVerified(order, status);
+      let effectiveReason = failureReason;
+      if (!verified && status.verified) {
+        const expectedCurrency = normalizePaymentCurrency(order.currency);
+        const receivedCurrency = status.currency?.toUpperCase() || null;
+        const candidateRefs = [
+          ...(typeof status.reference === 'string' && status.reference.trim()
+            ? [status.reference.trim()]
+            : []),
+          ...(Array.isArray(status.alternateReferences)
+            ? status.alternateReferences.filter((r) => typeof r === 'string' && r.trim())
+            : []),
+        ];
+        const amountMatch =
+          status.amount !== null &&
+          Number.isFinite(status.amount) &&
+          Math.round(status.amount * 100) === Math.round(order.amountUgx * 100);
+        const currencyMatch = receivedCurrency === expectedCurrency;
+        const refMatch =
+          candidateRefs.includes(order.reference) ||
+          (Boolean(order.providerReference) && candidateRefs.includes(order.providerReference!));
+        const mismatchParts: string[] = [];
+        if (!amountMatch) {
+          mismatchParts.push(`amount (received ${status.amount ?? 'missing'}, expected ${order.amountUgx})`);
+        }
+        if (!currencyMatch) {
+          mismatchParts.push(`currency (received ${receivedCurrency ?? 'missing'}, expected ${expectedCurrency})`);
+        }
+        if (!refMatch) {
+          mismatchParts.push('reference mismatch');
+        }
+        console.warn('[payment-verify] Provider confirmed payment but order check failed:', {
+          provider: order.provider,
+          planId: order.planId,
+          mismatches: mismatchParts,
+        });
+        effectiveReason =
+          mismatchParts.length > 0
+            ? `Payment was confirmed by the provider, but verification failed due to ${mismatchParts.join(', ')}. Please contact support.`
+            : 'Payment was confirmed by the provider, but order verification did not match. Please contact support.';
+      }
       const paymentId = `payment-${crypto.createHash('sha256').update(`${order.provider}:${order.reference}`).digest('hex').slice(0, 40)}`;
       if (verified) {
         const replayKey = `gateway:${order.provider}:${providerReference}`;
@@ -8200,7 +8240,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           res.json({
             verified: false,
             status: effectiveStatus,
-            reason: failureReason,
+            reason: effectiveReason,
             amount: status.amount,
             requestedAmount: order.amountUgx,
             totalAmount: splitSession.totalAmount,
@@ -8354,7 +8394,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.json({
         verified,
         status: verified ? status.status : effectiveStatus,
-        reason: verified ? null : failureReason,
+        reason: verified ? null : effectiveReason,
         amount: status.amount,
         requestedAmount: order.amountUgx,
         totalAmount: order.amountUgx,

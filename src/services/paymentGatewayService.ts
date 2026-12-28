@@ -142,9 +142,29 @@ async function fetchWithOptionalAuth(
   return send(true);
 }
 
+export class PaymentApiError extends Error {
+  status: number;
+  retryAfterSec?: number;
+
+  constructor(message: string, status: number, retryAfterSec?: number) {
+    super(message);
+    this.name = 'PaymentApiError';
+    this.status = status;
+    this.retryAfterSec = retryAfterSec;
+  }
+}
+
 async function readJson<T>(response: Response, fallback: string): Promise<T> {
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new Error(data.error || fallback);
+  if (!response.ok) {
+    const rawRetry = response.headers.get('Retry-After');
+    const parsedRetry = rawRetry ? Number.parseInt(rawRetry, 10) : NaN;
+    throw new PaymentApiError(
+      data.error || fallback,
+      response.status,
+      Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : undefined
+    );
+  }
   return data;
 }
 

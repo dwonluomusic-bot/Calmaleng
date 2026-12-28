@@ -90,6 +90,7 @@ import {
   fetchActivePaymentGateway,
   fetchPaymentGatewayAdminStatus,
   fetchPaymentGatewaySetupState,
+  PaymentApiError,
   readPendingPaymentState,
   savePendingPaymentState,
   startPaymentGatewayCheckout,
@@ -2698,15 +2699,31 @@ export default function App() {
       undefined;
 
     let active = true;
+    const CONFIRMED_STATUSES = new Set([
+      'COMPLETED',
+      'COMPLETE',
+      'CONFIRMED',
+      'APPROVED',
+      'VERIFIED',
+      'SUCCESS',
+      'SUCCEEDED',
+      'SUCCESSFUL',
+      'PAID',
+      'SETTLED',
+      'TS',
+    ]);
     const verifyCallback = async () => {
       const savedPending = readPendingPaymentState(currentUser.uid);
+      let consecutiveErrors = 0;
       for (let attempt = 0; attempt < 60 && active; attempt += 1) {
+        let nextDelayMs = attempt < 10 ? 4000 : 5000;
         try {
           const data = await verifyPaymentGatewayCheckout(
             orderToken,
             providerReference
           );
           if (!active) return;
+          consecutiveErrors = 0;
           if (data.isSplitPayment && !data.splitComplete) {
             return;
           }
@@ -2781,6 +2798,13 @@ export default function App() {
             setIsSubscribeOpen(true);
             return;
           }
+          const upperStatus = data.status.toUpperCase();
+          if (!data.verified && CONFIRMED_STATUSES.has(upperStatus) && data.reason) {
+            clearPendingPaymentState(currentUser.uid);
+            window.history.replaceState({}, document.title, window.location.pathname);
+            showUnlockToast(data.reason);
+            return;
+          }
           if (
             [
               'FAILED',
@@ -2792,7 +2816,7 @@ export default function App() {
               'EXPIRED',
               'TF',
               'REVERSED',
-            ].includes(data.status.toUpperCase())
+            ].includes(upperStatus)
           ) {
             clearPendingPaymentState(currentUser.uid);
             window.history.replaceState({}, document.title, window.location.pathname);
@@ -2800,8 +2824,20 @@ export default function App() {
           }
         } catch (error) {
           console.error('Payment return verification failed:', error);
+          consecutiveErrors += 1;
+          if (error instanceof PaymentApiError && [400, 403, 409].includes(error.status)) {
+            clearPendingPaymentState(currentUser.uid);
+            window.history.replaceState({}, document.title, window.location.pathname);
+            showUnlockToast(error.message);
+            return;
+          }
+          if (error instanceof PaymentApiError && error.status === 429 && error.retryAfterSec) {
+            nextDelayMs = Math.min(30_000, Math.max(5000, error.retryAfterSec * 1000));
+          } else {
+            nextDelayMs = Math.min(20_000, 5000 + consecutiveErrors * 3000);
+          }
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 3500));
+        await new Promise((resolve) => window.setTimeout(resolve, nextDelayMs));
       }
     };
 
@@ -2824,6 +2860,23 @@ export default function App() {
     let timerId: number | null = null;
     let checking = false;
     let lastCheckAtMs = 0;
+    let consecutiveErrors = 0;
+    let checksRun = 0;
+    let nextDelayOverrideMs: number | null = null;
+    let notifiedTransientError = false;
+    const CONFIRMED_STATUSES = new Set([
+      'COMPLETED',
+      'COMPLETE',
+      'CONFIRMED',
+      'APPROVED',
+      'VERIFIED',
+      'SUCCESS',
+      'SUCCEEDED',
+      'SUCCESSFUL',
+      'PAID',
+      'SETTLED',
+      'TS',
+    ]);
 
     const runCheck = async (force = false): Promise<boolean> => {
       if (!active || checking) return false;
@@ -2833,9 +2886,10 @@ export default function App() {
       if (isSubscribeOpenRef.current && pending.redirectUrl) return false;
       if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
       const now = Date.now();
-      if (!force && now - lastCheckAtMs < 1500) return false;
+      if (!force && now - lastCheckAtMs < 3000) return false;
       lastCheckAtMs = now;
       checking = true;
+      checksRun += 1;
       try {
         const data = await verifyPaymentGatewayCheckout(
           pending.token,
@@ -2843,6 +2897,9 @@ export default function App() {
           pending.splitToken
         );
         if (!active) return false;
+        consecutiveErrors = 0;
+        nextDelayOverrideMs = null;
+        notifiedTransientError = false;
         if (isSubscribeOpenRef.current && pending.redirectUrl) return false;
         if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
         if (data.verified && data.isSplitPayment && !data.splitComplete && data.nextSplitToken) {
@@ -2941,6 +2998,12 @@ export default function App() {
           setIsSubscribeOpen(true);
           return true;
         }
+        const upperStatus = data.status.toUpperCase();
+        if (!data.verified && CONFIRMED_STATUSES.has(upperStatus) && data.reason) {
+          clearPendingPaymentState(currentUser.uid);
+          showUnlockToast(data.reason);
+          return true;
+        }
         if (
           [
             'FAILED',
@@ -2952,17 +3015,42 @@ export default function App() {
             'EXPIRED',
             'TF',
             'REVERSED',
-          ].includes(data.status.toUpperCase())
+          ].includes(upperStatus)
         ) {
           clearPendingPaymentState(currentUser.uid);
           return true;
         }
-      } catch {
-        // Keep polling transiently while network resumes
+      } catch (err) {
+        consecutiveErrors += 1;
+        if (err instanceof PaymentApiError && [400, 403, 409].includes(err.status)) {
+          clearPendingPaymentState(currentUser.uid);
+          showUnlockToast(err.message);
+          return true;
+        }
+        if (err instanceof PaymentApiError && err.status === 429) {
+          nextDelayOverrideMs = err.retryAfterSec
+            ? Math.min(30_000, Math.max(8000, err.retryAfterSec * 1000))
+            : 12_000;
+        } else {
+          nextDelayOverrideMs = Math.min(20_000, 6000 + consecutiveErrors * 3000);
+        }
+        if (!notifiedTransientError && consecutiveErrors >= 3) {
+          notifiedTransientError = true;
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Still waiting to verify your payment. We will keep checking automatically.';
+          showUnlockToast(msg);
+        }
       } finally {
         checking = false;
       }
       return false;
+    };
+
+    const getNextDelayMs = () => {
+      if (nextDelayOverrideMs !== null) return nextDelayOverrideMs;
+      return checksRun < 10 ? 4000 : 5000;
     };
 
     const scheduleNext = async (delayMs: number) => {
@@ -2970,7 +3058,7 @@ export default function App() {
       timerId = window.setTimeout(async () => {
         const done = await runCheck();
         if (!done && active) {
-          void scheduleNext(2500);
+          void scheduleNext(getNextDelayMs());
         }
       }, delayMs);
     };
@@ -2986,7 +3074,7 @@ export default function App() {
     document.addEventListener('visibilitychange', handleResume);
     void runCheck(true).then((done) => {
       if (!done && active) {
-        void scheduleNext(2500);
+        void scheduleNext(getNextDelayMs());
       }
     });
 

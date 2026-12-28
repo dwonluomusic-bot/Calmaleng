@@ -109,6 +109,22 @@ describe('Server Security Shield', () => {
     );
   });
 
+  it('allows sustained payment status polling without banning the client IP', async () => {
+    const shield = createSecurityShield({ blockDurationMs: 60_000 });
+    await withServer(
+      (app) => {
+        app.use(shield.shieldMiddleware);
+        app.post('/api/payments/status', (_req, res) => res.json({ verified: false, status: 'PENDING' }));
+      },
+      async (baseUrl) => {
+        for (let i = 0; i < 60; i += 1) {
+          const res = await fetch(`${baseUrl}/api/payments/status`, { method: 'POST' });
+          assert.equal(res.status, 200);
+        }
+      }
+    );
+  });
+
   it('blocks repeated unauthorized probes after auth-strike threshold', async () => {
     const shield = createSecurityShield({ authStrikeThreshold: 3, blockDurationMs: 60_000 });
     await withServer(
