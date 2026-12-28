@@ -92,7 +92,10 @@ export function BottomNav({
               aria-current={isActive ? 'page' : undefined}
               className={baseClassName}
             >
-              <NavigationIcon icon={item.icon} className={iconClassName} />
+              <NavigationIcon
+                icon={item.icon}
+                className={`${iconClassName}${item.actionType === 'subscribe' ? ' text-red-400' : ''}`}
+              />
               <span className={labelClassName}>{item.label}</span>
             </button>
           );

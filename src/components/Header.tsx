@@ -146,14 +146,14 @@ export function Header({
               <button
                 type="button"
                 onClick={onSubscribeClick}
-                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap shadow-xs transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:h-9 lg:px-4 lg:text-xs ${
+                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap shadow-xs transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 lg:h-9 lg:px-4 lg:text-xs ${
                   isSubscribed
                     ? 'border border-[#d8e3f5] bg-white/85 text-slate-800 hover:bg-white'
-                    : 'border border-white/35 bg-brand text-white shadow-sm shadow-brand/25 hover:brightness-110'
+                    : 'border border-red-300/70 bg-red-400 text-white shadow-sm shadow-red-400/25 hover:bg-red-500'
                 }`}
               >
                 {isSubscribed && (
-                  <Check className="h-3 w-3 lg:h-3.5 lg:w-3.5" strokeWidth={2.75} aria-hidden="true" />
+                  <Check className="h-3 w-3 text-red-400 lg:h-3.5 lg:w-3.5" strokeWidth={2.75} aria-hidden="true" />
                 )}
                 <span>
                   {isSubscribed

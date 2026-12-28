@@ -66,7 +66,10 @@ export function DesktopSidebar({
               aria-current={isActive ? 'page' : undefined}
               className={rowClassName}
             >
-              <NavigationIcon icon={item.icon} className={iconClassName} />
+              <NavigationIcon
+                icon={item.icon}
+                className={`${iconClassName}${item.actionType === 'subscribe' ? ' text-red-400' : ''}`}
+              />
               <span className="truncate whitespace-nowrap">{item.label}</span>
             </button>
           );
