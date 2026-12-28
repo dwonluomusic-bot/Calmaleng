@@ -1600,6 +1600,35 @@ async function registerPesapalIpn(token: string, ipnUrl: string, base: string): 
   return cachedPesapalIpn.id;
 }
 
+function toAlphanumericTransactionRef(raw: string, fallbackPrefix: string, maxLen = 64): string {
+  const safePrefix = fallbackPrefix.replace(/[^a-zA-Z0-9]/g, '') || 'TX';
+  const cleaned = String(raw || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, maxLen);
+  if (cleaned) return cleaned;
+  return `${safePrefix}${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`.slice(0, maxLen);
+}
+
+function doesStatusMatchOrderReference(order: SignedPaymentOrder, status: GatewayPaymentStatus): boolean {
+  const candidateRefs = new Set<string>();
+  if (typeof status.reference === 'string' && status.reference.trim()) {
+    candidateRefs.add(status.reference.trim());
+  }
+  if (Array.isArray(status.alternateReferences)) {
+    for (const ref of status.alternateReferences) {
+      if (typeof ref === 'string' && ref.trim()) candidateRefs.add(ref.trim());
+    }
+  }
+  if (candidateRefs.has(order.reference)) return true;
+  if (order.providerReference && candidateRefs.has(order.providerReference)) return true;
+  if (order.provider === 'airtel' || order.provider === 'pesajet') {
+    const maxLen = order.provider === 'airtel' ? 32 : 64;
+    const normalizedOrderRef = String(order.reference || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, maxLen);
+    if (normalizedOrderRef.length >= 6 && candidateRefs.has(normalizedOrderRef)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function startGatewayPayment(input: GatewayPaymentInput): Promise<GatewayPaymentStart> {
   const { provider, gateway, credentials, email, displayName, phone, network, reference, callbackUrl, ipnUrl } = input;
   const resolved = gateway || resolveGatewayDefinition(provider);
@@ -1629,7 +1658,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     const msisdn = normalizeAirtelMsisdn(phone, country);
     const base = airtelBase(mode);
     const token = await airtelAccessToken(credentials);
-    const txnId = reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || `WL${Date.now()}`;
+    const txnId = toAlphanumericTransactionRef(reference, 'WL', 32);
     const { response, data } = await jsonRequest(`${base}/merchant/v1/payments/`, {
       method: 'POST',
       headers: {
@@ -1722,7 +1751,7 @@ export async function startGatewayPayment(input: GatewayPaymentInput): Promise<G
     const phoneNumber = normalizePesajetUgandaPhone(phone);
     const resolvedNetwork = resolvePesajetNetwork(phone, network);
     const base = pesajetBase(mode, credentials.apiBaseUrl);
-    const externalRef = reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || `PJ-${Date.now()}`;
+    const externalRef = toAlphanumericTransactionRef(reference, 'PJ', 64);
     const safeDescription = sanitizePesajetDescription(description, 'Wanluomovies payment');
     const safeCallbackUrl = safePesajetCallbackUrl(ipnUrl);
     const { response, data } = await pesajetRequest(credentials, `${base}/payments`, {
@@ -2294,18 +2323,7 @@ export function verifySignedPaymentOrder(token: string, uid: string): SignedPaym
 
 export function isGatewayPaymentVerified(order: SignedPaymentOrder, status: GatewayPaymentStatus): boolean {
   const expectedCurrency = normalizePaymentCurrency(order.currency);
-  const candidateRefs = new Set<string>();
-  if (typeof status.reference === 'string' && status.reference.trim()) {
-    candidateRefs.add(status.reference.trim());
-  }
-  if (Array.isArray(status.alternateReferences)) {
-    for (const ref of status.alternateReferences) {
-      if (typeof ref === 'string' && ref.trim()) candidateRefs.add(ref.trim());
-    }
-  }
-  const matchesReference =
-    candidateRefs.has(order.reference) ||
-    (Boolean(order.providerReference) && candidateRefs.has(order.providerReference!));
+  const matchesReference = doesStatusMatchOrderReference(order, status);
   return (
     status.verified &&
     status.amount !== null &&
@@ -2330,18 +2348,7 @@ export function isChosenPlanPaymentVerified(
     return isGatewayPaymentVerified(order, status);
   }
   const expectedCurrency = normalizePaymentCurrency(order.currency);
-  const candidateRefs = new Set<string>();
-  if (typeof status.reference === 'string' && status.reference.trim()) {
-    candidateRefs.add(status.reference.trim());
-  }
-  if (Array.isArray(status.alternateReferences)) {
-    for (const ref of status.alternateReferences) {
-      if (typeof ref === 'string' && ref.trim()) candidateRefs.add(ref.trim());
-    }
-  }
-  const matchesReference =
-    candidateRefs.has(order.reference) ||
-    (Boolean(order.providerReference) && candidateRefs.has(order.providerReference!));
+  const matchesReference = doesStatusMatchOrderReference(order, status);
   const receivedCurrency = status.currency?.trim().toUpperCase() || '';
   const matchesCurrency = !receivedCurrency || receivedCurrency === expectedCurrency;
   return status.verified && matchesReference && matchesCurrency;
@@ -2516,14 +2523,15 @@ export async function initiatePesajetDisbursement(
     throw new Error('Disbursement amount must be at least 100 UGX.');
   }
   const base = pesajetBase(credentials.mode, credentials.apiBaseUrl);
-  const reference = params.externalId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || params.referenceId;
+  const reference = toAlphanumericTransactionRef(params.externalId || params.referenceId, 'PJD', 64);
+  const idempotencyKey = toAlphanumericTransactionRef(params.referenceId, 'PJD', 64);
   const { response, data } = await pesajetRequest(
     credentials,
     `${base}/payments`,
     {
       method: 'POST',
       headers: {
-        'Idempotency-Key': params.referenceId,
+        'Idempotency-Key': idempotencyKey,
       },
       body: JSON.stringify({
         type: 'DISBURSEMENT',

@@ -1127,10 +1127,80 @@ describe('PesaJet gateway integration', () => {
     assert.equal(bodySent.type, 'DISBURSEMENT');
     assert.equal(bodySent.phoneNumber, '+256772123456');
     assert.equal(bodySent.provider, 'mtn');
+    assert.match(String(bodySent.reference), /^[a-zA-Z0-9]{1,80}$/);
+    assert.equal(bodySent.reference, 'payout9');
 
     const status = await queryPesajetDisbursement(pesajetCreds, 'pj_disb_1');
     assert.equal(status.status, 'SUCCESSFUL');
     assert.equal(status.financialTransactionId, 'momo-fin-42');
+  });
+
+  it('strips underscores and hyphens from PesaJet/Airtel references and verifies normalized echoes', async () => {
+    let sentRef = '';
+    let sentIdempotencyKey = '';
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/payments') && init?.method === 'POST') {
+        const headers = (init?.headers || {}) as Record<string, string>;
+        const body = JSON.parse(String(init?.body || '{}'));
+        sentIdempotencyKey = String(headers['Idempotency-Key'] || '');
+        sentRef = String(body.reference || '');
+        return json({ transactionId: 'pj_tx_alnum', status: 'PENDING' }, 201);
+      }
+      return json({ error: 'unexpected' }, 500);
+    }) as typeof fetch;
+
+    const rawRef = 'C2_uid-123_P_10a_UGX_abc123';
+    const expectedNormalized = 'C2uid123P10aUGXabc123';
+
+    await startGatewayPayment({
+      provider: 'pesajet',
+      credentials: pesajetCreds,
+      amountUgx: 5000,
+      currency: 'UGX',
+      email: 'member@example.com',
+      displayName: 'Member User',
+      phone: '0751234567',
+      reference: rawRef,
+      callbackUrl: 'https://app.example/?payment_order=t',
+      ipnUrl: 'https://app.example/api/pesajet/webhook',
+    });
+
+    assert.equal(sentRef, expectedNormalized);
+    assert.equal(sentIdempotencyKey, expectedNormalized);
+    assert.match(sentRef, /^[a-zA-Z0-9]{1,80}$/);
+    assert.match(sentIdempotencyKey, /^[a-zA-Z0-9]{1,80}$/);
+
+    const order = {
+      version: 1 as const,
+      uid: 'uid-123',
+      provider: 'pesajet',
+      planId: 'weekly',
+      planLabel: 'Weekly Pass',
+      amountUgx: 5000,
+      currency: 'UGX',
+      reference: rawRef,
+      providerReference: 'pj_tx_different',
+      issuedAt: Date.now(),
+    };
+    const echoedStatus = {
+      verified: true,
+      status: 'COMPLETED',
+      amount: 5000,
+      currency: 'UGX',
+      reference: expectedNormalized,
+    };
+    assert.equal(isGatewayPaymentVerified(order, echoedStatus), true);
+    assert.equal(isChosenPlanPaymentVerified(order, echoedStatus), true);
+
+    const unrelatedStatus = { ...echoedStatus, reference: 'SOMEOTHERREF999' };
+    assert.equal(isGatewayPaymentVerified(order, unrelatedStatus), false);
+    assert.equal(isChosenPlanPaymentVerified(order, unrelatedStatus), false);
+
+    // Non-Airtel/PesaJet providers must still require exact reference match
+    const pesapalOrder = { ...order, provider: 'pesapal' };
+    assert.equal(isGatewayPaymentVerified(pesapalOrder, echoedStatus), false);
+    assert.equal(isChosenPlanPaymentVerified(pesapalOrder, echoedStatus), false);
   });
 
   it('verifies HMAC-SHA256 PesaJet webhook signatures using timing-safe comparison', () => {
