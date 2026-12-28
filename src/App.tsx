@@ -2220,20 +2220,40 @@ export default function App() {
       phoneNumber?: string;
     }
   ): Promise<ActivatedUgandaSubscriptionResult> => {
-    try {
-      const activation = await activateUgandaSubscription(
-        user,
-        planId,
-        planLabel,
-        amountUgx,
-        paymentId,
-        options
+    const isTransientSyncError = (err: unknown): boolean => {
+      const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+      return (
+        msg.includes('unavailable') ||
+        msg.includes('aborted') ||
+        msg.includes('deadline-exceeded') ||
+        msg.includes('client is offline') ||
+        msg.includes('not ready yet') ||
+        msg.includes('network') ||
+        msg.includes('internal')
       );
-      if (activation) {
-        return activation;
+    };
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const activation = await activateUgandaSubscription(
+          user,
+          planId,
+          planLabel,
+          amountUgx,
+          paymentId,
+          options
+        );
+        if (activation) {
+          return activation;
+        }
+      } catch (err) {
+        if (attempt === 0 && isTransientSyncError(err)) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          continue;
+        }
+        console.error('Firestore subscription sync failed after payment verification:', err);
+        break;
       }
-    } catch (err) {
-      console.error('Firestore subscription sync failed after payment verification:', err);
     }
     return buildVerifiedSubscriptionFallback(
       user,

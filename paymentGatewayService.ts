@@ -2132,7 +2132,10 @@ export async function queryGatewayPayment(
         payload.gross_amount ??
         payload.paidAmount ??
         payload.paid_amount ??
-        data.amount
+        data.amount ??
+        data.totalAmount ??
+        data.grossAmount ??
+        data.paidAmount
     );
     const rawCurrency =
       typeof payload.currency === 'string' && payload.currency.trim()

@@ -1029,7 +1029,7 @@ export async function activateUgandaSubscription(
       : accessType === 'per-movie'
       ? getDefaultDurationMinutesForPlan(safePlanId)
       : 0;
-  const expiresAtMs = Math.round(
+  const rawExpiresAtMs = Math.round(
     accessType === 'timed'
       ? Date.now() + durationMinutes * 60 * 1000
       : accessType === 'per-movie' || accessType === 'all-movies'
@@ -1042,22 +1042,36 @@ export async function activateUgandaSubscription(
         : calculateTwoMonthExpiryMs()
       : 0
   );
+  // Keep non-zero expiries safely under firestore.rules' 366-day server-time ceiling
+  // even when device clocks run slightly ahead of Firestore server time.
+  const maxAllowedExpiryMs = Date.now() + 365 * 24 * 60 * 60 * 1000;
+  const expiresAtMs = rawExpiresAtMs > 0 ? Math.min(rawExpiresAtMs, maxAllowedExpiryMs) : 0;
 
   try {
     const subscriptionRef = doc(db, 'subscriptions', subId);
     const userRef = doc(db, 'users', user.uid);
-    const existingUserSnap = await getDoc(userRef);
+    let existingUserSnap = await getDoc(userRef);
     if (!existingUserSnap.exists()) {
       await ensureUserProfile(user);
+      existingUserSnap = await getDoc(userRef);
     }
 
-    const userEmail = (user.email || 'member@calmaleng.net').slice(0, 200);
+    const userEmail = (
+      (user.email && user.email.trim()) ||
+      (existingUserSnap.exists() && typeof existingUserSnap.data().email === 'string'
+        ? existingUserSnap.data().email.trim()
+        : '') ||
+      'member@calmaleng.net'
+    ).slice(0, 200);
     let activationResult: ActivatedUgandaSubscriptionResult | undefined;
 
     await runTransaction(db, async (transaction) => {
       const existingSubscription = await transaction.get(subscriptionRef);
       const userSnap = await transaction.get(userRef);
-      const userData = userSnap.exists() ? (userSnap.data() as Partial<UserProfile>) : {};
+      if (!userSnap.exists()) {
+        throw new Error('User profile document is not ready yet.');
+      }
+      const userData = userSnap.data() as Partial<UserProfile>;
       const existingUnlocked = Array.isArray(userData.unlockedMovies)
         ? userData.unlockedMovies.filter(
             (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
