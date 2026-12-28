@@ -645,19 +645,6 @@ export function SubscribeModal({
             (result.payerPhone && result.payerPhone.trim()) ||
             (normalizedEnteredPhone ? `+${normalizedEnteredPhone}` : undefined);
 
-          try {
-            await onActivateRef.current(result.planId, result.planLabel, finalAmount, result.paymentId, {
-              movieId: activationMovieId,
-              movieTitle: activationMovieTitle,
-              accessType: resolvedAccessType,
-              durationMinutes: resolvedDurationMinutes,
-              phoneNumber: activationPhoneNumber,
-            });
-          } catch (err) {
-            console.error('Subscription persistence warning:', err);
-          }
-          clearPendingCheckoutState();
-
           const watchMovieId = activationMovieId ?? targetMovieRef.current?.id;
           const watchMovieTitle = activationMovieTitle ?? targetMovieRef.current?.title;
           const receipt: ConfirmedCustomPaymentReceipt = {
@@ -673,7 +660,19 @@ export function SubscribeModal({
             movieTitle: watchMovieTitle,
             phoneNumber: activationPhoneNumber,
           };
+          clearPendingCheckoutState();
           setConfirmedReceipt(receipt);
+          void Promise.resolve(
+            onActivateRef.current(result.planId, result.planLabel, finalAmount, result.paymentId, {
+              movieId: activationMovieId,
+              movieTitle: activationMovieTitle,
+              accessType: resolvedAccessType,
+              durationMinutes: resolvedDurationMinutes,
+              phoneNumber: activationPhoneNumber,
+            })
+          ).catch((err) => {
+            console.error('Subscription persistence warning:', err);
+          });
           return true;
         }
         const normalizedStatus = result.status.toUpperCase();
@@ -780,7 +779,7 @@ export function SubscribeModal({
         let polls = 0;
         while (!controller.signal.aborted) {
           polls += 1;
-          let nextDelayMs = polls < 15 ? 1000 : polls < 30 ? 2000 : 4000;
+          let nextDelayMs = polls < 30 ? 1000 : polls < 60 ? 1500 : 2500;
           try {
             const complete = await checkPendingPayment(
               token,
@@ -1042,7 +1041,9 @@ export function SubscribeModal({
   const gatewayDisplayName = activeGateway?.name || 'Payment Gateway';
   const remainingTimedText = hasActiveTimedPass ? formatCountdown(passExpiresAtMs - nowMs) : null;
 
-  if (checkoutUrl && !confirmedReceipt) {
+  const activeReceipt = confirmedReceipt ?? externalReceipt ?? null;
+
+  if (checkoutUrl && !activeReceipt) {
     const splitPct = splitProgress
       ? Math.min(100, Math.round((splitProgress.paidAmount / Math.max(splitProgress.totalAmount, 0.01)) * 100))
       : 0;
@@ -1207,9 +1208,9 @@ export function SubscribeModal({
     onClose();
   };
 
-  const isPhoneStep = !confirmedReceipt && !isAdmin && modalStep === 'phone';
+  const isPhoneStep = !activeReceipt && !isAdmin && modalStep === 'phone';
 
-  if (modalStep === 'plans' && !confirmedReceipt && !isAdmin) {
+  if (modalStep === 'plans' && !activeReceipt && !isAdmin) {
     return (
       <div
         className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
@@ -1430,7 +1431,7 @@ export function SubscribeModal({
         } max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] glass-panel-strong text-foreground p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
-        {confirmedReceipt ? (
+        {activeReceipt ? (
           <>
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -1454,30 +1455,30 @@ export function SubscribeModal({
               <div className="p-4 rounded-2xl bg-emerald-500/12 border border-emerald-600/30 dark:border-emerald-400/35 space-y-1.5">
                 <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1.5">
                   <Check className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden="true" />
-                  {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
-                    ? `Verified across ${confirmedReceipt.completedPaymentIds.length} Installments`
-                    : confirmedReceipt.planId === 'custom-amount' || !confirmedReceipt.planId
+                  {activeReceipt.completedPaymentIds && activeReceipt.completedPaymentIds.length > 1
+                    ? `Verified across ${activeReceipt.completedPaymentIds.length} Installments`
+                    : activeReceipt.planId === 'custom-amount' || !activeReceipt.planId
                     ? 'Verified Transaction'
                     : 'Unlocked & Ready'}
                 </p>
                 <p className="text-2xl font-extrabold text-foreground tabular-nums">
-                  {formatAmountText(confirmedReceipt.amount)} {confirmedReceipt.currency}
+                  {formatAmountText(activeReceipt.amount)} {activeReceipt.currency}
                 </p>
                 <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-200">
-                  {confirmedReceipt.planLabel}
+                  {activeReceipt.planLabel}
                 </p>
-                {confirmedReceipt.planId && confirmedReceipt.planId !== 'custom-amount' && (
+                {activeReceipt.planId && activeReceipt.planId !== 'custom-amount' && (
                   <p className="text-xs text-emerald-900/85 dark:text-emerald-100/90 leading-relaxed">
                     {(() => {
-                      if (confirmedReceipt.accessType === 'per-movie') {
-                        return confirmedReceipt.movieTitle
-                          ? `${confirmedReceipt.movieTitle} is unlocked for watching & download.`
+                      if (activeReceipt.accessType === 'per-movie') {
+                        return activeReceipt.movieTitle
+                          ? `${activeReceipt.movieTitle} is unlocked for watching & download.`
                           : 'Your selected movie is unlocked for watching & download.';
                       }
-                      const matchedPlan = plans.find((p) => p.id === confirmedReceipt.planId);
+                      const matchedPlan = plans.find((p) => p.id === activeReceipt.planId);
                       const receiptIsWatchOnly = isWatchOnlyPlan(
-                        matchedPlan ?? confirmedReceipt.planId,
-                        confirmedReceipt.planLabel
+                        matchedPlan ?? activeReceipt.planId,
+                        activeReceipt.planLabel
                       );
                       return receiptIsWatchOnly
                         ? 'All movies & series are unlocked for watching (without downloading).'
@@ -1486,12 +1487,12 @@ export function SubscribeModal({
                   </p>
                 )}
                 <p className="text-[11px] font-mono text-emerald-800 dark:text-emerald-300/90 break-all pt-1">
-                  {confirmedReceipt.completedPaymentIds && confirmedReceipt.completedPaymentIds.length > 1
-                    ? `References: ${confirmedReceipt.completedPaymentIds.join(', ')}`
-                    : `Reference: ${confirmedReceipt.paymentId}`}
+                  {activeReceipt.completedPaymentIds && activeReceipt.completedPaymentIds.length > 1
+                    ? `References: ${activeReceipt.completedPaymentIds.join(', ')}`
+                    : `Reference: ${activeReceipt.paymentId}`}
                 </p>
               </div>
-              {confirmedReceipt.planId === 'custom-amount' || !confirmedReceipt.planId ? (
+              {activeReceipt.planId === 'custom-amount' || !activeReceipt.planId ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
@@ -1512,7 +1513,7 @@ export function SubscribeModal({
                     Done
                   </button>
                 </div>
-              ) : confirmedReceipt.accessType === 'music-upload' ? (
+              ) : activeReceipt.accessType === 'music-upload' ? (
                 <button
                   type="button"
                   onClick={handleCloseModal}
@@ -1532,7 +1533,7 @@ export function SubscribeModal({
                   <button
                     type="button"
                     onClick={() => {
-                      const receipt = confirmedReceipt;
+                      const receipt = activeReceipt;
                       setConfirmedReceipt(null);
                       setModalStep('plans');
                       onDismissReceipt?.();

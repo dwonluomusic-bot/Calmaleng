@@ -3195,7 +3195,7 @@ export default function App() {
 
     const getNextDelayMs = () => {
       if (nextDelayOverrideMs !== null) return nextDelayOverrideMs;
-      return checksRun < 15 ? 1000 : checksRun < 30 ? 2000 : 4000;
+      return checksRun < 30 ? 1000 : checksRun < 60 ? 1500 : 2500;
     };
 
     const scheduleNext = async (delayMs: number) => {
