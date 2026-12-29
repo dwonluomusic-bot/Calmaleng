@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { AuthUser as User } from '../types/auth';
 import type { CatalogItem } from '../data/catalog';
-import { getApiAuthHeaders, getCurrentNeonUser } from '../services/neonAuth';
+import { getApiAuthHeaders, getCurrentFirebaseUser } from '../services/firebaseAuth';
 
 const VIEWER_SESSION_STORAGE_KEY = 'wanluomovies-viewer-sid-v1';
 const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -57,7 +57,7 @@ export function useViewerHeartbeat({
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if ((currentUser && !currentUser.isAnonymous) || getCurrentNeonUser()) {
+      if ((currentUser && !currentUser.isAnonymous) || getCurrentFirebaseUser()) {
         try {
           const authHeaders = await getApiAuthHeaders(false);
           Object.assign(headers, authHeaders);
@@ -141,7 +141,7 @@ export function useViewerHeartbeat({
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
         };
-        if ((user && !user.isAnonymous) || getCurrentNeonUser()) {
+        if ((user && !user.isAnonymous) || getCurrentFirebaseUser()) {
           try {
             const authHeaders = await getApiAuthHeaders(false);
             Object.assign(headers, authHeaders);

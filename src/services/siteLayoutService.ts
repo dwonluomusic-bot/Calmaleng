@@ -1,4 +1,4 @@
-import { getApiAuthHeaders } from './neonAuth';
+import { getApiAuthHeaders } from './firebaseAuth';
 import type { FooterContactItem } from '../data/siteAppearance';
 
 export interface SiteLayoutState {

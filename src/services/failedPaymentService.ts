@@ -1,4 +1,4 @@
-import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
+import { getApiAuthHeaders, getCurrentFirebaseUser } from './firebaseAuth';
 
 export type FailedPaymentStage = 'start' | 'split' | 'verify';
 
@@ -67,7 +67,7 @@ function mapFailedPaymentRecord(raw: Record<string, unknown>): FailedPaymentReco
 }
 
 async function getAuthHeaders(forceRefresh = false): Promise<Record<string, string> | null> {
-  if (!getCurrentNeonUser()) return null;
+  if (!getCurrentFirebaseUser()) return null;
   const headers = await getApiAuthHeaders(forceRefresh);
   if (!headers.Authorization) return null;
   return headers;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Loader2, RefreshCw } from 'lucide-react';
-import { getApiAuthHeaders } from '../services/neonAuth';
+import { getApiAuthHeaders } from '../services/firebaseAuth';
 import { isConvertibleGoogleDriveLink, isDriveMp4ProxyUrl } from '../utils/googleDriveMp4';
 
 interface ConvertDriveResponse {

@@ -1,4 +1,4 @@
-import { getAuthBearerToken } from './neonAuth';
+import { getAuthBearerToken } from './firebaseAuth';
 
 export const REFERRAL_TARGET_COUNT = 10;
 export const REFERRAL_REWARD_UGX = 5000;

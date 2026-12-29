@@ -6,7 +6,7 @@ import type {
   UserProfile,
 } from './firestoreService';
 import type { SiteAppearanceSettings } from '../data/siteAppearance';
-import { getApiAuthHeaders } from './neonAuth';
+import { getApiAuthHeaders } from './firebaseAuth';
 
 export class FirestoreApiError extends Error {
   status: number;

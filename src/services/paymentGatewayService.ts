@@ -1,4 +1,4 @@
-import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
+import { getApiAuthHeaders, getCurrentFirebaseUser } from './firebaseAuth';
 import type {
   ActivePaymentGateway,
   PaymentGatewayCredentials,
@@ -91,8 +91,8 @@ async function fetchWithAuthRetry(
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
   unauthenticatedMessage: string
 ): Promise<Response> {
-  const neonUser = getCurrentNeonUser();
-  if (!neonUser) throw new Error(unauthenticatedMessage);
+  const firebaseUser = getCurrentFirebaseUser();
+  if (!firebaseUser) throw new Error(unauthenticatedMessage);
   const send = async (forceRefresh: boolean) => {
     const authHeaders = await getApiAuthHeaders(forceRefresh);
     return fetch(url, {
@@ -112,8 +112,8 @@ async function fetchWithOptionalAuth(
   url: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> }
 ): Promise<Response> {
-  const neonUser = getCurrentNeonUser();
-  if (!neonUser) {
+  const firebaseUser = getCurrentFirebaseUser();
+  if (!firebaseUser) {
     return fetch(url, {
       ...init,
       headers: { ...(init.headers || {}) },
@@ -212,7 +212,7 @@ export async function testPaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials
 ): Promise<GatewayTestResult> {
-  const user = getCurrentNeonUser();
+  const user = getCurrentFirebaseUser();
   const endpoint = user
     ? '/api/admin/payment-gateways/test'
     : '/api/payments/gateway-setup/test';
@@ -252,7 +252,7 @@ export async function savePaymentGatewayCredentials(
   unlocked?: boolean;
   warning?: string;
 }> {
-  const user = getCurrentNeonUser();
+  const user = getCurrentFirebaseUser();
   const endpoint = user
     ? `/api/admin/payment-gateways/${encodeURIComponent(provider)}/credentials`
     : `/api/payments/gateway-setup/${encodeURIComponent(provider)}/credentials`;

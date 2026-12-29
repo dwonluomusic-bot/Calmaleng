@@ -1,4 +1,4 @@
-import { getAuthBearerToken } from './neonAuth';
+import { getAuthBearerToken } from './firebaseAuth';
 
 export type WalletRecipientRole = 'agent' | 'referrer' | 'none';
 export type WalletPayoutStatus = 'pending' | 'paid' | 'rejected';

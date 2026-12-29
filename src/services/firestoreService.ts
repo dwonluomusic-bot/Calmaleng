@@ -15,7 +15,7 @@ import {
   sanitizeSiteAppearance,
   type SiteAppearanceSettings,
 } from '../data/siteAppearance';
-import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
+import { getApiAuthHeaders, getCurrentFirebaseUser } from './firebaseAuth';
 import {
   createTimestamp,
   hydrateTimestamp,
@@ -1484,7 +1484,7 @@ async function fetchAdminApiWithRetry(
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
   unauthenticatedMessage: string
 ): Promise<Response> {
-  if (!getCurrentNeonUser()) throw new Error(unauthenticatedMessage);
+  if (!getCurrentFirebaseUser()) throw new Error(unauthenticatedMessage);
   const send = async (forceRefresh: boolean) => {
     const authHeaders = await getApiAuthHeaders(forceRefresh);
     return fetch(url, {
@@ -1602,7 +1602,7 @@ export async function deleteR2AdminCredentials(): Promise<void> {
 }
 
 export async function fetchR2Status(): Promise<R2Status> {
-  if (!getCurrentNeonUser()) {
+  if (!getCurrentFirebaseUser()) {
     return { configured: false, bucket: null, hasPublicUrl: false, publicUrl: null };
   }
   try {

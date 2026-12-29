@@ -1,4 +1,4 @@
-import { getApiAuthHeaders } from './neonAuth';
+import { getApiAuthHeaders } from './firebaseAuth';
 
 export interface ActiveViewerEntry {
   id: string;

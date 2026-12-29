@@ -1,5 +1,5 @@
 import type { AuthUser as User } from '../types/auth';
-import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
+import { getApiAuthHeaders, getCurrentFirebaseUser } from './firebaseAuth';
 import {
   createTimestamp,
   hydrateTimestamp,
@@ -144,12 +144,12 @@ export async function submitLiveTvPhone(input: {
   const id = makeEntryId();
   const channelId = sanitizeChannelId(input.channelId);
   const channelTitle = (input.channelTitle || 'Live TV').trim().slice(0, 120) || 'Live TV';
-  const neonUser = getCurrentNeonUser();
-  const isSignedInMember = Boolean((input.user && !input.user.isAnonymous) || neonUser);
-  const userId = input.user?.uid || neonUser?.id || 'guest';
-  const userEmail = isSignedInMember ? (input.user?.email || neonUser?.email || '').trim().slice(0, 200) : '';
+  const firebaseUser = getCurrentFirebaseUser();
+  const isSignedInMember = Boolean((input.user && !input.user.isAnonymous) || firebaseUser);
+  const userId = input.user?.uid || firebaseUser?.uid || 'guest';
+  const userEmail = isSignedInMember ? (input.user?.email || firebaseUser?.email || '').trim().slice(0, 200) : '';
   const displayName = isSignedInMember
-    ? (input.user?.displayName || neonUser?.name || userEmail.split('@')[0] || 'Member').trim().slice(0, 120)
+    ? (input.user?.displayName || firebaseUser?.displayName || userEmail.split('@')[0] || 'Member').trim().slice(0, 120)
     : 'Guest Viewer';
   const nowMs = Date.now();
 
@@ -193,7 +193,7 @@ export async function submitLiveTvPhone(input: {
 }
 
 export async function fetchServerLiveTvPhones(user?: User | null): Promise<LiveTvPhoneRecord[]> {
-  if ((!user || user.isAnonymous) && !getCurrentNeonUser()) return [];
+  if ((!user || user.isAnonymous) && !getCurrentFirebaseUser()) return [];
   try {
     const authHeaders = await getApiAuthHeaders(false);
     if (!authHeaders.Authorization) return [];

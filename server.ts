@@ -12,7 +12,6 @@ import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { registerNeonFirestoreRoutes } from './server/neonFirestoreRoutes.ts';
 
 const execFileAsync = promisify(execFile);
@@ -100,95 +99,7 @@ const allowedFirebaseProjectIds = new Set<string>(
   [firebaseProjectId].filter(Boolean)
 );
 
-const DEFAULT_NEON_AUTH_URL =
-  'https://ep-delicate-feather-bnrz1a8a.neonauth.c-10.us-east-2.aws.neon.tech/neondb/auth';
-const neonAuthUrl = (
-  process.env.NEON_AUTH_URL ||
-  process.env.VITE_NEON_AUTH_URL ||
-  DEFAULT_NEON_AUTH_URL
-)
-  .trim()
-  .replace(/\/+$/, '');
-const neonAuthJwksUrl = (
-  process.env.NEON_AUTH_JWKS_URL || `${neonAuthUrl}/.well-known/jwks.json`
-).trim();
-let cachedNeonAuthOrigin = '';
-try {
-  cachedNeonAuthOrigin = new URL(neonAuthUrl).origin;
-} catch {
-  cachedNeonAuthOrigin = '';
-}
-let cachedNeonJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
-function getNeonJwks(): ReturnType<typeof createRemoteJWKSet> | null {
-  if (!neonAuthJwksUrl) return null;
-  if (!cachedNeonJwks) {
-    try {
-      cachedNeonJwks = createRemoteJWKSet(new URL(neonAuthJwksUrl), {
-        timeoutDuration: 6000,
-      });
-    } catch (err) {
-      console.warn(
-        '[auth] Invalid Neon JWKS URL:',
-        err instanceof Error ? err.message : 'unknown'
-      );
-      return null;
-    }
-  }
-  return cachedNeonJwks;
-}
-
-// Firebase Admin SDK removed — authentication uses Neon Auth JWT verification via jose.
-
-async function verifyNeonAuthJwt(token: string): Promise<VerifiedFirebaseUser | null> {
-  const jwks = getNeonJwks();
-  if (!jwks || !token) return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  try {
-    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as {
-      alg?: string;
-    };
-    if (header.alg !== 'EdDSA') return null;
-
-    const { payload } = await jwtVerify(token, jwks, {
-      algorithms: ['EdDSA'],
-      clockTolerance: 60,
-    });
-
-    if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) {
-      return null;
-    }
-    if (cachedNeonAuthOrigin && typeof payload.iss === 'string' && payload.iss) {
-      let issOrigin = '';
-      try {
-        issOrigin = new URL(payload.iss).origin;
-      } catch {
-        return null;
-      }
-      if (issOrigin !== cachedNeonAuthOrigin) {
-        console.warn(`[auth] Neon JWT issuer mismatch (${issOrigin}).`);
-        return null;
-      }
-    }
-
-    const email = typeof payload.email === 'string' ? payload.email.trim() : '';
-    const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
-    const emailVerified = Boolean(payload.emailVerified ?? payload.email_verified);
-    return {
-      uid: payload.sub,
-      email,
-      displayName: rawName || (email ? email.split('@')[0] : 'Member'),
-      emailVerified,
-      signInProvider: 'neon',
-    };
-  } catch (err) {
-    console.warn(
-      '[auth] Neon JWT verification failed:',
-      err instanceof Error ? err.message : 'unknown'
-    );
-    return null;
-  }
-}
+// Authentication uses Firebase Auth ID token verification (pure Node RS256 cert check, no firebase-admin).
 
 function extractBearerHeaderOnly(input?: string | Request): string | null {
   if (!input) return null;
@@ -2043,15 +1954,7 @@ async function verifyFirebaseToken(
 ): Promise<{ user: VerifiedFirebaseUser; idToken: string } | null> {
   const bearerToken = extractBearerHeaderOnly(authSource);
   if (!bearerToken) return null;
-  const neonUser = await verifyNeonAuthJwt(bearerToken);
-  if (neonUser) {
-    return { user: neonUser, idToken: '' };
-  }
-  const firebaseResult = await verifyFirebaseIdTokenOnly(bearerToken);
-  if (firebaseResult) {
-    return firebaseResult;
-  }
-  return null;
+  return verifyFirebaseIdTokenOnly(bearerToken);
 }
 
 function isServerRootOwner(user: VerifiedFirebaseUser): boolean {
