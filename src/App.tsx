@@ -3879,12 +3879,29 @@ export default function App() {
           }}
           siteAppearance={siteAppearance}
           onSaveSiteAppearance={async (settings) => {
+            const sanitized = sanitizeSiteAppearance(settings);
             if (currentUser) {
-              await adminUpdateSiteAppearance(settings, currentUser.uid);
+              await adminUpdateSiteAppearance(sanitized, currentUser.uid);
             } else {
-              await apiSaveSiteAppearance(settings);
+              await apiSaveSiteAppearance(sanitized);
             }
-            setSiteAppearance(sanitizeSiteAppearance(settings));
+            setSiteAppearance(sanitized);
+            const layoutPatch: Partial<Pick<SiteLayoutState, 'scrollingContacts' | 'showProducerStrip' | 'welcomeAudioUrl'>> = {
+              scrollingContacts: sanitized.footer.contacts,
+              showProducerStrip: sanitized.homeSections.showProducerStrip,
+              welcomeAudioUrl: sanitized.welcomeAd.audioUrl,
+            };
+            setSiteLayout((prev) => {
+              const next: SiteLayoutState = {
+                ...prev,
+                hasSaved: true,
+                ...layoutPatch,
+                updatedAtMs: Date.now(),
+              };
+              writeCachedSiteLayout(next);
+              return next;
+            });
+            void saveSiteLayout(layoutPatch).catch(() => undefined);
           }}
           posterOrderIds={effectivePosterOrderIds}
           onSavePosterOrder={async (nextIds) => {
