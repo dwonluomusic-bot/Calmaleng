@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Loader2, RefreshCw } from 'lucide-react';
-import { auth } from '../firebase';
+import { getApiAuthHeaders } from '../services/neonAuth';
 import { isConvertibleGoogleDriveLink, isDriveMp4ProxyUrl } from '../utils/googleDriveMp4';
 
 interface ConvertDriveResponse {
@@ -43,20 +43,18 @@ export function DriveToMp4Button({
   const handleConvert = async () => {
     setError(null);
     setNotice(null);
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
-      setError('Log in first to convert this Google Drive link.');
-      return;
-    }
-
     setIsConverting(true);
     try {
-      const idToken = await currentUser.getIdToken();
+      const authHeaders = await getApiAuthHeaders(false);
+      if (!authHeaders.Authorization) {
+        setError('Log in first to convert this Google Drive link.');
+        return;
+      }
       const res = await fetch('/api/media/convert-drive-link', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
+          ...authHeaders,
         },
         body: JSON.stringify({ url: trimmed }),
       });

@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
 
 export const LIVE_TV_PHONE_STORAGE_KEY = 'calmaleng-live-tv-phone';
 const SAVED_PHONE_STORAGE_KEY = 'calmaleng-saved-phone';
@@ -136,9 +137,9 @@ export async function submitLiveTvPhone(input: {
   const serverPromise = (async () => {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (isSignedInMember && currentUser) {
-        const token = await currentUser.getIdToken().catch(() => '');
-        if (token) headers.Authorization = `Bearer ${token}`;
+      if (isSignedInMember || getCurrentNeonUser()) {
+        const authHeaders = await getApiAuthHeaders(false).catch(() => ({} as Record<string, string>));
+        Object.assign(headers, authHeaders);
       }
       const res = await fetch('/api/live-tv-phones', {
         method: 'POST',
@@ -216,12 +217,13 @@ export async function submitLiveTvPhone(input: {
   throw new Error('Unable to save your phone number. Please try again.');
 }
 
-export async function fetchServerLiveTvPhones(user: User): Promise<LiveTvPhoneRecord[]> {
-  if (!user || user.isAnonymous) return [];
+export async function fetchServerLiveTvPhones(user?: User | null): Promise<LiveTvPhoneRecord[]> {
+  if ((!user || user.isAnonymous) && !getCurrentNeonUser()) return [];
   try {
-    const idToken = await user.getIdToken();
+    const authHeaders = await getApiAuthHeaders(false);
+    if (!authHeaders.Authorization) return [];
     const res = await fetch('/api/live-tv-phones', {
-      headers: { Authorization: `Bearer ${idToken}` },
+      headers: authHeaders,
     });
     if (!res.ok) return [];
     const data = (await res.json().catch(() => ({}))) as {
@@ -289,13 +291,14 @@ export async function adminDeleteLiveTvPhone(entryId: string, user?: User | null
     });
 
   const activeUser = user ?? auth.currentUser;
-  const serverTask = activeUser
+  const serverTask = activeUser || getCurrentNeonUser()
     ? (async () => {
         try {
-          const idToken = await activeUser.getIdToken();
+          const authHeaders = await getApiAuthHeaders(false);
+          if (!authHeaders.Authorization) return;
           const res = await fetch(`/api/live-tv-phones/${encodeURIComponent(entryId)}`, {
             method: 'DELETE',
-            headers: { Authorization: `Bearer ${idToken}` },
+            headers: authHeaders,
           });
           if (res.ok || res.status === 404) {
             serverOk = true;

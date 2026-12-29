@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { User } from 'firebase/auth';
 import type { CatalogItem } from '../data/catalog';
+import { getApiAuthHeaders, getCurrentNeonUser } from '../services/neonAuth';
 
 const VIEWER_SESSION_STORAGE_KEY = 'wanluomovies-viewer-sid-v1';
 const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -56,10 +57,10 @@ export function useViewerHeartbeat({
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (currentUser && !currentUser.isAnonymous) {
+      if ((currentUser && !currentUser.isAnonymous) || getCurrentNeonUser()) {
         try {
-          const token = await currentUser.getIdToken();
-          if (token) headers.Authorization = `Bearer ${token}`;
+          const authHeaders = await getApiAuthHeaders(false);
+          Object.assign(headers, authHeaders);
         } catch {
           // Continue as guest heartbeat if token refresh temporarily fails
         }
@@ -140,10 +141,10 @@ export function useViewerHeartbeat({
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
         };
-        if (user && !user.isAnonymous) {
+        if ((user && !user.isAnonymous) || getCurrentNeonUser()) {
           try {
-            const token = await user.getIdToken();
-            if (token) headers.Authorization = `Bearer ${token}`;
+            const authHeaders = await getApiAuthHeaders(false);
+            Object.assign(headers, authHeaders);
           } catch {
             // Continue as guest
           }

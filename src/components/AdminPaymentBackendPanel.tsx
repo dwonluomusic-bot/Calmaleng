@@ -12,7 +12,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { auth } from '../firebase';
+import { getApiAuthHeaders } from '../services/neonAuth';
 import {
   DEFAULT_PAYMENT_BACKEND_URL,
   adminUpdatePaymentSettings,
@@ -198,16 +198,15 @@ export function AdminPaymentBackendPanel({
 
     setTesting(true);
     try {
-      const user = auth.currentUser;
-      if (!user) {
+      const authHeaders = await getApiAuthHeaders(false);
+      if (!authHeaders.Authorization) {
         throw new Error('Please sign in again to test the payment backend URL.');
       }
-      const token = await user.getIdToken();
       const response = await fetch('/api/admin/payment-backend/test', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          ...authHeaders,
         },
         body: JSON.stringify({ url: safeUrl }),
       });

@@ -17,15 +17,12 @@ export interface NeonFirestoreRoutesDeps {
 }
 
 const DOC_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
-const ALLOWED_SUB_STATUSES = new Set(['active', 'pending', 'expired', 'cancelled', 'rejected']);
+const ALLOWED_SUB_STATUSES = new Set(['active', 'paused', 'revoked']);
 const ALLOWED_ACCESS_TYPES = new Set([
-  'full-catalog',
-  'timed-pass',
-  'single-movie',
-  'watch-only',
-  'agent-access',
+  'all-movies',
+  'per-movie',
+  'timed',
   'music-upload',
-  'custom',
 ]);
 
 function isPermissionDeniedError(err: unknown): boolean {
@@ -319,7 +316,7 @@ export function registerNeonFirestoreRoutes(app: Express, deps: NeonFirestoreRou
         db.collection('subscriptions').orderBy('createdAt', 'desc').limit(500).get().catch(() =>
           db.collection('subscriptions').limit(500).get()
         ),
-        db.collection('storage_assets').limit(500).get().catch(() => null),
+        db.collection('storage_files').limit(500).get().catch(() => null),
         db.collection('agent_registrations').limit(200).get().catch(() => null),
       ]);
 
@@ -426,7 +423,7 @@ export function registerNeonFirestoreRoutes(app: Express, deps: NeonFirestoreRou
         accessType:
           typeof p.accessType === 'string' && ALLOWED_ACCESS_TYPES.has(p.accessType)
             ? p.accessType
-            : 'timed-pass',
+            : 'timed',
       };
       if (p.durationMinutes !== undefined) {
         const mins = Math.round(Number(p.durationMinutes));

@@ -1,4 +1,5 @@
 import { auth } from '../firebase';
+import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
 
 export type FailedPaymentStage = 'start' | 'split' | 'verify';
 
@@ -67,15 +68,13 @@ function mapFailedPaymentRecord(raw: Record<string, unknown>): FailedPaymentReco
 }
 
 async function getAuthHeaders(forceRefresh = false): Promise<Record<string, string> | null> {
-  await auth.authStateReady();
-  const user = auth.currentUser;
-  if (!user || user.isAnonymous) return null;
-  const idToken = await user.getIdToken(forceRefresh);
-  if (!idToken) return null;
-  return {
-    Authorization: `Bearer ${idToken}`,
-    'X-Firebase-Id-Token': idToken,
-  };
+  if (!getCurrentNeonUser()) {
+    await auth.authStateReady();
+  }
+  const headers = await getApiAuthHeaders(forceRefresh);
+  if (!headers.Authorization) return null;
+  if (!getCurrentNeonUser() && auth.currentUser?.isAnonymous) return null;
+  return headers;
 }
 
 export async function reportFailedPayment(input: ReportFailedPaymentInput): Promise<void> {

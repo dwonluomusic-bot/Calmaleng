@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Film, Loader2, RefreshCw } from 'lucide-react';
 import type { CatalogItem, Episode } from '../data/catalog';
+import { getApiAuthHeaders, getCurrentNeonUser } from '../services/neonAuth';
 import { auth } from '../firebase';
 import { upsertCatalogItem } from '../services/firestoreService';
 import {
@@ -94,8 +95,7 @@ export function DriveMp4BatchConverter({
   }, [catalog]);
 
   const runBatchConversion = async (mode: 'mpg-only' | 'all-drive') => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
+    if (!auth.currentUser && !getCurrentNeonUser()) {
       setErrorBanner('Please log in as admin before converting catalog links.');
       return;
     }
@@ -129,7 +129,11 @@ export function DriveMp4BatchConverter({
     let alreadyMp4 = 0;
 
     try {
-      const idToken = await currentUser.getIdToken();
+      const authHeaders = await getApiAuthHeaders(false);
+      if (!authHeaders.Authorization) {
+        setErrorBanner('Please log in as admin before converting catalog links.');
+        return;
+      }
 
       const resolveConvertedUrl = async (
         rawUrl: string,
@@ -154,7 +158,7 @@ export function DriveMp4BatchConverter({
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${idToken}`,
+                ...authHeaders,
               },
               body: JSON.stringify({ url: rawUrl }),
             });
@@ -182,7 +186,7 @@ export function DriveMp4BatchConverter({
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${idToken}`,
+              ...authHeaders,
             },
             body: JSON.stringify({ url: rawUrl }),
           });

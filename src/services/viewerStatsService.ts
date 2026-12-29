@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { getApiAuthHeaders } from './neonAuth';
 
 export interface ActiveViewerEntry {
   id: string;
@@ -49,16 +49,13 @@ export interface AdminViewerStatsResponse {
 }
 
 export async function fetchAdminViewerStats(): Promise<AdminViewerStatsResponse> {
-  const user = auth.currentUser;
-  if (!user || user.isAnonymous) {
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
     throw new Error('Admin sign-in is required to load viewer statistics.');
   }
-  const idToken = await user.getIdToken();
   const res = await fetch('/api/admin/viewers', {
     method: 'GET',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
+    headers: authHeaders,
     cache: 'no-store',
   });
   const data = (await res.json().catch(() => ({}))) as Partial<AdminViewerStatsResponse> & {

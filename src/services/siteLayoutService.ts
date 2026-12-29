@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { getApiAuthHeaders } from './neonAuth';
 import type { FooterContactItem } from '../data/siteAppearance';
 
 export interface SiteLayoutState {
@@ -89,16 +89,15 @@ export async function saveSiteLayout(
     >
   >
 ): Promise<SiteLayoutState> {
-  const user = auth.currentUser;
-  if (!user) {
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
     throw new Error('Admin sign-in is required to save layout changes.');
   }
-  const idToken = await user.getIdToken();
   const res = await fetch('/api/site-layout', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
+      ...authHeaders,
     },
     body: JSON.stringify(patch),
   });
