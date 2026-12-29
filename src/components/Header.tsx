@@ -50,7 +50,7 @@ export function Header({
             <button
               type="button"
               onClick={onLogoClick}
-              className="group flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black p-1 shadow-sm ring-1 ring-black/10 transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6b86cf] sm:h-9 sm:w-9 lg:h-10 lg:w-10"
+              className="group flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black shadow-sm ring-1 ring-black/10 transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6b86cf] sm:h-9 sm:w-9 lg:h-10 lg:w-10"
               aria-label={`${siteName} home`}
             >
               <img
@@ -61,7 +61,7 @@ export function Header({
                 }}
                 alt={`${siteName} logo`}
                 decoding="async"
-                className="h-full w-full shrink-0 object-contain animate-header-logo-wobble"
+                className="h-full w-full shrink-0 object-cover animate-header-logo-wobble"
               />
             </button>
 

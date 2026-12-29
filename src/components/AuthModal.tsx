@@ -365,7 +365,7 @@ export function AuthModal({
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black p-1 shadow-sm ring-1 ring-black/10">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black shadow-sm ring-1 ring-black/10">
               <img
                 src={logoSrc}
                 onError={(event) => {
@@ -373,7 +373,7 @@ export function AuthModal({
                   event.currentTarget.src = logoFallback;
                 }}
                 alt={`${siteName} logo`}
-                className="h-full w-full object-contain"
+                className="h-full w-full object-cover"
               />
             </div>
             <div className="min-w-0">

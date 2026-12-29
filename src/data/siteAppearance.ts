@@ -663,12 +663,23 @@ export function sanitizeNavigationItems(
 function sanitizeBranding(raw: unknown): SiteBrandingSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SITE_BRANDING };
   const input = raw as Partial<SiteBrandingSettings>;
-  const logoUrl =
+  const legacyLogoPaths = new Set([
+    '/images/wanluo-movies-logo-transparent.png',
+    '/images/wanluo-movies-logo.png',
+    '/images/logo.jpg',
+  ]);
+  const rawLogoUrl =
     sanitizeSiteAssetUrl(input.logoUrl, DEFAULT_SITE_BRANDING.logoUrl) ||
     DEFAULT_SITE_BRANDING.logoUrl;
-  const logoFallbackUrl =
+  const logoUrl = legacyLogoPaths.has(rawLogoUrl.trim())
+    ? DEFAULT_SITE_BRANDING.logoUrl
+    : rawLogoUrl;
+  const rawLogoFallbackUrl =
     sanitizeSiteAssetUrl(input.logoFallbackUrl, DEFAULT_SITE_BRANDING.logoFallbackUrl) ||
     DEFAULT_SITE_BRANDING.logoFallbackUrl;
+  const logoFallbackUrl = legacyLogoPaths.has(rawLogoFallbackUrl.trim())
+    ? DEFAULT_SITE_BRANDING.logoFallbackUrl
+    : rawLogoFallbackUrl;
   const rawTagline = sanitizeText(input.tagline, DEFAULT_SITE_BRANDING.tagline, 120, true);
   const tagline = /^(?:movies\s*(?:&|and)\s*series|nigerian\s*(?:&|and)\s*action)$/i.test(rawTagline.trim())
     ? 'Nigerians & Action'

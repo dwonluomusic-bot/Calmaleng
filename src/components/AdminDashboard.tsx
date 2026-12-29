@@ -1781,7 +1781,7 @@ export function AdminDashboard({
               }}
               alt={`${brandSiteName} logo`}
               decoding="async"
-              className="h-12 w-12 shrink-0 object-contain mix-blend-screen bg-transparent"
+              className="h-11 w-11 shrink-0 rounded-full bg-black object-cover ring-1 ring-white/15"
             />
             <div className="min-w-0">
               <p className="font-display text-base font-black tracking-tight truncate">

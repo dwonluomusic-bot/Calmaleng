@@ -298,7 +298,7 @@ export function ShareRewardAdOverlay({
                   setLogoSrc(logoFallbackUrl);
                 }
               }}
-              className="h-8 w-8 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5 dark:border-slate-700"
+              className="h-8 w-8 shrink-0 rounded-full bg-black object-cover ring-1 ring-black/10"
             />
             <input
               type="text"

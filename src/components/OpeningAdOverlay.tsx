@@ -119,10 +119,6 @@ export function OpeningAdOverlay({
     };
   }, [resolvedMinMs, resolvedMaxMs, showWelcomeBanner]);
 
-  const radius = 50;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - progress / 100);
-
   return (
     <div
       role="status"
@@ -157,7 +153,7 @@ export function OpeningAdOverlay({
                 }
               }}
               alt=""
-              className="h-6 w-6 rounded-md object-contain"
+              className="h-7 w-7 rounded-full bg-black object-cover ring-1 ring-black/10"
             />
             <span className="font-display text-sm sm:text-base font-bold tracking-wide text-foreground">
               {resolvedSiteName}
@@ -230,119 +226,105 @@ export function OpeningAdOverlay({
         </div>
       ) : (
         <div className="relative flex flex-col items-center text-center">
-          {/* Circular Loading Ring */}
-          <div className="relative flex h-32 w-32 sm:h-36 sm:w-36 items-center justify-center">
-            <svg
-              className="h-full w-full -rotate-90"
-              viewBox="0 0 120 120"
-              aria-hidden="true"
-            >
-              <defs>
-                <linearGradient id="wanluo-loading-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="var(--brand-ink, #c2410c)" />
-                  <stop offset="55%" stopColor="var(--brand, #fb923c)" />
-                  <stop offset="100%" stopColor="var(--brand-bright, #fed7aa)" />
-                </linearGradient>
-              </defs>
-              {/* Outer background track */}
-              <circle
-                cx="60"
-                cy="60"
-                r={radius}
-                fill="none"
-                stroke="var(--border-subtle)"
-                strokeWidth="6"
-              />
-              {/* Progress arc */}
-              <circle
-                cx="60"
-                cy="60"
-                r={radius}
-                fill="none"
-                stroke="url(#wanluo-loading-grad)"
-                strokeWidth="6"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                className="transition-[stroke-dashoffset] duration-150 ease-out"
-              />
-            </svg>
+          {/* Chasing-dot loader ring around the brand logo */}
+          <div className="relative flex h-40 w-40 sm:h-44 sm:w-44 items-center justify-center">
+            {Array.from({ length: 12 }).map((_, index) => {
+              const angleDeg = index * 30 - 90;
+              const angleRad = (angleDeg * Math.PI) / 180;
+              const dotRadiusPct = 44;
+              const leftPct = 50 + Math.cos(angleRad) * dotRadiusPct;
+              const topPct = 50 + Math.sin(angleRad) * dotRadiusPct;
+              const palette = [
+                '#7c3aed',
+                '#9333ea',
+                '#c026d3',
+                '#db2777',
+                '#e11d48',
+                '#f43f5e',
+                '#f97316',
+                '#fb923c',
+                '#f59e0b',
+                '#facc15',
+                '#ec4899',
+                '#8b5cf6',
+              ];
+              return (
+                <span
+                  key={index}
+                  aria-hidden="true"
+                  className="animate-loader-dot-chase absolute h-3 w-3 sm:h-3.5 sm:w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full"
+                  style={{
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
+                    backgroundColor: palette[index],
+                    boxShadow: `0 0 12px ${palette[index]}88`,
+                    animationDelay: `${-(12 - index) * (1.1 / 12)}s`,
+                  }}
+                />
+              );
+            })}
 
-            {/* Spinning outer orbit accent */}
-            <svg
-              className="absolute inset-0 h-full w-full animate-spin motion-reduce:animate-none"
-              style={{ animationDuration: '2.2s' }}
-              viewBox="0 0 120 120"
+            {/* Subtle soft glow behind brand badge */}
+            <div
               aria-hidden="true"
-            >
-              <circle
-                cx="60"
-                cy="60"
-                r="57"
-                fill="none"
-                stroke="color-mix(in srgb, var(--brand, #fb923c) 52%, transparent)"
-                strokeWidth="1.5"
-                strokeDasharray="24 72 10 72"
-                strokeLinecap="round"
-              />
-            </svg>
+              className="absolute h-24 w-24 sm:h-28 sm:w-28 rounded-full opacity-35 blur-xl"
+              style={{
+                background: 'linear-gradient(135deg, #7c3aed 0%, #ec4899 50%, #f97316 100%)',
+              }}
+            />
 
-            {/* Counter-rotating inner segmented ring */}
-            <svg
-              className="absolute inset-3.5 h-[calc(100%-1.75rem)] w-[calc(100%-1.75rem)] animate-spin motion-reduce:animate-none"
-              style={{ animationDuration: '3.6s', animationDirection: 'reverse' }}
-              viewBox="0 0 100 100"
-              aria-hidden="true"
-            >
-              <circle
-                cx="50"
-                cy="50"
-                r="42"
-                fill="none"
-                stroke="var(--border-subtle)"
-                strokeWidth="1.75"
-                strokeDasharray="4 6"
+            {/* Centered Brand Logo */}
+            <div className="animate-loader-logo-pulse relative flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center overflow-hidden rounded-full bg-black shadow-xl ring-2 ring-black/15">
+              <img
+                src={logoSrc}
+                onError={() => {
+                  if (logoSrc !== fallbackLogo) {
+                    setLogoSrc(fallbackLogo);
+                  }
+                }}
+                alt={`${resolvedSiteName} logo`}
+                className="h-full w-full object-cover"
               />
-            </svg>
-
-            {/* Center percentage readout */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-foreground tabular-nums">
-                {progress}%
-              </span>
             </div>
           </div>
 
-          {/* Brand & Loading Label */}
-          <div className="mt-6 flex items-center gap-2.5">
-            <img
-              src={logoSrc}
-              onError={() => {
-                if (logoSrc !== fallbackLogo) {
-                  setLogoSrc(fallbackLogo);
-                }
-              }}
-              alt=""
-              className="h-6 w-6 rounded-md object-contain"
-            />
-            <span className="font-display text-base sm:text-lg font-bold tracking-wide text-foreground">
-              {resolvedSiteName}
+          {/* Brand name */}
+          <span className="mt-5 font-display text-lg sm:text-xl font-extrabold tracking-tight text-foreground">
+            {resolvedSiteName}
+          </span>
+
+          {/* Loading label with bouncing dots */}
+          <div className="mt-2 flex items-center justify-center gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted tabular-nums">
+              {topLabelText} {progress}%
+            </p>
+            <span aria-hidden="true" className="inline-flex items-center gap-1">
+              <span
+                className="animate-loader-bounce-dot h-1.5 w-1.5 rounded-full bg-[#9333ea]"
+                style={{ animationDelay: '0s' }}
+              />
+              <span
+                className="animate-loader-bounce-dot h-1.5 w-1.5 rounded-full bg-[#ec4899]"
+                style={{ animationDelay: '0.16s' }}
+              />
+              <span
+                className="animate-loader-bounce-dot h-1.5 w-1.5 rounded-full bg-[#f97316]"
+                style={{ animationDelay: '0.32s' }}
+              />
             </span>
           </div>
 
-          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-brand-ink">
-            {topLabelText}
-            {progress < 100 ? '...' : ''}
-          </p>
-
-          {/* Horizontal progress bar */}
+          {/* Horizontal brand gradient progress bar */}
           <div
             aria-hidden="true"
             className="mt-4 h-1.5 w-56 sm:w-64 overflow-hidden rounded-full bg-subtle"
           >
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[var(--brand-ink)] via-[var(--brand)] to-[var(--brand-bright)] transition-[width] duration-150 ease-out"
-              style={{ width: `${progress}%` }}
+              className="h-full rounded-full transition-[width] duration-150 ease-out"
+              style={{
+                width: `${progress}%`,
+                background: 'linear-gradient(90deg, #7c3aed 0%, #ec4899 52%, #f97316 84%, #facc15 100%)',
+              }}
             />
           </div>
         </div>
