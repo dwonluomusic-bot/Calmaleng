@@ -120,6 +120,7 @@ import {
 } from './utils/paymentFailure';
 import {
   getCurrentNeonUser,
+  isNeonOAuthPopupWindow,
   neonRefreshSession,
   subscribeToNeonAuth,
   type NeonSessionUser,
@@ -274,6 +275,7 @@ export default function App() {
   >(() => {});
 
   // Firebase Auth & Profile State (plus Neon Auth session state)
+  const [isNeonOAuthPopup] = useState<boolean>(() => isNeonOAuthPopupWindow());
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [neonUser, setNeonUser] = useState<NeonSessionUser | null>(null);
@@ -3450,6 +3452,18 @@ export default function App() {
             {embeddedReturnGatewayName} returned your transaction. Your Wanluomovies pass will unlock automatically in a moment.
           </p>
         </div>
+      </div>
+    );
+  }
+
+  if (isNeonOAuthPopup) {
+    return (
+      <div className="min-h-dvh w-full flex flex-col items-center justify-center bg-[#f0f5fc] px-6 text-center text-slate-800">
+        <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#06b6d4]/25 border-t-[#06b6d4] mb-4" />
+        <h1 className="text-base font-bold">Completing Google sign-in…</h1>
+        <p className="mt-1.5 max-w-xs text-xs text-slate-500">
+          Returning you to the app automatically. You can close this window if it stays open.
+        </p>
       </div>
     );
   }

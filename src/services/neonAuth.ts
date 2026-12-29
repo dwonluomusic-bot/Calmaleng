@@ -191,7 +191,131 @@ export async function neonBridgeToFirebase(): Promise<NeonAuthBridgeResult> {
   }
 }
 
+let pendingVerifierPromise: Promise<NeonSessionUser | null> | null = null;
+
+function readAndStripOAuthVerifier(): string | null {
+  if (typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  const verifier = url.searchParams.get('neon_auth_session_verifier')?.trim() || '';
+  if (!verifier) return null;
+  url.searchParams.delete('neon_auth_session_verifier');
+  const cleanSearch = url.searchParams.toString();
+  const nextUrl = `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${url.hash}`;
+  window.history.replaceState({}, document.title, nextUrl);
+  return verifier;
+}
+
+export function isNeonOAuthPopupWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const hasOpener = Boolean(window.opener && window.opener !== window);
+    return hasOpener && (params.has('neon_auth_session_verifier') || window.name === 'neon-google-auth');
+  } catch {
+    return false;
+  }
+}
+
+async function exchangeOAuthVerifier(verifier: string): Promise<{
+  user: NeonSessionUser | null;
+  sessionToken: string | null;
+}> {
+  const res = await neonRequest(
+    `/get-session?neon_auth_session_verifier=${encodeURIComponent(verifier)}`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { 'X-Force-Fetch': 'true' },
+    }
+  );
+  if (!res.ok) {
+    return { user: null, sessionToken: null };
+  }
+  const text = await res.text();
+  if (!text || text === 'null') {
+    return { user: null, sessionToken: null };
+  }
+  const data = JSON.parse(text) as { user?: unknown; session?: { token?: string } } | null;
+  const token =
+    typeof data?.session?.token === 'string' && data.session.token.trim()
+      ? data.session.token.trim()
+      : memorySessionToken;
+  if (token) {
+    memorySessionToken = token;
+  }
+  const user = normalizeNeonUser(data?.user);
+  return { user, sessionToken: token || null };
+}
+
+function notifyOpenerAndClose(payload: {
+  ok: boolean;
+  sessionToken: string | null;
+  error: string | null;
+}) {
+  if (typeof window === 'undefined' || !window.opener || window.opener === window) return;
+  try {
+    window.opener.postMessage(
+      { type: 'neon-auth-complete', ...payload },
+      window.location.origin
+    );
+  } catch {
+    // Ignore cross-origin opener postMessage restrictions
+  }
+  window.setTimeout(() => {
+    try {
+      window.close();
+    } catch {
+      // Ignore close restrictions
+    }
+  }, 120);
+}
+
 export async function neonRefreshSession(): Promise<NeonSessionUser | null> {
+  if (pendingVerifierPromise) {
+    return pendingVerifierPromise;
+  }
+
+  const isPopup =
+    typeof window !== 'undefined' &&
+    Boolean(window.opener && window.opener !== window) &&
+    window.name === 'neon-google-auth';
+
+  const verifier = readAndStripOAuthVerifier();
+  if (verifier) {
+    pendingVerifierPromise = (async () => {
+      try {
+        const hasOpener = Boolean(typeof window !== 'undefined' && window.opener && window.opener !== window);
+        const { user, sessionToken } = await exchangeOAuthVerifier(verifier);
+        if (hasOpener) {
+          notifyOpenerAndClose({
+            ok: Boolean(user),
+            sessionToken: sessionToken || null,
+            error: user
+              ? null
+              : 'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.',
+          });
+        }
+        memoryJwtToken = null;
+        memoryJwtExpMs = 0;
+        emitUser(user);
+        if (user && !hasOpener) {
+          void neonBridgeToFirebase();
+        }
+        return user;
+      } catch {
+        notifyOpenerAndClose({
+          ok: false,
+          sessionToken: null,
+          error: 'Google sign-in callback failed. Please try again.',
+        });
+        return null;
+      } finally {
+        pendingVerifierPromise = null;
+      }
+    })();
+    return pendingVerifierPromise;
+  }
+
   try {
     const res = await neonRequest('/get-session', { method: 'GET', cache: 'no-store' });
     if (!res.ok) {
@@ -208,8 +332,15 @@ export async function neonRefreshSession(): Promise<NeonSessionUser | null> {
       memorySessionToken = data.session.token.trim();
     }
     const user = normalizeNeonUser(data?.user);
+    if (isPopup && user) {
+      notifyOpenerAndClose({
+        ok: true,
+        sessionToken: memorySessionToken,
+        error: null,
+      });
+    }
     emitUser(user);
-    if (user) {
+    if (user && !isPopup) {
       void neonBridgeToFirebase();
     }
     return user;
@@ -320,18 +451,24 @@ export async function neonSignInWithGoogle(): Promise<{
     const startedAt = Date.now();
     const maxWaitMs = 120_000;
     let settled = false;
+    let checking = false;
+
+    const cleanup = () => {
+      window.clearInterval(timer);
+      window.removeEventListener('message', handleMessage);
+    };
 
     const finishError = (message: string) => {
       if (settled) return;
       settled = true;
-      window.clearInterval(timer);
+      cleanup();
       reject(new Error(message));
     };
 
     const finishSuccess = (nextUser: NeonSessionUser) => {
       if (settled) return;
       settled = true;
-      window.clearInterval(timer);
+      cleanup();
       try {
         if (!popup.closed) popup.close();
       } catch {
@@ -340,18 +477,67 @@ export async function neonSignInWithGoogle(): Promise<{
       resolve(nextUser);
     };
 
-    const checkSession = async () => {
+    const handleMessage = (event: MessageEvent) => {
       if (settled) return;
-      const found = await neonRefreshSession();
-      if (found) {
-        finishSuccess(found);
-      } else if (popup.closed) {
-        // Give one final check in case the cookie landed just as the popup closed
-        const retry = await neonRefreshSession();
-        if (retry) finishSuccess(retry);
-        else finishError('Google sign-in was closed before completing login.');
-      } else if (Date.now() - startedAt > maxWaitMs) {
-        finishError('Google sign-in timed out. Please try again.');
+      if (event.origin !== window.location.origin) return;
+      if (event.source !== popup) return;
+      const payload = event.data as {
+        type?: unknown;
+        ok?: unknown;
+        sessionToken?: unknown;
+        error?: unknown;
+      } | null;
+      if (!payload || payload.type !== 'neon-auth-complete') return;
+      if (payload.ok && typeof payload.sessionToken === 'string' && payload.sessionToken.trim()) {
+        memorySessionToken = payload.sessionToken.trim();
+        memoryJwtToken = null;
+        memoryJwtExpMs = 0;
+        void neonRefreshSession().then((verifiedUser) => {
+          if (verifiedUser) finishSuccess(verifiedUser);
+          else finishError('Google sign-in completed, but session verification failed.');
+        });
+      } else if (payload.ok) {
+        void neonRefreshSession().then((verifiedUser) => {
+          if (verifiedUser) finishSuccess(verifiedUser);
+          else finishError('Google sign-in completed, but no session cookie was returned.');
+        });
+      } else {
+        finishError(
+          typeof payload.error === 'string' && payload.error.trim()
+            ? payload.error
+            : 'Google sign-in could not be completed. Please try again.'
+        );
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+
+    const checkSession = async () => {
+      if (settled || checking) return;
+      checking = true;
+      try {
+        // Fallback: if popup is already back on same origin with a verifier, handle it before close.
+        try {
+          const popupSearch = popup.location?.search || '';
+          if (popupSearch.includes('neon_auth_session_verifier=')) {
+            return;
+          }
+        } catch {
+          // Cross-origin while still on accounts.google.com or Neon Auth
+        }
+
+        const found = await neonRefreshSession();
+        if (found) {
+          finishSuccess(found);
+        } else if (popup.closed) {
+          const retry = await neonRefreshSession();
+          if (retry) finishSuccess(retry);
+          else finishError('Google sign-in was closed before completing login.');
+        } else if (Date.now() - startedAt > maxWaitMs) {
+          finishError('Google sign-in timed out. Please try again.');
+        }
+      } finally {
+        checking = false;
       }
     };
 
