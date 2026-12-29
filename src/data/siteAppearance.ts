@@ -168,6 +168,7 @@ export interface SiteAppearanceSettings {
   navigationStyle: PublicNavigationStyle;
   fontStyle: SiteFontStyle;
   dismissedDefaultCatalogIds?: string[];
+  posterOrderIds?: string[];
   promoAds?: PromoAdItem[];
   featuredSlides?: FeaturedSlideItem[];
   branding: SiteBrandingSettings;
@@ -1060,6 +1061,21 @@ function sanitizeFeaturedSlides(raw: unknown): FeaturedSlideItem[] {
   return sanitized;
 }
 
+export function sanitizePosterOrderIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(trimmed) || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= 2000) break;
+  }
+  return out;
+}
+
 export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
   if (!value || typeof value !== 'object') return DEFAULT_SITE_APPEARANCE;
   const input = value as Partial<SiteAppearanceSettings>;
@@ -1160,6 +1176,9 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
       ).slice(0, 200)
     : [];
 
+  const hasPosterOrderIds = Array.isArray(input.posterOrderIds);
+  const posterOrderIds = hasPosterOrderIds ? sanitizePosterOrderIds(input.posterOrderIds) : undefined;
+
   const promoAds = sanitizePromoAds(input.promoAds);
   const featuredSlides = sanitizeFeaturedSlides(input.featuredSlides);
 
@@ -1172,6 +1191,7 @@ export function sanitizeSiteAppearance(value: unknown): SiteAppearanceSettings {
         ? input.fontStyle
         : 'cinematic',
     ...(dismissedDefaultCatalogIds.length > 0 ? { dismissedDefaultCatalogIds } : {}),
+    ...(posterOrderIds !== undefined ? { posterOrderIds } : {}),
     promoAds,
     featuredSlides,
     branding: sanitizeBranding(input.branding),

@@ -10966,10 +10966,66 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     await fs.promises.rename(tempPath, SITE_LAYOUT_FILE);
   }
 
+  async function fetchFirestorePosterOrder(): Promise<{
+    hasPosterOrder: boolean;
+    posterOrderIds: string[];
+    updatedAtMs: number;
+  } | null> {
+    if (!firebaseProjectId) return null;
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseProjectId
+      )}/databases/${encodeURIComponent(firebaseDatabaseId)}/documents/settings/appearance`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+      if (!res.ok) return null;
+      const docData = (await res.json()) as {
+        updateTime?: string;
+        fields?: {
+          posterOrderIds?: {
+            arrayValue?: {
+              values?: Array<{ stringValue?: string }>;
+            };
+          };
+        };
+      };
+      const field = docData.fields?.posterOrderIds;
+      if (!field || !('arrayValue' in field)) return null;
+      const rawValues = field.arrayValue?.values ?? [];
+      const ids = sanitizePosterOrderIds(
+        rawValues
+          .map((v) => v?.stringValue)
+          .filter((v): v is string => typeof v === 'string')
+      );
+      const parsedUpdateMs = docData.updateTime ? Date.parse(docData.updateTime) : NaN;
+      return {
+        hasPosterOrder: true,
+        posterOrderIds: ids,
+        updatedAtMs: Number.isFinite(parsedUpdateMs) ? parsedUpdateMs : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   app.get('/api/site-layout', async (_req: Request, res: Response) => {
     try {
-      const state = await readServerSiteLayout();
-      res.json(state);
+      const [localState, firestoreOrder] = await Promise.all([
+        readServerSiteLayout(),
+        fetchFirestorePosterOrder(),
+      ]);
+      if (
+        firestoreOrder?.hasPosterOrder &&
+        (!localState.hasSaved || firestoreOrder.updatedAtMs >= localState.updatedAtMs)
+      ) {
+        res.json({
+          ...localState,
+          hasSaved: true,
+          posterOrderIds: firestoreOrder.posterOrderIds,
+          updatedAtMs: Math.max(localState.updatedAtMs, firestoreOrder.updatedAtMs),
+        });
+        return;
+      }
+      res.json(localState);
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Unable to load site layout.',

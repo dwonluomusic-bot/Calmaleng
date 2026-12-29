@@ -410,6 +410,10 @@
           "type": "array",
           "description": "Optional list of built-in Live TV or Music catalog IDs hidden by an admin."
         },
+        "posterOrderIds": {
+          "type": "array",
+          "description": "Optional ordered list of up to 2000 catalog item IDs defining the permanent movie poster display order across Home, Nigerians, and Action grids."
+        },
         "promoAds": {
           "type": "array",
           "description": "Optional list of up to 20 admin-configured promotional ad banners and welcome splash ads."

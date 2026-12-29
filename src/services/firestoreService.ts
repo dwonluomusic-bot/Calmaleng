@@ -42,6 +42,7 @@ import {
   DEFAULT_SITE_APPEARANCE,
   type FeaturedSlideItem,
   type PromoAdItem,
+  sanitizePosterOrderIds,
   sanitizeSiteAppearance,
   SiteAppearanceSettings,
 } from '../data/siteAppearance';
@@ -3249,7 +3250,7 @@ export function subscribeToPricing(
   );
 }
 
-function isFirestorePermissionDenied(error: unknown): boolean {
+export function isFirestorePermissionDenied(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const code = 'code' in error ? String((error as { code?: unknown }).code || '') : '';
   const message =
@@ -3530,6 +3531,11 @@ export async function adminUpdateSiteAppearance(
   } else {
     basePayload.dismissedDefaultCatalogIds = [];
   }
+  const legacyBasePayload: Record<string, unknown> = { ...basePayload };
+  delete legacyBasePayload.posterOrderIds;
+  if (safeSettings.posterOrderIds !== undefined) {
+    basePayload.posterOrderIds = safeSettings.posterOrderIds;
+  }
 
   const fullPayload: Record<string, unknown> = {
     ...basePayload,
@@ -3571,14 +3577,57 @@ export async function adminUpdateSiteAppearance(
   try {
     await writeAppearanceDoc(fullPayload);
   } catch (error) {
-    if (serverPromotionsSaved && isFirestorePermissionDenied(error)) {
-      try {
-        await writeAppearanceDoc(basePayload);
-        return;
-      } catch (retryError) {
-        handleFirestoreError(retryError, OperationType.WRITE, path);
+    if (isFirestorePermissionDenied(error)) {
+      if (serverPromotionsSaved) {
+        try {
+          await writeAppearanceDoc(basePayload);
+          return;
+        } catch (retryError) {
+          if (!isFirestorePermissionDenied(retryError)) {
+            handleFirestoreError(retryError, OperationType.WRITE, path);
+          }
+        }
+      }
+      if (safeSettings.posterOrderIds !== undefined) {
+        try {
+          await writeAppearanceDoc(legacyBasePayload);
+          return;
+        } catch (legacyError) {
+          handleFirestoreError(legacyError, OperationType.WRITE, path);
+        }
       }
     }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function adminSavePosterOrder(
+  posterOrderIds: string[],
+  adminUid: string,
+  fallbackAppearance: SiteAppearanceSettings
+): Promise<string[]> {
+  const path = 'settings/appearance';
+  const sanitized = sanitizePosterOrderIds(posterOrderIds);
+  const appearanceRef = doc(db, 'settings', 'appearance');
+  try {
+    const snap = await getDoc(appearanceRef);
+    if (snap.exists()) {
+      await updateDoc(appearanceRef, {
+        posterOrderIds: sanitized,
+        updatedBy: adminUid,
+        updatedAt: serverTimestamp(),
+      });
+      return sanitized;
+    }
+    await adminUpdateSiteAppearance(
+      {
+        ...fallbackAppearance,
+        posterOrderIds: sanitized,
+      },
+      adminUid
+    );
+    return sanitized;
+  } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

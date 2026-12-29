@@ -588,7 +588,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
-          'dismissedDefaultCatalogIds', 'promoAds', 'featuredSlides',
+          'dismissedDefaultCatalogIds', 'posterOrderIds', 'promoAds', 'featuredSlides',
           'branding', 'theme', 'welcomeAd', 'homeSections', 'footer', 'agentPage',
           'updatedBy', 'updatedAt'
         ])
@@ -625,6 +625,14 @@ service cloud.firestore {
           (
             data.dismissedDefaultCatalogIds.size() == 0 ||
             isValidId(data.dismissedDefaultCatalogIds[0])
+          )
+        ))
+        && (!('posterOrderIds' in data) || (
+          data.posterOrderIds is list &&
+          data.posterOrderIds.size() <= 2000 &&
+          (
+            data.posterOrderIds.size() == 0 ||
+            isValidId(data.posterOrderIds[0])
           )
         ))
         && (!('promoAds' in data) || (
@@ -1026,7 +1034,7 @@ service cloud.firestore {
             && isValidAppearanceSettings(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'navigationLabels', 'navigationItems', 'navigationStyle', 'fontStyle',
-              'dismissedDefaultCatalogIds', 'promoAds', 'featuredSlides',
+              'dismissedDefaultCatalogIds', 'posterOrderIds', 'promoAds', 'featuredSlides',
               'branding', 'theme', 'welcomeAd', 'homeSections', 'footer', 'agentPage',
               'updatedBy', 'updatedAt'
             ]))

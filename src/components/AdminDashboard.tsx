@@ -179,6 +179,7 @@ interface AdminDashboardProps {
   siteAppearance: SiteAppearanceSettings;
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
   posterOrderIds?: string[];
+  onSavePosterOrder?: (nextIds: string[]) => Promise<string[]>;
   scrollingContactsOverride?: FooterContactItem[];
   showProducerStripOverride?: boolean;
   welcomeAudioOverride?: string;
@@ -325,6 +326,7 @@ export function AdminDashboard({
   siteAppearance,
   onSaveSiteAppearance,
   posterOrderIds = [],
+  onSavePosterOrder,
   scrollingContactsOverride,
   showProducerStripOverride,
   welcomeAudioOverride,
@@ -2267,6 +2269,7 @@ export function AdminDashboard({
                 <AdminPosterOrderPanel
                   catalog={catalog}
                   posterOrderIds={posterOrderIds}
+                  onSavePosterOrder={onSavePosterOrder}
                   onPosterOrderSaved={(nextIds) => {
                     onSiteLayoutUpdated?.({ posterOrderIds: nextIds });
                   }}

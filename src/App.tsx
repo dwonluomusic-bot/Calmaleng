@@ -22,6 +22,7 @@ import {
 import {
   activateUgandaSubscription,
   type ActivatedUgandaSubscriptionResult,
+  adminSavePosterOrder,
   adminSavePricingPlans,
   adminUpdateSiteAppearance,
   cancelUgandaSubscription,
@@ -39,6 +40,7 @@ import {
   inferPlanAccessType,
   isAgentPlanIdentity,
   isBootstrappedAdminEmail,
+  isFirestorePermissionDenied,
   isWatchOnlyPlan,
   type PlanAccessType,
   PricingPlan,
@@ -106,7 +108,9 @@ import { useViewerHeartbeat } from './hooks/useViewerHeartbeat';
 import {
   fetchSiteLayout,
   readCachedSiteLayout,
+  saveSiteLayout,
   type SiteLayoutState,
+  writeCachedSiteLayout,
 } from './services/siteLayoutService';
 import { sortItemsByPosterOrder } from './components/AdminPosterOrderPanel';
 import {
@@ -571,7 +575,20 @@ export default function App() {
         persistPricingCache(plans);
       }),
       fetchSiteAppearanceOnce().then((settings) => {
-        if (active) setSiteAppearance(settings);
+        if (!active) return;
+        setSiteAppearance(settings);
+        if (settings.posterOrderIds !== undefined) {
+          setSiteLayout((prev) => {
+            const next: SiteLayoutState = {
+              ...prev,
+              hasSaved: true,
+              posterOrderIds: settings.posterOrderIds ?? [],
+              updatedAtMs: Date.now(),
+            };
+            writeCachedSiteLayout(next);
+            return next;
+          });
+        }
       }),
       fetchSiteLayout().then((layout) => {
         if (active && layout.hasSaved) setSiteLayout(layout);
@@ -1093,6 +1110,34 @@ export default function App() {
     }
   }, [isCheckoutRelayFrame, resolvedSoundtrackSrc, showOpeningAd]);
 
+  // Live-sync public site appearance (including permanent poster order) for all visitors and members
+  useEffect(() => {
+    if (!authReady) return;
+    const unsubAppearance = subscribeToSiteAppearance(
+      (settings) => {
+        setSiteAppearance(settings);
+        if (settings.posterOrderIds !== undefined) {
+          setSiteLayout((prev) => {
+            const next: SiteLayoutState = {
+              ...prev,
+              hasSaved: true,
+              posterOrderIds: settings.posterOrderIds ?? [],
+              updatedAtMs: Date.now(),
+            };
+            writeCachedSiteLayout(next);
+            return next;
+          });
+        }
+      },
+      () => {
+        // Keep current appearance if offline or temporarily unreachable
+      }
+    );
+    return () => {
+      unsubAppearance();
+    };
+  }, [authReady]);
+
   useEffect(() => {
     if (!authReady || !currentUser) return;
     const unsubCatalog = subscribeToCatalog(
@@ -1113,14 +1158,9 @@ export default function App() {
       },
       setPricingRequiresMigration
     );
-    const unsubAppearance = subscribeToSiteAppearance(
-      setSiteAppearance,
-      () => setSiteAppearance(DEFAULT_SITE_APPEARANCE)
-    );
     return () => {
       unsubCatalog();
       unsubPricing();
-      unsubAppearance();
     };
   }, [authReady, currentUser]);
 
@@ -2497,6 +2537,14 @@ export default function App() {
     [catalogItems]
   );
 
+  const effectivePosterOrderIds = useMemo(
+    () =>
+      siteAppearance.posterOrderIds !== undefined
+        ? siteAppearance.posterOrderIds
+        : siteLayout.posterOrderIds,
+    [siteAppearance.posterOrderIds, siteLayout.posterOrderIds]
+  );
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const moviesTabLabel = (
@@ -2577,10 +2625,10 @@ export default function App() {
       }
       return true;
     });
-    return sortItemsByPosterOrder(filtered, siteLayout.posterOrderIds);
+    return sortItemsByPosterOrder(filtered, effectivePosterOrderIds);
   }, [
     catalogItems,
-    siteLayout.posterOrderIds,
+    effectivePosterOrderIds,
     activeTab,
     searchQuery,
     selectedGenre,
@@ -3679,20 +3727,72 @@ export default function App() {
             await adminUpdateSiteAppearance(settings, currentUser.uid);
             setSiteAppearance(sanitizeSiteAppearance(settings));
           }}
-          posterOrderIds={siteLayout.posterOrderIds}
+          posterOrderIds={effectivePosterOrderIds}
+          onSavePosterOrder={async (nextIds) => {
+            let serverSavedIds: string[] | null = null;
+            try {
+              const mirrored = await saveSiteLayout({ posterOrderIds: nextIds });
+              serverSavedIds = mirrored.posterOrderIds;
+              setSiteLayout((prev) => {
+                const next: SiteLayoutState = {
+                  ...prev,
+                  hasSaved: true,
+                  posterOrderIds: mirrored.posterOrderIds,
+                  updatedAtMs: Date.now(),
+                };
+                writeCachedSiteLayout(next);
+                return next;
+              });
+            } catch {
+              // Server mirror is secondary; Firestore is the permanent source of truth.
+            }
+            try {
+              const savedIds = await adminSavePosterOrder(
+                nextIds,
+                currentUser.uid,
+                siteAppearance
+              );
+              setSiteAppearance((prev) => ({
+                ...prev,
+                posterOrderIds: savedIds,
+              }));
+              setSiteLayout((prev) => {
+                const next: SiteLayoutState = {
+                  ...prev,
+                  hasSaved: true,
+                  posterOrderIds: savedIds,
+                  updatedAtMs: Date.now(),
+                };
+                writeCachedSiteLayout(next);
+                return next;
+              });
+              return savedIds;
+            } catch (err) {
+              if (serverSavedIds !== null && isFirestorePermissionDenied(err)) {
+                throw new Error(
+                  'Saved on the live server for now, but Firestore rejected posterOrderIds. Publish the updated firestore.rules in Firebase Console so it stays permanently across restarts and devices.'
+                );
+              }
+              throw err;
+            }
+          }}
           scrollingContactsOverride={siteLayout.scrollingContacts}
           showProducerStripOverride={siteLayout.showProducerStrip}
           welcomeAudioOverride={siteLayout.welcomeAudioUrl}
           onSiteLayoutUpdated={(patch) => {
-            setSiteLayout((prev) => ({
-              ...prev,
-              hasSaved: true,
-              ...(patch.posterOrderIds !== undefined ? { posterOrderIds: patch.posterOrderIds } : {}),
-              ...(patch.scrollingContacts !== undefined ? { scrollingContacts: patch.scrollingContacts } : {}),
-              ...(patch.showProducerStrip !== undefined ? { showProducerStrip: patch.showProducerStrip } : {}),
-              ...(patch.welcomeAudioUrl !== undefined ? { welcomeAudioUrl: patch.welcomeAudioUrl } : {}),
-              updatedAtMs: Date.now(),
-            }));
+            setSiteLayout((prev) => {
+              const next: SiteLayoutState = {
+                ...prev,
+                hasSaved: true,
+                ...(patch.posterOrderIds !== undefined ? { posterOrderIds: patch.posterOrderIds } : {}),
+                ...(patch.scrollingContacts !== undefined ? { scrollingContacts: patch.scrollingContacts } : {}),
+                ...(patch.showProducerStrip !== undefined ? { showProducerStrip: patch.showProducerStrip } : {}),
+                ...(patch.welcomeAudioUrl !== undefined ? { welcomeAudioUrl: patch.welcomeAudioUrl } : {}),
+                updatedAtMs: Date.now(),
+              };
+              writeCachedSiteLayout(next);
+              return next;
+            });
           }}
           initialCreateType={adminInitialCatalogType}
           resolvedDurations={resolvedDurations}

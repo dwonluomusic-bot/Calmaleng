@@ -16,6 +16,7 @@ interface AdminPosterOrderPanelProps {
   catalog: CatalogItem[];
   posterOrderIds: string[];
   onPosterOrderSaved: (nextIds: string[]) => void;
+  onSavePosterOrder?: (nextIds: string[]) => Promise<string[]>;
   onToggleNew?: (item: CatalogItem, nextIsNew: boolean) => void | Promise<void>;
 }
 
@@ -38,6 +39,7 @@ export function AdminPosterOrderPanel({
   catalog,
   posterOrderIds,
   onPosterOrderSaved,
+  onSavePosterOrder,
   onToggleNew,
 }: AdminPosterOrderPanelProps) {
   const videoCatalog = useMemo(
@@ -48,15 +50,30 @@ export function AdminPosterOrderPanel({
   const [orderedIds, setOrderedIds] = useState<string[]>(() =>
     sortItemsByPosterOrder(videoCatalog, posterOrderIds).map((item) => item.id)
   );
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const savedOrderKey = useMemo(() => posterOrderIds.join('|'), [posterOrderIds]);
+
   useEffect(() => {
-    setOrderedIds(sortItemsByPosterOrder(videoCatalog, posterOrderIds).map((item) => item.id));
-  }, [videoCatalog, posterOrderIds]);
+    const validIdSet = new Set(videoCatalog.map((item) => item.id));
+    if (!hasUnsavedChanges) {
+      setOrderedIds(sortItemsByPosterOrder(videoCatalog, posterOrderIds).map((item) => item.id));
+      return;
+    }
+    // Preserve admin's unsaved rearrangement if catalog refreshes in the background.
+    setOrderedIds((prev) => {
+      const kept = prev.filter((id) => validIdSet.has(id));
+      const keptSet = new Set(kept);
+      const added = videoCatalog.map((item) => item.id).filter((id) => !keptSet.has(id));
+      if (kept.length === prev.length && added.length === 0) return prev;
+      return [...kept, ...added];
+    });
+  }, [videoCatalog, savedOrderKey, posterOrderIds, hasUnsavedChanges]);
 
   const byId = useMemo(
     () => new Map(videoCatalog.map((item) => [item.id, item])),
@@ -72,6 +89,7 @@ export function AdminPosterOrderPanel({
     if (toIdx < 0 || toIdx >= orderedIds.length || fromIdx === toIdx) return;
     setNotice(null);
     setError(null);
+    setHasUnsavedChanges(true);
     setOrderedIds((prev) => {
       const next = [...prev];
       const [moved] = next.splice(fromIdx, 1);
@@ -100,9 +118,14 @@ export function AdminPosterOrderPanel({
     setError(null);
     setIsSaving(true);
     try {
-      await saveSiteLayout({ posterOrderIds: orderedIds });
-      onPosterOrderSaved(orderedIds);
-      setNotice('Movie poster order saved. Home, Nigerians, and Action grids updated.');
+      const idsToSave = orderedItems.map((item) => item.id);
+      const savedIds = onSavePosterOrder
+        ? await onSavePosterOrder(idsToSave)
+        : (await saveSiteLayout({ posterOrderIds: idsToSave })).posterOrderIds;
+      setHasUnsavedChanges(false);
+      setOrderedIds(savedIds.length > 0 ? savedIds : idsToSave);
+      onPosterOrderSaved(savedIds);
+      setNotice('Poster order saved permanently. All users will see this exact arrangement.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save movie poster order.');
     } finally {
@@ -115,10 +138,15 @@ export function AdminPosterOrderPanel({
     setError(null);
     setIsSaving(true);
     try {
-      await saveSiteLayout({ posterOrderIds: [] });
+      if (onSavePosterOrder) {
+        await onSavePosterOrder([]);
+      } else {
+        await saveSiteLayout({ posterOrderIds: [] });
+      }
+      setHasUnsavedChanges(false);
       onPosterOrderSaved([]);
       setOrderedIds(videoCatalog.map((item) => item.id));
-      setNotice('Poster order reset to default.');
+      setNotice('Poster order reset to default permanently for all users.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reset poster order.');
     } finally {
@@ -130,9 +158,16 @@ export function AdminPosterOrderPanel({
     <div className="space-y-4 rounded-xl border border-[#1f1f1f] bg-[#0a0a0a] p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-white">Arrange Movie Posters</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-white">Arrange Movie Posters</h3>
+            {hasUnsavedChanges && (
+              <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-[#fb923c]/20 text-[#fdba74] border border-[#fb923c]/40">
+                Unsaved changes
+              </span>
+            )}
+          </div>
           <p className="mt-0.5 text-xs text-[#8e98ad]">
-            Drag posters or use the arrow buttons to choose which movies appear first on Home, Nigerians, and Action.
+            Drag posters or use the arrow buttons, then click Save Order to make the exact order permanent for all users on Home, Nigerians, and Action.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
