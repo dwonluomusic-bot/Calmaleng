@@ -177,7 +177,17 @@ async function readJson<T>(response: Response, fallback: string): Promise<T> {
         : data && typeof data.message === 'string' && data.message.trim()
         ? data.message.trim()
         : '';
-    const message = apiMsg || `${fallback} (HTTP ${response.status})`;
+    const trimmedRaw = rawText.trim();
+    const isHtml = /^<!doctype|^<html|<body|<head/i.test(trimmedRaw);
+    const plainHint =
+      !apiMsg && trimmedRaw && !isHtml
+        ? trimmedRaw.replace(/\s+/g, ' ').slice(0, 120)
+        : '';
+    const message =
+      apiMsg ||
+      (plainHint
+        ? `${fallback} (HTTP ${response.status}: ${plainHint})`
+        : `${fallback} (HTTP ${response.status})`);
     throw new PaymentApiError(
       message,
       response.status,

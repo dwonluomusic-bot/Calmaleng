@@ -236,8 +236,8 @@ function getLocalVaultMasterSecret(): Buffer {
   if (cachedVaultMasterSecret) {
     return cachedVaultMasterSecret;
   }
-  fs.mkdirSync(VAULT_DIR, { recursive: true });
   try {
+    fs.mkdirSync(VAULT_DIR, { recursive: true });
     if (fs.existsSync(VAULT_KEY_FILE)) {
       const existing = fs.readFileSync(VAULT_KEY_FILE, 'utf8').trim();
       if (existing.length >= 32) {
@@ -250,6 +250,7 @@ function getLocalVaultMasterSecret(): Buffer {
   }
   const generated = crypto.randomBytes(32).toString('hex');
   try {
+    fs.mkdirSync(VAULT_DIR, { recursive: true });
     fs.writeFileSync(VAULT_KEY_FILE, generated, { mode: 0o600 });
   } catch {
     // Keep in-memory fallback when filesystem is read-only

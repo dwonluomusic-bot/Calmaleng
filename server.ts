@@ -252,14 +252,35 @@ function extractFirebaseHeaderOnly(input?: string | Request): string | null {
   return null;
 }
 
-const UPLOADS_DIR = process.env.VERCEL
-  ? path.join('/tmp', 'calmaleng-uploads')
-  : path.resolve(__dirname, 'uploads');
-const CHUNK_STAGING_ROOT = path.join(UPLOADS_DIR, '.chunks');
-const R2_CHUNK_STAGING_ROOT = path.join(os.tmpdir(), 'calmaleng-r2-chunks');
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-fs.mkdirSync(CHUNK_STAGING_ROOT, { recursive: true });
-fs.mkdirSync(R2_CHUNK_STAGING_ROOT, { recursive: true });
+function ensureWritableDir(primaryDir: string, fallbackSubdir: string): string {
+  try {
+    fs.mkdirSync(primaryDir, { recursive: true });
+    return primaryDir;
+  } catch {
+    const fallback = path.join(os.tmpdir(), fallbackSubdir);
+    try {
+      fs.mkdirSync(fallback, { recursive: true });
+    } catch {
+      // Ignore if tmpdir is unavailable; media upload routes will report the write failure explicitly.
+    }
+    return fallback;
+  }
+}
+
+const UPLOADS_DIR = ensureWritableDir(
+  process.env.VERCEL || process.env.K_SERVICE
+    ? path.join(os.tmpdir(), 'calmaleng-uploads')
+    : path.resolve(__dirname, 'uploads'),
+  'calmaleng-uploads'
+);
+const CHUNK_STAGING_ROOT = ensureWritableDir(
+  path.join(UPLOADS_DIR, '.chunks'),
+  'calmaleng-upload-chunks'
+);
+const R2_CHUNK_STAGING_ROOT = ensureWritableDir(
+  path.join(os.tmpdir(), 'calmaleng-r2-chunks'),
+  'calmaleng-r2-chunks'
+);
 
 const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'wanluomovies@gmail.com',
@@ -7271,7 +7292,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         configured: Boolean(details),
         activeGatewayId: details ? details.id : null,
       });
-    } catch {
+    } catch (err) {
+      console.error(
+        '[payments] GET /api/payments/config failed:',
+        err instanceof Error ? err.message : err
+      );
       if (getPesajetEnvCredentials()) {
         const details = getPaymentGateway(DEFAULT_PAYMENT_GATEWAY_ID);
         res.json({
