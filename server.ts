@@ -35,6 +35,7 @@ import {
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   getPesajetResolvedBaseUrl,
+  hasConfiguredGatewayCredentials,
   hasMtnDisbursementCredentials,
   hasPesajetDisbursementCredentials,
   initiateMtnDisbursement,
@@ -7228,6 +7229,19 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           store.validatedAt[DEFAULT_PAYMENT_GATEWAY_ID]
         ) {
           activeGateway = DEFAULT_PAYMENT_GATEWAY_ID;
+        } else if (
+          store.activeGateway &&
+          store.credentials[store.activeGateway] &&
+          store.validatedAt[store.activeGateway]
+        ) {
+          activeGateway = store.activeGateway;
+        } else {
+          const fallbackConfiguredId = Object.keys(store.credentials).find(
+            (id) => Boolean(store.credentials[id] && store.validatedAt[id])
+          );
+          if (fallbackConfiguredId) {
+            activeGateway = fallbackConfiguredId;
+          }
         }
       } catch {
         // Fallback to environment when local vault is unavailable
@@ -7242,12 +7256,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         : undefined;
       res.json({
         gateway: details ? toPublicActiveGateway(details) : null,
+        configured: Boolean(details),
+        activeGatewayId: details ? details.id : null,
       });
     } catch {
       if (getPesajetEnvCredentials()) {
         const details = getPaymentGateway(DEFAULT_PAYMENT_GATEWAY_ID);
         res.json({
           gateway: details ? toPublicActiveGateway(details) : null,
+          configured: Boolean(details),
+          activeGatewayId: details ? details.id : null,
         });
         return;
       }
@@ -7280,14 +7298,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     const fsActiveId =
       rawFsActiveId && resolveGatewayDefinition(rawFsActiveId, store.gateways) ? rawFsActiveId : '';
     const envActiveFallback = getPesajetEnvCredentials() ? DEFAULT_PAYMENT_GATEWAY_ID : '';
-    const unlocked = isInitialGatewaySetupUnlocked(
-      store,
-      DEFAULT_PAYMENT_GATEWAY_ID || fsActiveId || envActiveFallback
-    );
+    const hasServerCredentials =
+      hasConfiguredGatewayCredentials(store) || Boolean(envActiveFallback);
+    const unlocked = isInitialGatewaySetupUnlocked(store, fsActiveId || envActiveFallback);
     return {
       unlocked,
-      hasConfiguredGateway: !unlocked,
-      activeGateway: DEFAULT_PAYMENT_GATEWAY_ID,
+      hasConfiguredGateway: hasServerCredentials,
+      activeGateway: hasServerCredentials
+        ? store.activeGateway || DEFAULT_PAYMENT_GATEWAY_ID
+        : fsActiveId || DEFAULT_PAYMENT_GATEWAY_ID,
       store,
     };
   }
