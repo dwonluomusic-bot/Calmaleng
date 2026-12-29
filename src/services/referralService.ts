@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { getAuthBearerToken } from './neonAuth';
 
 export const REFERRAL_TARGET_COUNT = 10;
 export const REFERRAL_REWARD_UGX = 5000;
@@ -45,9 +45,7 @@ export interface AdminReferralsResponse {
 }
 
 async function getBearerToken(): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Please sign in first.');
-  return user.getIdToken();
+  return getAuthBearerToken();
 }
 
 export async function fetchMyReferral(): Promise<MyReferralSummary> {

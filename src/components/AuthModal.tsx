@@ -15,25 +15,29 @@ import {
   Film,
   ChevronRight,
 } from 'lucide-react';
-import {
-  createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  signInWithPopup,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signOut,
-  updateProfile,
-  User,
-} from 'firebase/auth';
+import { type User } from 'firebase/auth';
 import { auth } from '../firebase';
 import { isBootstrappedAdminEmail, updateUserDisplayName } from '../services/firestoreService';
+import { apiUpdateMyDisplayName } from '../services/neonFirestoreApi';
+import {
+  getLastNeonBridgeResult,
+  neonRefreshSession,
+  neonRequestPasswordReset,
+  neonSendVerificationEmail,
+  neonSignInWithEmail,
+  neonSignInWithGoogle,
+  neonSignOut,
+  neonSignUpWithEmail,
+  neonUpdateProfileName,
+  type NeonSessionUser,
+} from '../services/neonAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthModalProps {
   isOpen: boolean;
   user: User | null;
+  neonUser?: NeonSessionUser | null;
   userDisplayName?: string;
   isAdmin: boolean;
   activePlanLabel?: string | null;
@@ -111,6 +115,7 @@ function mapFirebaseAuthError(err: unknown): string {
 export function AuthModal({
   isOpen,
   user,
+  neonUser = null,
   userDisplayName = '',
   isAdmin,
   activePlanLabel = null,
@@ -147,10 +152,17 @@ export function AuthModal({
   const [isSavingName, setIsSavingName] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
 
+  const activeEmail = neonUser?.email || user?.email || '';
+  const activePhotoUrl = neonUser?.image || user?.photoURL || '';
+  const activeEmailVerified = Boolean(neonUser ? neonUser.emailVerified : user?.emailVerified);
+  const isSignedIn = Boolean(neonUser || user);
+  const bridgeStatus = neonUser ? getLastNeonBridgeResult() : { bridged: true };
+
   const resolvedProfileName =
     userDisplayName.trim() ||
+    neonUser?.name?.trim() ||
     user?.displayName?.trim() ||
-    (user?.email ? user.email.split('@')[0] : '') ||
+    (activeEmail ? activeEmail.split('@')[0] : '') ||
     'Member';
 
   useEffect(() => {
@@ -159,17 +171,19 @@ export function AuthModal({
       setNotice('');
       setPassword('');
       setIsEditingName(false);
-    } else if (user) {
-      setEditedName(userDisplayName.trim() || user.displayName?.trim() || '');
+    } else if (neonUser || user) {
+      setEditedName(
+        userDisplayName.trim() || neonUser?.name?.trim() || user?.displayName?.trim() || ''
+      );
       setAvatarLoadError(false);
     }
-  }, [isOpen, user, userDisplayName]);
+  }, [isOpen, neonUser, user, userDisplayName]);
 
   if (!isOpen) return null;
 
   const handleSaveProfileName = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!isSignedIn) return;
     const cleanName = editedName.trim().slice(0, 100);
     if (!cleanName) {
       setError('Display name cannot be empty.');
@@ -179,8 +193,12 @@ export function AuthModal({
     setNotice('');
     setIsSavingName(true);
     try {
-      await updateProfile(user, { displayName: cleanName });
-      await updateUserDisplayName(user.uid, cleanName);
+      await neonUpdateProfileName(cleanName);
+      if (user) {
+        await updateUserDisplayName(user.uid, cleanName).catch(() => undefined);
+      } else if (neonUser) {
+        await apiUpdateMyDisplayName(cleanName).catch(() => undefined);
+      }
       onProfileNameUpdated?.(cleanName);
       setIsEditingName(false);
       setNotice('Profile name updated.');
@@ -209,17 +227,20 @@ export function AuthModal({
     setIsLoading(true);
     try {
       if (authMode === 'login') {
-        await signInWithEmailAndPassword(auth, cleanEmail, password);
-        onClose();
-      } else {
-        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-        const cleanName = displayName.trim();
-        if (cleanName) {
-          await updateProfile(cred.user, { displayName: cleanName.slice(0, 100) });
-          void updateUserDisplayName(cred.user.uid, cleanName).catch(() => undefined);
+        const result = await neonSignInWithEmail(cleanEmail, password);
+        if (!result.bridge.bridged && result.bridge.message) {
+          setNotice(result.bridge.message);
+        } else {
+          onClose();
         }
-        void sendEmailVerification(cred.user).catch(() => undefined);
-        onClose();
+      } else {
+        const result = await neonSignUpWithEmail(displayName.trim(), cleanEmail, password);
+        void neonSendVerificationEmail(cleanEmail).catch(() => undefined);
+        if (!result.bridge.bridged && result.bridge.message) {
+          setNotice(result.bridge.message);
+        } else {
+          onClose();
+        }
       }
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -233,10 +254,12 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      await signInWithPopup(auth, provider);
-      onClose();
+      const result = await neonSignInWithGoogle();
+      if (!result.bridge.bridged && result.bridge.message) {
+        setNotice(result.bridge.message);
+      } else {
+        onClose();
+      }
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -254,7 +277,7 @@ export function AuthModal({
     }
     setIsLoading(true);
     try {
-      await sendPasswordResetEmail(auth, cleanEmail);
+      await neonRequestPasswordReset(cleanEmail);
       setNotice(`Password reset email sent to ${cleanEmail}.`);
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -264,13 +287,13 @@ export function AuthModal({
   };
 
   const handleResendVerification = async () => {
-    if (!user) return;
+    if (!activeEmail) return;
     setError('');
     setNotice('');
     setIsLoading(true);
     try {
-      await sendEmailVerification(user);
-      setNotice(`Verification link sent to ${user.email}.`);
+      await neonSendVerificationEmail(activeEmail);
+      setNotice(`Verification link sent to ${activeEmail}.`);
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -279,16 +302,19 @@ export function AuthModal({
   };
 
   const handleRefreshVerification = async () => {
-    if (!user) return;
+    if (!isSignedIn) return;
     setError('');
     setNotice('');
     setIsLoading(true);
     try {
-      await user.reload();
-      await user.getIdToken(true);
+      const refreshed = await neonRefreshSession();
+      if (user) {
+        await user.reload().catch(() => undefined);
+        await user.getIdToken(true).catch(() => undefined);
+      }
       const reloaded = auth.currentUser;
-      if (reloaded?.emailVerified) {
-        if (onVerificationRefreshed) {
+      if (refreshed?.emailVerified || reloaded?.emailVerified) {
+        if (reloaded && onVerificationRefreshed) {
           await onVerificationRefreshed(reloaded);
         }
         setNotice('Email verified! Admin and account permissions are now updated.');
@@ -306,7 +332,7 @@ export function AuthModal({
     setError('');
     setNotice('');
     try {
-      await signOut(auth);
+      await neonSignOut();
       onClose();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -351,13 +377,13 @@ export function AuthModal({
               id="auth-modal-title"
               className="font-display text-xl font-bold text-foreground"
             >
-              {user
+              {isSignedIn
                 ? 'Profile'
                 : authMode === 'login'
                 ? 'Profile'
                 : 'Create Profile'}
             </h2>
-            {!user && (
+            {!isSignedIn && (
               <p className="text-xs text-muted mt-1">
                 Log in with Google or email to view your profile, watchlist, and active pass.
               </p>
@@ -373,17 +399,22 @@ export function AuthModal({
           </button>
         </div>
 
-        {user ? (
+        {isSignedIn ? (
           <div className="space-y-3.5">
             {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">{error}</p>}
             {notice && <p className="text-xs text-brand-ink font-medium">{notice}</p>}
+            {neonUser && !bridgeStatus.bridged && bridgeStatus.message && (
+              <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                {bridgeStatus.message}
+              </div>
+            )}
 
             {/* Identity Card */}
             <div className="p-4 rounded-2xl glass-panel space-y-3">
               <div className="flex items-center gap-3.5">
-                {user.photoURL && !avatarLoadError ? (
+                {activePhotoUrl && !avatarLoadError ? (
                   <img
-                    src={user.photoURL}
+                    src={activePhotoUrl}
                     alt={resolvedProfileName}
                     onError={() => setAvatarLoadError(true)}
                     className="w-12 h-12 rounded-full object-cover border border-subtle shrink-0"
@@ -398,13 +429,13 @@ export function AuthModal({
                   <p className="text-sm font-bold text-foreground truncate">
                     {resolvedProfileName}
                   </p>
-                  {user.email && (
-                    <p className="text-xs text-muted truncate">{user.email}</p>
+                  {activeEmail && (
+                    <p className="text-xs text-muted truncate">{activeEmail}</p>
                   )}
                   <p className="text-[11px] font-medium text-muted mt-0.5">
                     {isAdmin
                       ? 'Administrator'
-                      : user.emailVerified
+                      : activeEmailVerified
                       ? 'Verified profile'
                       : 'Email verification pending'}
                   </p>
@@ -414,7 +445,12 @@ export function AuthModal({
                   <button
                     type="button"
                     onClick={() => {
-                      setEditedName(userDisplayName.trim() || user.displayName?.trim() || '');
+                      setEditedName(
+                        userDisplayName.trim() ||
+                          neonUser?.name?.trim() ||
+                          user?.displayName?.trim() ||
+                          ''
+                      );
                       setIsEditingName(true);
                       setError('');
                       setNotice('');
@@ -528,11 +564,11 @@ export function AuthModal({
               </button>
             </div>
 
-            {!user.emailVerified && user.email && (
+            {!activeEmailVerified && activeEmail && (
               <div className="p-3.5 rounded-2xl glass-panel space-y-2">
                 <p className="text-xs text-muted">
-                  Verify <span className="text-foreground font-semibold">{user.email}</span> via the link in your inbox
-                  {isBootstrappedAdminEmail(user.email)
+                  Verify <span className="text-foreground font-semibold">{activeEmail}</span> via the link in your inbox
+                  {isBootstrappedAdminEmail(activeEmail)
                     ? ' (or log in with Google) to unlock Admin Console access.'
                     : '.'}
                 </p>
@@ -586,7 +622,7 @@ export function AuthModal({
               </div>
             )}
 
-            {!user.emailVerified && isGatewaySetupUnlocked && onOpenGatewaySetup && (
+            {!activeEmailVerified && isGatewaySetupUnlocked && onOpenGatewaySetup && (
               <div className="p-3.5 rounded-2xl glass-panel flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground">First-time payment setup</p>

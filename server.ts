@@ -12,6 +12,11 @@ import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { getApp, getApps, initializeApp as initializeFirebaseAdminApp } from 'firebase-admin/app';
+import { getAuth as getFirebaseAdminAuth } from 'firebase-admin/auth';
+import { getFirestore as getFirebaseAdminFirestore } from 'firebase-admin/firestore';
+import { registerNeonFirestoreRoutes } from './server/neonFirestoreRoutes.ts';
 
 const execFileAsync = promisify(execFile);
 import {
@@ -117,6 +122,126 @@ const allowedFirebaseProjectIds = new Set<string>(
     .map((v) => (v || '').trim())
     .filter(Boolean)
 );
+
+const DEFAULT_NEON_AUTH_URL =
+  'https://ep-delicate-feather-bnrz1a8a.neonauth.c-10.us-east-2.aws.neon.tech/neondb/auth';
+const neonAuthUrl = (
+  process.env.NEON_AUTH_URL ||
+  process.env.VITE_NEON_AUTH_URL ||
+  DEFAULT_NEON_AUTH_URL
+)
+  .trim()
+  .replace(/\/+$/, '');
+const neonAuthJwksUrl = (
+  process.env.NEON_AUTH_JWKS_URL || `${neonAuthUrl}/.well-known/jwks.json`
+).trim();
+let cachedNeonAuthOrigin = '';
+try {
+  cachedNeonAuthOrigin = new URL(neonAuthUrl).origin;
+} catch {
+  cachedNeonAuthOrigin = '';
+}
+let cachedNeonJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+function getNeonJwks(): ReturnType<typeof createRemoteJWKSet> | null {
+  if (!neonAuthJwksUrl) return null;
+  if (!cachedNeonJwks) {
+    cachedNeonJwks = createRemoteJWKSet(new URL(neonAuthJwksUrl), {
+      timeoutDuration: 6000,
+    });
+  }
+  return cachedNeonJwks;
+}
+
+function getOrInitFirebaseAdminApp() {
+  if (!firebaseProjectId) {
+    throw new Error('Firebase project ID is not configured.');
+  }
+  return getApps().length
+    ? getApp()
+    : initializeFirebaseAdminApp({ projectId: firebaseProjectId });
+}
+
+function getAdminFirestore() {
+  const adminApp = getOrInitFirebaseAdminApp();
+  return firebaseDatabaseId && firebaseDatabaseId !== '(default)'
+    ? getFirebaseAdminFirestore(adminApp, firebaseDatabaseId)
+    : getFirebaseAdminFirestore(adminApp);
+}
+
+async function verifyNeonAuthJwt(token: string): Promise<VerifiedFirebaseUser | null> {
+  const jwks = getNeonJwks();
+  if (!jwks || !token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as {
+      alg?: string;
+    };
+    if (header.alg !== 'EdDSA') return null;
+
+    const { payload } = await jwtVerify(token, jwks, {
+      algorithms: ['EdDSA'],
+      clockTolerance: 60,
+    });
+
+    if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) {
+      return null;
+    }
+    if (cachedNeonAuthOrigin && typeof payload.iss === 'string' && payload.iss) {
+      let issOrigin = '';
+      try {
+        issOrigin = new URL(payload.iss).origin;
+      } catch {
+        return null;
+      }
+      if (issOrigin !== cachedNeonAuthOrigin) {
+        console.warn(`[auth] Neon JWT issuer mismatch (${issOrigin}).`);
+        return null;
+      }
+    }
+
+    const email = typeof payload.email === 'string' ? payload.email.trim() : '';
+    const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
+    const emailVerified = Boolean(payload.emailVerified ?? payload.email_verified);
+    return {
+      uid: payload.sub,
+      email,
+      displayName: rawName || (email ? email.split('@')[0] : 'Member'),
+      emailVerified,
+      signInProvider: 'neon',
+    };
+  } catch (err) {
+    console.warn(
+      '[auth] Neon JWT verification failed:',
+      err instanceof Error ? err.message : 'unknown'
+    );
+    return null;
+  }
+}
+
+function extractBearerHeaderOnly(input?: string | Request): string | null {
+  if (!input) return null;
+  if (typeof input === 'string') {
+    const match = /^Bearer\s+(.+)$/i.exec(input.trim());
+    return match ? match[1].trim() || null : null;
+  }
+  const authHeader = input.headers.authorization;
+  if (typeof authHeader === 'string') {
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    if (match && match[1].trim()) return match[1].trim();
+  }
+  return null;
+}
+
+function extractFirebaseHeaderOnly(input?: string | Request): string | null {
+  if (!input || typeof input === 'string') return null;
+  const customHeader = input.headers['x-firebase-id-token'];
+  const rawCustom = Array.isArray(customHeader) ? customHeader[0] : customHeader;
+  if (typeof rawCustom === 'string' && rawCustom.trim()) {
+    return rawCustom.trim().replace(/^Bearer\s+/i, '') || null;
+  }
+  return null;
+}
 
 const UPLOADS_DIR = process.env.VERCEL
   ? path.join('/tmp', 'calmaleng-uploads')
@@ -1864,12 +1989,10 @@ function extractIdTokenFromInput(input?: string | Request): string | null {
   return null;
 }
 
-async function verifyFirebaseToken(
-  authSource?: string | Request
+async function verifyFirebaseIdTokenOnly(
+  idToken: string
 ): Promise<{ user: VerifiedFirebaseUser; idToken: string } | null> {
-  const idToken = extractIdTokenFromInput(authSource);
   if (!idToken) return null;
-
   if (firebaseApiKey) {
     try {
       const res = await fetch(
@@ -1923,6 +2046,35 @@ async function verifyFirebaseToken(
   return { idToken, user: jwtUser };
 }
 
+async function verifyFirebaseToken(
+  authSource?: string | Request
+): Promise<{ user: VerifiedFirebaseUser; idToken: string } | null> {
+  const bearerToken = extractBearerHeaderOnly(authSource);
+  if (bearerToken) {
+    const neonUser = await verifyNeonAuthJwt(bearerToken);
+    if (neonUser) {
+      let bridgedFirebaseToken = '';
+      const rawFirebaseToken = extractFirebaseHeaderOnly(authSource);
+      if (rawFirebaseToken) {
+        const verifiedBridge = await verifyFirebaseIdTokenOnly(rawFirebaseToken);
+        if (
+          verifiedBridge &&
+          (verifiedBridge.user.uid === neonUser.uid ||
+            (neonUser.email &&
+              verifiedBridge.user.email.toLowerCase() === neonUser.email.toLowerCase()))
+        ) {
+          bridgedFirebaseToken = verifiedBridge.idToken;
+        }
+      }
+      return { user: neonUser, idToken: bridgedFirebaseToken };
+    }
+  }
+
+  const idToken = extractIdTokenFromInput(authSource);
+  if (!idToken) return null;
+  return verifyFirebaseIdTokenOnly(idToken);
+}
+
 function isServerRootOwner(user: VerifiedFirebaseUser): boolean {
   return (
     user.signInProvider !== 'anonymous' &&
@@ -1936,6 +2088,7 @@ async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promi
   if (isServerRootOwner(user)) {
     return true;
   }
+  if (!idToken) return false;
 
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -1954,7 +2107,7 @@ async function isServerAdmin(user: VerifiedFirebaseUser, idToken: string): Promi
 }
 
 async function hasActiveMusicUploadPass(uid: string, idToken: string): Promise<boolean> {
-  if (!firebaseProjectId || !uid) return false;
+  if (!firebaseProjectId || !uid || !idToken) return false;
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       firebaseProjectId
@@ -2598,6 +2751,49 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.status(200).send(svg);
+  });
+
+  app.post('/api/auth/firebase-bridge', async (req: Request, res: Response) => {
+    const neonToken = extractBearerHeaderOnly(req);
+    if (!neonToken) {
+      res.status(401).json({ error: 'Neon Auth bearer token is required.' });
+      return;
+    }
+    const neonUser = await verifyNeonAuthJwt(neonToken);
+    if (!neonUser) {
+      res.status(401).json({ error: 'Invalid or expired Neon Auth token.' });
+      return;
+    }
+    try {
+      const adminApp = getOrInitFirebaseAdminApp();
+      const developerClaims: Record<string, unknown> = {
+        email_verified: neonUser.emailVerified,
+        neon_auth: true,
+      };
+      if (neonUser.email) developerClaims.email = neonUser.email;
+      if (neonUser.displayName) developerClaims.name = neonUser.displayName;
+      const customToken = await getFirebaseAdminAuth(adminApp).createCustomToken(
+        neonUser.uid,
+        developerClaims
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ customToken, uid: neonUser.uid });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to mint Firestore bridge token.';
+      console.warn('[auth] Firebase custom-token bridge unavailable:', msg);
+      res.status(503).json({
+        error: 'firestore_bridge_unavailable',
+        message:
+          'Neon Auth sign-in succeeded, but minting a Firebase custom token requires iam.serviceAccounts.signBlob permission on your own runtime service account (not available on the shared preview service account).',
+      });
+    }
+  });
+
+  registerNeonFirestoreRoutes(app, {
+    verifyCaller: verifyFirebaseToken,
+    isServerRootOwner,
+    getAdminFirestore,
+    bootstrappedAdminEmails: BOOTSTRAPPED_ADMIN_EMAILS,
   });
 
   app.get('/api/media/download/:filename', (req: Request, res: Response) => {
@@ -6649,7 +6845,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     collectionPath: string,
     idToken: string
   ): Promise<Array<Record<string, unknown>>> {
-    if (!firebaseProjectId) return [];
+    if (!firebaseProjectId || !idToken) return [];
     try {
       const res = await fetch(
         `${firestoreBaseUrl()}/documents/${encodeURIComponent(collectionPath)}?pageSize=100`,

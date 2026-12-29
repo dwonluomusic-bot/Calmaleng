@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { getAuthBearerToken } from './neonAuth';
 
 export type WalletRecipientRole = 'agent' | 'referrer' | 'none';
 export type WalletPayoutStatus = 'pending' | 'paid' | 'rejected';
@@ -103,9 +103,7 @@ export interface AdminWalletResponse {
 }
 
 async function getBearerToken(): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Please sign in first.');
-  return user.getIdToken();
+  return getAuthBearerToken();
 }
 
 export async function fetchMyWallet(): Promise<MemberWalletSummary> {

@@ -118,6 +118,20 @@ import {
   isInsufficientBalanceFailure,
   type PaymentFailureNotice,
 } from './utils/paymentFailure';
+import {
+  getCurrentNeonUser,
+  neonRefreshSession,
+  subscribeToNeonAuth,
+  type NeonSessionUser,
+} from './services/neonAuth';
+import {
+  apiFetchAdminOverview,
+  apiFetchMe,
+  apiSavePosterOrder,
+  apiSaveSiteAppearance,
+  apiUpdateMyDownloads,
+  apiUpdateMyWatchlist,
+} from './services/neonFirestoreApi';
 
 interface LocalVerifiedPassCache {
   timedPass?: {
@@ -259,9 +273,10 @@ export default function App() {
     (receipt: ConfirmedCustomPaymentReceipt, options?: { autoUnlocked?: boolean }) => void
   >(() => {});
 
-  // Firebase Auth & Profile State
+  // Firebase Auth & Profile State (plus Neon Auth session state)
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [neonUser, setNeonUser] = useState<NeonSessionUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -1200,13 +1215,74 @@ export default function App() {
     };
   }, [authReady, currentUser]);
 
-  // Listen to Firebase Auth state
+  // Listen to Neon Auth session state and hydrate server-verified Firestore profile
+  useEffect(() => {
+    const unsubNeon = subscribeToNeonAuth(setNeonUser);
+    void neonRefreshSession();
+    return unsubNeon;
+  }, []);
+
+  useEffect(() => {
+    if (!neonUser) {
+      if (!currentUser) {
+        setUserProfile(null);
+        setUserSubscriptions([]);
+        setLocalVerifiedPasses(EMPTY_LOCAL_VERIFIED_PASSES);
+        setIsAdmin(false);
+        setIsAdminOpen(false);
+        setAllUsers([]);
+        setAllSubscriptions([]);
+        setStorageAssets([]);
+        setFirestoreAgentRegs([]);
+        setServerAgentRegs([]);
+        setAdminSyncErrors({});
+      }
+      return;
+    }
+    if (currentUser) return;
+    let cancelled = false;
+    void apiFetchMe()
+      .then((res) => {
+        if (cancelled) return;
+        setUserProfile(res.profile);
+        setUserSubscriptions(Array.isArray(res.subscriptions) ? res.subscriptions : []);
+        setIsAdmin(Boolean(res.isAdmin));
+      })
+      .catch(() => {
+        // Pending roles/datastore.user grant or transient error; keep Neon session active.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [neonUser, currentUser]);
+
+  useEffect(() => {
+    if (!neonUser || currentUser || !isAdmin) return;
+    let cancelled = false;
+    void apiFetchAdminOverview()
+      .then((overview) => {
+        if (cancelled) return;
+        setAllUsers(overview.users);
+        setAllSubscriptions(overview.subscriptions);
+        setStorageAssets(overview.storageAssets);
+        setFirestoreAgentRegs(overview.agentRegistrations);
+      })
+      .catch(() => {
+        // Admin overview unavailable until server Firestore IAM role is granted.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [neonUser, currentUser, isAdmin]);
+
+  // Listen to Firebase Auth state (populated by Neon Auth custom-token bridge)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       setAuthReady(true);
 
       if (!user) {
+        if (getCurrentNeonUser()) return;
         setUserProfile(null);
         setUserSubscriptions([]);
         setLocalVerifiedPasses(EMPTY_LOCAL_VERIFIED_PASSES);
@@ -2053,19 +2129,28 @@ export default function App() {
     handleOpenSubscribe(targetMovie, preferredPlan);
 
   const handleToggleWatchlist = async (id: string) => {
-    if (!currentUser) {
+    if (!currentUser && !neonUser) {
       setIsAuthOpen(true);
       return;
     }
     const next = watchlist.includes(id)
       ? watchlist.filter((item) => item !== id)
       : [...watchlist, id];
-    await updateUserWatchlist(currentUser.uid, next);
+    if (currentUser) {
+      await updateUserWatchlist(currentUser.uid, next);
+      return;
+    }
+    setUserProfile((prev) => (prev ? { ...prev, watchlist: next } : prev));
+    try {
+      await apiUpdateMyWatchlist(next);
+    } catch (err) {
+      console.error('Failed to sync watchlist:', err);
+    }
   };
 
   const handleDownloadComplete = async (id: string) => {
     if (
-      !currentUser ||
+      (!currentUser && !neonUser) ||
       (!hasFullCatalogPass &&
         !(hasActiveTimedPass && !isWatchOnlyTimedPass) &&
         !unlockedMovies.includes(id))
@@ -2076,18 +2161,26 @@ export default function App() {
     const nextDownloads = [...downloads, id];
     setUserProfile((prev) => (prev ? { ...prev, downloads: nextDownloads } : prev));
     try {
-      await updateUserDownloads(currentUser.uid, nextDownloads);
+      if (currentUser) {
+        await updateUserDownloads(currentUser.uid, nextDownloads);
+      } else {
+        await apiUpdateMyDownloads(nextDownloads);
+      }
     } catch (err) {
       console.error('Failed to sync downloads:', err);
     }
   };
 
   const handleRemoveDownload = async (id: string) => {
-    if (!currentUser) return;
+    if (!currentUser && !neonUser) return;
     const nextDownloads = downloads.filter((item) => item !== id);
     setUserProfile((prev) => (prev ? { ...prev, downloads: nextDownloads } : prev));
     try {
-      await updateUserDownloads(currentUser.uid, nextDownloads);
+      if (currentUser) {
+        await updateUserDownloads(currentUser.uid, nextDownloads);
+      } else {
+        await apiUpdateMyDownloads(nextDownloads);
+      }
     } catch (err) {
       console.error('Failed to sync download removal:', err);
     }
@@ -3405,7 +3498,7 @@ export default function App() {
         }}
         isSubscribed={isSubscribed}
         isAdmin={isAdmin}
-        userEmail={currentUser?.email ?? null}
+        userEmail={neonUser?.email || currentUser?.email || null}
         searchQuery={searchQuery}
         onSearchChange={(val) => {
           setSearchQuery(val);
@@ -3644,7 +3737,10 @@ export default function App() {
       <AuthModal
         isOpen={isAuthOpen}
         user={currentUser}
-        userDisplayName={userProfile?.displayName || currentUser?.displayName || ''}
+        neonUser={neonUser}
+        userDisplayName={
+          userProfile?.displayName || neonUser?.name || currentUser?.displayName || ''
+        }
         isAdmin={isAdmin}
         activePlanLabel={activePlanLabel}
         hasFullCatalogPass={hasFullCatalogPass}
@@ -3705,7 +3801,7 @@ export default function App() {
         }}
         onOpenAdmin={() => setIsAdminOpen(true)}
         onClose={() => {
-          if (!currentUser && typeof window !== 'undefined') {
+          if (!currentUser && !neonUser && typeof window !== 'undefined') {
             window.sessionStorage.removeItem('calmaleng-pending-checkout');
             window.sessionStorage.removeItem('calmaleng-pending-music-upload');
             setPendingAutoStartDraft(null);
@@ -3735,11 +3831,14 @@ export default function App() {
         onClose={() => setIsGatewaySetupOpen(false)}
       />
 
-      {isAdmin && isAdminOpen && currentUser && (
+      {isAdmin && isAdminOpen && (currentUser || neonUser) && (
         <AdminDashboard
-          adminUid={currentUser.uid}
-          adminEmail={currentUser.email ?? ''}
-          isRootOwner={Boolean(currentUser.emailVerified && isBootstrappedAdminEmail(currentUser.email))}
+          adminUid={currentUser?.uid || neonUser?.id || ''}
+          adminEmail={currentUser?.email || neonUser?.email || ''}
+          isRootOwner={Boolean(
+            (currentUser?.emailVerified && isBootstrappedAdminEmail(currentUser.email)) ||
+              (neonUser?.emailVerified && isBootstrappedAdminEmail(neonUser.email))
+          )}
           catalog={catalogItems}
           isCatalogSeeded={isCatalogSeeded}
           users={allUsers}
@@ -3760,7 +3859,11 @@ export default function App() {
           }}
           siteAppearance={siteAppearance}
           onSaveSiteAppearance={async (settings) => {
-            await adminUpdateSiteAppearance(settings, currentUser.uid);
+            if (currentUser) {
+              await adminUpdateSiteAppearance(settings, currentUser.uid);
+            } else {
+              await apiSaveSiteAppearance(settings);
+            }
             setSiteAppearance(sanitizeSiteAppearance(settings));
           }}
           posterOrderIds={effectivePosterOrderIds}
@@ -3783,11 +3886,9 @@ export default function App() {
               // Server mirror is secondary; Firestore is the permanent source of truth.
             }
             try {
-              const savedIds = await adminSavePosterOrder(
-                nextIds,
-                currentUser.uid,
-                siteAppearance
-              );
+              const savedIds = currentUser
+                ? await adminSavePosterOrder(nextIds, currentUser.uid, siteAppearance)
+                : await apiSavePosterOrder(nextIds);
               setSiteAppearance((prev) => ({
                 ...prev,
                 posterOrderIds: savedIds,

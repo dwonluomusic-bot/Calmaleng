@@ -1,4 +1,5 @@
 import { auth } from '../firebase';
+import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
 import type { User } from 'firebase/auth';
 import type {
   ActivePaymentGateway,
@@ -97,16 +98,16 @@ async function fetchWithAuthRetry(
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
   unauthenticatedMessage: string
 ): Promise<Response> {
-  const user = await getCurrentUser();
-  if (!user) throw new Error(unauthenticatedMessage);
+  const fbUser = await getCurrentUser();
+  const neonUser = getCurrentNeonUser();
+  if (!fbUser && !neonUser) throw new Error(unauthenticatedMessage);
   const send = async (forceRefresh: boolean) => {
-    const idToken = await user.getIdToken(forceRefresh);
+    const authHeaders = await getApiAuthHeaders(forceRefresh);
     return fetch(url, {
       ...init,
       headers: {
         ...(init.headers || {}),
-        Authorization: `Bearer ${idToken}`,
-        'X-Firebase-Id-Token': idToken,
+        ...authHeaders,
       },
     });
   };
@@ -119,21 +120,21 @@ async function fetchWithOptionalAuth(
   url: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> }
 ): Promise<Response> {
-  const user = await getCurrentUser();
-  if (!user) {
+  const fbUser = await getCurrentUser();
+  const neonUser = getCurrentNeonUser();
+  if (!fbUser && !neonUser) {
     return fetch(url, {
       ...init,
       headers: { ...(init.headers || {}) },
     });
   }
   const send = async (forceRefresh: boolean) => {
-    const idToken = await user.getIdToken(forceRefresh);
+    const authHeaders = await getApiAuthHeaders(forceRefresh);
     return fetch(url, {
       ...init,
       headers: {
         ...(init.headers || {}),
-        Authorization: `Bearer ${idToken}`,
-        'X-Firebase-Id-Token': idToken,
+        ...authHeaders,
       },
     });
   };
