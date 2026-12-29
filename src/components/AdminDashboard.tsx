@@ -4488,15 +4488,31 @@ export function AdminDashboard({
 
                 {gatewayError && (
                   <div role="alert" className="rounded-xl border border-[#ef4444]/40 bg-[#2a151b] p-3.5 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
-                    <span>{gatewayError}</span>
-                    <button
-                      type="button"
-                      onClick={() => setGatewayError(null)}
-                      className="text-white/70 hover:text-white shrink-0"
-                      aria-label="Dismiss payment gateway error"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                    <span className="min-w-0 flex-1">{gatewayError}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGatewayError(null);
+                          void refreshGatewayStatus().catch((err) => {
+                            const message =
+                              err instanceof Error ? err.message : 'Unable to load gateway settings.';
+                            setGatewayError(message);
+                          });
+                        }}
+                        className="h-7 px-2.5 rounded-lg border border-[#fca5a5]/40 bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-white"
+                      >
+                        Retry
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGatewayError(null)}
+                        className="text-white/70 hover:text-white shrink-0"
+                        aria-label="Dismiss payment gateway error"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 )}
 

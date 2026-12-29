@@ -255,7 +255,6 @@ fs.mkdirSync(R2_CHUNK_STAGING_ROOT, { recursive: true });
 
 const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'wanluomovies@gmail.com',
-  'rubangakenerobinson96@gmail.com',
 ]);
 const ALLOWED_VIDEO_EXTS = new Set([
   '.mp4',
@@ -7387,12 +7386,35 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     try {
       const authResult = await requireVerifiedGatewayAdmin(req, res);
       if (!authResult) return;
-      const hydrated = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-      await reconcileVaultGatewaysToFirestore({
-        ...hydrated,
-        adminUid: authResult.user.uid,
-        idToken: authResult.idToken,
-      });
+      let hydrated;
+      try {
+        hydrated = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+        await reconcileVaultGatewaysToFirestore({
+          ...hydrated,
+          adminUid: authResult.user.uid,
+          idToken: authResult.idToken,
+        });
+      } catch (hydrateErr) {
+        console.warn(
+          '[gateways] hydration failed, falling back to local store:',
+          hydrateErr instanceof Error ? hydrateErr.message : hydrateErr
+        );
+        const fallbackStore = await readGatewayStore().catch(
+          (): GatewayCredentialStore => ({
+            activeGateway: null,
+            credentials: {},
+            validatedAt: {},
+            gateways: [],
+          })
+        );
+        hydrated = {
+          store: fallbackStore,
+          allGateways: [...BUILTIN_GATEWAY_DEFINITIONS, ...fallbackStore.gateways],
+          fsGateways: [] as Array<Record<string, unknown>>,
+          fsSecrets: [] as Array<Record<string, unknown>>,
+          fsPaymentSettings: null as Record<string, unknown> | null,
+        };
+      }
       const { store, allGateways, fsGateways, fsSecrets, fsPaymentSettings } = hydrated;
       const rawFsActiveId =
         typeof fsPaymentSettings?.activeGatewayId === 'string'
@@ -7410,7 +7432,10 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           .filter((docItem) => typeof docItem.id === 'string')
           .map((docItem) => String(docItem.id))
       );
-      const pesapalState = await getPesapalCredentialState();
+      const pesapalState = await getPesapalCredentialState().catch(() => ({
+        credentials: null,
+        source: 'none' as const,
+      }));
       const pesajetEnvCreds = getPesajetEnvCredentials();
       const configured: Record<string, boolean> = {};
       const staleConfigured: string[] = [];
@@ -7448,6 +7473,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to load payment gateway settings.';
+      console.error('[gateways] GET /api/admin/payment-gateways failed:', message);
       res.status(503).json({ error: message });
     }
   });

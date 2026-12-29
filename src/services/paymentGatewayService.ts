@@ -156,15 +156,26 @@ export class PaymentApiError extends Error {
 }
 
 async function readJson<T>(response: Response, fallback: string): Promise<T> {
-  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+  const data = (isJson ? await response.json().catch(() => null) : null) as
+    | (T & { error?: string })
+    | null;
   if (!response.ok) {
     const rawRetry = response.headers.get('Retry-After');
     const parsedRetry = rawRetry ? Number.parseInt(rawRetry, 10) : NaN;
+    const message =
+      data && typeof data.error === 'string' && data.error.trim()
+        ? data.error.trim()
+        : `${fallback} (HTTP ${response.status})`;
     throw new PaymentApiError(
-      data.error || fallback,
+      message,
       response.status,
       Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : undefined
     );
+  }
+  if (!data || typeof data !== 'object') {
+    throw new PaymentApiError(`${fallback} (Invalid server response)`, response.status);
   }
   return data;
 }
