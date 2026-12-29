@@ -1110,33 +1110,48 @@ export default function App() {
     }
   }, [isCheckoutRelayFrame, resolvedSoundtrackSrc, showOpeningAd]);
 
-  // Live-sync public site appearance (including permanent poster order) for all visitors and members
+  // Refresh public appearance (including permanent poster order) via REST for guests on tab focus or reconnect
   useEffect(() => {
-    if (!authReady) return;
-    const unsubAppearance = subscribeToSiteAppearance(
-      (settings) => {
-        setSiteAppearance(settings);
-        if (settings.posterOrderIds !== undefined) {
-          setSiteLayout((prev) => {
-            const next: SiteLayoutState = {
-              ...prev,
-              hasSaved: true,
-              posterOrderIds: settings.posterOrderIds ?? [],
-              updatedAtMs: Date.now(),
-            };
-            writeCachedSiteLayout(next);
-            return next;
-          });
-        }
-      },
-      () => {
-        // Keep current appearance if offline or temporarily unreachable
-      }
-    );
-    return () => {
-      unsubAppearance();
+    if (!authReady || currentUser) return;
+    let active = true;
+    const refreshPublicAppearance = () => {
+      void fetchSiteAppearanceOnce()
+        .then((settings) => {
+          if (!active) return;
+          setSiteAppearance(settings);
+          if (settings.posterOrderIds !== undefined) {
+            setSiteLayout((prev) => {
+              const next: SiteLayoutState = {
+                ...prev,
+                hasSaved: true,
+                posterOrderIds: settings.posterOrderIds ?? [],
+                updatedAtMs: Date.now(),
+              };
+              writeCachedSiteLayout(next);
+              return next;
+            });
+          }
+        })
+        .catch(() => undefined);
+      void fetchSiteLayout()
+        .then((layout) => {
+          if (active && layout.hasSaved) setSiteLayout(layout);
+        })
+        .catch(() => undefined);
     };
-  }, [authReady]);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshPublicAppearance();
+      }
+    };
+    window.addEventListener('online', refreshPublicAppearance);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      active = false;
+      window.removeEventListener('online', refreshPublicAppearance);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [authReady, currentUser]);
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -1158,9 +1173,30 @@ export default function App() {
       },
       setPricingRequiresMigration
     );
+    const unsubAppearance = subscribeToSiteAppearance(
+      (settings) => {
+        setSiteAppearance(settings);
+        if (settings.posterOrderIds !== undefined) {
+          setSiteLayout((prev) => {
+            const next: SiteLayoutState = {
+              ...prev,
+              hasSaved: true,
+              posterOrderIds: settings.posterOrderIds ?? [],
+              updatedAtMs: Date.now(),
+            };
+            writeCachedSiteLayout(next);
+            return next;
+          });
+        }
+      },
+      () => {
+        // Keep current appearance if offline or temporarily unreachable
+      }
+    );
     return () => {
       unsubCatalog();
       unsubPricing();
+      unsubAppearance();
     };
   }, [authReady, currentUser]);
 

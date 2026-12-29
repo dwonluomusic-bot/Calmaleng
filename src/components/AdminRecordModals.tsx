@@ -17,6 +17,8 @@ import {
   type SubscriptionRecord,
   type UserProfile,
 } from '../services/firestoreService';
+import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 function toLocalDateTimeValue(ms?: number): string {
   if (!ms || !Number.isFinite(ms) || ms <= 0) return '';
@@ -621,17 +623,22 @@ export function AdminAgentModal({
             <label htmlFor="agent-phone" className="text-xs text-[#b7c0d1]">
               Mobile Number
             </label>
-            <input
-              id="agent-phone"
-              type="tel"
-              required
-              minLength={7}
-              maxLength={32}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="0783018655"
-              className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"
-            />
+            <div className="relative">
+              <input
+                id="agent-phone"
+                type="tel"
+                required
+                minLength={7}
+                maxLength={32}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="0783018655"
+                className={`w-full h-10 pl-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white ${
+                  isMtnUgandaPhone(phone) ? 'pr-10' : 'pr-3'
+                }`}
+              />
+              <MtnPhoneBadge phone={phone} size="sm" className="right-2" />
+            </div>
           </div>
 
           <div className="space-y-1">
@@ -951,15 +958,20 @@ export function AdminSubscriptionModal({
               <label htmlFor="sub-phone" className="text-xs text-[#b7c0d1]">
                 Mobile Money Number (optional)
               </label>
-              <input
-                id="sub-phone"
-                type="tel"
-                maxLength={32}
-                placeholder="+256771234567"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white placeholder-[#6d778a] tabular-nums"
-              />
+              <div className="relative">
+                <input
+                  id="sub-phone"
+                  type="tel"
+                  maxLength={32}
+                  placeholder="+256771234567"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  className={`w-full h-10 pl-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white placeholder-[#6d778a] tabular-nums ${
+                    isMtnUgandaPhone(phoneNumber) ? 'pr-10' : 'pr-3'
+                  }`}
+                />
+                <MtnPhoneBadge phone={phoneNumber} size="sm" className="right-2" />
+              </div>
             </div>
           </div>
 

@@ -19,6 +19,8 @@ import {
 } from '../data/siteAppearance';
 import { uploadAdminMediaFile } from '../services/firestoreService';
 import { saveSiteLayout } from '../services/siteLayoutService';
+import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 interface AdminSiteLayoutPanelProps {
   siteAppearance: SiteAppearanceSettings;
@@ -245,18 +247,23 @@ export function AdminSiteLayoutPanel({
                 }
                 className="sm:col-span-5 h-10 rounded-lg border border-[#2b2b2b] bg-[#111111] px-3 text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
               />
-              <input
-                type="text"
-                maxLength={32}
-                value={contact.phone}
-                placeholder="Phone (e.g. 0783018655)"
-                onChange={(e) =>
-                  setContacts((prev) =>
-                    prev.map((item, i) => (i === idx ? { ...item, phone: e.target.value } : item))
-                  )
-                }
-                className="sm:col-span-4 h-10 rounded-lg border border-[#2b2b2b] bg-[#111111] px-3 text-xs text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
-              />
+              <div className="relative sm:col-span-4">
+                <input
+                  type="tel"
+                  maxLength={32}
+                  value={contact.phone}
+                  placeholder="Phone (e.g. 0783018655)"
+                  onChange={(e) =>
+                    setContacts((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, phone: e.target.value } : item))
+                    )
+                  }
+                  className={`w-full h-10 rounded-lg border border-[#2b2b2b] bg-[#111111] pl-3 text-xs text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74] ${
+                    isMtnUgandaPhone(contact.phone) ? 'pr-10' : 'pr-3'
+                  }`}
+                />
+                <MtnPhoneBadge phone={contact.phone} size="sm" className="right-2" />
+              </div>
               <div className="sm:col-span-3 flex items-center justify-end gap-1.5">
                 <button
                   type="button"

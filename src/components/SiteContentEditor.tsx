@@ -18,6 +18,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
+import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { MtnPhoneBadge } from './MtnPhoneBadge';
 import {
   DEFAULT_AGENT_PAGE_SETTINGS,
   DEFAULT_FOOTER_SETTINGS,
@@ -1420,24 +1422,29 @@ export function SiteContentEditor({
                     }
                     className="col-span-6 h-10 rounded-lg border border-[#6b472d] bg-[#291a0f] px-3 text-xs text-white outline-none focus:border-[#fdba74]"
                   />
-                  <input
-                    type="text"
-                    maxLength={32}
-                    placeholder="Phone (e.g. 0783018655)"
-                    value={contact.phone}
-                    onChange={(e) =>
-                      updateDraft((curr) => ({
-                        ...curr,
-                        footer: {
-                          ...curr.footer,
-                          contacts: curr.footer.contacts.map((c, i) =>
-                            i === idx ? { ...c, phone: e.target.value } : c
-                          ),
-                        },
-                      }))
-                    }
-                    className="col-span-5 h-10 rounded-lg border border-[#6b472d] bg-[#291a0f] px-3 text-xs text-white tabular-nums outline-none focus:border-[#fdba74]"
-                  />
+                  <div className="relative col-span-5">
+                    <input
+                      type="tel"
+                      maxLength={32}
+                      placeholder="Phone (e.g. 0783018655)"
+                      value={contact.phone}
+                      onChange={(e) =>
+                        updateDraft((curr) => ({
+                          ...curr,
+                          footer: {
+                            ...curr.footer,
+                            contacts: curr.footer.contacts.map((c, i) =>
+                              i === idx ? { ...c, phone: e.target.value } : c
+                            ),
+                          },
+                        }))
+                      }
+                      className={`w-full h-10 rounded-lg border border-[#6b472d] bg-[#291a0f] pl-3 text-xs text-white tabular-nums outline-none focus:border-[#fdba74] ${
+                        isMtnUgandaPhone(contact.phone) ? 'pr-10' : 'pr-3'
+                      }`}
+                    />
+                    <MtnPhoneBadge phone={contact.phone} size="sm" className="right-2" />
+                  </div>
                   <button
                     type="button"
                     onClick={() =>

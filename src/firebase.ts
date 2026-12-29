@@ -18,8 +18,11 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
         ignoreUndefinedProperties: true,
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: {
+          timeoutSeconds: 20,
+        },
       },
       databaseId
     );
@@ -35,7 +38,13 @@ storage.maxUploadRetryTime = 8000;
 storage.maxOperationRetryTime = 8000;
 
 if (typeof window !== 'undefined') {
+  let sawOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  window.addEventListener('offline', () => {
+    sawOffline = true;
+  });
   window.addEventListener('online', () => {
+    if (!sawOffline) return;
+    sawOffline = false;
     void enableNetwork(db).catch(() => undefined);
   });
 }
@@ -61,7 +70,7 @@ async function verifyFirestoreRestReachable(): Promise<FirestoreReachability> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer =
     controller && typeof window !== 'undefined'
-      ? window.setTimeout(() => controller.abort(), 5000)
+      ? window.setTimeout(() => controller.abort(), 8000)
       : null;
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -128,58 +137,59 @@ async function testConnection() {
 
   hasStartedConnectionTest = true;
 
-  const probe = async () => {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  };
-
-  try {
-    await probe();
-  } catch (error) {
-    if (!isTransientConnectionError(error)) return;
-    const retryDelaysMs = [1500, 2500];
-    let lastError: unknown = error;
-    for (const delayMs of retryDelaysMs) {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      await enableNetwork(db).catch(() => undefined);
-      await new Promise((resolve) => window.setTimeout(resolve, delayMs));
-      try {
-        await probe();
-        return;
-      } catch (retryError) {
-        lastError = retryError;
-        if (!isTransientConnectionError(retryError)) return;
-      }
-    }
-    if (
-      lastError instanceof Error &&
-      lastError.message.toLowerCase().includes('the client is offline') &&
-      (typeof navigator === 'undefined' || navigator.onLine !== false)
-    ) {
-      const reachability = await verifyFirestoreRestReachable();
-      if (reachability === 'service-disabled') {
-        console.warn(
-          `Cloud Firestore database "${databaseId}" is not yet enabled or accessible for project "${firebaseConfig.projectId}". Create the database and publish firestore.rules in Firebase Console.`
-        );
-      } else if (reachability === 'unreachable') {
-        console.error('Please check your Firebase configuration or network connection.');
-      }
-    }
+  // Verify basic HTTPS reachability first so offline/restricted environments do not
+  // spin up a streaming watch channel that stalls for 10s on cold start.
+  const initialReachability = await verifyFirestoreRestReachable();
+  if (initialReachability === 'service-disabled') {
+    console.warn(
+      `Cloud Firestore database "${databaseId}" is not yet enabled or accessible for project "${firebaseConfig.projectId}". Create the database and publish firestore.rules in Firebase Console.`
+    );
+    return;
   }
-}
-
-if (typeof window !== 'undefined') {
-  if (typeof document !== 'undefined' && document.readyState === 'loading') {
-    document.addEventListener(
-      'DOMContentLoaded',
+  if (initialReachability === 'unreachable') {
+    hasStartedConnectionTest = false;
+    window.addEventListener(
+      'online',
       () => {
         void testConnection();
       },
       { once: true }
     );
-  } else {
-    window.setTimeout(() => {
+    return;
+  }
+
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (!isTransientConnectionError(error)) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const reachability = await verifyFirestoreRestReachable();
+    if (reachability === 'service-disabled') {
+      console.warn(
+        `Cloud Firestore database "${databaseId}" is not yet enabled or accessible for project "${firebaseConfig.projectId}". Create the database and publish firestore.rules in Firebase Console.`
+      );
+    } else if (reachability === 'unreachable') {
+      console.error('Please check your Firebase configuration or network connection.');
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const scheduleConnectionTest = () => {
+    const run = () => {
       void testConnection();
-    }, 0);
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 3000 });
+    } else {
+      window.setTimeout(run, 1500);
+    }
+  };
+
+  if (typeof document !== 'undefined' && document.readyState !== 'complete') {
+    window.addEventListener('load', scheduleConnectionTest, { once: true });
+  } else {
+    scheduleConnectionTest();
   }
 }
 

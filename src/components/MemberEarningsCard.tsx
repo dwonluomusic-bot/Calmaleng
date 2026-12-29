@@ -5,6 +5,8 @@ import {
   submitWalletPayoutRequest,
   type MemberWalletSummary,
 } from '../services/walletService';
+import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 function formatUgx(amount: number): string {
   return `${Math.round(amount || 0).toLocaleString()} UGX`;
@@ -171,14 +173,19 @@ export function MemberEarningsCard({ variant = 'dark' }: { variant?: 'dark' | 'l
               onChange={(e) => setFullName(e.target.value)}
               className={inputCls}
             />
-            <input
-              type="tel"
-              required
-              placeholder="MTN/Airtel phone"
-              value={phoneNumber}
-              onChange={(e) => setPhoneNumber(e.target.value)}
-              className={inputCls}
-            />
+            <div className="relative">
+              <input
+                type="tel"
+                required
+                placeholder="MTN/Airtel phone"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                className={`${inputCls} tabular-nums ${
+                  isMtnUgandaPhone(phoneNumber) ? 'pr-10' : ''
+                }`}
+              />
+              <MtnPhoneBadge phone={phoneNumber} size="sm" className="right-1.5" />
+            </div>
             <input
               type="number"
               required

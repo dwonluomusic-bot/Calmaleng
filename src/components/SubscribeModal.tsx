@@ -26,6 +26,8 @@ import {
   isInsufficientBalanceFailure,
   type PaymentFailureNotice,
 } from '../utils/paymentFailure';
+import { detectUgandaNetwork, isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 export interface ConfirmedCustomPaymentReceipt {
   amount: number;
@@ -102,18 +104,6 @@ function formatLocalClipboardPhone(raw: string): string {
   if (/^256(7\d{8}|39\d{7})$/.test(digits)) return `0${digits.slice(3)}`;
   if (/^(7\d{8}|39\d{7})$/.test(digits)) return `0${digits}`;
   return digits;
-}
-
-function detectUgandaNetwork(raw: string): 'mtn' | 'airtel' | undefined {
-  const digits = raw.replace(/\D/g, '');
-  const localPrefix = digits.startsWith('256')
-    ? digits.slice(3, 5)
-    : digits.startsWith('0')
-    ? digits.slice(1, 3)
-    : digits.slice(0, 2);
-  if (['70', '74', '75'].includes(localPrefix)) return 'airtel';
-  if (['76', '77', '78', '79', '39'].includes(localPrefix)) return 'mtn';
-  return undefined;
 }
 
 
@@ -1828,26 +1818,31 @@ export function SubscribeModal({
                     >
                       +256
                     </span>
-                    <input
-                      id="payment-phone"
-                      type="tel"
-                      inputMode="numeric"
-                      autoComplete="tel-national"
-                      maxLength={15}
-                      required={activeGateway.phoneRequired}
-                      disabled={isLoading}
-                      value={phone}
-                      onChange={(event) => {
-                        const next = stripUgandaCountryCode(event.target.value);
-                        setError('');
-                        setInsufficientBalanceNotice(null);
-                        onDismissFailure?.();
-                        setPhone(next);
-                        savePhone(next);
-                      }}
-                      placeholder="771234567"
-                      className="h-11 sm:h-12 w-full min-w-0 bg-transparent px-3 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums focus:outline-none disabled:opacity-60"
-                    />
+                    <div className="relative flex-1 min-w-0">
+                      <input
+                        id="payment-phone"
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
+                        maxLength={15}
+                        required={activeGateway.phoneRequired}
+                        disabled={isLoading}
+                        value={phone}
+                        onChange={(event) => {
+                          const next = stripUgandaCountryCode(event.target.value);
+                          setError('');
+                          setInsufficientBalanceNotice(null);
+                          onDismissFailure?.();
+                          setPhone(next);
+                          savePhone(next);
+                        }}
+                        placeholder="771234567"
+                        className={`h-11 sm:h-12 w-full min-w-0 bg-transparent pl-3 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums focus:outline-none disabled:opacity-60 ${
+                          isMtnUgandaPhone(phone) ? 'pr-12' : 'pr-3'
+                        }`}
+                      />
+                      <MtnPhoneBadge phone={phone} size="md" />
+                    </div>
                   </div>
                 </div>
               </div>

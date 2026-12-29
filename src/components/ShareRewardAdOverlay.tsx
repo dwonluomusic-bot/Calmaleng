@@ -9,6 +9,8 @@ import {
   submitReferralClaim,
   type MyReferralSummary,
 } from '../services/referralService';
+import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 interface ShareRewardAdOverlayProps {
   /** Starts the 6-second open delay once the app splash has finished. */
@@ -410,14 +412,19 @@ export function ShareRewardAdOverlay({
               placeholder="Full name"
               className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0057ff] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
-            <input
-              type="tel"
-              required
-              value={phoneNumber}
-              onChange={(e) => setPhoneNumber(e.target.value)}
-              placeholder="07XXXXXXXX (MTN / Airtel)"
-              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0057ff] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            />
+            <div className="relative">
+              <input
+                type="tel"
+                required
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                placeholder="07XXXXXXXX (MTN / Airtel)"
+                className={`w-full h-9 rounded-lg border border-slate-200 bg-white pl-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0057ff] dark:border-slate-700 dark:bg-slate-950 dark:text-white ${
+                  isMtnUgandaPhone(phoneNumber) ? 'pr-10' : 'pr-2.5'
+                }`}
+              />
+              <MtnPhoneBadge phone={phoneNumber} size="sm" className="right-1.5" />
+            </div>
             {claimError && (
               <p className="text-[11px] font-medium text-rose-600 dark:text-rose-300">{claimError}</p>
             )}
