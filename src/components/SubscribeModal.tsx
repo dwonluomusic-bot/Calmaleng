@@ -927,12 +927,8 @@ export function SubscribeModal({
       const checkoutPhone = cleanPhone ? formatLocalClipboardPhone(cleanPhone) : '';
       const autoNetwork = checkoutPhone ? detectUgandaNetwork(checkoutPhone) : undefined;
       const resolvedNetwork =
-        activeGateway.id === 'airtel'
-          ? 'airtel'
-          : activeGateway.id === 'mtn'
-          ? 'mtn'
-          : autoNetwork ||
-            (activeGateway.networks.length === 1 ? activeGateway.networks[0].id : undefined);
+        autoNetwork ||
+        (activeGateway.networks.length === 1 ? activeGateway.networks[0].id : undefined);
 
       if (checkoutPhone) {
         savePhone(cleanPhone);

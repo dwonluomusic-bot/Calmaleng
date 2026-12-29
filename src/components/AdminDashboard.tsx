@@ -118,7 +118,6 @@ import {
 } from '../data/paymentGateways';
 import {
   activatePaymentGateway,
-  deleteCustomPaymentGateway,
   disconnectPaymentGatewayCredentials,
   fetchPaymentGatewayAdminStatus,
   fetchPaymentGatewaySetupState,
@@ -127,7 +126,6 @@ import {
   testSavedPaymentGatewayCredentials,
   type PaymentGatewayAdminStatus,
 } from '../services/paymentGatewayService';
-import { AddPaymentGatewayModal } from './AddPaymentGatewayModal';
 import { useAdminViewerStats } from './AdminViewersPanel';
 import { AdminLiveTvPhonesPanel } from './AdminLiveTvPhonesPanel';
 import { AdminFailedPaymentsPanel } from './AdminFailedPaymentsPanel';
@@ -424,7 +422,6 @@ export function AdminDashboard({
   const [gatewayError, setGatewayError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PaymentGatewayAdminStatus | null>(null);
   const [selectedGatewayId, setSelectedGatewayId] = useState<PaymentGatewayId>('pesajet');
-  const [isAddGatewayModalOpen, setIsAddGatewayModalOpen] = useState(false);
   const [gatewayCredentialDraft, setGatewayCredentialDraft] = useState<PaymentGatewayCredentials>({
     mode: 'live',
   });
@@ -1739,25 +1736,6 @@ export function AdminDashboard({
     setGatewayNotice(null);
     setRevealedSecretFields({});
     setGatewayCredentialDraft(buildInitialCredentialDraft(gateway));
-  };
-
-  const handleDeleteCustomGateway = async (provider: PaymentGatewayId) => {
-    const targetName = gatewayList.find((gateway) => gateway.id === provider)?.name || provider;
-    setGatewayNotice(null);
-    setGatewayError(null);
-    await runAction(`Removing ${targetName}...`, async () => {
-      try {
-        await deleteCustomPaymentGateway(provider);
-        setSelectedGatewayId('pesajet');
-        await refreshGatewayStatus();
-        setGatewayCredentialDraft({ mode: 'live' });
-        setGatewayNotice(`${targetName} was removed.`);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : `Unable to remove ${targetName}.`;
-        setGatewayError(message);
-        throw err;
-      }
-    });
   };
 
   const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
@@ -4460,21 +4438,11 @@ export function AdminDashboard({
               />
 
               <section className="border-t border-[#1f1f1f] pt-6 space-y-5" aria-labelledby="gateway-heading">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div>
-                    <h2 id="gateway-heading" className="text-base font-semibold text-white">Payment gateways</h2>
-                    <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                      PesaJet is permanently set as the default payment gateway for checkout and payouts. Credentials remain encrypted on the server and are never exposed to visitors.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddGatewayModalOpen(true)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#fb923c] hover:brightness-110 px-4 text-xs font-semibold text-[#1f1308] shrink-0 whitespace-nowrap"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add payment gateway
-                  </button>
+                <div>
+                  <h2 id="gateway-heading" className="text-base font-semibold text-white">PesaJet payment gateway</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
+                    PesaJet is the sole payment gateway for MTN MoMo and Airtel Money checkout and payouts. Credentials remain encrypted on the server and are never exposed to visitors.
+                  </p>
                 </div>
 
                 {gatewayStatus?.staleConfigured && gatewayStatus.staleConfigured.length > 0 && (
@@ -4609,15 +4577,7 @@ export function AdminDashboard({
                       <div className="min-w-0">
                         <h3 className="text-sm font-semibold text-white">{selectedGateway.name} credentials</h3>
                         <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                          {selectedGateway.id === 'airtel'
-                            ? 'Enter your Airtel Africa Developers Client ID and Client Secret. Saving runs a read-only OAuth check — no money is charged.'
-                            : selectedGateway.id === 'mtn'
-                            ? 'Enter your MTN MoMo Collection API User, API Key, and Subscription Key (add Disbursement keys to send payouts from Wallet & Splits). Sandbox uses EUR test currency; Live targets mtnuganda in UGX. Saving runs a token check only — no money is charged.'
-                            : selectedGateway.id === 'pesajet'
-                            ? 'Enter your PesaJet Public Key (pk_...) and Secret Key (sk_...) — add your Webhook Signing Secret to verify instant callbacks at /api/pesajet/webhook. Keys are encrypted with AES-256-GCM before saving; no payment is initiated during validation.'
-                            : selectedGateway.kind === 'custom'
-                            ? `Endpoint: ${selectedGateway.customConfig?.initializeUrl || ''} · Keys are encrypted with AES-256-GCM before saving.`
-                            : `Saving first makes a read-only credential check with ${selectedGateway.name}. No payment is initiated.`}
+                          Enter your PesaJet Public Key (pk_...) and Secret Key (sk_...) — add your Webhook Signing Secret to verify instant callbacks at /api/pesajet/webhook. Keys are encrypted with AES-256-GCM before saving; no payment is initiated during validation.
                         </p>
                       </div>
                       <span className="rounded-full border border-[#2b2b2b] bg-[#0a0a0a] px-2.5 py-1 text-[10px] text-[#b7c0d1] shrink-0">
@@ -4724,17 +4684,6 @@ export function AdminDashboard({
                           : `Valid ${selectedGateway.name} credentials are encrypted, saved, and activated for checkout.`}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {selectedGateway.kind === 'custom' && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyMessage)}
-                            onClick={() => void handleDeleteCustomGateway(selectedGateway.id)}
-                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#59262f] bg-[#25171c] hover:bg-[#351f26] px-4 text-xs font-medium text-[#fca5a5] disabled:opacity-60 whitespace-nowrap"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Delete gateway
-                          </button>
-                        )}
                         {(gatewayStatus?.configured[selectedGateway.id] ||
                           gatewayStatus?.staleConfigured?.includes(selectedGateway.id)) && (
                           <button
@@ -4777,25 +4726,6 @@ export function AdminDashboard({
                     </div>
                   </form>
                 )}
-
-                <AddPaymentGatewayModal
-                  isOpen={isAddGatewayModalOpen}
-                  onClose={() => setIsAddGatewayModalOpen(false)}
-                  onCreated={(gateway, gateways) => {
-                    setSelectedGatewayId(gateway.id);
-                    setGatewayCredentialDraft(buildInitialCredentialDraft(gateway));
-                    setGatewayStatus((prev) => ({
-                      activeGateway: prev?.activeGateway ?? null,
-                      configured: prev?.configured ?? {},
-                      staleConfigured: prev?.staleConfigured ?? [],
-                      persistentKeyConfigured: prev?.persistentKeyConfigured,
-                      validatedAt: prev?.validatedAt ?? {},
-                      gateways,
-                    }));
-                    setGatewayNotice(`${gateway.name} added! Enter its API credentials below to validate and activate.`);
-                    void refreshGatewayStatus().catch(() => undefined);
-                  }}
-                />
               </section>
             </div>
           )}

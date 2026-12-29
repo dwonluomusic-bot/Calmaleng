@@ -29,16 +29,13 @@ import {
   type PaymentGatewayId,
 } from './src/data/paymentGateways.ts';
 import {
-  assertSafeCustomGatewayUrl,
   createSignedPaymentOrder,
   createSignedSplitPaymentSession,
   decryptGatewaySecretEnvelope,
   encryptGatewaySecretEnvelope,
   getPesajetResolvedBaseUrl,
   hasConfiguredGatewayCredentials,
-  hasMtnDisbursementCredentials,
   hasPesajetDisbursementCredentials,
-  initiateMtnDisbursement,
   initiatePesajetDisbursement,
   isChosenPlanPaymentVerified,
   isGatewayPaymentVerified,
@@ -50,12 +47,10 @@ import {
   probeAndStartGatewayPayment,
   probeGatewayCredentials,
   queryGatewayPayment,
-  queryMtnDisbursement,
   queryPesajetDisbursement,
   readGatewayStore,
   resolveGatewayDefinition,
   testGatewayCredentials,
-  validateCustomGatewayDefinitionInput,
   verifyPesajetWebhookSignature,
   verifySignedPaymentOrder,
   verifySignedSplitPaymentSession,
@@ -76,8 +71,12 @@ import {
 dotenv.config({ path: '.env.development.local', override: false });
 dotenv.config({ override: false });
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.url
+  ? fileURLToPath(import.meta.url)
+  : typeof process !== 'undefined'
+    ? process.cwd()
+    : '';
+const __dirname = import.meta.url ? path.dirname(__filename) : __filename;
 
 let appletFirebaseConfig: {
   projectId?: string;
@@ -7074,51 +7073,26 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     ]);
 
     const mergedGateways: PaymentGatewayDefinition[] = [...BUILTIN_GATEWAY_DEFINITIONS];
-    const customById = new Map<string, PaymentGatewayDefinition>();
-    for (const existingCustom of store.gateways) {
-      if (existingCustom.kind === 'custom' && existingCustom.customConfig) {
-        customById.set(existingCustom.id, existingCustom);
-      }
-    }
     let dirty = false;
+
+    if (store.gateways.length > 0) {
+      store.gateways = [];
+      dirty = true;
+    }
 
     for (const rawDoc of fsGateways) {
       const id = typeof rawDoc.id === 'string' ? rawDoc.id.trim() : '';
-      if (!id) continue;
-      if (isPresetProviderId(id)) {
-        const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
-        if (validatedAt && !store.validatedAt[id]) {
-          store.validatedAt[id] = validatedAt;
-          dirty = true;
-        }
-        continue;
-      }
-      if (rawDoc.kind === 'custom' && rawDoc.customConfig && typeof rawDoc.customConfig === 'object') {
-        try {
-          const customDef = validateCustomGatewayDefinitionInput(rawDoc, Array.from(customById.values()));
-          customById.set(customDef.id, customDef);
-          const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
-          if (validatedAt && !store.validatedAt[customDef.id]) {
-            store.validatedAt[customDef.id] = validatedAt;
-            dirty = true;
-          }
-        } catch {
-          // Skip malformed Firestore gateway doc
-        }
+      if (id !== DEFAULT_PAYMENT_GATEWAY_ID) continue;
+      const validatedAt = typeof rawDoc.validatedAt === 'string' ? rawDoc.validatedAt : '';
+      if (validatedAt && !store.validatedAt[id]) {
+        store.validatedAt[id] = validatedAt;
+        dirty = true;
       }
     }
-
-    const nextCustomList = Array.from(customById.values());
-    if (nextCustomList.length !== store.gateways.length || nextCustomList.some((g, i) => store.gateways[i]?.id !== g.id)) {
-      store.gateways = nextCustomList;
-      dirty = true;
-    }
-    mergedGateways.push(...nextCustomList);
 
     for (const secretDoc of fsSecrets) {
       const id = typeof secretDoc.id === 'string' ? secretDoc.id.trim() : '';
-      if (!id || store.credentials[id]) continue;
-      if (!resolveGatewayDefinition(id, mergedGateways)) continue;
+      if (id !== DEFAULT_PAYMENT_GATEWAY_ID || store.credentials[id]) continue;
       if (
         secretDoc.algorithm === 'aes-256-gcm' &&
         typeof secretDoc.iv === 'string' &&
@@ -7253,28 +7227,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     res.setHeader('Cache-Control', 'no-store');
     try {
       let activeGateway: PaymentGatewayId | null = null;
-      let storeGateways: PaymentGatewayDefinition[] = [];
       try {
         const store = await readGatewayStore();
-        storeGateways = store.gateways;
         if (
           store.credentials[DEFAULT_PAYMENT_GATEWAY_ID] &&
           store.validatedAt[DEFAULT_PAYMENT_GATEWAY_ID]
         ) {
           activeGateway = DEFAULT_PAYMENT_GATEWAY_ID;
-        } else if (
-          store.activeGateway &&
-          store.credentials[store.activeGateway] &&
-          store.validatedAt[store.activeGateway]
-        ) {
-          activeGateway = store.activeGateway;
-        } else {
-          const fallbackConfiguredId = Object.keys(store.credentials).find(
-            (id) => Boolean(store.credentials[id] && store.validatedAt[id])
-          );
-          if (fallbackConfiguredId) {
-            activeGateway = fallbackConfiguredId;
-          }
         }
       } catch {
         // Fallback to environment when local vault is unavailable
@@ -7285,7 +7244,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       const details = activeGateway
-        ? resolveGatewayDefinition(activeGateway, storeGateways)
+        ? resolveGatewayDefinition(activeGateway)
         : undefined;
       res.json({
         gateway: details ? toPublicActiveGateway(details) : null,
@@ -7333,7 +7292,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     const rawFsActiveId =
       typeof fsSettings?.activeGatewayId === 'string' ? fsSettings.activeGatewayId.trim() : '';
     const fsActiveId =
-      rawFsActiveId && resolveGatewayDefinition(rawFsActiveId, store.gateways) ? rawFsActiveId : '';
+      rawFsActiveId === DEFAULT_PAYMENT_GATEWAY_ID ? DEFAULT_PAYMENT_GATEWAY_ID : '';
     const envActiveFallback = getPesajetEnvCredentials() ? DEFAULT_PAYMENT_GATEWAY_ID : '';
     const hasServerCredentials =
       hasConfiguredGatewayCredentials(store) || Boolean(envActiveFallback);
@@ -7341,9 +7300,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     return {
       unlocked,
       hasConfiguredGateway: hasServerCredentials,
-      activeGateway: hasServerCredentials
-        ? store.activeGateway || DEFAULT_PAYMENT_GATEWAY_ID
-        : fsActiveId || DEFAULT_PAYMENT_GATEWAY_ID,
+      activeGateway: DEFAULT_PAYMENT_GATEWAY_ID,
       store,
     };
   }
@@ -7452,37 +7409,33 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           fsPaymentSettings: null as Record<string, unknown> | null,
         };
       }
-      const { store, allGateways, fsGateways, fsSecrets, fsPaymentSettings } = hydrated;
+      const { store, fsGateways, fsSecrets, fsPaymentSettings } = hydrated;
+      const allGateways = BUILTIN_GATEWAY_DEFINITIONS;
       const rawFsActiveId =
         typeof fsPaymentSettings?.activeGatewayId === 'string'
           ? fsPaymentSettings.activeGatewayId.trim()
           : '';
       const fsActiveId =
-        rawFsActiveId && resolveGatewayDefinition(rawFsActiveId, allGateways) ? rawFsActiveId : '';
+        rawFsActiveId === DEFAULT_PAYMENT_GATEWAY_ID ? DEFAULT_PAYMENT_GATEWAY_ID : '';
       const fsConfiguredIds = new Set(
         fsGateways
-          .filter((docItem) => docItem.configured === true && typeof docItem.id === 'string')
+          .filter((docItem) => docItem.configured === true && docItem.id === DEFAULT_PAYMENT_GATEWAY_ID)
           .map((docItem) => String(docItem.id))
       );
       const fsSecretIds = new Set(
         fsSecrets
-          .filter((docItem) => typeof docItem.id === 'string')
+          .filter((docItem) => docItem.id === DEFAULT_PAYMENT_GATEWAY_ID)
           .map((docItem) => String(docItem.id))
       );
-      const pesapalState = await getPesapalCredentialState().catch(() => ({
-        credentials: null,
-        source: 'none' as const,
-      }));
       const pesajetEnvCreds = getPesajetEnvCredentials();
       const configured: Record<string, boolean> = {};
       const staleConfigured: string[] = [];
       const validatedAt: Record<string, string> = {};
 
       for (const gw of allGateways) {
-        const isPesapalEnv = gw.id === 'pesapal' && Boolean(pesapalState.credentials);
-        const isPesajetEnv = gw.id === 'pesajet' && Boolean(pesajetEnvCreds);
+        const isPesajetEnv = Boolean(pesajetEnvCreds);
         const isStoreReady = Boolean(store.credentials[gw.id] && store.validatedAt[gw.id]);
-        const isReady = isStoreReady || isPesapalEnv || isPesajetEnv;
+        const isReady = isStoreReady || isPesajetEnv;
         configured[gw.id] = isReady;
         if (store.validatedAt[gw.id]) {
           validatedAt[gw.id] = store.validatedAt[gw.id];
@@ -7516,114 +7469,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   });
 
   app.post('/api/admin/payment-gateways', async (req: Request, res: Response) => {
-    try {
-      const authResult = await requireVerifiedGatewayAdmin(req, res);
-      if (!authResult) return;
-      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-      const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-      const gatewayDef = validateCustomGatewayDefinitionInput(body, store.gateways);
-
-      if (gatewayDef.customConfig) {
-        await assertSafeCustomGatewayUrl(gatewayDef.customConfig.initializeUrl);
-        await assertSafeCustomGatewayUrl(
-          gatewayDef.customConfig.statusUrl.replaceAll('{{reference}}', 'probe')
-        );
-        if (gatewayDef.customConfig.healthUrl) {
-          await assertSafeCustomGatewayUrl(gatewayDef.customConfig.healthUrl);
-        }
-      }
-
-      const nextCustom = store.gateways.filter((g) => g.id !== gatewayDef.id);
-      nextCustom.push(gatewayDef);
-      store.gateways = nextCustom;
-      await writeGatewayStore(store, authResult.user.uid);
-      try {
-        await syncGatewayDocToFirestore({
-          gateway: gatewayDef,
-          configured: Boolean(store.credentials[gatewayDef.id] && store.validatedAt[gatewayDef.id]),
-          validatedAt: store.validatedAt[gatewayDef.id] || '',
-          adminUid: authResult.user.uid,
-          idToken: authResult.idToken,
-        });
-      } catch (syncErr) {
-        console.warn(
-          `Custom gateway backup sync warning for ${gatewayDef.id}:`,
-          syncErr instanceof Error ? syncErr.message : String(syncErr)
-        );
-      }
-
-      const merged = [
-        ...BUILTIN_GATEWAY_DEFINITIONS,
-        ...store.gateways,
-      ];
-      res.status(201).json({
-        gateway: gatewayDef,
-        gateways: merged.length ? merged : allGateways,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to add payment gateway.';
-      res.status(400).json({ error: message });
-    }
+    const authResult = await requireVerifiedGatewayAdmin(req, res);
+    if (!authResult) return;
+    res.status(400).json({ error: 'Only PesaJet is enabled as a payment gateway.' });
   });
 
   app.delete('/api/admin/payment-gateways/:provider', async (req: Request, res: Response) => {
-    try {
-      const authResult = await requireVerifiedGatewayAdmin(req, res);
-      if (!authResult) return;
-      const provider = String(req.params.provider || '').trim();
-      if (isPresetProviderId(provider)) {
-        res.status(400).json({ error: 'Built-in gateways cannot be deleted. Disconnect keys instead.' });
-        return;
-      }
-      const { store, fsPaymentSettings } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-      const exists = store.gateways.some((g) => g.id === provider);
-      if (!exists) {
-        res.status(404).json({ error: 'Custom payment gateway not found.' });
-        return;
-      }
-      store.gateways = store.gateways.filter((g) => g.id !== provider);
-      delete store.credentials[provider];
-      delete store.validatedAt[provider];
-      const fsActiveId =
-        typeof fsPaymentSettings?.activeGatewayId === 'string'
-          ? fsPaymentSettings.activeGatewayId
-          : '';
-      const wasActive = store.activeGateway === provider || fsActiveId === provider;
-      if (store.activeGateway !== DEFAULT_PAYMENT_GATEWAY_ID) {
-        store.activeGateway = DEFAULT_PAYMENT_GATEWAY_ID;
-      }
-      await writeGatewayStore(store, authResult.user.uid);
-      const tasks: Array<Promise<void>> = [
-        firestoreDeleteDoc('payment_gateway_secrets', provider, authResult.idToken),
-        firestoreDeleteDoc('payment_gateways', provider, authResult.idToken),
-      ];
-      if (wasActive) {
-        const defaultDef = getPaymentGateway(DEFAULT_PAYMENT_GATEWAY_ID);
-        if (defaultDef) {
-          tasks.push(
-            syncActiveGatewaySummaryToFirestore({
-              gateway: defaultDef,
-              adminUid: authResult.user.uid,
-              idToken: authResult.idToken,
-            })
-          );
-        }
-      }
-      const syncResults = await Promise.allSettled(tasks);
-      const failedSyncs = syncResults.filter(
-        (result): result is PromiseRejectedResult => result.status === 'rejected'
-      );
-      if (failedSyncs.length > 0) {
-        console.warn(
-          `Custom gateway delete backup sync warning for ${provider}:`,
-          failedSyncs.map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason)))
-        );
-      }
-      res.json({ deleted: true, id: provider, activeGateway: store.activeGateway });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to delete custom payment gateway.';
-      res.status(400).json({ error: message });
-    }
+    const authResult = await requireVerifiedGatewayAdmin(req, res);
+    if (!authResult) return;
+    res.status(400).json({ error: 'Only PesaJet is enabled as a payment gateway. Disconnect keys instead.' });
   });
 
   app.put('/api/admin/payment-gateways/active', async (req: Request, res: Response) => {
@@ -7787,11 +7641,15 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
       }
 
+      if (provider !== DEFAULT_PAYMENT_GATEWAY_ID) {
+        res.status(400).json({ error: 'Only PesaJet is enabled as a payment gateway.' });
+        return;
+      }
+
       const hydrated = verifiedAdmin
         ? await hydrateGatewayStoreFromFirestore(authResult!.idToken)
         : null;
-      const allGateways = hydrated ? hydrated.allGateways : BUILTIN_GATEWAY_DEFINITIONS;
-      const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+      const gatewayDef = resolveGatewayDefinition(provider, BUILTIN_GATEWAY_DEFINITIONS);
       if (!gatewayDef) {
         res.status(400).json({ error: 'Selected payment gateway configuration is unavailable.' });
         return;
@@ -7800,22 +7658,11 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       if (useSaved && hydrated) {
         let savedCredentials = hydrated.store.credentials[provider];
         let credentialSource: 'admin' | 'environment' | 'none' = savedCredentials ? 'admin' : 'none';
-        if (!savedCredentials && provider === 'pesajet') {
+        if (!savedCredentials) {
           const pesajetEnvCreds = getPesajetEnvCredentials();
           if (pesajetEnvCreds) {
             savedCredentials = pesajetEnvCreds;
             credentialSource = 'environment';
-          }
-        }
-        if (!savedCredentials && provider === 'pesapal') {
-          const pesapalState = await getPesapalCredentialState();
-          if (pesapalState.credentials) {
-            savedCredentials = {
-              consumerKey: pesapalState.credentials.consumerKey,
-              consumerSecret: pesapalState.credentials.consumerSecret,
-              mode: (process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live',
-            };
-            credentialSource = pesapalState.source;
           }
         }
         if (!savedCredentials) {
@@ -7871,9 +7718,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
 
+      if (provider !== DEFAULT_PAYMENT_GATEWAY_ID) {
+        res.status(400).json({ error: 'Only PesaJet is enabled as a payment gateway.' });
+        return;
+      }
+
       if (verifiedAdmin && authResult) {
-        const { store, allGateways } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
-        const gatewayDef = resolveGatewayDefinition(provider, allGateways);
+        const { store } = await hydrateGatewayStoreFromFirestore(authResult.idToken);
+        const gatewayDef = resolveGatewayDefinition(provider, BUILTIN_GATEWAY_DEFINITIONS);
         if (!gatewayDef) {
           res.status(400).json({ error: 'Selected payment gateway configuration is unavailable.' });
           return;
@@ -7887,16 +7739,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           const existingBase: PaymentGatewayCredentials = {
             ...(store.credentials[provider] || {}),
           };
-          if (provider === 'pesapal' && (!existingBase.consumerKey || !existingBase.consumerSecret)) {
-            const pesapalState = await getPesapalCredentialState();
-            if (pesapalState.credentials) {
-              existingBase.consumerKey = existingBase.consumerKey || pesapalState.credentials.consumerKey;
-              existingBase.consumerSecret = existingBase.consumerSecret || pesapalState.credentials.consumerSecret;
-              existingBase.mode =
-                existingBase.mode ||
-                ((process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live');
-            }
-          }
           const merged: PaymentGatewayCredentials = { ...existingBase };
           for (const [key, val] of Object.entries(incomingNormalized)) {
             if (typeof val === 'string' && val.trim()) {
@@ -8259,17 +8101,14 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
               customerId: uid,
               phone: typeof body.phone === 'string' ? body.phone : undefined,
               network:
-                body.network === 'airtel' || details.id === 'airtel'
+                body.network === 'airtel'
                   ? 'airtel'
                   : body.network === 'mtn'
                   ? 'mtn'
                   : undefined,
               reference,
               callbackUrl,
-              ipnUrl:
-                provider === 'pesajet'
-                  ? `${origin}/api/pesajet/webhook`
-                  : `${origin}/api/pesapal/ipn`,
+              ipnUrl: `${origin}/api/pesajet/webhook`,
             },
           };
         },
@@ -8417,16 +8256,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           : undefined;
       if (!credentials && order.provider === 'pesajet') {
         credentials = getPesajetEnvCredentials() || undefined;
-      }
-      if (!credentials && order.provider === 'pesapal') {
-        const pesapalState = await getPesapalCredentialState();
-        if (pesapalState.credentials) {
-          credentials = {
-            consumerKey: pesapalState.credentials.consumerKey,
-            consumerSecret: pesapalState.credentials.consumerSecret,
-            mode: (process.env.PESAPAL_ENV || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live',
-          };
-        }
       }
       if (!credentials) {
         res.status(503).json({ error: `${gatewayDef?.name || 'Payment gateway'} credentials are unavailable.` });
@@ -8749,586 +8578,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
-  app.get('/api/pesapal/config-status', async (_req: Request, res: Response) => {
-    const credentialState = await getPesapalCredentialState();
-    const backendUrl = await getLivePaymentBackendUrl();
-    const isCustomBackend = !isPesapalHost(backendUrl);
-    res.json({
-      configured: Boolean(credentialState.credentials) || isCustomBackend,
-      env: (process.env.PESAPAL_ENV || 'live').toLowerCase(),
-      backendUrl,
-      isCustomBackend,
-    });
-  });
-
-  app.get('/api/admin/pesapal/credentials', async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
-      const state = await getPesapalCredentialState();
-      res.json({ configured: Boolean(state.credentials), source: state.source });
-    } catch {
-      res.status(503).json({ error: 'Unable to read Pesapal credential status.' });
+  app.all(
+    ['/api/pesapal', '/api/pesapal/*', '/api/admin/pesapal', '/api/admin/pesapal/*'],
+    (_req: Request, res: Response) => {
+      res.status(410).json({ error: 'This payment gateway has been removed. Use PesaJet.' });
     }
-  });
+  );
 
-  app.put('/api/admin/pesapal/credentials', async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!(await isServerAdmin(authResult.user, authResult.idToken))) {
-        res.status(403).json({ error: 'Admin access is required.' });
-        return;
-      }
-
-      const body = req.body as { consumerKey?: unknown; consumerSecret?: unknown };
-      const consumerKey = typeof body?.consumerKey === 'string' ? body.consumerKey.trim() : '';
-      const consumerSecret = typeof body?.consumerSecret === 'string' ? body.consumerSecret.trim() : '';
-      if (!consumerKey || !consumerSecret || consumerKey.length > 512 || consumerSecret.length > 512) {
-        res.status(400).json({ error: 'Enter both Pesapal keys (maximum 512 characters each).' });
-        return;
-      }
-
-      await savePesapalCredentials({ consumerKey, consumerSecret }, authResult.user.uid);
-      res.json({ configured: true, source: 'admin' });
-    } catch {
-      res.status(503).json({ error: 'Unable to save Pesapal credentials securely.' });
-    }
-  });
-
-  app.post('/api/pesapal/submit-order', async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required to initiate checkout.' });
-        return;
-      }
-      if (authResult.user.signInProvider === 'anonymous') {
-        res.status(403).json({ error: 'Sign in with Google or email to initiate checkout.' });
-        return;
-      }
-      const user = authResult.user;
-
-      const planCatalog = await getLiveUgandaPlanCatalog();
-      const reqBody = (req.body || {}) as {
-        planId?: unknown;
-        customAmount?: unknown;
-        currency?: unknown;
-        note?: unknown;
-        description?: unknown;
-        phone?: unknown;
-      };
-      const rawPlanId = String(reqBody.planId ?? '').trim();
-      const isCustomAmount = rawPlanId === 'custom-amount';
-      const selectedPlan =
-        !isCustomAmount && Object.hasOwn(planCatalog, rawPlanId)
-          ? planCatalog[rawPlanId]
-          : undefined;
-      const rawPhoneDigits =
-        typeof reqBody.phone === 'string'
-          ? reqBody.phone.trim().replace(/\D/g, '').slice(0, 20)
-          : '';
-      const cleanPhone = /^256(7\d{8}|39\d{7})$/.test(rawPhoneDigits)
-        ? `0${rawPhoneDigits.slice(3)}`
-        : /^(7\d{8}|39\d{7})$/.test(rawPhoneDigits)
-        ? `0${rawPhoneDigits}`
-        : rawPhoneDigits;
-      if (!isCustomAmount && !selectedPlan) {
-        res.status(400).json({ error: 'Invalid payment plan selected.' });
-        return;
-      }
-      const planId = rawPlanId as CheckoutPlanId;
-      const currency = isCustomAmount ? normalizePaymentCurrency(reqBody.currency) : 'UGX';
-      let amountValue: number;
-      if (isCustomAmount) {
-        try {
-          amountValue = normalizePaymentAmount(reqBody.customAmount);
-        } catch (err) {
-          res.status(400).json({
-            error: err instanceof Error ? err.message : 'Enter a valid positive payment amount.',
-          });
-          return;
-        }
-      } else {
-        amountValue = selectedPlan!.amountUgx;
-      }
-      const rawNote =
-        typeof reqBody.note === 'string'
-          ? reqBody.note
-          : typeof reqBody.description === 'string'
-          ? reqBody.description
-          : '';
-      const cleanNote = rawNote.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48);
-      const planLabel = isCustomAmount
-        ? `${cleanNote || 'Custom Payment'} · ${formatDisplayAmount(amountValue)} ${currency}`.slice(0, 80)
-        : selectedPlan!.label;
-
-      const origin = resolvePublicOrigin(req);
-      const merchantReference = createPesapalMerchantReference(
-        user.uid,
-        planId,
-        amountValue,
-        currency
-      );
-      const callbackUrl = `${origin}/?pesapal_callback=1&plan=${encodeURIComponent(planId)}`;
-      const backendUrl = await getLivePaymentBackendUrl();
-
-      if (!isPesapalHost(backendUrl)) {
-        const submitEndpoint = backendUrl.endsWith('/submit-order')
-          ? backendUrl
-          : `${backendUrl}/submit-order`;
-        const customRes = await fetch(submitEndpoint, {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            merchantReference,
-            planId,
-            planLabel,
-            amountUgx: amountValue,
-            currency,
-            ...(cleanNote ? { description: cleanNote } : {}),
-            userId: user.uid,
-            userEmail: user.email,
-            ...(cleanPhone ? { phone: cleanPhone } : {}),
-            callbackUrl,
-            ipnUrl: `${origin}/api/pesapal/ipn`,
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-
-        const customData = (await customRes.json()) as {
-          orderTrackingId?: string;
-          order_tracking_id?: string;
-          merchantReference?: string;
-          merchant_reference?: string;
-          redirectUrl?: string;
-          redirect_url?: string;
-          error?: string | { message?: string };
-          message?: string;
-        };
-
-        const trackingId = customData.orderTrackingId || customData.order_tracking_id;
-        const redirectUrl = customData.redirectUrl || customData.redirect_url;
-        const validRedirect =
-          typeof redirectUrl === 'string' && /^https?:\/\//i.test(redirectUrl);
-
-        if (!customRes.ok || !trackingId || !validRedirect) {
-          const errMsg =
-            typeof customData.error === 'string'
-              ? customData.error
-              : customData.error?.message || customData.message || 'Custom payment backend error.';
-          res.status(502).json({ error: errMsg });
-          return;
-        }
-
-        const resolvedMerchantRef =
-          customData.merchantReference || customData.merchant_reference || merchantReference;
-        pendingOrders.set(trackingId, {
-          orderTrackingId: trackingId,
-          merchantReference: resolvedMerchantRef,
-          uid: user.uid,
-          email: user.email,
-          planId,
-          planLabel,
-          amountUgx: amountValue,
-          currency,
-          status: 'PENDING',
-          createdAt: Date.now(),
-        });
-
-        res.json({
-          orderTrackingId: trackingId,
-          merchantReference: resolvedMerchantRef,
-          redirectUrl,
-          planId,
-          planLabel,
-          amountUgx: amountValue,
-          currency,
-        });
-        return;
-      }
-
-      const token = await requestPesapalToken(backendUrl);
-      const notificationId = await ensureIpnRegistered(token, origin, backendUrl);
-
-      const nameParts = user.displayName.trim().split(/\s+/);
-      const firstName = nameParts[0] || 'Member';
-      const lastName = nameParts.slice(1).join(' ') || 'User';
-
-      const orderRes = await fetch(`${backendUrl}/api/Transactions/SubmitOrderRequest`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          id: merchantReference,
-          currency,
-          amount: amountValue,
-          description: `wanluomovies ${planLabel}`.slice(0, 100),
-          callback_url: callbackUrl,
-          notification_id: notificationId,
-          billing_address: {
-            email_address: user.email,
-            ...(cleanPhone ? { phone_number: cleanPhone } : {}),
-            country_code: 'UG',
-            first_name: firstName.slice(0, 50),
-            middle_name: '',
-            last_name: lastName.slice(0, 50),
-            line_1: '',
-            line_2: '',
-            city: 'Kampala',
-            state: '',
-            postal_code: '',
-            zip_code: '',
-          },
-        }),
-      });
-
-      const orderData = (await orderRes.json()) as {
-        order_tracking_id?: string;
-        merchant_reference?: string;
-        redirect_url?: string;
-        error?: { message?: string };
-        message?: string;
-      };
-
-      if (!orderRes.ok || !orderData.redirect_url || !orderData.order_tracking_id) {
-        res.status(502).json({
-          error:
-            orderData.error?.message ||
-            orderData.message ||
-            'Failed to initialize Pesapal order.',
-        });
-        return;
-      }
-
-      pendingOrders.set(orderData.order_tracking_id, {
-        orderTrackingId: orderData.order_tracking_id,
-        merchantReference: orderData.merchant_reference || merchantReference,
-        uid: user.uid,
-        email: user.email,
-        planId,
-        planLabel,
-        amountUgx: amountValue,
-        currency,
-        status: 'PENDING',
-        createdAt: Date.now(),
-      });
-
-      res.json({
-        orderTrackingId: orderData.order_tracking_id,
-        merchantReference: orderData.merchant_reference || merchantReference,
-        redirectUrl: orderData.redirect_url,
-        planId,
-        planLabel,
-        amountUgx: amountValue,
-        currency,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Pesapal checkout error.';
-      const status = message.includes('not configured') ? 503 : 500;
-      res.status(status).json({ error: message });
-    }
-  });
-
-  app.get('/api/pesapal/status', async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required to verify payment status.' });
-        return;
-      }
-      if (authResult.user.signInProvider === 'anonymous') {
-        res.status(403).json({ error: 'Sign in with Google or email to verify payment status.' });
-        return;
-      }
-      const user = authResult.user;
-
-      const orderTrackingId = String(req.query.orderTrackingId || '').trim();
-      if (!orderTrackingId || !/^[a-zA-Z0-9\-_]+$/.test(orderTrackingId)) {
-        res.status(400).json({ error: 'Valid orderTrackingId is required.' });
-        return;
-      }
-
-      const existingOrder = pendingOrders.get(orderTrackingId);
-      if (existingOrder && existingOrder.uid !== user.uid) {
-        res.status(403).json({ error: 'Order does not belong to the signed-in user.' });
-        return;
-      }
-
-      const backendUrl = await getLivePaymentBackendUrl();
-
-      if (!isPesapalHost(backendUrl)) {
-        const customBase = backendUrl.replace(/\/submit-order$/, '');
-        const customStatusRes = await fetch(
-          `${customBase}/status?orderTrackingId=${encodeURIComponent(orderTrackingId)}`,
-          {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(8000),
-          }
-        );
-
-        const customStatusData = (await customStatusRes.json()) as {
-          verified?: boolean;
-          status?: string;
-          statusCode?: number;
-          paymentMethod?: string | null;
-          confirmationCode?: string | null;
-          amount?: number | null;
-          currency?: string;
-          merchantReference?: string;
-          merchant_reference?: string;
-          error?: string | { message?: string };
-        };
-
-        if (!customStatusRes.ok) {
-          const errMsg =
-            typeof customStatusData.error === 'string'
-              ? customStatusData.error
-              : customStatusData.error?.message || 'Unable to verify payment backend status.';
-          res.status(502).json({ error: errMsg });
-          return;
-        }
-
-        const merchantReference =
-          customStatusData.merchantReference ||
-          customStatusData.merchant_reference ||
-          existingOrder?.merchantReference ||
-          '';
-        const recoveredOrder = recoverPesapalOrder(merchantReference, user.uid);
-        const planId = existingOrder?.planId ?? recoveredOrder?.planId;
-        const expectedAmount = existingOrder?.amountUgx ?? recoveredOrder?.amountUgx;
-        const expectedCurrency = normalizePaymentCurrency(
-          existingOrder?.currency ?? recoveredOrder?.currency ?? 'UGX'
-        );
-        const amount = customStatusData.amount ?? existingOrder?.amountUgx ?? null;
-        const currency = customStatusData.currency || expectedCurrency;
-        const belongsToUser = existingOrder
-          ? existingOrder.uid === user.uid
-          : Boolean(recoveredOrder);
-        const amountMatches =
-          expectedAmount !== undefined &&
-          amount !== null &&
-          Number.isFinite(Number(amount)) &&
-          Math.round(Number(amount) * 100) === Math.round(expectedAmount * 100) &&
-          currency.toUpperCase() === expectedCurrency;
-        const verified = Boolean(customStatusData.verified && belongsToUser && amountMatches);
-        if (verified) {
-          const replayKey = `pesapal:${orderTrackingId}`;
-          if (!paymentReplayGuard.claim(replayKey, user.uid)) {
-            res.status(409).json({
-              error: 'This payment transaction has already been claimed by another account.',
-            });
-            return;
-          }
-        }
-        const statusText = (
-          customStatusData.status || (verified ? 'COMPLETED' : 'PENDING')
-        ).toUpperCase();
-        const fallbackTitle =
-          (planId &&
-            Object.hasOwn(DEFAULT_PLAN_CATALOG, planId) &&
-            DEFAULT_PLAN_CATALOG[planId as keyof typeof DEFAULT_PLAN_CATALOG].title) ||
-          planId ||
-          'Pass';
-        const planLabel = planId
-          ? existingOrder?.planLabel ||
-            (planId === 'custom-amount'
-              ? `Custom Payment · ${formatDisplayAmount(expectedAmount ?? 0)} ${expectedCurrency}`
-              : `${fallbackTitle} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
-          : null;
-
-        if (existingOrder) {
-          existingOrder.status = statusText;
-        }
-        if (verified) {
-          await recordVerifiedAgentSubscription(user.uid, planId, planLabel);
-        }
-
-        res.json({
-          verified,
-          status: statusText,
-          statusCode: verified ? customStatusData.statusCode ?? 1 : 0,
-          paymentMethod: customStatusData.paymentMethod || null,
-          confirmationCode: customStatusData.confirmationCode || null,
-          amount,
-          currency: currency || expectedCurrency,
-          planId: verified ? planId || null : null,
-          planLabel: verified ? planLabel : null,
-        });
-        return;
-      }
-
-      const token = await requestPesapalToken(backendUrl);
-      const statusRes = await fetch(
-        `${backendUrl}/api/Transactions/GetTransactionStatus?orderTrackingId=${encodeURIComponent(orderTrackingId)}`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-          },
-        }
-      );
-
-      const statusData = (await statusRes.json()) as {
-        payment_status_description?: string;
-        status_code?: number;
-        payment_method?: string;
-        confirmation_code?: string;
-        amount?: number;
-        currency?: string;
-        merchant_reference?: string;
-        error?: { message?: string };
-      };
-
-      if (!statusRes.ok) {
-        res.status(502).json({
-          error: statusData.error?.message || 'Unable to fetch Pesapal transaction status.',
-        });
-        return;
-      }
-
-      const desc = (statusData.payment_status_description || '').toUpperCase();
-      const merchantReference = statusData.merchant_reference || existingOrder?.merchantReference || '';
-      const recoveredOrder = recoverPesapalOrder(merchantReference, user.uid);
-      const planId = existingOrder?.planId ?? recoveredOrder?.planId;
-      const expectedAmount = existingOrder?.amountUgx ?? recoveredOrder?.amountUgx;
-      const expectedCurrency = normalizePaymentCurrency(
-        existingOrder?.currency ?? recoveredOrder?.currency ?? 'UGX'
-      );
-      const amount = statusData.amount ?? existingOrder?.amountUgx ?? null;
-      const currency = statusData.currency || expectedCurrency;
-      const belongsToUser = existingOrder
-        ? existingOrder.uid === user.uid
-        : Boolean(recoveredOrder);
-      const paymentCompleted = statusData.status_code === 1 || desc === 'COMPLETED';
-      const verified = Boolean(
-        paymentCompleted &&
-          belongsToUser &&
-          expectedAmount !== undefined &&
-          amount !== null &&
-          Number.isFinite(Number(amount)) &&
-          Math.round(Number(amount) * 100) === Math.round(expectedAmount * 100) &&
-          currency.toUpperCase() === expectedCurrency
-      );
-      if (verified) {
-        const replayKey = `pesapal:${orderTrackingId}`;
-        if (!paymentReplayGuard.claim(replayKey, user.uid)) {
-          res.status(409).json({
-            error: 'This payment transaction has already been claimed by another account.',
-          });
-          return;
-        }
-      }
-      const statusText = desc || (verified ? 'COMPLETED' : 'PENDING');
-      const fallbackTitle =
-        (planId &&
-          Object.hasOwn(DEFAULT_PLAN_CATALOG, planId) &&
-          DEFAULT_PLAN_CATALOG[planId as keyof typeof DEFAULT_PLAN_CATALOG].title) ||
-        planId ||
-        'Pass';
-      const planLabel = planId
-        ? existingOrder?.planLabel ||
-          (planId === 'custom-amount'
-            ? `Custom Payment · ${formatDisplayAmount(expectedAmount ?? 0)} ${expectedCurrency}`
-            : `${fallbackTitle} · ${expectedAmount?.toLocaleString()} ${expectedCurrency}`)
-        : null;
-
-      if (existingOrder) {
-        existingOrder.status = statusText;
-      }
-      if (verified) {
-        await recordVerifiedAgentSubscription(user.uid, planId, planLabel);
-      }
-
-      res.json({
-        verified,
-        status: statusText,
-        statusCode: verified ? statusData.status_code ?? 1 : statusData.status_code ?? 0,
-        paymentMethod: statusData.payment_method || null,
-        confirmationCode: statusData.confirmation_code || null,
-        amount,
-        currency: currency || expectedCurrency,
-        planId: verified ? planId || null : null,
-        planLabel: verified ? planLabel : null,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Status check failed.';
-      res.status(500).json({ error: message });
-    }
-  });
-
-  app.all('/api/pesapal/ipn', async (req: Request, res: Response) => {
-    const body = (req.body || {}) as Record<string, unknown>;
-    const orderTrackingId = String(
-      body.OrderTrackingId || req.query.OrderTrackingId || ''
-    ).trim();
-    const merchantRef = String(
-      body.OrderMerchantReference || req.query.OrderMerchantReference || ''
-    ).trim();
-    const notificationType = String(
-      body.OrderNotificationType || req.query.OrderNotificationType || 'IPNCHANGE'
-    ).trim();
-
-    if (orderTrackingId && /^[a-zA-Z0-9\-_]+$/.test(orderTrackingId)) {
-      try {
-        const backendUrl = await getLivePaymentBackendUrl();
-        if (isPesapalHost(backendUrl)) {
-          const token = await requestPesapalToken(backendUrl);
-          const statusRes = await fetch(
-            `${backendUrl}/api/Transactions/GetTransactionStatus?orderTrackingId=${encodeURIComponent(orderTrackingId)}`,
-            {
-              method: 'GET',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-              },
-            }
-          );
-          if (statusRes.ok) {
-            const statusData = (await statusRes.json()) as {
-              payment_status_description?: string;
-              status_code?: number;
-            };
-            const order = pendingOrders.get(orderTrackingId);
-            if (order) {
-              order.status =
-                statusData.payment_status_description ||
-                (statusData.status_code === 1 ? 'COMPLETED' : 'PENDING');
-            }
-          }
-        }
-      } catch {
-        // Acknowledge IPN receipt cleanly
-      }
-    }
-
-    res.json({
-      orderNotificationType: notificationType,
-      orderTrackingId,
-      orderMerchantReference: merchantRef,
-      status: 200,
-    });
-  });
 
   const liveTvResolveCache = new Map<
     string,
@@ -12531,22 +11787,17 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           return rank(a.status) - rank(b.status) || b.requestedAtMs - a.requestedAtMs;
         });
 
-      let mtnDisbursementConfigured = false;
       let pesajetDisbursementConfigured = false;
       try {
         const gwStore = await readGatewayStore();
-        const mtnCreds = gwStore.credentials.mtn || null;
-        mtnDisbursementConfigured = hasMtnDisbursementCredentials(mtnCreds);
         const pesajetCreds = gwStore.credentials.pesajet || getPesajetEnvCredentials();
         pesajetDisbursementConfigured = hasPesajetDisbursementCredentials(pesajetCreds);
       } catch {
-        mtnDisbursementConfigured = false;
         pesajetDisbursementConfigured = hasPesajetDisbursementCredentials(getPesajetEnvCredentials());
       }
 
       res.json({
         config: persistedWallet.config,
-        mtnDisbursementConfigured,
         pesajetDisbursementConfigured,
         summary: {
           grossCollectedUgx: Math.round(grossCollectedUgx),
@@ -12657,113 +11908,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
-  app.post('/api/admin/wallet/payouts/:id/mtn-transfer', async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!isServerRootOwner(authResult.user)) {
-        res.status(403).json({ error: 'Only the root owner can send MTN MoMo payouts.' });
-        return;
-      }
-      await ensureWalletLoaded();
-      const payoutId = String(req.params.id || '').trim();
-      const payout = persistedWallet.payouts.find((p) => p.id === payoutId);
-      if (!payout) {
-        res.status(404).json({ error: 'Payout request not found.' });
-        return;
-      }
-      if (payout.status !== 'pending') {
-        res.status(409).json({ error: `This payout is already ${payout.status}.` });
-        return;
-      }
-      if (payout.mtnReferenceId && payout.disbursementStatus === 'PENDING') {
-        res.status(409).json({
-          error: 'An MTN MoMo transfer is already pending for this payout. Use Check Status instead.',
-        });
-        return;
-      }
-
-      const gwStore = await readGatewayStore();
-      const mtnCreds = gwStore.credentials.mtn;
-      if (!hasMtnDisbursementCredentials(mtnCreds)) {
-        res.status(400).json({
-          error: 'Add your MTN MoMo Disbursement Subscription Key in Admin Settings → Payment gateways first.',
-        });
-        return;
-      }
-
-      const referenceId = crypto.randomUUID();
-      payout.mtnReferenceId = referenceId;
-      payout.disbursementStatus = 'PENDING';
-      payout.disbursementError = '';
-      await persistWallet();
-
-      try {
-        await initiateMtnDisbursement(mtnCreds, {
-          referenceId,
-          phone: payout.phoneNumber,
-          amountUgx: payout.amountUgx,
-          externalId: payout.id,
-          note: `Payout for ${payout.recipientName}`,
-        });
-        res.json({ payout });
-      } catch (err) {
-        payout.disbursementStatus = 'FAILED';
-        payout.disbursementError = err instanceof Error ? err.message.slice(0, 220) : 'MTN MoMo transfer failed.';
-        await persistWallet();
-        res.status(502).json({ error: payout.disbursementError, payout });
-      }
-    } catch {
-      res.status(500).json({ error: 'Unable to initiate MTN MoMo payout.' });
-    }
-  });
-
-  app.post('/api/admin/wallet/payouts/:id/mtn-status', async (req: Request, res: Response) => {
-    try {
-      const authResult = await verifyFirebaseToken(req);
-      if (!authResult) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      if (!isServerRootOwner(authResult.user)) {
-        res.status(403).json({ error: 'Only the root owner can check MTN MoMo payout status.' });
-        return;
-      }
-      await ensureWalletLoaded();
-      const payoutId = String(req.params.id || '').trim();
-      const payout = persistedWallet.payouts.find((p) => p.id === payoutId);
-      if (!payout || !payout.mtnReferenceId) {
-        res.status(404).json({ error: 'No MTN MoMo transfer reference found for this payout.' });
-        return;
-      }
-      const gwStore = await readGatewayStore();
-      const mtnCreds = gwStore.credentials.mtn;
-      if (!hasMtnDisbursementCredentials(mtnCreds)) {
-        res.status(400).json({ error: 'MTN MoMo Disbursement credentials are not configured.' });
-        return;
-      }
-
-      const result = await queryMtnDisbursement(mtnCreds, payout.mtnReferenceId);
-      payout.disbursementStatus = result.status;
-      if (result.status === 'SUCCESSFUL') {
-        payout.status = 'paid';
-        payout.reference = result.financialTransactionId || payout.mtnReferenceId;
-        payout.disbursementError = '';
-        payout.reviewedAtMs = Date.now();
-      } else if (result.status === 'FAILED') {
-        payout.disbursementError = result.reason || 'Transfer failed on MTN MoMo.';
-      }
-      await persistWallet();
-      res.json({ payout, result });
-    } catch (err) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : 'Unable to check MTN MoMo transfer status.',
-      });
-    }
-  });
 
   app.post('/api/admin/wallet/payouts/:id/pesajet-transfer', async (req: Request, res: Response) => {
     try {
@@ -13202,6 +12346,6 @@ async function startServer() {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+if (!process.env.VERCEL && import.meta.url && process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   void startServer();
 }

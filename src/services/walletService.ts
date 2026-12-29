@@ -84,7 +84,6 @@ export interface AdminWalletRecipientSummary {
 
 export interface AdminWalletResponse {
   config: WalletConfig;
-  mtnDisbursementConfigured?: boolean;
   pesajetDisbursementConfigured?: boolean;
   summary: {
     grossCollectedUgx: number;
@@ -219,42 +218,6 @@ export async function reviewAdminWalletPayout(
     throw new Error(data.error || 'Unable to update payout status.');
   }
   return data.payout;
-}
-
-export async function sendWalletPayoutViaMtn(payoutId: string): Promise<WalletPayoutRequest> {
-  const token = await getBearerToken();
-  const res = await fetch(`/api/admin/wallet/payouts/${encodeURIComponent(payoutId)}/mtn-transfer`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    payout?: WalletPayoutRequest;
-    error?: string;
-  };
-  if (!res.ok || !data.payout) {
-    throw new Error(data.error || 'Unable to send MTN MoMo payout.');
-  }
-  return data.payout;
-}
-
-export async function checkWalletPayoutMtnStatus(payoutId: string): Promise<{
-  payout: WalletPayoutRequest;
-  result: { status: 'SUCCESSFUL' | 'FAILED' | 'PENDING'; financialTransactionId: string; reason: string };
-}> {
-  const token = await getBearerToken();
-  const res = await fetch(`/api/admin/wallet/payouts/${encodeURIComponent(payoutId)}/mtn-status`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    payout?: WalletPayoutRequest;
-    result?: { status: 'SUCCESSFUL' | 'FAILED' | 'PENDING'; financialTransactionId: string; reason: string };
-    error?: string;
-  };
-  if (!res.ok || !data.payout || !data.result) {
-    throw new Error(data.error || 'Unable to check MTN MoMo payout status.');
-  }
-  return { payout: data.payout, result: data.result };
 }
 
 export async function sendWalletPayoutViaPesajet(payoutId: string): Promise<WalletPayoutRequest> {

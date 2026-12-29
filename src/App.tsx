@@ -3424,18 +3424,7 @@ export default function App() {
   }, []);
 
   const embeddedReturnGatewayName = useMemo(() => {
-    if (typeof window === 'undefined') return 'Payment Gateway';
-    const gw = (new URLSearchParams(window.location.search).get('payment_gateway') || '').trim().toLowerCase();
-    if (gw === 'pesapal') return 'Pesapal';
-    if (gw === 'airtel') return 'Airtel Money';
-    if (gw === 'pesajet') return 'PesaJet';
-    if (activePaymentGateway?.id === gw && activePaymentGateway.name) {
-      return activePaymentGateway.name;
-    }
-    if (!gw) return activePaymentGateway?.name || 'Payment Gateway';
-    return gw
-      .replace(/[-_]+/g, ' ')
-      .replace(/\b\w/g, (char) => char.toUpperCase());
+    return activePaymentGateway?.name || 'PesaJet';
   }, [activePaymentGateway]);
 
   if (isEmbeddedPaymentReturn) {
