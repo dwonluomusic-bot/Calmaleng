@@ -7,7 +7,7 @@ import {
   readPrefillPhone,
   submitLiveTvPhone,
 } from '../services/liveTvPhoneService';
-import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { hasUgandaNetworkBadge } from '../utils/ugandaPhone';
 import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 interface LiveTvPhoneModalProps {
@@ -137,7 +137,7 @@ export function LiveTvPhoneModal({
                 }}
                 placeholder="e.g. 0771 234 567"
                 className={`h-11 w-full rounded-xl border border-subtle bg-background pl-10 text-base text-foreground placeholder:text-muted tabular-nums focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/30 ${
-                  isMtnUgandaPhone(phone) ? 'pr-12' : 'pr-3.5'
+                  hasUgandaNetworkBadge(phone) ? 'pr-12' : 'pr-3.5'
                 }`}
               />
               <MtnPhoneBadge phone={phone} size="md" />

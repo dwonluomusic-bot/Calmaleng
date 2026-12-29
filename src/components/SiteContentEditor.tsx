@@ -18,7 +18,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import type { CatalogItem } from '../data/catalog';
-import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { hasUgandaNetworkBadge } from '../utils/ugandaPhone';
 import { MtnPhoneBadge } from './MtnPhoneBadge';
 import {
   DEFAULT_AGENT_PAGE_SETTINGS,
@@ -1440,7 +1440,7 @@ export function SiteContentEditor({
                         }))
                       }
                       className={`w-full h-10 rounded-lg border border-[#6b472d] bg-[#291a0f] pl-3 text-xs text-white tabular-nums outline-none focus:border-[#fdba74] ${
-                        isMtnUgandaPhone(contact.phone) ? 'pr-10' : 'pr-3'
+                        hasUgandaNetworkBadge(contact.phone) ? 'pr-10' : 'pr-3'
                       }`}
                     />
                     <MtnPhoneBadge phone={contact.phone} size="sm" className="right-2" />

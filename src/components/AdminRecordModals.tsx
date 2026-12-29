@@ -17,7 +17,7 @@ import {
   type SubscriptionRecord,
   type UserProfile,
 } from '../services/firestoreService';
-import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { hasUgandaNetworkBadge } from '../utils/ugandaPhone';
 import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 function toLocalDateTimeValue(ms?: number): string {
@@ -634,7 +634,7 @@ export function AdminAgentModal({
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="0783018655"
                 className={`w-full h-10 pl-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white ${
-                  isMtnUgandaPhone(phone) ? 'pr-10' : 'pr-3'
+                  hasUgandaNetworkBadge(phone) ? 'pr-10' : 'pr-3'
                 }`}
               />
               <MtnPhoneBadge phone={phone} size="sm" className="right-2" />
@@ -967,7 +967,7 @@ export function AdminSubscriptionModal({
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   className={`w-full h-10 pl-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white placeholder-[#6d778a] tabular-nums ${
-                    isMtnUgandaPhone(phoneNumber) ? 'pr-10' : 'pr-3'
+                    hasUgandaNetworkBadge(phoneNumber) ? 'pr-10' : 'pr-3'
                   }`}
                 />
                 <MtnPhoneBadge phone={phoneNumber} size="sm" className="right-2" />

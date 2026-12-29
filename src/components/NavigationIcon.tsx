@@ -43,7 +43,7 @@ function MoviesIcon({ className }: IconProps) {
 function SeriesIcon({ className }: IconProps) {
   return (
     <img
-      src="/images/action-globe-icon.png"
+      src="/assets/aistudio/pngtree-3d-movie-clapper-icon-for-video-editing-app-png-image_17975365_ee18159a.webp"
       alt=""
       aria-hidden="true"
       draggable={false}

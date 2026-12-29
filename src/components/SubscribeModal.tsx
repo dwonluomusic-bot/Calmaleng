@@ -26,7 +26,7 @@ import {
   isInsufficientBalanceFailure,
   type PaymentFailureNotice,
 } from '../utils/paymentFailure';
-import { detectUgandaNetwork, isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { detectUgandaNetwork, hasUgandaNetworkBadge } from '../utils/ugandaPhone';
 import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 export interface ConfirmedCustomPaymentReceipt {
@@ -1838,7 +1838,7 @@ export function SubscribeModal({
                         }}
                         placeholder="771234567"
                         className={`h-11 sm:h-12 w-full min-w-0 bg-transparent pl-3 text-base sm:text-lg text-foreground placeholder:text-muted tabular-nums focus:outline-none disabled:opacity-60 ${
-                          isMtnUgandaPhone(phone) ? 'pr-12' : 'pr-3'
+                          hasUgandaNetworkBadge(phone) ? 'pr-12' : 'pr-3'
                         }`}
                       />
                       <MtnPhoneBadge phone={phone} size="md" />

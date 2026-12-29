@@ -5,7 +5,7 @@ import {
   submitWalletPayoutRequest,
   type MemberWalletSummary,
 } from '../services/walletService';
-import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { hasUgandaNetworkBadge } from '../utils/ugandaPhone';
 import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 function formatUgx(amount: number): string {
@@ -181,7 +181,7 @@ export function MemberEarningsCard({ variant = 'dark' }: { variant?: 'dark' | 'l
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 className={`${inputCls} tabular-nums ${
-                  isMtnUgandaPhone(phoneNumber) ? 'pr-10' : ''
+                  hasUgandaNetworkBadge(phoneNumber) ? 'pr-10' : ''
                 }`}
               />
               <MtnPhoneBadge phone={phoneNumber} size="sm" className="right-1.5" />

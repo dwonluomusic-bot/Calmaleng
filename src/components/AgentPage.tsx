@@ -25,7 +25,7 @@ import {
   autoAssignPartTitleIfNeeded,
   sortCatalogWithOrderedParts,
 } from '../utils/mediaPart';
-import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { hasUgandaNetworkBadge } from '../utils/ugandaPhone';
 import { MtnPhoneBadge } from './MtnPhoneBadge';
 import {
   DEFAULT_AGENT_PLAN,
@@ -1109,7 +1109,7 @@ export function AgentPage({
                   }}
                   placeholder="0783018655"
                   className={`w-full h-11 pl-3.5 rounded-xl border border-subtle bg-surface-strong text-sm text-foreground placeholder:text-muted tabular-nums focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 ${
-                    isMtnUgandaPhone(draft.phone) ? 'pr-12' : 'pr-3.5'
+                    hasUgandaNetworkBadge(draft.phone) ? 'pr-12' : 'pr-3.5'
                   }`}
                 />
                 <MtnPhoneBadge phone={draft.phone} size="md" />

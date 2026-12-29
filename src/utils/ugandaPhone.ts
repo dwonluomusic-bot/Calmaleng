@@ -1,4 +1,5 @@
 export const MTN_LOGO_SRC = '/assets/aistudio/MTN_Group-Logo.wine_8572638a.png';
+export const AIRTEL_LOGO_SRC = '/assets/aistudio/images__2__060c238e.jfif';
 
 export type UgandaNetwork = 'mtn' | 'airtel';
 
@@ -29,4 +30,8 @@ export function detectUgandaNetwork(raw: string): UgandaNetwork | undefined {
 
 export function isMtnUgandaPhone(raw: string): boolean {
   return detectUgandaNetwork(raw) === 'mtn';
+}
+
+export function hasUgandaNetworkBadge(raw: string): boolean {
+  return detectUgandaNetwork(raw) !== undefined;
 }

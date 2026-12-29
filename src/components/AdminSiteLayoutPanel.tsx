@@ -19,7 +19,7 @@ import {
 } from '../data/siteAppearance';
 import { uploadAdminMediaFile } from '../services/firestoreService';
 import { saveSiteLayout } from '../services/siteLayoutService';
-import { isMtnUgandaPhone } from '../utils/ugandaPhone';
+import { hasUgandaNetworkBadge } from '../utils/ugandaPhone';
 import { MtnPhoneBadge } from './MtnPhoneBadge';
 
 interface AdminSiteLayoutPanelProps {
@@ -259,7 +259,7 @@ export function AdminSiteLayoutPanel({
                     )
                   }
                   className={`w-full h-10 rounded-lg border border-[#2b2b2b] bg-[#111111] pl-3 text-xs text-white tabular-nums placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74] ${
-                    isMtnUgandaPhone(contact.phone) ? 'pr-10' : 'pr-3'
+                    hasUgandaNetworkBadge(contact.phone) ? 'pr-10' : 'pr-3'
                   }`}
                 />
                 <MtnPhoneBadge phone={contact.phone} size="sm" className="right-2" />
