@@ -1,11 +1,13 @@
-import type { Request, Response } from 'express';
-import { createServerApp } from '../server.ts';
+import type { Express, Request, Response } from 'express';
 
-let appPromise: ReturnType<typeof createServerApp> | undefined;
+let appPromise: Promise<Express> | undefined;
 
 export default async function handler(req: Request, res: Response) {
   try {
-    appPromise ??= createServerApp();
+    appPromise ??= (async () => {
+      const { createServerApp } = await import('../server.ts');
+      return createServerApp(false);
+    })();
     const app = await appPromise;
     await new Promise<void>((resolve, reject) => {
       const done = () => {
@@ -30,7 +32,7 @@ export default async function handler(req: Request, res: Response) {
     });
   } catch (err) {
     appPromise = undefined;
-    console.error('[api] failed to handle request:', err instanceof Error ? err.message : err);
+    console.error('[api] failed to handle request:', err instanceof Error ? err.stack || err.message : err);
     if (!res.headersSent) {
       res.status(500).json({ error: 'The API service could not complete this request.' });
     }

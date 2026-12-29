@@ -16,7 +16,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { CatalogItem } from '../data/catalog';
-import { type User } from 'firebase/auth';
+import { type AuthUser as User } from '../types/auth';
 import {
   extractGoogleDriveFileId,
   isGoogleDriveFolderUrl,

@@ -15,14 +15,7 @@ import {
   Film,
   ChevronRight,
 } from 'lucide-react';
-import {
-  GoogleAuthProvider,
-  sendEmailVerification,
-  signInWithPopup,
-  updateProfile,
-  type User,
-} from 'firebase/auth';
-import { auth } from '../firebase';
+import type { AuthUser as User } from '../types/auth';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 import { isBootstrappedAdminEmail, updateUserDisplayName } from '../services/firestoreService';
@@ -33,9 +26,11 @@ import {
   neonRequestPasswordReset,
   neonSendVerificationEmail,
   neonSignInWithEmail,
+  neonSignInWithGoogle,
   neonSignOut,
   neonSignUpWithEmail,
   neonUpdateProfileName,
+  toAuthUser,
   type NeonSessionUser,
 } from '../services/neonAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
@@ -214,7 +209,6 @@ export function AuthModal({
         await neonUpdateProfileName(cleanName);
       }
       if (user) {
-        await updateProfile(user, { displayName: cleanName }).catch(() => undefined);
         await updateUserDisplayName(user.uid, cleanName).catch(() => undefined);
       } else if (neonUser) {
         await apiUpdateMyDisplayName(cleanName).catch(() => undefined);
@@ -266,9 +260,7 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      await signInWithPopup(auth, provider);
+      await neonSignInWithGoogle();
       onClose();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -302,11 +294,7 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      if (neonUser) {
-        await neonSendVerificationEmail(activeEmail);
-      } else if (user) {
-        await sendEmailVerification(user);
-      }
+      await neonSendVerificationEmail(activeEmail);
       setNotice(`Verification link sent to ${activeEmail}.`);
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -321,13 +309,9 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      const refreshed = neonUser ? await neonRefreshSession() : null;
-      if (user) {
-        await user.reload().catch(() => undefined);
-        await user.getIdToken(true).catch(() => undefined);
-      }
-      const reloaded = auth.currentUser;
-      if (refreshed?.emailVerified || reloaded?.emailVerified) {
+      const refreshed = await neonRefreshSession();
+      const reloaded = toAuthUser(refreshed);
+      if (refreshed?.emailVerified) {
         if (reloaded && onVerificationRefreshed) {
           await onVerificationRefreshed(reloaded);
         }

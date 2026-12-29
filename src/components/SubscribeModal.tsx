@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Check, Clock, Film, ArrowLeft, Zap, Star, Crown, Play, ExternalLink, AlertCircle, Smartphone, Loader2 } from 'lucide-react';
-import { User } from 'firebase/auth';
+import type { AuthUser as User } from '../types/auth';
 import { CatalogItem } from '../data/catalog';
 import {
   isWatchOnlyPlan,

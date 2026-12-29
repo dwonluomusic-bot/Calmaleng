@@ -13,9 +13,6 @@ import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { getApp, getApps, initializeApp as initializeFirebaseAdminApp } from 'firebase-admin/app';
-import { getAuth as getFirebaseAdminAuth } from 'firebase-admin/auth';
-import { getFirestore as getFirebaseAdminFirestore } from 'firebase-admin/firestore';
 import { registerNeonFirestoreRoutes } from './server/neonFirestoreRoutes.ts';
 
 const execFileAsync = promisify(execFile);
@@ -68,59 +65,39 @@ import {
   isCrossSiteMediaLeech,
 } from './serverSecurity.ts';
 
-dotenv.config({ path: '.env.development.local', override: false });
-dotenv.config({ override: false });
-
-const __filename = import.meta.url
-  ? fileURLToPath(import.meta.url)
-  : typeof process !== 'undefined'
-    ? process.cwd()
-    : '';
-const __dirname = import.meta.url ? path.dirname(__filename) : __filename;
-
-let appletFirebaseConfig: {
-  projectId?: string;
-  apiKey?: string;
-  firestoreDatabaseId?: string;
-} = {};
-const configCandidates = [
-  path.resolve(__dirname, 'firebase-applet-config.json'),
-  path.resolve(process.cwd(), 'firebase-applet-config.json'),
-  path.resolve(__dirname, '..', 'firebase-applet-config.json'),
-];
-for (const configPath of configCandidates) {
-  try {
-    if (fs.existsSync(configPath)) {
-      appletFirebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      break;
-    }
-  } catch {
-    // Ignore malformed config and check next candidate / environment variables.
-  }
+if (!process.env.VERCEL) {
+  dotenv.config({ path: '.env.development.local', override: false });
+  dotenv.config({ override: false });
 }
 
-const firebaseProjectId =
-  appletFirebaseConfig.projectId ||
-  process.env.VITE_FIREBASE_PROJECT_ID ||
+let resolvedFilename = typeof process !== 'undefined' ? process.cwd() : '';
+try {
+  if (import.meta.url && import.meta.url.startsWith('file:')) {
+    resolvedFilename = fileURLToPath(import.meta.url);
+  }
+} catch {
+  // Keep cwd fallback when bundled without file: import.meta.url
+}
+const __filename = resolvedFilename;
+const __dirname = import.meta.url && import.meta.url.startsWith('file:')
+  ? path.dirname(__filename)
+  : __filename;
+
+const firebaseProjectId = (
   process.env.FIREBASE_PROJECT_ID ||
-  '';
-const firebaseApiKey =
-  appletFirebaseConfig.apiKey ||
-  process.env.VITE_FIREBASE_API_KEY ||
+  process.env.VITE_FIREBASE_PROJECT_ID ||
+  'wanluo-movies-d3c2c'
+).trim();
+const firebaseApiKey = (
   process.env.FIREBASE_API_KEY ||
-  '';
-const firebaseDatabaseId =
-  appletFirebaseConfig.firestoreDatabaseId ||
-  process.env.VITE_FIREBASE_DATABASE_ID ||
-  '(default)';
+  process.env.VITE_FIREBASE_API_KEY ||
+  ''
+).trim();
+const firebaseDatabaseId = (
+  process.env.VITE_FIREBASE_DATABASE_ID || '(default)'
+).trim();
 const allowedFirebaseProjectIds = new Set<string>(
-  [
-    appletFirebaseConfig.projectId,
-    process.env.VITE_FIREBASE_PROJECT_ID,
-    process.env.FIREBASE_PROJECT_ID,
-  ]
-    .map((v) => (v || '').trim())
-    .filter(Boolean)
+  [firebaseProjectId].filter(Boolean)
 );
 
 const DEFAULT_NEON_AUTH_URL =
@@ -160,21 +137,7 @@ function getNeonJwks(): ReturnType<typeof createRemoteJWKSet> | null {
   return cachedNeonJwks;
 }
 
-function getOrInitFirebaseAdminApp() {
-  if (!firebaseProjectId) {
-    throw new Error('Firebase project ID is not configured.');
-  }
-  return getApps().length
-    ? getApp()
-    : initializeFirebaseAdminApp({ projectId: firebaseProjectId });
-}
-
-function getAdminFirestore() {
-  const adminApp = getOrInitFirebaseAdminApp();
-  return firebaseDatabaseId && firebaseDatabaseId !== '(default)'
-    ? getFirebaseAdminFirestore(adminApp, firebaseDatabaseId)
-    : getFirebaseAdminFirestore(adminApp);
-}
+// Firebase Admin SDK removed — authentication uses Neon Auth JWT verification via jose.
 
 async function verifyNeonAuthJwt(token: string): Promise<VerifiedFirebaseUser | null> {
   const jwks = getNeonJwks();
@@ -2079,29 +2042,16 @@ async function verifyFirebaseToken(
   authSource?: string | Request
 ): Promise<{ user: VerifiedFirebaseUser; idToken: string } | null> {
   const bearerToken = extractBearerHeaderOnly(authSource);
-  if (bearerToken) {
-    const neonUser = await verifyNeonAuthJwt(bearerToken);
-    if (neonUser) {
-      let bridgedFirebaseToken = '';
-      const rawFirebaseToken = extractFirebaseHeaderOnly(authSource);
-      if (rawFirebaseToken) {
-        const verifiedBridge = await verifyFirebaseIdTokenOnly(rawFirebaseToken);
-        if (
-          verifiedBridge &&
-          (verifiedBridge.user.uid === neonUser.uid ||
-            (neonUser.email &&
-              verifiedBridge.user.email.toLowerCase() === neonUser.email.toLowerCase()))
-        ) {
-          bridgedFirebaseToken = verifiedBridge.idToken;
-        }
-      }
-      return { user: neonUser, idToken: bridgedFirebaseToken };
-    }
+  if (!bearerToken) return null;
+  const neonUser = await verifyNeonAuthJwt(bearerToken);
+  if (neonUser) {
+    return { user: neonUser, idToken: '' };
   }
-
-  const idToken = extractIdTokenFromInput(authSource);
-  if (!idToken) return null;
-  return verifyFirebaseIdTokenOnly(idToken);
+  const firebaseResult = await verifyFirebaseIdTokenOnly(bearerToken);
+  if (firebaseResult) {
+    return firebaseResult;
+  }
+  return null;
 }
 
 function isServerRootOwner(user: VerifiedFirebaseUser): boolean {
@@ -2786,46 +2736,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     res.status(200).send(svg);
   });
 
-  app.post('/api/auth/firebase-bridge', async (req: Request, res: Response) => {
-    const neonToken = extractBearerHeaderOnly(req);
-    if (!neonToken) {
-      res.status(401).json({ error: 'Authentication bearer token is required.' });
-      return;
-    }
-    const neonUser = await verifyNeonAuthJwt(neonToken);
-    if (!neonUser) {
-      res.status(401).json({ error: 'Invalid or expired authentication token.' });
-      return;
-    }
-    try {
-      const adminApp = getOrInitFirebaseAdminApp();
-      const developerClaims: Record<string, unknown> = {
-        email_verified: neonUser.emailVerified,
-        neon_auth: true,
-      };
-      if (neonUser.email) developerClaims.email = neonUser.email;
-      if (neonUser.displayName) developerClaims.name = neonUser.displayName;
-      const customToken = await getFirebaseAdminAuth(adminApp).createCustomToken(
-        neonUser.uid,
-        developerClaims
-      );
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(200).json({ customToken, uid: neonUser.uid });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to mint Firestore bridge token.';
-      console.warn('[auth] Firebase custom-token bridge unavailable:', msg);
-      res.status(503).json({
-        error: 'firestore_bridge_unavailable',
-        message:
-          'Sign-in succeeded, but minting a Firebase custom token requires iam.serviceAccounts.signBlob permission on your runtime service account.',
-      });
-    }
+  app.post('/api/auth/firebase-bridge', (_req: Request, res: Response) => {
+    res.status(410).json({ error: 'Firebase has been removed from this application.' });
   });
 
   registerNeonFirestoreRoutes(app, {
     verifyCaller: verifyFirebaseToken,
     isServerRootOwner,
-    getAdminFirestore,
     bootstrappedAdminEmails: BOOTSTRAPPED_ADMIN_EMAILS,
   });
 
@@ -6850,120 +6767,37 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     )}/databases/${encodeURIComponent(firebaseDatabaseId)}`;
 
   async function firestoreGetDoc(
-    collectionPath: string,
-    docId: string,
-    idToken?: string
+    _collectionPath: string,
+    _docId: string,
+    _idToken?: string
   ): Promise<Record<string, unknown> | null> {
-    if (!firebaseProjectId) return null;
-    try {
-      const headers: Record<string, string> = {};
-      if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      const res = await fetch(
-        `${firestoreBaseUrl()}/documents/${encodeURIComponent(collectionPath)}/${encodeURIComponent(docId)}`,
-        { headers, signal: AbortSignal.timeout(4000) }
-      );
-      if (!res.ok) return null;
-      const raw = (await res.json()) as { fields?: Record<string, FirestoreValue> };
-      const parsed: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(raw.fields || {})) {
-        parsed[k] = fromFirestoreValue(v);
-      }
-      return parsed;
-    } catch {
-      return null;
-    }
+    return null;
   }
 
   async function firestoreListDocs(
-    collectionPath: string,
-    idToken: string
+    _collectionPath: string,
+    _idToken: string
   ): Promise<Array<Record<string, unknown>>> {
-    if (!firebaseProjectId || !idToken) return [];
-    try {
-      const res = await fetch(
-        `${firestoreBaseUrl()}/documents/${encodeURIComponent(collectionPath)}?pageSize=100`,
-        {
-          headers: { Authorization: `Bearer ${idToken}` },
-          signal: AbortSignal.timeout(4500),
-        }
-      );
-      if (!res.ok) return [];
-      const raw = (await res.json()) as {
-        documents?: Array<{ fields?: Record<string, FirestoreValue> }>;
-      };
-      return (raw.documents || []).map((docItem) => {
-        const parsed: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(docItem.fields || {})) {
-          parsed[k] = fromFirestoreValue(v);
-        }
-        return parsed;
-      });
-    } catch {
-      return [];
-    }
+    return [];
   }
 
-  async function firestoreCommitWrite(
-    params: {
-      collectionPath: string;
-      docId: string;
-      fields: Record<string, unknown>;
-      timestampFields: string[];
-      updateMaskFields?: string[];
-      idToken: string;
-    }
-  ): Promise<void> {
-    if (!firebaseProjectId) return;
-    const encodedFields: Record<string, FirestoreValue> = {};
-    for (const [k, v] of Object.entries(params.fields)) {
-      if (v !== undefined) encodedFields[k] = toFirestoreValue(v);
-    }
-    const write: Record<string, unknown> = {
-      update: {
-        name: firestoreDocPath(params.collectionPath, params.docId),
-        fields: encodedFields,
-      },
-      updateTransforms: params.timestampFields.map((fieldPath) => ({
-        fieldPath,
-        setToServerValue: 'REQUEST_TIME',
-      })),
-    };
-    const timestampSet = new Set(params.timestampFields);
-    const maskPaths = (params.updateMaskFields || []).filter(
-      (fieldPath) => !timestampSet.has(fieldPath) && Object.hasOwn(encodedFields, fieldPath)
-    );
-    if (maskPaths.length) {
-      write.updateMask = { fieldPaths: maskPaths };
-    }
-    const res = await fetch(`${firestoreBaseUrl()}/documents:commit`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${params.idToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ writes: [write] }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Firestore sync failed (${res.status}): ${errText.slice(0, 180)}`);
-    }
+  async function firestoreCommitWrite(_params: {
+    collectionPath: string;
+    docId: string;
+    fields: Record<string, unknown>;
+    timestampFields: string[];
+    updateMaskFields?: string[];
+    idToken: string;
+  }): Promise<void> {
+    // Firebase removed — gateway secrets persist in the local encrypted vault / optional Supabase env.
   }
 
   async function firestoreDeleteDoc(
-    collectionPath: string,
-    docId: string,
-    idToken: string
+    _collectionPath: string,
+    _docId: string,
+    _idToken: string
   ): Promise<void> {
-    if (!firebaseProjectId) return;
-    await fetch(
-      `${firestoreBaseUrl()}/documents/${encodeURIComponent(collectionPath)}/${encodeURIComponent(docId)}`,
-      {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${idToken}` },
-        signal: AbortSignal.timeout(4000),
-      }
-    ).catch(() => undefined);
+    // Firebase removed.
   }
 
   async function syncGatewayDocToFirestore(params: {
@@ -7799,8 +7633,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             return msg.includes('403') || msg.includes('PERMISSION_DENIED');
           });
           warning = isPermissionDenied
-            ? 'Firestore backup sync was denied by the currently deployed database rules. Publish the updated firestore.rules in Firebase Console to enable cloud backup sync.'
-            : 'Firestore backup sync could not complete right now. Credentials remain saved and active in the encrypted server vault.';
+            ? 'Cloud backup sync is disabled. Credentials remain saved and active in the encrypted server vault.'
+            : 'Backup sync could not complete right now. Credentials remain saved and active in the encrypted server vault.';
         }
         res.json({
           saved: true,
@@ -12218,7 +12052,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     res.status(404).json({ error: 'API route not found.' });
   });
 
-  if (withFrontend) {
+  if (withFrontend && !process.env.VERCEL) {
     const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(__dirname, 'dist'));
     if (isProd) {
       app.use(express.static(path.join(__dirname, 'dist')));

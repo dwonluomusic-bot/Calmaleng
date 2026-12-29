@@ -139,9 +139,6 @@ import { AdminWalletPanel } from './AdminWalletPanel';
 import { AdminPaymentBackendPanel } from './AdminPaymentBackendPanel';
 import { AdminSiteLayoutPanel } from './AdminSiteLayoutPanel';
 import { AdminPosterOrderPanel } from './AdminPosterOrderPanel';
-import { SiteAppearanceSettings as SiteAppearanceSettingsPanel } from './SiteAppearanceSettings';
-import { SiteContentEditor } from './SiteContentEditor';
-import { AdsAndFeaturedManager } from './AdsAndFeaturedManager';
 import type { FooterContactItem } from '../data/siteAppearance';
 
 export type AdminSection =
@@ -344,24 +341,7 @@ export function AdminDashboard({
       ? 'catalog'
       : 'overview'
   );
-  const [settingsSubTab, setSettingsSubTab] = useState<
-    'layout' | 'content' | 'navigation' | 'ads' | 'services'
-  >('layout');
-  const [contentEditorInitialTab, setContentEditorInitialTab] = useState<
-    'brand' | 'home' | 'welcome' | 'footer' | 'agent' | undefined
-  >(undefined);
   const viewerStatsState = useAdminViewerStats(section === 'overview');
-  const availableGenres = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          catalog
-            .map((item) => item.genre?.trim())
-            .filter((g): g is string => Boolean(g))
-        )
-      ).sort((a, b) => a.localeCompare(b)),
-    [catalog]
-  );
   const [catalogSearch, setCatalogSearch] = useState('');
   const [showPosterOrder, setShowPosterOrder] = useState(false);
   const [liveTvSearch, setLiveTvSearch] = useState('');
@@ -496,7 +476,6 @@ export function AdminDashboard({
     try {
       const status = await fetchR2CredentialAdminStatus();
       setR2AdminStatus(status);
-      setR2Error(null);
       setR2Draft({
         accountId: status.accountId || '',
         accessKeyId: '',
@@ -504,8 +483,8 @@ export function AdminDashboard({
         bucket: status.bucket || '',
         publicUrl: status.publicUrl || '',
       });
-    } catch (err) {
-      setR2Error(err instanceof Error ? err.message : 'Unable to load R2 storage status.');
+    } catch {
+      // ignore
     }
   };
 
@@ -1052,7 +1031,7 @@ export function AdminDashboard({
   const formatAdminActionError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err || 'Operation failed');
     const rulesHint =
-      'Publish firestore.rules in Firebase Console -> project "wanluo-movies-9169b" -> Firestore Database -> database "ai-studio-calmaleng-a25a80a4-6a02-4aff-8a40-786ecdb066ea" -> Rules, then refresh.';
+      'Please refresh the page and confirm browser local storage is enabled.';
     try {
       const parsed = JSON.parse(raw) as {
         error?: string;
@@ -1786,7 +1765,7 @@ export function AdminDashboard({
     payments: 'Monitor pass records and manage subscription access.',
     'failed-payments': 'Track users whose subscription payments failed along with their phone numbers.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
-    settings: 'Manage site branding, navigation, ads, scrolling contacts, audio, storage, and payment services.',
+    settings: 'Manage scrolling contacts, opening advert sound, storage, and payment services.',
   };
 
   const brandSiteName = siteAppearance.branding?.siteName || 'Wanluomovies';
@@ -4304,94 +4283,16 @@ export function AdminDashboard({
           )}
 
           {section === 'settings' && (
-            <div className="max-w-5xl space-y-6">
-              <div
-                role="tablist"
-                aria-label="App settings sections"
-                className="flex flex-wrap gap-2 border-b border-[#1f1f1f] pb-3"
-              >
-                {(
-                  [
-                    { id: 'layout', label: 'Layout & Audio' },
-                    { id: 'content', label: 'Brand & Content' },
-                    { id: 'navigation', label: 'Navigation & Fonts' },
-                    { id: 'ads', label: 'Ads & Featured' },
-                    { id: 'services', label: 'Storage & Payments' },
-                  ] as const
-                ).map((tab) => {
-                  const isActive = settingsSubTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => {
-                        setSettingsSubTab(tab.id);
-                        if (tab.id !== 'content') {
-                          setContentEditorInitialTab(undefined);
-                        }
-                      }}
-                      className={`h-9 px-3.5 rounded-lg text-xs font-semibold border transition-colors ${
-                        isActive
-                          ? 'border-[#fdba74] bg-[#fb923c]/15 text-[#fdba74]'
-                          : 'border-[#2b2b2b] bg-[#0a0a0a] text-[#8e98ad] hover:text-white hover:border-[#3f3f46]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="max-w-4xl space-y-6">
+              <AdminSiteLayoutPanel
+                siteAppearance={siteAppearance}
+                welcomeAudioOverride={welcomeAudioOverride}
+                scrollingContactsOverride={scrollingContactsOverride}
+                showProducerStripOverride={showProducerStripOverride}
+                onSaveSiteAppearance={onSaveSiteAppearance}
+                onLayoutSaved={(patch) => onSiteLayoutUpdated?.(patch)}
+              />
 
-              {settingsSubTab === 'layout' && (
-                <div className="max-w-4xl">
-                  <AdminSiteLayoutPanel
-                    siteAppearance={siteAppearance}
-                    welcomeAudioOverride={welcomeAudioOverride}
-                    scrollingContactsOverride={scrollingContactsOverride}
-                    showProducerStripOverride={showProducerStripOverride}
-                    onSaveSiteAppearance={onSaveSiteAppearance}
-                    onLayoutSaved={(patch) => onSiteLayoutUpdated?.(patch)}
-                  />
-                </div>
-              )}
-
-              {settingsSubTab === 'content' && (
-                <SiteContentEditor
-                  settings={siteAppearance}
-                  catalog={catalog}
-                  storageAssets={storageAssets}
-                  uploadProviderChoice={r2AdminStatus?.configured ? 'r2' : 'auto'}
-                  initialTab={contentEditorInitialTab}
-                  onSave={onSaveSiteAppearance}
-                />
-              )}
-
-              {settingsSubTab === 'navigation' && (
-                <SiteAppearanceSettingsPanel
-                  settings={siteAppearance}
-                  availableGenres={availableGenres}
-                  onSave={onSaveSiteAppearance}
-                />
-              )}
-
-              {settingsSubTab === 'ads' && (
-                <AdsAndFeaturedManager
-                  settings={siteAppearance}
-                  catalog={catalog}
-                  storageAssets={storageAssets}
-                  uploadProviderChoice={r2AdminStatus?.configured ? 'r2' : 'auto'}
-                  onSave={onSaveSiteAppearance}
-                  onOpenWelcomeEditor={() => {
-                    setContentEditorInitialTab('welcome');
-                    setSettingsSubTab('content');
-                  }}
-                />
-              )}
-
-              {settingsSubTab === 'services' && (
-                <div className="max-w-4xl space-y-6">
               <section className="space-y-5" aria-labelledby="r2-heading">
                 <div>
                   <h2 id="r2-heading" className="text-base font-semibold text-white">Cloudflare R2 Storage</h2>
@@ -4826,8 +4727,6 @@ export function AdminDashboard({
                   </form>
                 )}
               </section>
-                </div>
-              )}
             </div>
           )}
 

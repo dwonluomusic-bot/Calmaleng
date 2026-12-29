@@ -1,6 +1,4 @@
-import { auth } from '../firebase';
 import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
-import type { User } from 'firebase/auth';
 import type {
   ActivePaymentGateway,
   PaymentGatewayCredentials,
@@ -88,19 +86,13 @@ export interface GatewayPaymentStatus {
   payerPhone?: string | null;
 }
 
-async function getCurrentUser(): Promise<User | null> {
-  await auth.authStateReady();
-  return auth.currentUser;
-}
-
 async function fetchWithAuthRetry(
   url: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
   unauthenticatedMessage: string
 ): Promise<Response> {
-  const fbUser = await getCurrentUser();
   const neonUser = getCurrentNeonUser();
-  if (!fbUser && !neonUser) throw new Error(unauthenticatedMessage);
+  if (!neonUser) throw new Error(unauthenticatedMessage);
   const send = async (forceRefresh: boolean) => {
     const authHeaders = await getApiAuthHeaders(forceRefresh);
     return fetch(url, {
@@ -120,9 +112,8 @@ async function fetchWithOptionalAuth(
   url: string,
   init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> }
 ): Promise<Response> {
-  const fbUser = await getCurrentUser();
   const neonUser = getCurrentNeonUser();
-  if (!fbUser && !neonUser) {
+  if (!neonUser) {
     return fetch(url, {
       ...init,
       headers: { ...(init.headers || {}) },
@@ -221,7 +212,7 @@ export async function testPaymentGatewayCredentials(
   provider: PaymentGatewayId,
   credentials: PaymentGatewayCredentials
 ): Promise<GatewayTestResult> {
-  const user = await getCurrentUser();
+  const user = getCurrentNeonUser();
   const endpoint = user
     ? '/api/admin/payment-gateways/test'
     : '/api/payments/gateway-setup/test';
@@ -261,7 +252,7 @@ export async function savePaymentGatewayCredentials(
   unlocked?: boolean;
   warning?: string;
 }> {
-  const user = await getCurrentUser();
+  const user = getCurrentNeonUser();
   const endpoint = user
     ? `/api/admin/payment-gateways/${encodeURIComponent(provider)}/credentials`
     : `/api/payments/gateway-setup/${encodeURIComponent(provider)}/credentials`;

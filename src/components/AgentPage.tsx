@@ -13,7 +13,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { User } from 'firebase/auth';
+import type { AuthUser as User } from '../types/auth';
 import {
   AGENT_EXCLUSIVE_WINDOW_MS,
   type AgentReleaseTarget,

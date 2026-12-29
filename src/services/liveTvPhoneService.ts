@@ -1,21 +1,17 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  type Timestamp,
-} from 'firebase/firestore';
-import type { User } from 'firebase/auth';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import type { AuthUser as User } from '../types/auth';
 import { getApiAuthHeaders, getCurrentNeonUser } from './neonAuth';
+import {
+  createTimestamp,
+  hydrateTimestamp,
+  readLocalJson,
+  subscribeLocalKey,
+  writeLocalJson,
+  type TimestampLike,
+} from './localDb';
 
 export const LIVE_TV_PHONE_STORAGE_KEY = 'calmaleng-live-tv-phone';
 const SAVED_PHONE_STORAGE_KEY = 'calmaleng-saved-phone';
+const LIVE_TV_RECORDS_STORAGE_KEY = 'wanluo-local-live-tv-phones';
 const PHONE_PATTERN = /^[0-9+()\- ]{7,32}$/;
 
 export interface LiveTvPhoneRecord {
@@ -26,9 +22,9 @@ export interface LiveTvPhoneRecord {
   phone: string;
   channelId: string;
   channelTitle: string;
-  source?: 'firestore' | 'server';
+  source?: 'local' | 'server';
   createdAtMs: number;
-  createdAt?: Timestamp | null;
+  createdAt?: TimestampLike | null;
 }
 
 export function sanitizeLiveTvPhone(raw: string): string {
@@ -89,6 +85,32 @@ function sanitizeChannelId(raw: string): string {
   return cleaned || 'live-tv';
 }
 
+function readLocalRecords(): LiveTvPhoneRecord[] {
+  const list = readLocalJson<Array<Record<string, unknown>>>(LIVE_TV_RECORDS_STORAGE_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((item) => {
+      const createdAtMs =
+        typeof item.createdAtMs === 'number' && Number.isFinite(item.createdAtMs)
+          ? item.createdAtMs
+          : Date.now();
+      return {
+        id: typeof item.id === 'string' ? item.id : '',
+        userId: typeof item.userId === 'string' ? item.userId : 'guest',
+        userEmail: typeof item.userEmail === 'string' ? item.userEmail : '',
+        displayName: typeof item.displayName === 'string' ? item.displayName : 'Guest Viewer',
+        phone: typeof item.phone === 'string' ? item.phone : '',
+        channelId: typeof item.channelId === 'string' ? item.channelId : 'live-tv',
+        channelTitle: typeof item.channelTitle === 'string' ? item.channelTitle : 'Live TV',
+        source: (item.source === 'server' ? 'server' : 'local') as 'local' | 'server',
+        createdAtMs,
+        createdAt: hydrateTimestamp(item.createdAt) || createTimestamp(createdAtMs),
+      };
+    })
+    .filter((item) => Boolean(item.id && item.phone))
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
 function mapServerRecord(raw: Record<string, unknown>): LiveTvPhoneRecord {
   const createdAtMs =
     typeof raw.createdAtMs === 'number' && Number.isFinite(raw.createdAtMs)
@@ -104,6 +126,7 @@ function mapServerRecord(raw: Record<string, unknown>): LiveTvPhoneRecord {
     channelTitle: typeof raw.channelTitle === 'string' ? raw.channelTitle : 'Live TV',
     source: 'server',
     createdAtMs,
+    createdAt: createTimestamp(createdAtMs),
   };
 }
 
@@ -121,100 +144,52 @@ export async function submitLiveTvPhone(input: {
   const id = makeEntryId();
   const channelId = sanitizeChannelId(input.channelId);
   const channelTitle = (input.channelTitle || 'Live TV').trim().slice(0, 120) || 'Live TV';
-  const currentUser = input.user ?? auth.currentUser;
-  const isSignedInMember = Boolean(currentUser && !currentUser.isAnonymous);
-  const userEmail = isSignedInMember ? (currentUser?.email || '').trim().slice(0, 200) : '';
+  const neonUser = getCurrentNeonUser();
+  const isSignedInMember = Boolean((input.user && !input.user.isAnonymous) || neonUser);
+  const userId = input.user?.uid || neonUser?.id || 'guest';
+  const userEmail = isSignedInMember ? (input.user?.email || neonUser?.email || '').trim().slice(0, 200) : '';
   const displayName = isSignedInMember
-    ? (currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Member').trim().slice(0, 120)
+    ? (input.user?.displayName || neonUser?.name || userEmail.split('@')[0] || 'Member').trim().slice(0, 120)
     : 'Guest Viewer';
   const nowMs = Date.now();
 
-  let serverSaved: LiveTvPhoneRecord | null = null;
-  let serverErr: unknown = null;
-  let firestoreSaved = false;
-  let firestoreErr: unknown = null;
+  const localRecord: LiveTvPhoneRecord = {
+    id,
+    userId,
+    userEmail,
+    displayName,
+    phone,
+    channelId,
+    channelTitle,
+    source: 'local',
+    createdAtMs: nowMs,
+    createdAt: createTimestamp(nowMs),
+  };
 
-  const serverPromise = (async () => {
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (isSignedInMember || getCurrentNeonUser()) {
-        const authHeaders = await getApiAuthHeaders(false).catch(() => ({} as Record<string, string>));
-        Object.assign(headers, authHeaders);
-      }
-      const res = await fetch('/api/live-tv-phones', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          id,
-          phone,
-          channelId,
-          channelTitle,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        entry?: Record<string, unknown>;
-      };
-      if (!res.ok || !data.entry) {
-        throw new Error(data.error || `Unable to save phone number (${res.status}).`);
-      }
-      serverSaved = mapServerRecord(data.entry);
-    } catch (err) {
-      serverErr = err;
+  const existing = readLocalRecords();
+  writeLocalJson(LIVE_TV_RECORDS_STORAGE_KEY, [localRecord, ...existing].slice(0, 200));
+  saveStoredLiveTvPhone(phone);
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (isSignedInMember) {
+      const authHeaders = await getApiAuthHeaders(false).catch(() => ({} as Record<string, string>));
+      Object.assign(headers, authHeaders);
     }
-  })();
-
-  const firestorePromise = isSignedInMember && currentUser
-    ? (async () => {
-        const path = `live_tv_phones/${id}`;
-        try {
-          await setDoc(doc(db, 'live_tv_phones', id), {
-            id,
-            userId: currentUser.uid,
-            userEmail,
-            displayName,
-            phone,
-            channelId,
-            channelTitle,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          firestoreSaved = true;
-        } catch (err) {
-          firestoreErr = err;
-          if (!serverSaved) {
-            console.warn('Firestore live_tv_phones write warning:', path, err);
-          }
-        }
-      })()
-    : Promise.resolve();
-
-  await Promise.all([serverPromise, firestorePromise]);
-
-  if (serverSaved || firestoreSaved) {
-    saveStoredLiveTvPhone(phone);
-    return (
-      serverSaved ?? {
-        id,
-        userId: currentUser?.uid || 'guest',
-        userEmail,
-        displayName,
-        phone,
-        channelId,
-        channelTitle,
-        source: 'firestore',
-        createdAtMs: nowMs,
-      }
-    );
+    const res = await fetch('/api/live-tv-phones', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id, phone, channelId, channelTitle }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { entry?: Record<string, unknown> };
+    if (res.ok && data.entry) {
+      return mapServerRecord(data.entry);
+    }
+  } catch {
+    // Local record is already saved
   }
 
-  if (serverErr instanceof Error && serverErr.message) {
-    throw serverErr;
-  }
-  if (firestoreErr) {
-    handleFirestoreError(firestoreErr, OperationType.CREATE, `live_tv_phones/${id}`);
-  }
-  throw new Error('Unable to save your phone number. Please try again.');
+  return localRecord;
 }
 
 export async function fetchServerLiveTvPhones(user?: User | null): Promise<LiveTvPhoneRecord[]> {
@@ -222,9 +197,7 @@ export async function fetchServerLiveTvPhones(user?: User | null): Promise<LiveT
   try {
     const authHeaders = await getApiAuthHeaders(false);
     if (!authHeaders.Authorization) return [];
-    const res = await fetch('/api/live-tv-phones', {
-      headers: authHeaders,
-    });
+    const res = await fetch('/api/live-tv-phones', { headers: authHeaders });
     if (!res.ok) return [];
     const data = (await res.json().catch(() => ({}))) as {
       entries?: Array<Record<string, unknown>>;
@@ -238,83 +211,23 @@ export async function fetchServerLiveTvPhones(user?: User | null): Promise<LiveT
 
 export function subscribeToLiveTvPhones(
   onData: (entries: LiveTvPhoneRecord[]) => void,
-  onError?: (err: unknown) => void
+  _onError?: (err: unknown) => void
 ): () => void {
-  const path = 'live_tv_phones';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      onData(
-        snapshot.docs.map((d) => {
-          const data = d.data() as Record<string, unknown>;
-          const createdTs = data.createdAt as Timestamp | null | undefined;
-          const createdAtMs =
-            createdTs && typeof createdTs.toMillis === 'function'
-              ? createdTs.toMillis()
-              : Date.now();
-          return {
-            id: typeof data.id === 'string' && data.id ? data.id : d.id,
-            userId: typeof data.userId === 'string' ? data.userId : 'guest',
-            userEmail: typeof data.userEmail === 'string' ? data.userEmail : '',
-            displayName: typeof data.displayName === 'string' ? data.displayName : 'Member',
-            phone: typeof data.phone === 'string' ? data.phone : '',
-            channelId: typeof data.channelId === 'string' ? data.channelId : 'live-tv',
-            channelTitle: typeof data.channelTitle === 'string' ? data.channelTitle : 'Live TV',
-            source: 'firestore',
-            createdAtMs,
-            createdAt: createdTs ?? null,
-          };
-        })
-      );
-    },
-    (error) => {
-      if (onError) onError(error);
-      else handleFirestoreError(error, OperationType.LIST, path);
-    }
-  );
+  return subscribeLocalKey(LIVE_TV_RECORDS_STORAGE_KEY, readLocalRecords, onData);
 }
 
-export async function adminDeleteLiveTvPhone(entryId: string, user?: User | null): Promise<void> {
-  const path = `live_tv_phones/${entryId}`;
-  let fsOk = false;
-  let serverOk = false;
-  let fsErr: unknown = null;
-  let serverErr: unknown = null;
-
-  const fsTask = deleteDoc(doc(db, 'live_tv_phones', entryId))
-    .then(() => {
-      fsOk = true;
-    })
-    .catch((err) => {
-      fsErr = err;
-    });
-
-  const activeUser = user ?? auth.currentUser;
-  const serverTask = activeUser || getCurrentNeonUser()
-    ? (async () => {
-        try {
-          const authHeaders = await getApiAuthHeaders(false);
-          if (!authHeaders.Authorization) return;
-          const res = await fetch(`/api/live-tv-phones/${encodeURIComponent(entryId)}`, {
-            method: 'DELETE',
-            headers: authHeaders,
-          });
-          if (res.ok || res.status === 404) {
-            serverOk = true;
-          } else {
-            const data = (await res.json().catch(() => ({}))) as { error?: string };
-            serverErr = new Error(data.error || `Unable to delete entry (${res.status}).`);
-          }
-        } catch (err) {
-          serverErr = err;
-        }
-      })()
-    : Promise.resolve();
-
-  await Promise.all([fsTask, serverTask]);
-
-  if (fsOk || serverOk) return;
-  if (serverErr instanceof Error) throw serverErr;
-  if (fsErr) handleFirestoreError(fsErr, OperationType.DELETE, path);
+export async function adminDeleteLiveTvPhone(entryId: string, _user?: User | null): Promise<void> {
+  const remaining = readLocalRecords().filter((item) => item.id !== entryId);
+  writeLocalJson(LIVE_TV_RECORDS_STORAGE_KEY, remaining);
+  try {
+    const authHeaders = await getApiAuthHeaders(false);
+    if (authHeaders.Authorization) {
+      await fetch(`/api/live-tv-phones/${encodeURIComponent(entryId)}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+    }
+  } catch {
+    // Already removed locally
+  }
 }

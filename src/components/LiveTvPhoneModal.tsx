@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Phone, Play, Radio, X } from 'lucide-react';
-import type { User } from 'firebase/auth';
+import type { AuthUser as User } from '../types/auth';
 import type { CatalogItem } from '../data/catalog';
 import {
   isValidLiveTvPhone,

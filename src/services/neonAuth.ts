@@ -1,5 +1,4 @@
-import { signOut as firebaseSignOut } from 'firebase/auth';
-import { auth } from '../firebase';
+import type { AuthUser } from '../types/auth';
 
 const DEFAULT_NEON_AUTH_URL =
   'https://ep-delicate-feather-bnrz1a8a.neonauth.c-10.us-east-2.aws.neon.tech/neondb/auth';
@@ -53,6 +52,23 @@ export function subscribeToNeonAuth(listener: NeonAuthListener): () => void {
 
 export function getCurrentNeonUser(): NeonSessionUser | null {
   return memoryUser;
+}
+
+export function toAuthUser(user: NeonSessionUser | null): AuthUser | null {
+  if (!user) return null;
+  return {
+    uid: user.id,
+    email: user.email,
+    displayName: user.name || user.email.split('@')[0] || 'Member',
+    photoURL: user.image || null,
+    emailVerified: Boolean(user.emailVerified),
+    isAnonymous: false,
+    providerData: [{ providerId: 'neon', email: user.email, displayName: user.name || null }],
+    getIdToken: async (forceRefresh = false) => (await neonGetJwtToken(forceRefresh)) || '',
+    reload: async () => {
+      await neonRefreshSession();
+    },
+  };
 }
 
 export function getLastNeonBridgeResult(): NeonAuthBridgeResult {
@@ -169,46 +185,8 @@ export async function neonGetJwtToken(forceRefresh = false): Promise<string | nu
 }
 
 export async function neonBridgeToFirebase(): Promise<NeonAuthBridgeResult> {
-  const jwt = await neonGetJwtToken(false);
-  if (!jwt) {
-    lastBridgeResult = { bridged: false, message: 'No active sign-in session available.' };
-    return lastBridgeResult;
-  }
-  try {
-    const res = await fetch('/api/firestore/me', {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${jwt}`,
-      },
-      cache: 'no-store',
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      profile?: unknown;
-      message?: string;
-      error?: string;
-    };
-    if (!res.ok) {
-      const rawMsg =
-        data.message ||
-        (data.error
-          ? `Signed in, but account sync failed (${res.status}): ${data.error}`
-          : 'Signed in, but cloud account sync is temporarily unavailable. Please try again later.');
-      lastBridgeResult = {
-        bridged: false,
-        message: sanitizeAuthBrandText(rawMsg),
-      };
-      return lastBridgeResult;
-    }
-    lastBridgeResult = { bridged: true };
-    return lastBridgeResult;
-  } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : 'Unable to reach Wanluomovies account sync.';
-    lastBridgeResult = {
-      bridged: false,
-      message: sanitizeAuthBrandText(rawMsg),
-    };
-    return lastBridgeResult;
-  }
+  lastBridgeResult = { bridged: Boolean(memoryUser) };
+  return lastBridgeResult;
 }
 
 let pendingVerifierPromise: Promise<NeonSessionUser | null> | null = null;
@@ -680,27 +658,15 @@ export async function neonSignOut(): Promise<void> {
   memoryJwtExpMs = 0;
   lastBridgeResult = { bridged: false };
   emitUser(null);
-  try {
-    if (auth.currentUser) {
-      await firebaseSignOut(auth);
-    }
-  } catch {
-    // Ignore Firebase bridge sign-out issues
-  }
 }
 
 /**
- * Returns Authorization headers preferring the active Neon Auth Ed25519 JWT
- * (and forwarding the bridged Firebase ID token when available for Firestore REST checks).
+ * Returns the active Neon Auth Ed25519 JWT token for authenticated API calls.
  */
 export async function getAuthBearerToken(forceRefresh = false): Promise<string> {
   if (memoryUser) {
     const neonJwt = await neonGetJwtToken(forceRefresh);
     if (neonJwt) return neonJwt;
-  }
-  const fbUser = auth.currentUser;
-  if (fbUser) {
-    return fbUser.getIdToken(forceRefresh);
   }
   throw new Error('Please sign in first.');
 }
@@ -712,14 +678,6 @@ export async function getApiAuthHeaders(forceRefresh = false): Promise<Record<st
     if (neonJwt) {
       headers.Authorization = `Bearer ${neonJwt}`;
     }
-  }
-  const fbUser = auth.currentUser;
-  if (fbUser) {
-    const fbToken = await fbUser.getIdToken(forceRefresh);
-    if (!headers.Authorization) {
-      headers.Authorization = `Bearer ${fbToken}`;
-    }
-    headers['X-Firebase-Id-Token'] = fbToken;
   }
   return headers;
 }

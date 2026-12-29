@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Film, Loader2, RefreshCw } from 'lucide-react';
 import type { CatalogItem, Episode } from '../data/catalog';
 import { getApiAuthHeaders, getCurrentNeonUser } from '../services/neonAuth';
-import { auth } from '../firebase';
 import { upsertCatalogItem } from '../services/firestoreService';
 import {
   buildGoogleDriveMp4Path,
@@ -95,7 +94,7 @@ export function DriveMp4BatchConverter({
   }, [catalog]);
 
   const runBatchConversion = async (mode: 'mpg-only' | 'all-drive') => {
-    if (!auth.currentUser && !getCurrentNeonUser()) {
+    if (!getCurrentNeonUser()) {
       setErrorBanner('Please log in as admin before converting catalog links.');
       return;
     }

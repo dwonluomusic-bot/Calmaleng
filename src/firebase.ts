@@ -1,196 +1,53 @@
 import { initializeApp } from 'firebase/app';
+import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 import { getAuth } from 'firebase/auth';
-import {
-  doc,
-  enableNetwork,
-  getDocFromServer,
-  getFirestore,
-  initializeFirestore,
-} from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
-import firebaseConfig from '../firebase-applet-config.json';
+import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
-const app = initializeApp(firebaseConfig);
-const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+export const firebaseConfig = {
+  apiKey:
+    (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined) ||
+    'AIzaSyAOgWL6LanOLrf8q4oNfiGum_HFFMvdgr4',
+  authDomain:
+    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) ||
+    'wanluo-movies-d3c2c.firebaseapp.com',
+  projectId:
+    (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined) ||
+    'wanluo-movies-d3c2c',
+  storageBucket:
+    (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined) ||
+    'wanluo-movies-d3c2c.firebasestorage.app',
+  messagingSenderId:
+    (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined) ||
+    '601101610522',
+  appId:
+    (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined) ||
+    '1:601101610522:web:c34edd05f1ca61f3a6aba3',
+  measurementId:
+    (import.meta.env.VITE_FIREBASE_MEASUREMENT_ID as string | undefined) ||
+    'G-JX46SEB35M',
+};
 
-function createFirestoreInstance() {
-  try {
-    return initializeFirestore(
-      app,
-      {
-        ignoreUndefinedProperties: true,
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: {
-          timeoutSeconds: 20,
-        },
-      },
-      databaseId
-    );
-  } catch {
-    return getFirestore(app, databaseId);
-  }
-}
-
-export const db = createFirestoreInstance();
+export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const storage = getStorage(app);
-storage.maxUploadRetryTime = 8000;
-storage.maxOperationRetryTime = 8000;
 
+const configuredDatabaseId = (
+  import.meta.env.VITE_FIREBASE_DATABASE_ID as string | undefined
+)?.trim();
+export const db = configuredDatabaseId
+  ? getFirestore(app, configuredDatabaseId)
+  : getFirestore(app);
+
+export let analytics: Analytics | null = null;
 if (typeof window !== 'undefined') {
-  let sawOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  window.addEventListener('offline', () => {
-    sawOffline = true;
-  });
-  window.addEventListener('online', () => {
-    if (!sawOffline) return;
-    sawOffline = false;
-    void enableNetwork(db).catch(() => undefined);
-  });
-}
-
-function isTransientConnectionError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown }).code;
-  const msg = error.message.toLowerCase();
-  return (
-    code === 'unavailable' ||
-    msg.includes('the client is offline') ||
-    msg.includes('code=unavailable') ||
-    msg.includes('could not reach cloud firestore')
-  );
-}
-
-type FirestoreReachability = 'ok' | 'service-disabled' | 'unreachable';
-
-async function verifyFirestoreRestReachable(): Promise<FirestoreReachability> {
-  if (!firebaseConfig.projectId || !firebaseConfig.apiKey || typeof fetch !== 'function') {
-    return 'unreachable';
-  }
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer =
-    controller && typeof window !== 'undefined'
-      ? window.setTimeout(() => controller.abort(), 8000)
-      : null;
-  try {
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      firebaseConfig.projectId
-    )}/databases/${encodeURIComponent(
-      databaseId
-    )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
-    const res = await fetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller?.signal,
+  void isSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Analytics unsupported in restricted browser/iframe contexts
     });
-    if (res.status === 200) return 'ok';
-    const body = (await res.text().catch(() => '')).toLowerCase();
-    if (res.status === 404) {
-      return body.includes('does not exist') ? 'service-disabled' : 'ok';
-    }
-    if (res.status === 403) {
-      if (body.includes('missing or insufficient permissions')) {
-        return 'ok';
-      }
-      if (
-        body.includes('permission denied on the service') ||
-        body.includes('service_disabled') ||
-        body.includes('access_denied')
-      ) {
-        return 'service-disabled';
-      }
-    }
-    return 'unreachable';
-  } catch {
-    return 'unreachable';
-  } finally {
-    if (timer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(timer);
-    }
-  }
-}
-
-let hasStartedConnectionTest = false;
-
-async function testConnection() {
-  if (typeof window === 'undefined' || hasStartedConnectionTest) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    window.addEventListener(
-      'online',
-      () => {
-        void testConnection();
-      },
-      { once: true }
-    );
-    return;
-  }
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        document.removeEventListener('visibilitychange', onVisible);
-        void testConnection();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return;
-  }
-
-  hasStartedConnectionTest = true;
-
-  // Verify basic HTTPS reachability first so offline/restricted environments do not
-  // spin up a streaming watch channel that stalls for 10s on cold start.
-  const initialReachability = await verifyFirestoreRestReachable();
-  if (initialReachability === 'service-disabled') {
-    console.warn(
-      `Cloud Firestore database "${databaseId}" is not yet enabled or accessible for project "${firebaseConfig.projectId}". Create the database and publish firestore.rules in Firebase Console.`
-    );
-    return;
-  }
-  if (initialReachability === 'unreachable') {
-    hasStartedConnectionTest = false;
-    window.addEventListener(
-      'online',
-      () => {
-        void testConnection();
-      },
-      { once: true }
-    );
-    return;
-  }
-
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (!isTransientConnectionError(error)) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    const reachability = await verifyFirestoreRestReachable();
-    if (reachability === 'service-disabled') {
-      console.warn(
-        `Cloud Firestore database "${databaseId}" is not yet enabled or accessible for project "${firebaseConfig.projectId}". Create the database and publish firestore.rules in Firebase Console.`
-      );
-    } else if (reachability === 'unreachable') {
-      console.error('Please check your Firebase configuration or network connection.');
-    }
-  }
-}
-
-if (typeof window !== 'undefined') {
-  const scheduleConnectionTest = () => {
-    const run = () => {
-      void testConnection();
-    };
-    if (typeof window.requestIdleCallback === 'function') {
-      window.requestIdleCallback(run, { timeout: 3000 });
-    } else {
-      window.setTimeout(run, 1500);
-    }
-  };
-
-  if (typeof document !== 'undefined' && document.readyState !== 'complete') {
-    window.addEventListener('load', scheduleConnectionTest, { once: true });
-  } else {
-    scheduleConnectionTest();
-  }
 }
 
 export enum OperationType {
@@ -245,4 +102,15 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-
+export async function checkFirestoreConnection(): Promise<{
+  connected: boolean;
+  error?: string;
+}> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return { connected: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { connected: false, error: message };
+  }
+}

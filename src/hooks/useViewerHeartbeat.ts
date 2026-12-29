@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { User } from 'firebase/auth';
+import type { AuthUser as User } from '../types/auth';
 import type { CatalogItem } from '../data/catalog';
 import { getApiAuthHeaders, getCurrentNeonUser } from '../services/neonAuth';
 

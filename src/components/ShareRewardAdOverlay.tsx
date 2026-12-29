@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Gift, Share2, X } from 'lucide-react';
-import type { User } from 'firebase/auth';
+import type { AuthUser as User } from '../types/auth';
 import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
 import {
   fetchMyReferral,

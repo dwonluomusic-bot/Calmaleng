@@ -14,7 +14,6 @@ import {
 import {
   DEFAULT_POST_OPEN_SOUNDTRACK_URL,
   MUTED_SOUNDTRACK_SENTINEL,
-  sanitizeSiteAssetUrl,
   type FooterContactItem,
   type SiteAppearanceSettings,
 } from '../data/siteAppearance';
@@ -114,66 +113,32 @@ export function AdminSiteLayoutPanel({
       .slice(0, 10);
 
     setIsSavingContacts(true);
-    let serverSaved = false;
-    let firestoreSaved = false;
-    let serverErr: unknown = null;
-    let firestoreErr: unknown = null;
     try {
-      try {
-        await saveSiteLayout({
-          scrollingContacts: cleaned,
-          showProducerStrip: showStrip,
-        });
-        serverSaved = true;
-      } catch (err) {
-        serverErr = err;
-      }
-
-      try {
-        await onSaveSiteAppearance({
-          ...siteAppearance,
-          homeSections: {
-            ...siteAppearance.homeSections,
-            showProducerStrip: showStrip,
-          },
-          footer: {
-            ...siteAppearance.footer,
-            contacts: cleaned,
-          },
-        });
-        firestoreSaved = true;
-      } catch (err) {
-        firestoreErr = err;
-      }
-
-      if (!serverSaved && !firestoreSaved) {
-        const msg =
-          firestoreErr instanceof Error
-            ? firestoreErr.message
-            : serverErr instanceof Error
-            ? serverErr.message
-            : 'Unable to save scrolling contacts.';
-        setContactsError(msg);
-        return;
-      }
-
+      await saveSiteLayout({
+        scrollingContacts: cleaned,
+        showProducerStrip: showStrip,
+      });
       onLayoutSaved({
         scrollingContacts: cleaned,
         showProducerStrip: showStrip,
       });
+      void onSaveSiteAppearance({
+        ...siteAppearance,
+        homeSections: {
+          ...siteAppearance.homeSections,
+          showProducerStrip: showStrip,
+        },
+        footer: {
+          ...siteAppearance.footer,
+          contacts: cleaned,
+        },
+      }).catch(() => undefined);
       setContacts(cleaned);
-
-      if (firestoreSaved && serverSaved) {
-        setContactsNotice('Scrolling names and phone numbers saved.');
-      } else if (firestoreSaved) {
-        setContactsNotice('Saved permanently to cloud settings (server mirror refresh pending).');
-      } else {
-        setContactsError(
-          `Saved on live server only; cloud sync failed: ${
-            firestoreErr instanceof Error ? firestoreErr.message : 'permission denied'
-          }`
-        );
-      }
+      setContactsNotice('Scrolling names and phone numbers saved.');
+    } catch (err) {
+      setContactsError(
+        err instanceof Error ? err.message : 'Unable to save scrolling contacts.'
+      );
     } finally {
       setIsSavingContacts(false);
     }
@@ -182,70 +147,25 @@ export function AdminSiteLayoutPanel({
   const persistAudio = async (nextUrl: string, successMessage: string) => {
     setAudioNotice(null);
     setAudioError(null);
-    const trimmed = nextUrl.trim();
-    let sanitized: string;
-    if (!trimmed || trimmed === MUTED_SOUNDTRACK_SENTINEL) {
-      sanitized = MUTED_SOUNDTRACK_SENTINEL;
-    } else {
-      const checked = sanitizeSiteAssetUrl(trimmed, '');
-      if (!checked) {
-        setAudioError('Enter a valid audio URL (https://..., http://..., or /audio/...).');
-        return;
-      }
-      sanitized = checked.slice(0, 500);
-    }
-
+    const sanitized =
+      !nextUrl.trim() || nextUrl.trim() === MUTED_SOUNDTRACK_SENTINEL
+        ? MUTED_SOUNDTRACK_SENTINEL
+        : nextUrl.trim().slice(0, 500);
     setIsSavingAudio(true);
-    let serverSaved = false;
-    let firestoreSaved = false;
-    let serverErr: unknown = null;
-    let firestoreErr: unknown = null;
     try {
-      try {
-        await saveSiteLayout({ welcomeAudioUrl: sanitized });
-        serverSaved = true;
-      } catch (err) {
-        serverErr = err;
-      }
-
-      try {
-        await onSaveSiteAppearance({
-          ...siteAppearance,
-          welcomeAd: {
-            ...siteAppearance.welcomeAd,
-            audioUrl: sanitized,
-          },
-        });
-        firestoreSaved = true;
-      } catch (err) {
-        firestoreErr = err;
-      }
-
-      if (!serverSaved && !firestoreSaved) {
-        const msg =
-          firestoreErr instanceof Error
-            ? firestoreErr.message
-            : serverErr instanceof Error
-            ? serverErr.message
-            : 'Unable to save advert sound.';
-        setAudioError(msg);
-        return;
-      }
-
+      await saveSiteLayout({ welcomeAudioUrl: sanitized });
       onLayoutSaved({ welcomeAudioUrl: sanitized });
+      void onSaveSiteAppearance({
+        ...siteAppearance,
+        welcomeAd: {
+          ...siteAppearance.welcomeAd,
+          audioUrl: sanitized,
+        },
+      }).catch(() => undefined);
       setAudioUrl(sanitized);
-
-      if (firestoreSaved && serverSaved) {
-        setAudioNotice(successMessage);
-      } else if (firestoreSaved) {
-        setAudioNotice(`${successMessage} (Saved to cloud settings.)`);
-      } else {
-        setAudioError(
-          `Saved on live server only; cloud sync failed: ${
-            firestoreErr instanceof Error ? firestoreErr.message : 'permission denied'
-          }`
-        );
-      }
+      setAudioNotice(successMessage);
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : 'Unable to save advert sound.');
     } finally {
       setIsSavingAudio(false);
     }

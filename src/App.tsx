@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useEffect, type CSSProperties } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import type { AuthUser as User } from './types/auth';
 import {
   CATALOG_ITEMS,
   CatalogItem,
@@ -9,7 +9,6 @@ import {
   RETIRED_DEFAULT_CATALOG_IDS,
 } from './data/catalog';
 import { STARTIMES_DECODER_CHANNELS } from './data/startimesChannels';
-import { auth } from './firebase';
 import {
   DEFAULT_POST_OPEN_SOUNDTRACK_URL,
   DEFAULT_SITE_APPEARANCE,
@@ -123,6 +122,7 @@ import {
   isNeonOAuthPopupWindow,
   neonRefreshSession,
   subscribeToNeonAuth,
+  toAuthUser,
   type NeonSessionUser,
 } from './services/neonAuth';
 import {
@@ -1217,10 +1217,16 @@ export default function App() {
     };
   }, [authReady, currentUser]);
 
-  // Listen to Neon Auth session state and hydrate server-verified Firestore profile
+  // Listen to Neon Auth session state and drive local AuthUser state
   useEffect(() => {
-    const unsubNeon = subscribeToNeonAuth(setNeonUser);
-    void neonRefreshSession();
+    const unsubNeon = subscribeToNeonAuth((nextNeonUser) => {
+      setNeonUser(nextNeonUser);
+      setCurrentUser(toAuthUser(nextNeonUser));
+      setAuthReady(true);
+    });
+    void neonRefreshSession().finally(() => {
+      setAuthReady(true);
+    });
     return unsubNeon;
   }, []);
 
@@ -1277,14 +1283,13 @@ export default function App() {
     };
   }, [neonUser, currentUser, isAdmin]);
 
-  // Listen to Firebase Auth state (populated by Neon Auth custom-token bridge)
+  // Synchronize local profile and pending checkout flow whenever auth user changes
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
-      setAuthReady(true);
-
+    if (!authReady) return;
+    let cancelled = false;
+    const syncAuthState = async () => {
+      const user = currentUser;
       if (!user) {
-        if (getCurrentNeonUser()) return;
         setUserProfile(null);
         setUserSubscriptions([]);
         setLocalVerifiedPasses(EMPTY_LOCAL_VERIFIED_PASSES);
@@ -1306,27 +1311,14 @@ export default function App() {
       setIsAdmin(isAdminUser);
       try {
         isAdminUser = await ensureUserProfile(user);
-        setIsAdmin(isAdminUser);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
-        if (
-          msg.includes('unavailable') ||
-          msg.includes('client is offline') ||
-          msg.includes('could not reach cloud firestore')
-        ) {
-          window.setTimeout(() => {
-            if (auth.currentUser?.uid === user.uid) {
-              void ensureUserProfile(user)
-                .then((adminFlag) => setIsAdmin(adminFlag))
-                .catch(() => undefined);
-            }
-          }, 2500);
-        } else {
-          console.error('Failed to ensure user profile:', err);
+        if (!cancelled) {
+          setIsAdmin(isAdminUser);
         }
+      } catch (err) {
+        console.error('Failed to ensure user profile:', err);
       }
 
-      if (typeof window !== 'undefined') {
+      if (!cancelled && typeof window !== 'undefined') {
         window.sessionStorage.removeItem('calmaleng-pending-music-upload');
 
         const rawPending = window.sessionStorage.getItem('calmaleng-pending-checkout');
@@ -1367,9 +1359,12 @@ export default function App() {
           }
         }
       }
-    });
-    return () => unsub();
-  }, []);
+    };
+    void syncAuthState();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, currentUser]);
 
   // Subscribe to signed-in user's Firestore profile and authoritative admin registry
   useEffect(() => {
@@ -2507,7 +2502,7 @@ export default function App() {
       paymentId,
       options
     ).then((persisted) => {
-      if (auth.currentUser?.uid === user.uid) {
+      if (getCurrentNeonUser()?.id === user.uid) {
         applyActivatedSubscriptionOptimistic(persisted, user);
       }
     });
@@ -3135,7 +3130,7 @@ export default function App() {
       if (!pending) return true;
       // Skip only while SubscribeModal is actively rendering and polling its own checkout iframe.
       if (isSubscribeOpenRef.current && isModalIframePollingRef.current) return false;
-      if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
+      if (getCurrentNeonUser() && getCurrentNeonUser()?.id !== currentUser.uid) return false;
       const now = Date.now();
       if (!force && now - lastCheckAtMs < 500) return false;
       lastCheckAtMs = now;
@@ -3152,7 +3147,7 @@ export default function App() {
         nextDelayOverrideMs = null;
         notifiedTransientError = false;
         if (isSubscribeOpenRef.current && isModalIframePollingRef.current) return false;
-        if (auth.currentUser && auth.currentUser.uid !== currentUser.uid) return false;
+        if (getCurrentNeonUser() && getCurrentNeonUser()?.id !== currentUser.uid) return false;
         if (data.verified && data.isSplitPayment && !data.splitComplete && data.nextSplitToken) {
           const nextPlanId = data.planId || pending.planId || 'single-movie';
           try {
@@ -3879,29 +3874,12 @@ export default function App() {
           }}
           siteAppearance={siteAppearance}
           onSaveSiteAppearance={async (settings) => {
-            const sanitized = sanitizeSiteAppearance(settings);
             if (currentUser) {
-              await adminUpdateSiteAppearance(sanitized, currentUser.uid);
+              await adminUpdateSiteAppearance(settings, currentUser.uid);
             } else {
-              await apiSaveSiteAppearance(sanitized);
+              await apiSaveSiteAppearance(settings);
             }
-            setSiteAppearance(sanitized);
-            const layoutPatch: Partial<Pick<SiteLayoutState, 'scrollingContacts' | 'showProducerStrip' | 'welcomeAudioUrl'>> = {
-              scrollingContacts: sanitized.footer.contacts,
-              showProducerStrip: sanitized.homeSections.showProducerStrip,
-              welcomeAudioUrl: sanitized.welcomeAd.audioUrl,
-            };
-            setSiteLayout((prev) => {
-              const next: SiteLayoutState = {
-                ...prev,
-                hasSaved: true,
-                ...layoutPatch,
-                updatedAtMs: Date.now(),
-              };
-              writeCachedSiteLayout(next);
-              return next;
-            });
-            void saveSiteLayout(layoutPatch).catch(() => undefined);
+            setSiteAppearance(sanitizeSiteAppearance(settings));
           }}
           posterOrderIds={effectivePosterOrderIds}
           onSavePosterOrder={async (nextIds) => {
@@ -3944,7 +3922,7 @@ export default function App() {
             } catch (err) {
               if (serverSavedIds !== null && isFirestorePermissionDenied(err)) {
                 throw new Error(
-                  'Saved on the live server for now, but Firestore rejected posterOrderIds. Publish the updated firestore.rules in Firebase Console so it stays permanently across restarts and devices.'
+                  'Saved locally and on the live server for this session.'
                 );
               }
               throw err;
