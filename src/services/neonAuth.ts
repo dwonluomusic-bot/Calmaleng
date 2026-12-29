@@ -219,23 +219,41 @@ export function isNeonOAuthPopupWindow(): boolean {
 async function exchangeOAuthVerifier(verifier: string): Promise<{
   user: NeonSessionUser | null;
   sessionToken: string | null;
+  error: string | null;
 }> {
   const res = await neonRequest(
     `/get-session?neon_auth_session_verifier=${encodeURIComponent(verifier)}`,
     {
       method: 'GET',
       cache: 'no-store',
-      headers: { 'X-Force-Fetch': 'true' },
     }
   );
   if (!res.ok) {
-    return { user: null, sessionToken: null };
+    const errorMessage = await readNeonError(
+      res,
+      'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.'
+    );
+    return { user: null, sessionToken: null, error: errorMessage };
   }
   const text = await res.text();
   if (!text || text === 'null') {
-    return { user: null, sessionToken: null };
+    return {
+      user: null,
+      sessionToken: null,
+      error:
+        'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.',
+    };
   }
-  const data = JSON.parse(text) as { user?: unknown; session?: { token?: string } } | null;
+  let data: { user?: unknown; session?: { token?: string } } | null = null;
+  try {
+    data = JSON.parse(text) as { user?: unknown; session?: { token?: string } } | null;
+  } catch {
+    return {
+      user: null,
+      sessionToken: null,
+      error: 'Google sign-in returned an invalid session response. Please try again.',
+    };
+  }
   const token =
     typeof data?.session?.token === 'string' && data.session.token.trim()
       ? data.session.token.trim()
@@ -244,12 +262,19 @@ async function exchangeOAuthVerifier(verifier: string): Promise<{
     memorySessionToken = token;
   }
   const user = normalizeNeonUser(data?.user);
-  return { user, sessionToken: token || null };
+  return {
+    user,
+    sessionToken: token || null,
+    error: user
+      ? null
+      : 'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.',
+  };
 }
 
 function notifyOpenerAndClose(payload: {
   ok: boolean;
   sessionToken: string | null;
+  verifier?: string | null;
   error: string | null;
 }) {
   if (typeof window === 'undefined' || !window.opener || window.opener === window) return;
@@ -283,16 +308,17 @@ export async function neonRefreshSession(): Promise<NeonSessionUser | null> {
   const verifier = readAndStripOAuthVerifier();
   if (verifier) {
     pendingVerifierPromise = (async () => {
+      const hasOpener = Boolean(
+        typeof window !== 'undefined' && window.opener && window.opener !== window
+      );
       try {
-        const hasOpener = Boolean(typeof window !== 'undefined' && window.opener && window.opener !== window);
-        const { user, sessionToken } = await exchangeOAuthVerifier(verifier);
+        const { user, sessionToken, error } = await exchangeOAuthVerifier(verifier);
         if (hasOpener) {
           notifyOpenerAndClose({
             ok: Boolean(user),
             sessionToken: sessionToken || null,
-            error: user
-              ? null
-              : 'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.',
+            verifier: user ? null : verifier,
+            error: user ? null : error,
           });
         }
         memoryJwtToken = null;
@@ -302,12 +328,19 @@ export async function neonRefreshSession(): Promise<NeonSessionUser | null> {
           void neonBridgeToFirebase();
         }
         return user;
-      } catch {
-        notifyOpenerAndClose({
-          ok: false,
-          sessionToken: null,
-          error: 'Google sign-in callback failed. Please try again.',
-        });
+      } catch (err) {
+        const detail =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Google sign-in callback failed. Please try again.';
+        if (hasOpener) {
+          notifyOpenerAndClose({
+            ok: false,
+            sessionToken: null,
+            verifier,
+            error: detail,
+          });
+        }
         return null;
       } finally {
         pendingVerifierPromise = null;
@@ -452,6 +485,7 @@ export async function neonSignInWithGoogle(): Promise<{
     const maxWaitMs = 120_000;
     let settled = false;
     let checking = false;
+    let verifyingCallback = false;
 
     const cleanup = () => {
       window.clearInterval(timer);
@@ -485,35 +519,62 @@ export async function neonSignInWithGoogle(): Promise<{
         type?: unknown;
         ok?: unknown;
         sessionToken?: unknown;
+        verifier?: unknown;
         error?: unknown;
       } | null;
       if (!payload || payload.type !== 'neon-auth-complete') return;
+      const fallbackError =
+        typeof payload.error === 'string' && payload.error.trim()
+          ? payload.error
+          : 'Google sign-in could not be completed. Please try again.';
+
       if (payload.ok && typeof payload.sessionToken === 'string' && payload.sessionToken.trim()) {
+        verifyingCallback = true;
         memorySessionToken = payload.sessionToken.trim();
         memoryJwtToken = null;
         memoryJwtExpMs = 0;
-        void neonRefreshSession().then((verifiedUser) => {
-          if (verifiedUser) finishSuccess(verifiedUser);
-          else finishError('Google sign-in completed, but session verification failed.');
-        });
+        void neonRefreshSession()
+          .then((verifiedUser) => {
+            if (verifiedUser) finishSuccess(verifiedUser);
+            else finishError('Google sign-in completed, but session verification failed.');
+          })
+          .finally(() => {
+            verifyingCallback = false;
+          });
       } else if (payload.ok) {
-        void neonRefreshSession().then((verifiedUser) => {
-          if (verifiedUser) finishSuccess(verifiedUser);
-          else finishError('Google sign-in completed, but no session cookie was returned.');
-        });
+        verifyingCallback = true;
+        void neonRefreshSession()
+          .then((verifiedUser) => {
+            if (verifiedUser) finishSuccess(verifiedUser);
+            else finishError('Google sign-in completed, but no session cookie was returned.');
+          })
+          .finally(() => {
+            verifyingCallback = false;
+          });
+      } else if (typeof payload.verifier === 'string' && payload.verifier.trim()) {
+        // Popup may have lacked the partitioned session challenge cookie set in the opener; retry here.
+        verifyingCallback = true;
+        const retryVerifier = payload.verifier.trim();
+        void exchangeOAuthVerifier(retryVerifier)
+          .then((result) => {
+            if (result.user) finishSuccess(result.user);
+            else finishError(result.error || fallbackError);
+          })
+          .catch(() => {
+            finishError(fallbackError);
+          })
+          .finally(() => {
+            verifyingCallback = false;
+          });
       } else {
-        finishError(
-          typeof payload.error === 'string' && payload.error.trim()
-            ? payload.error
-            : 'Google sign-in could not be completed. Please try again.'
-        );
+        finishError(fallbackError);
       }
     };
 
     window.addEventListener('message', handleMessage);
 
     const checkSession = async () => {
-      if (settled || checking) return;
+      if (settled || checking || verifyingCallback) return;
       checking = true;
       try {
         // Fallback: if popup is already back on same origin with a verifier, handle it before close.
@@ -527,10 +588,12 @@ export async function neonSignInWithGoogle(): Promise<{
         }
 
         const found = await neonRefreshSession();
+        if (settled || verifyingCallback) return;
         if (found) {
           finishSuccess(found);
         } else if (popup.closed) {
           const retry = await neonRefreshSession();
+          if (settled || verifyingCallback) return;
           if (retry) finishSuccess(retry);
           else finishError('Google sign-in was closed before completing login.');
         } else if (Date.now() - startedAt > maxWaitMs) {
