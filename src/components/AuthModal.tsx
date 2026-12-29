@@ -15,8 +15,16 @@ import {
   Film,
   ChevronRight,
 } from 'lucide-react';
-import { type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  sendEmailVerification,
+  signInWithPopup,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
 import { auth } from '../firebase';
+import { BRAND_LOGO_FALLBACK, BRAND_LOGO_SOURCE } from '../data/brand';
+import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 import { isBootstrappedAdminEmail, updateUserDisplayName } from '../services/firestoreService';
 import { apiUpdateMyDisplayName } from '../services/neonFirestoreApi';
 import {
@@ -25,7 +33,6 @@ import {
   neonRequestPasswordReset,
   neonSendVerificationEmail,
   neonSignInWithEmail,
-  neonSignInWithGoogle,
   neonSignOut,
   neonSignUpWithEmail,
   neonUpdateProfileName,
@@ -36,6 +43,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthModalProps {
   isOpen: boolean;
+  branding?: SiteBrandingSettings;
   user: User | null;
   neonUser?: NeonSessionUser | null;
   userDisplayName?: string;
@@ -104,16 +112,22 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/popup-blocked':
       return 'Your browser blocked the Google login window. Allow popups and try again.';
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized for Firebase login. Add it under Authentication > Settings in Firebase Console.';
+      return 'This site domain is not yet authorized for Wanluomovies Google sign-in. Please try again shortly or use email.';
     case 'auth/operation-not-allowed':
-      return 'Enable the requested login provider in Firebase Console Authentication settings.';
-    default:
-      return err instanceof Error ? err.message : 'Unable to complete authentication.';
+      return 'This sign-in method is currently unavailable on Wanluomovies.';
+    default: {
+      const raw = err instanceof Error ? err.message : 'Unable to complete sign-in.';
+      return raw
+        .replace(/https?:\/\/[^\s]*neon[^\s]*/gi, 'Wanluomovies')
+        .replace(/\bneon\s*auth\b|\bneondb\b|\bneon\.tech\b|\bneonauth\b|\bneon\b/gi, 'Wanluomovies')
+        .replace(/\bbetter\s*auth\b/gi, 'Wanluomovies');
+    }
   }
 }
 
 export function AuthModal({
   isOpen,
+  branding = DEFAULT_SITE_BRANDING,
   user,
   neonUser = null,
   userDisplayName = '',
@@ -152,6 +166,9 @@ export function AuthModal({
   const [isSavingName, setIsSavingName] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
 
+  const siteName = branding.siteName || 'Wanluomovies';
+  const logoSrc = branding.logoUrl || BRAND_LOGO_SOURCE;
+  const logoFallback = branding.logoFallbackUrl || BRAND_LOGO_FALLBACK;
   const activeEmail = neonUser?.email || user?.email || '';
   const activePhotoUrl = neonUser?.image || user?.photoURL || '';
   const activeEmailVerified = Boolean(neonUser ? neonUser.emailVerified : user?.emailVerified);
@@ -193,8 +210,11 @@ export function AuthModal({
     setNotice('');
     setIsSavingName(true);
     try {
-      await neonUpdateProfileName(cleanName);
+      if (neonUser) {
+        await neonUpdateProfileName(cleanName);
+      }
       if (user) {
+        await updateProfile(user, { displayName: cleanName }).catch(() => undefined);
         await updateUserDisplayName(user.uid, cleanName).catch(() => undefined);
       } else if (neonUser) {
         await apiUpdateMyDisplayName(cleanName).catch(() => undefined);
@@ -246,7 +266,9 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      await neonSignInWithGoogle();
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
       onClose();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -280,7 +302,11 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      await neonSendVerificationEmail(activeEmail);
+      if (neonUser) {
+        await neonSendVerificationEmail(activeEmail);
+      } else if (user) {
+        await sendEmailVerification(user);
+      }
       setNotice(`Verification link sent to ${activeEmail}.`);
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -295,7 +321,7 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      const refreshed = await neonRefreshSession();
+      const refreshed = neonUser ? await neonRefreshSession() : null;
       if (user) {
         await user.reload().catch(() => undefined);
         await user.getIdToken(true).catch(() => undefined);
@@ -360,22 +386,38 @@ export function AuthModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2
-              id="auth-modal-title"
-              className="font-display text-xl font-bold text-foreground"
-            >
-              {isSignedIn
-                ? 'Profile'
-                : authMode === 'login'
-                ? 'Profile'
-                : 'Create Profile'}
-            </h2>
-            {!isSignedIn && (
-              <p className="text-xs text-muted mt-1">
-                Log in with Google or email to view your profile, watchlist, and active pass.
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black p-1 shadow-sm ring-1 ring-black/10">
+              <img
+                src={logoSrc}
+                onError={(event) => {
+                  event.currentTarget.onerror = null;
+                  event.currentTarget.src = logoFallback;
+                }}
+                alt={`${siteName} logo`}
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-brand-ink truncate">
+                {siteName}
               </p>
-            )}
+              <h2
+                id="auth-modal-title"
+                className="font-display text-xl font-bold leading-tight text-foreground"
+              >
+                {isSignedIn
+                  ? 'Profile'
+                  : authMode === 'login'
+                  ? 'Sign in'
+                  : 'Create Account'}
+              </h2>
+              {!isSignedIn && (
+                <p className="text-xs text-muted mt-0.5 leading-snug">
+                  Continue with {siteName} using Google or email to access your watchlist and pass.
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"

@@ -3457,12 +3457,28 @@ export default function App() {
   }
 
   if (isNeonOAuthPopup) {
+    const popupSiteName = siteAppearance.branding.siteName || 'Wanluomovies';
+    const popupLogo = siteAppearance.branding.logoUrl || DEFAULT_SITE_APPEARANCE.branding.logoUrl;
+    const popupFallback =
+      siteAppearance.branding.logoFallbackUrl || DEFAULT_SITE_APPEARANCE.branding.logoFallbackUrl;
     return (
       <div className="min-h-dvh w-full flex flex-col items-center justify-center bg-[#f0f5fc] px-6 text-center text-slate-800">
-        <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#06b6d4]/25 border-t-[#06b6d4] mb-4" />
-        <h1 className="text-base font-bold">Completing Google sign-in…</h1>
-        <p className="mt-1.5 max-w-xs text-xs text-slate-500">
-          Returning you to the app automatically. You can close this window if it stays open.
+        <div className="mb-4 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-black p-1.5 shadow-md ring-1 ring-black/10">
+          <img
+            src={popupLogo}
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = popupFallback;
+            }}
+            alt={`${popupSiteName} logo`}
+            className="h-full w-full object-contain"
+          />
+        </div>
+        <p className="text-xs font-bold uppercase tracking-wider text-brand-ink">{popupSiteName}</p>
+        <h1 className="mt-1 text-base font-bold">Completing sign-in…</h1>
+        <div className="my-4 h-7 w-7 animate-spin rounded-full border-3 border-brand/25 border-t-brand" />
+        <p className="max-w-xs text-xs text-slate-500">
+          Returning you to {popupSiteName} automatically. You can close this window if it stays open.
         </p>
       </div>
     );
@@ -3750,6 +3766,7 @@ export default function App() {
 
       <AuthModal
         isOpen={isAuthOpen}
+        branding={siteAppearance.branding}
         user={currentUser}
         neonUser={neonUser}
         userDisplayName={

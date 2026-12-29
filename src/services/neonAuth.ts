@@ -101,15 +101,31 @@ async function neonRequest(
   return res;
 }
 
+function sanitizeAuthBrandText(raw: string): string {
+  return raw
+    .replace(/https?:\/\/[^\s]*neon[^\s]*/gi, 'Wanluomovies')
+    .replace(/\b[a-z0-9-]+\.neonauth\.[a-z0-9.-]+/gi, 'Wanluomovies')
+    .replace(/\bneon\s*auth\b/gi, 'Wanluomovies')
+    .replace(/\bneondb\b/gi, 'Wanluomovies')
+    .replace(/\bneon\.tech\b/gi, 'Wanluomovies')
+    .replace(/\bneonauth\b/gi, 'Wanluomovies')
+    .replace(/\bneon\b/gi, 'Wanluomovies')
+    .replace(/\bbetter\s*auth\b/gi, 'Wanluomovies');
+}
+
 async function readNeonError(res: Response, fallback: string): Promise<string> {
   try {
     const data = (await res.json()) as { message?: string; error?: string };
-    if (typeof data.message === 'string' && data.message.trim()) return data.message.trim();
-    if (typeof data.error === 'string' && data.error.trim()) return data.error.trim();
+    if (typeof data.message === 'string' && data.message.trim()) {
+      return sanitizeAuthBrandText(data.message.trim());
+    }
+    if (typeof data.error === 'string' && data.error.trim()) {
+      return sanitizeAuthBrandText(data.error.trim());
+    }
   } catch {
     // Ignore JSON parse errors
   }
-  return fallback;
+  return sanitizeAuthBrandText(fallback);
 }
 
 function normalizeNeonUser(raw: unknown): NeonSessionUser | null {
@@ -172,22 +188,24 @@ export async function neonBridgeToFirebase(): Promise<NeonAuthBridgeResult> {
       error?: string;
     };
     if (!res.ok) {
+      const rawMsg =
+        data.message ||
+        (data.error
+          ? `Signed in, but account sync failed (${res.status}): ${data.error}`
+          : 'Signed in, but cloud account sync is temporarily unavailable. Please try again later.');
       lastBridgeResult = {
         bridged: false,
-        message:
-          data.message ||
-          (data.error
-            ? `Signed in, but account sync failed (${res.status}): ${data.error}`
-            : 'Signed in, but cloud account sync is temporarily unavailable. Please try again later.'),
+        message: sanitizeAuthBrandText(rawMsg),
       };
       return lastBridgeResult;
     }
     lastBridgeResult = { bridged: true };
     return lastBridgeResult;
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : 'Unable to reach Wanluomovies account sync.';
     lastBridgeResult = {
       bridged: false,
-      message: err instanceof Error ? err.message : 'Unable to reach server Firestore API.',
+      message: sanitizeAuthBrandText(rawMsg),
     };
     return lastBridgeResult;
   }
