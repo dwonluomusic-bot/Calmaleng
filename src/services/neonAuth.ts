@@ -155,7 +155,7 @@ export async function neonGetJwtToken(forceRefresh = false): Promise<string | nu
 export async function neonBridgeToFirebase(): Promise<NeonAuthBridgeResult> {
   const jwt = await neonGetJwtToken(false);
   if (!jwt) {
-    lastBridgeResult = { bridged: false, message: 'No active Neon Auth token available.' };
+    lastBridgeResult = { bridged: false, message: 'No active sign-in session available.' };
     return lastBridgeResult;
   }
   try {
@@ -176,7 +176,9 @@ export async function neonBridgeToFirebase(): Promise<NeonAuthBridgeResult> {
         bridged: false,
         message:
           data.message ||
-          'Neon Auth signed you in. Grant roles/datastore.user to the preview service account on your Firebase project to enable server Firestore access.',
+          (data.error
+            ? `Signed in, but account sync failed (${res.status}): ${data.error}`
+            : 'Signed in, but cloud account sync is temporarily unavailable. Please try again later.'),
       };
       return lastBridgeResult;
     }
@@ -231,7 +233,7 @@ async function exchangeOAuthVerifier(verifier: string): Promise<{
   if (!res.ok) {
     const errorMessage = await readNeonError(
       res,
-      'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.'
+      'Could not finalize Google sign-in. Please try again.'
     );
     return { user: null, sessionToken: null, error: errorMessage };
   }
@@ -240,8 +242,7 @@ async function exchangeOAuthVerifier(verifier: string): Promise<{
     return {
       user: null,
       sessionToken: null,
-      error:
-        'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.',
+      error: 'Could not finalize Google sign-in. Please try again.',
     };
   }
   let data: { user?: unknown; session?: { token?: string } } | null = null;
@@ -265,9 +266,7 @@ async function exchangeOAuthVerifier(verifier: string): Promise<{
   return {
     user,
     sessionToken: token || null,
-    error: user
-      ? null
-      : 'Neon Auth could not finalize the Google sign-in session. Check your Neon Trusted Domains and try again.',
+    error: user ? null : 'Could not finalize Google sign-in. Please try again.',
   };
 }
 
@@ -399,7 +398,7 @@ export async function neonSignInWithEmail(
   }
   const user = normalizeNeonUser(data.user) || (await neonRefreshSession());
   if (!user) {
-    throw new Error('Sign-in succeeded, but no user profile was returned by Neon Auth.');
+    throw new Error('Sign-in succeeded, but no user profile was returned.');
   }
   memoryJwtToken = null;
   memoryJwtExpMs = 0;
@@ -456,17 +455,17 @@ export async function neonSignInWithGoogle(): Promise<{
     throw new Error(
       await readNeonError(
         res,
-        'Google sign-in is not enabled yet in your Neon Auth dashboard. Enable Google under Neon Auth > Providers and allowlist this app URL.'
+        'Google sign-in is currently unavailable for this site URL. Please try again later or sign in with email.'
       )
     );
   }
   const data = (await res.json()) as { url?: string };
   if (!data.url) {
-    throw new Error('Neon Auth did not return a Google sign-in URL.');
+    throw new Error('Google sign-in did not return an authentication URL.');
   }
   const parsed = new URL(data.url);
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Invalid OAuth URL returned by Neon Auth.');
+    throw new Error('Invalid Google sign-in URL returned.');
   }
 
   const popup = window.open(

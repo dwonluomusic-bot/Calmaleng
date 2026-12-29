@@ -2756,12 +2756,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   app.post('/api/auth/firebase-bridge', async (req: Request, res: Response) => {
     const neonToken = extractBearerHeaderOnly(req);
     if (!neonToken) {
-      res.status(401).json({ error: 'Neon Auth bearer token is required.' });
+      res.status(401).json({ error: 'Authentication bearer token is required.' });
       return;
     }
     const neonUser = await verifyNeonAuthJwt(neonToken);
     if (!neonUser) {
-      res.status(401).json({ error: 'Invalid or expired Neon Auth token.' });
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
       return;
     }
     try {
@@ -2784,7 +2784,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       res.status(503).json({
         error: 'firestore_bridge_unavailable',
         message:
-          'Neon Auth sign-in succeeded, but minting a Firebase custom token requires iam.serviceAccounts.signBlob permission on your own runtime service account (not available on the shared preview service account).',
+          'Sign-in succeeded, but minting a Firebase custom token requires iam.serviceAccounts.signBlob permission on your runtime service account.',
       });
     }
   });

@@ -227,20 +227,12 @@ export function AuthModal({
     setIsLoading(true);
     try {
       if (authMode === 'login') {
-        const result = await neonSignInWithEmail(cleanEmail, password);
-        if (!result.bridge.bridged && result.bridge.message) {
-          setNotice(result.bridge.message);
-        } else {
-          onClose();
-        }
+        await neonSignInWithEmail(cleanEmail, password);
+        onClose();
       } else {
-        const result = await neonSignUpWithEmail(displayName.trim(), cleanEmail, password);
+        await neonSignUpWithEmail(displayName.trim(), cleanEmail, password);
         void neonSendVerificationEmail(cleanEmail).catch(() => undefined);
-        if (!result.bridge.bridged && result.bridge.message) {
-          setNotice(result.bridge.message);
-        } else {
-          onClose();
-        }
+        onClose();
       }
     } catch (err) {
       setError(mapFirebaseAuthError(err));
@@ -254,12 +246,8 @@ export function AuthModal({
     setNotice('');
     setIsLoading(true);
     try {
-      const result = await neonSignInWithGoogle();
-      if (!result.bridge.bridged && result.bridge.message) {
-        setNotice(result.bridge.message);
-      } else {
-        onClose();
-      }
+      await neonSignInWithGoogle();
+      onClose();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -403,7 +391,7 @@ export function AuthModal({
           <div className="space-y-3.5">
             {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">{error}</p>}
             {notice && <p className="text-xs text-brand-ink font-medium">{notice}</p>}
-            {neonUser && !bridgeStatus.bridged && bridgeStatus.message && (
+            {isAdmin && neonUser && !bridgeStatus.bridged && bridgeStatus.message && (
               <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
                 {bridgeStatus.message}
               </div>
