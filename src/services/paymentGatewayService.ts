@@ -156,18 +156,28 @@ export class PaymentApiError extends Error {
 }
 
 async function readJson<T>(response: Response, fallback: string): Promise<T> {
-  const contentType = (response.headers.get('content-type') || '').toLowerCase();
-  const isJson = contentType.includes('application/json');
-  const data = (isJson ? await response.json().catch(() => null) : null) as
-    | (T & { error?: string })
-    | null;
+  const rawText = await response.text().catch(() => '');
+  let data: (T & { error?: string; message?: string }) | null = null;
+  if (rawText.trim()) {
+    try {
+      const parsed = JSON.parse(rawText) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        data = parsed as T & { error?: string; message?: string };
+      }
+    } catch {
+      data = null;
+    }
+  }
   if (!response.ok) {
     const rawRetry = response.headers.get('Retry-After');
     const parsedRetry = rawRetry ? Number.parseInt(rawRetry, 10) : NaN;
-    const message =
+    const apiMsg =
       data && typeof data.error === 'string' && data.error.trim()
         ? data.error.trim()
-        : `${fallback} (HTTP ${response.status})`;
+        : data && typeof data.message === 'string' && data.message.trim()
+        ? data.message.trim()
+        : '';
+    const message = apiMsg || `${fallback} (HTTP ${response.status})`;
     throw new PaymentApiError(
       message,
       response.status,
@@ -536,7 +546,7 @@ export interface PesajetDiagnostics {
 export async function fetchPesajetDiagnostics(): Promise<PesajetDiagnostics> {
   const response = await fetchWithAuthRetry(
     '/api/admin/pesajet/diagnostics',
-    { method: 'GET' },
+    { method: 'GET', cache: 'no-store' },
     'Owner sign-in is required to view PesaJet diagnostics.'
   );
   return readJson<PesajetDiagnostics>(response, 'Unable to load PesaJet diagnostics.');

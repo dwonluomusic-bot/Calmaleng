@@ -146,9 +146,17 @@ let cachedNeonJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 function getNeonJwks(): ReturnType<typeof createRemoteJWKSet> | null {
   if (!neonAuthJwksUrl) return null;
   if (!cachedNeonJwks) {
-    cachedNeonJwks = createRemoteJWKSet(new URL(neonAuthJwksUrl), {
-      timeoutDuration: 6000,
-    });
+    try {
+      cachedNeonJwks = createRemoteJWKSet(new URL(neonAuthJwksUrl), {
+        timeoutDuration: 6000,
+      });
+    } catch (err) {
+      console.warn(
+        '[auth] Invalid Neon JWKS URL:',
+        err instanceof Error ? err.message : 'unknown'
+      );
+      return null;
+    }
   }
   return cachedNeonJwks;
 }
@@ -2571,13 +2579,17 @@ async function ensureIpnRegistered(
 }
 
 function resolvePublicOrigin(req: Request): string {
-  const appUrl = process.env.APP_URL?.trim();
+  const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (appUrl && /^https?:\/\//i.test(appUrl) && !appUrl.includes('MY_APP_URL')) {
-    return appUrl.replace(/\/+$/, '');
+    return appUrl;
   }
-  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol;
-  const host = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host');
-  return `${proto}://${host}`;
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+    .split(',')[0]
+    .trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'wanluomovies.com')
+    .split(',')[0]
+    .trim();
+  return `${proto || 'https'}://${host || 'wanluomovies.com'}`;
 }
 
 export async function createServerApp(withFrontend = false, httpServer?: http.Server) {
@@ -7369,7 +7381,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     if (!isServerRootOwner(authResult.user)) {
       if (
         !authResult.user.emailVerified &&
-        BOOTSTRAPPED_ADMIN_EMAILS.has(authResult.user.email.trim().toLowerCase())
+        BOOTSTRAPPED_ADMIN_EMAILS.has((authResult.user.email || '').trim().toLowerCase())
       ) {
         res.status(403).json({
           error: 'Verify your email address (check your inbox or log in with Google) to manage payment gateways.',
@@ -11323,18 +11335,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
-  function resolvePublicOrigin(req: Request): string {
-    const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-    if (/^https?:\/\//i.test(envUrl)) return envUrl;
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
-      .split(',')[0]
-      .trim();
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'wanluomovies.com')
-      .split(',')[0]
-      .trim();
-    return `${proto}://${host}`;
-  }
-
   app.get('/robots.txt', (req: Request, res: Response) => {
     const origin = resolvePublicOrigin(req);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -12948,20 +12948,32 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   });
 
   app.get('/api/admin/pesajet/diagnostics', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const authResult = await requireVerifiedGatewayAdmin(req, res);
       if (!authResult) return;
 
       let storeCreds: PaymentGatewayCredentials | null = null;
-      let activeGateway: string | null = null;
+      let activeGateway: string | null = DEFAULT_PAYMENT_GATEWAY_ID;
       try {
         const hydrated = await hydrateGatewayStoreFromFirestore(authResult.idToken);
         storeCreds = hydrated.store.credentials.pesajet || null;
-        activeGateway = hydrated.store.activeGateway || null;
-      } catch {
-        storeCreds = null;
+        activeGateway = hydrated.store.activeGateway || DEFAULT_PAYMENT_GATEWAY_ID;
+      } catch (hydrateErr) {
+        console.warn(
+          '[pesajet-diagnostics] Firestore hydration failed, falling back to local store:',
+          hydrateErr instanceof Error ? hydrateErr.message : hydrateErr
+        );
+        try {
+          const fallbackStore = await readGatewayStore();
+          storeCreds = fallbackStore.credentials.pesajet || null;
+          activeGateway = fallbackStore.activeGateway || DEFAULT_PAYMENT_GATEWAY_ID;
+        } catch {
+          storeCreds = null;
+        }
       }
 
+      const safeTrim = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
       const envCreds = getPesajetEnvCredentials();
       const effectiveCreds = storeCreds || envCreds;
       const credentialSource: 'admin' | 'environment' | 'none' = storeCreds
@@ -12970,24 +12982,43 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         ? 'environment'
         : 'none';
       const mode = effectiveCreds?.mode === 'sandbox' ? 'sandbox' : 'live';
-      const hasPublicKey = Boolean((effectiveCreds?.publicKey || effectiveCreds?.apiKey || '').trim());
-      const hasSecretKey = Boolean((effectiveCreds?.secretKey || effectiveCreds?.apiKey || '').trim());
+      const hasPublicKey = Boolean(
+        safeTrim(effectiveCreds?.publicKey) || safeTrim(effectiveCreds?.apiKey)
+      );
+      const hasSecretKey = Boolean(
+        safeTrim(effectiveCreds?.secretKey) || safeTrim(effectiveCreds?.apiKey)
+      );
       const hasWebhookSecret = Boolean(
-        (
-          storeCreds?.webhookSecret ||
-          envCreds?.webhookSecret ||
-          process.env.PESAJET_WEBHOOK_SECRET ||
-          ''
-        ).trim()
+        safeTrim(storeCreds?.webhookSecret) ||
+          safeTrim(envCreds?.webhookSecret) ||
+          safeTrim(process.env.PESAJET_WEBHOOK_SECRET)
       );
       let resolvedBaseUrl = 'https://payments.pesajet.com/api/v1';
       let baseUrlError: string | null = null;
       try {
-        resolvedBaseUrl = getPesajetResolvedBaseUrl(mode, effectiveCreds?.apiBaseUrl);
+        resolvedBaseUrl = getPesajetResolvedBaseUrl(
+          mode,
+          typeof effectiveCreds?.apiBaseUrl === 'string' ? effectiveCreds.apiBaseUrl : undefined
+        );
       } catch (err) {
         baseUrlError = err instanceof Error ? err.message : 'Invalid PesaJet base URL.';
       }
-      const origin = resolvePublicOrigin(req);
+      let origin = 'https://wanluomovies.com';
+      try {
+        origin = resolvePublicOrigin(req);
+      } catch {
+        origin = 'https://wanluomovies.com';
+      }
+
+      const recentWebhooks = pesajetWebhookDiagLog.map((entry) => ({
+        receivedAtMs: Number(entry.receivedAtMs) || 0,
+        accepted: Boolean(entry.accepted),
+        httpStatus: Number(entry.httpStatus) || 0,
+        eventType: typeof entry.eventType === 'string' ? entry.eventType : '',
+        status: typeof entry.status === 'string' ? entry.status : '',
+        maskedRef: typeof entry.maskedRef === 'string' ? entry.maskedRef : '—',
+        reason: typeof entry.reason === 'string' ? entry.reason : '',
+      }));
 
       res.json({
         activeGateway,
@@ -13001,10 +13032,16 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         baseUrlError,
         webhookUrl: `${origin}/api/pesajet/webhook`,
         cachedEventsCount: pesajetWebhookEvents.size,
-        recentWebhooks: pesajetWebhookDiagLog,
+        recentWebhooks,
       });
-    } catch {
-      res.status(500).json({ error: 'Unable to load PesaJet diagnostics.' });
+    } catch (err) {
+      console.error(
+        '[pesajet-diagnostics] GET /api/admin/pesajet/diagnostics failed:',
+        err instanceof Error ? err.stack || err.message : err
+      );
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Unable to load PesaJet diagnostics.' });
+      }
     }
   });
 
