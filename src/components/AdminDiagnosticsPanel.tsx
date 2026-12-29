@@ -53,7 +53,6 @@ interface AdminDiagnosticsPanelProps {
   onSaveSiteAppearance: (settings: SiteAppearanceSettings) => Promise<void>;
   onRefreshCatalog?: () => Promise<void> | void;
   onJumpToCatalogBroken: () => void;
-  onJumpToStorage: () => void;
   onRunAction: (label: string, fn: () => Promise<void>) => Promise<void>;
 }
 
@@ -68,7 +67,6 @@ export function AdminDiagnosticsPanel({
   onSaveSiteAppearance,
   onRefreshCatalog,
   onJumpToCatalogBroken,
-  onJumpToStorage,
   onRunAction,
 }: AdminDiagnosticsPanelProps) {
   const [notice, setNotice] = useState<string | null>(null);
@@ -222,7 +220,7 @@ export function AdminDiagnosticsPanel({
             <p className="text-xs text-[#8e98ad] mt-0.5">
               {totalIssueCount > 0
                 ? `Detected ${totalIssueCount} item${totalIssueCount > 1 ? 's' : ''} you can repair right here.`
-                : 'All catalog pins, agent windows, user passes, and storage indexes look healthy.'}
+                : 'All catalog pins, agent windows, and user passes look healthy.'}
             </p>
           </div>
         </div>
@@ -351,41 +349,6 @@ export function AdminDiagnosticsPanel({
             >
               Inspect Titles
             </button>
-          </div>
-        )}
-
-        {diagnostics.unindexedAssets.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#050505] border border-[#2b2b2b] flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <HardDrive className="w-3.5 h-3.5 text-[#fdba74] shrink-0" />
-                <span>{diagnostics.unindexedAssets.length} Unindexed Storage File(s)</span>
-              </p>
-              <p className="text-[11px] text-[#8e98ad] mt-0.5">
-                Files found in storage buckets not yet saved in Firestore index.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() =>
-                  void onRunAction('Indexing storage files...', async () => {
-                    const count = await adminIndexStorageAssets(diagnostics.unindexedAssets, adminUid);
-                    setNotice(`Indexed ${count} storage file(s) into Firestore.`);
-                  })
-                }
-                className="h-8 px-3 rounded-lg bg-[#fb923c] text-[#1f1308] text-xs font-semibold"
-              >
-                Index All
-              </button>
-              <button
-                type="button"
-                onClick={onJumpToStorage}
-                className="h-8 px-2.5 rounded-lg bg-[#141414] text-[#b7c0d1] text-xs"
-              >
-                Open
-              </button>
-            </div>
           </div>
         )}
 

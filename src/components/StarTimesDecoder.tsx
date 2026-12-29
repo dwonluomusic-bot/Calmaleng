@@ -269,7 +269,7 @@ export function StarTimesDecoder({
         })}
       </div>
 
-      {/* Channel List */}
+      {/* Channel Poster Grid */}
       {visibleChannels.length === 0 ? (
         <div className="mt-6 rounded-2xl glass-panel px-6 py-12 text-center">
           <p className="text-sm font-semibold text-foreground">No Live Tv channels match your filter.</p>
@@ -287,7 +287,11 @@ export function StarTimesDecoder({
           </button>
         </div>
       ) : (
-        <div className="mt-3 flex flex-col gap-2" role="list" aria-label="Live Tv channels">
+        <div
+          className="mt-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4"
+          role="list"
+          aria-label="Live Tv channels"
+        >
           {visibleChannels.map((channel) => {
             const chNum = getStarTimesChannelNumber(channel);
             const meta = STARTIMES_CHANNEL_META[channel.id];
@@ -297,18 +301,20 @@ export function StarTimesDecoder({
             const bgFrom = meta?.bgFrom || '#332114';
             const bgTo = meta?.bgTo || '#1f140c';
             const rawPoster = (channel.poster || '').trim();
-            const hasCustomPoster =
-              Boolean(rawPoster) && !rawPoster.toLowerCase().startsWith('data:image/svg+xml');
+            const isSvgPoster = rawPoster.toLowerCase().startsWith('data:image/svg+xml');
             const monogramFallback = (
-              <>
+              <div className="relative flex h-full w-full flex-col items-center justify-center p-3 text-center">
                 <div
                   className="absolute inset-x-0 top-0 h-1"
                   style={{ backgroundColor: accent }}
                 />
-                <span className="text-sm sm:text-base font-black tracking-tight text-white drop-shadow group-hover:scale-105 transition-transform truncate">
+                <span className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow group-hover:scale-105 transition-transform truncate max-w-full">
                   {monogram}
                 </span>
-              </>
+                <span className="mt-1 text-[11px] font-semibold text-white/85 truncate max-w-full">
+                  {channel.title}
+                </span>
+              </div>
             );
 
             return (
@@ -322,55 +328,52 @@ export function StarTimesDecoder({
                   onSelectChannel(channel);
                 }}
                 aria-label={`Watch Live Tv Channel ${chNum} ${channel.title} live`}
-                className={`group flex w-full items-center gap-3 sm:gap-4 rounded-xl border glass-panel px-2.5 py-2 sm:px-3 sm:py-2.5 text-left transition-all duration-150 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                className={`group flex h-full flex-col overflow-hidden rounded-xl border glass-panel text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   isTuned
                     ? 'border-brand ring-1 ring-brand/40'
-                    : 'border-glass-edge hover:border-brand/50'
+                    : 'border-glass-edge hover:border-brand/60'
                 }`}
               >
                 <div
-                  className="relative h-12 w-20 sm:h-14 sm:w-24 shrink-0 overflow-hidden rounded-lg flex items-center justify-center border border-white/10"
+                  className="relative aspect-[5/3] w-full overflow-hidden border-b border-white/10"
                   style={{
                     background: `linear-gradient(135deg, ${bgFrom} 0%, ${bgTo} 100%)`,
                   }}
                 >
-                  {hasCustomPoster ? (
+                  {rawPoster ? (
                     <ResilientPosterImage
                       src={rawPoster}
                       alt={channel.title}
                       loading="lazy"
-                      className="w-full h-full object-contain bg-[#140e0a] group-hover:scale-105 transition-transform duration-200"
+                      className={`h-full w-full transition-transform duration-300 group-hover:scale-105 ${
+                        isSvgPoster ? 'object-cover' : 'object-cover bg-[#140e0a]'
+                      }`}
                       fallback={monogramFallback}
                     />
                   ) : (
                     monogramFallback
                   )}
+                  <div className="pointer-events-none absolute inset-0 bg-black/0 transition-colors duration-200 group-hover:bg-black/35 group-focus-visible:bg-black/35 flex items-center justify-center">
+                    <span className="flex h-11 w-11 scale-90 items-center justify-center rounded-full bg-brand text-brand-foreground opacity-0 shadow-lg transition-all duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100">
+                      <Play className="w-5 h-5 fill-current ml-0.5" aria-hidden="true" />
+                    </span>
+                  </div>
                 </div>
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="shrink-0 inline-flex items-center rounded bg-[#1f140c]/85 border border-white/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
-                      CH {chNum}
-                    </span>
-                    <h2 className="text-sm sm:text-[15px] font-bold text-foreground truncate group-hover:text-brand-ink transition-colors">
+                <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-3 min-w-0">
+                  <div className="min-w-0">
+                    <h2 className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-brand-ink transition-colors">
                       {channel.title}
                     </h2>
+                    <p className="mt-1 text-[11px] text-muted truncate tabular-nums">
+                      <span>CH {chNum}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{channel.genre}</span>
+                    </p>
                   </div>
-                  <p className="mt-1 text-[11px] sm:text-xs text-muted truncate tabular-nums">
-                    {channel.genre}
-                    {meta?.region ? ` · ${meta.region}` : ''}
-                    {' · Free Live'}
+                  <p className="mt-1.5 text-[10px] font-medium text-brand-ink/90 truncate">
+                    {meta?.region ? `${meta.region} · ` : ''}Live Free
                   </p>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-brand/15 border border-brand/35 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-ink">
-                    <span className="w-1.5 h-1.5 rounded-full bg-brand animate-pulse" />
-                    Live
-                  </span>
-                  <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-sm transition-transform group-hover:scale-105">
-                    <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" aria-hidden="true" />
-                  </span>
                 </div>
               </button>
             );

@@ -35,7 +35,6 @@ import {
   AlertTriangle,
   Database,
   Tv,
-  Wallet,
 } from 'lucide-react';
 import {
   type AgentReleaseTarget,
@@ -135,8 +134,10 @@ import {
   fetchFailedPayments,
   type FailedPaymentRecord,
 } from '../services/failedPaymentService';
-import { AdminWalletPanel } from './AdminWalletPanel';
-import { AdminPaymentBackendPanel } from './AdminPaymentBackendPanel';
+import {
+  deleteAdminServerSubscription,
+  updateAdminServerSubscriptionStatus,
+} from '../services/serverSubscriptionsService';
 import { AdminSiteLayoutPanel } from './AdminSiteLayoutPanel';
 import { AdminPosterOrderPanel } from './AdminPosterOrderPanel';
 import type { FooterContactItem } from '../data/siteAppearance';
@@ -145,11 +146,9 @@ export type AdminSection =
   | 'overview'
   | 'catalog'
   | 'live-tv'
-  | 'storage'
   | 'users'
   | 'live-tv-phones'
   | 'agents'
-  | 'wallet'
   | 'payments'
   | 'failed-payments'
   | 'pricing'
@@ -163,6 +162,7 @@ interface AdminDashboardProps {
   isCatalogSeeded: boolean;
   users: UserProfile[];
   subscriptions: SubscriptionRecord[];
+  onRefreshSubscriptions?: () => Promise<void> | void;
   storageAssets: StorageAssetRecord[];
   agentRegistrations?: AgentRegistrationRecord[];
   onRefreshAgentRegistrations?: () => Promise<void> | void;
@@ -310,6 +310,7 @@ export function AdminDashboard({
   isCatalogSeeded,
   users,
   subscriptions,
+  onRefreshSubscriptions,
   storageAssets,
   agentRegistrations = [],
   onRefreshAgentRegistrations,
@@ -738,7 +739,7 @@ export function AdminDashboard({
   }, []);
 
   useEffect(() => {
-    if (section === 'storage' || isFormOpen) {
+    if (isFormOpen) {
       void refreshStorageDiscovery();
     }
   }, [section, isFormOpen]);
@@ -1520,13 +1521,10 @@ export function AdminDashboard({
   const selectSection = (nextSection: AdminSection) => {
     setSection(nextSection);
     if (nextSection === 'settings') {
-      setGatewayError(null);
-      void refreshGatewayStatus().catch((err) => {
-        const message = err instanceof Error ? err.message : 'Unable to load gateway settings.';
-        setGatewayError(message);
-        setErrorBanner(message);
-      });
       void refreshR2Credentials().catch(() => {});
+    }
+    if (nextSection === 'payments' && onRefreshSubscriptions) {
+      void onRefreshSubscriptions();
     }
   };
 
@@ -1742,11 +1740,9 @@ export function AdminDashboard({
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog', icon: Film },
     { id: 'live-tv', label: 'Live TV', icon: Tv },
-    { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'live-tv-phones', label: 'Live Tv Phones', icon: Phone },
     { id: 'agents', label: 'Agents', icon: UserCheck },
-    ...(isRootOwner ? [{ id: 'wallet' as AdminSection, label: 'Wallet & Splits', icon: Wallet }] : []),
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'failed-payments', label: 'Failed Payments', icon: AlertTriangle },
     { id: 'pricing', label: 'Pricing', icon: Banknote },
@@ -1757,15 +1753,13 @@ export function AdminDashboard({
     overview: 'A live snapshot of your catalog, members, viewers, and Uganda pass sales.',
     catalog: 'Publish and maintain the films and series available to your audience.',
     'live-tv': 'Manage live TV channels separately from the movie catalog.',
-    storage: 'Manage video and poster files across your connected storage providers.',
     users: 'Review member access, account roles, and subscription passes.',
     'live-tv-phones': 'View phone numbers submitted by viewers before watching Live Tv.',
     agents: 'Review saved agent registrations, contact details, and approval status.',
-    wallet: 'Track verified subscription revenue, Agent/Referrer commission splits, and Mobile Money payouts.',
-    payments: 'Monitor pass records and manage subscription access.',
+    payments: 'Monitor confirmed subscriptions, mobile money numbers, and manage access.',
     'failed-payments': 'Track users whose subscription payments failed along with their phone numbers.',
     pricing: 'Set the UGX prices used across checkout and admin-granted passes.',
-    settings: 'Manage scrolling contacts, opening advert sound, storage, and payment services.',
+    settings: 'Manage scrolling contacts and opening advert sound.',
   };
 
   const brandSiteName = siteAppearance.branding?.siteName || 'Wanluomovies';
@@ -2143,7 +2137,6 @@ export function AdminDashboard({
                   setCatalogSearch('');
                   selectSection('catalog');
                 }}
-                onJumpToStorage={() => selectSection('storage')}
                 onRunAction={runAction}
               />
             </div>
@@ -2477,276 +2470,6 @@ export function AdminDashboard({
                     </tbody>
                   </table>
                 </div>
-              </div>
-            </div>
-          )}
-
-          {/* STORAGE FILE MANAGER SECTION */}
-          {section === 'storage' && (
-            <div className="space-y-5">
-              {/* Storage Summary Metrics */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f]">
-                  <p className="text-xs text-[#8e98ad]">Stored Files</p>
-                  <p className="text-2xl font-bold text-white tabular-nums mt-1">
-                    {storageSummary.totalFiles}
-                  </p>
-                  <p className="text-[11px] text-[#6d778a] mt-1">Cloud & local media</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f]">
-                  <p className="text-xs text-[#8e98ad]">Total Storage Used</p>
-                  <p className="text-2xl font-bold text-[#fdba74] tabular-nums mt-1">
-                    {formatFileSize(storageSummary.totalBytes)}
-                  </p>
-                  <p className="text-[11px] text-[#6d778a] mt-1">R2 & Firebase buckets</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f]">
-                  <p className="text-xs text-[#8e98ad]">Video Files</p>
-                  <p className="text-2xl font-bold text-white tabular-nums mt-1">
-                    {storageSummary.videosCount}
-                  </p>
-                  <p className="text-[11px] text-[#6d778a] mt-1">Movies & episodes</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f]">
-                  <p className="text-xs text-[#8e98ad]">Poster Images</p>
-                  <p className="text-2xl font-bold text-[#fdba74] tabular-nums mt-1">
-                    {storageSummary.imagesCount}
-                  </p>
-                  <p className="text-[11px] text-[#6d778a] mt-1">Cover artwork</p>
-                </div>
-              </div>
-
-              {/* Filter & Refresh Controls */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void refreshStorageDiscovery()}
-                    disabled={isRefreshingStorage}
-                    className="h-10 px-3.5 rounded-full bg-[#0a0a0a] hover:bg-[#141414] border border-[#222222] text-xs font-medium text-[#b7c0d1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${isRefreshingStorage ? 'animate-spin text-[#fdba74]' : ''}`}
-                    />
-                    <span>Refresh</span>
-                  </button>
-
-                  {mergedStorageAssets.some((a) => !a.isIndexed) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runAction('Indexing missing storage files...', async () => {
-                          await adminIndexStorageAssets(mergedStorageAssets, adminUid);
-                        })
-                      }
-                      className="h-10 px-3.5 rounded-full bg-[#162721] hover:bg-[#1d342b] border border-[#2a5440] text-xs font-semibold text-[#a7f3d0] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <Database className="w-3.5 h-3.5" />
-                      <span>
-                        Index Missing ({mergedStorageAssets.filter((a) => !a.isIndexed).length})
-                      </span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                  <div className="relative flex-1 sm:w-60">
-                    <Search className="w-4 h-4 text-[#6d778a] absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="search"
-                      value={storageSearch}
-                      onChange={(e) => setStorageSearch(e.target.value)}
-                      placeholder="Search stored files..."
-                      className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#0a0a0a] border border-[#222222] text-xs text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] self-start">
-                    {(['all', 'video', 'audio', 'image'] as const).map((kindOpt) => (
-                      <button
-                        key={kindOpt}
-                        type="button"
-                        onClick={() => setStorageKindFilter(kindOpt)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${
-                          storageKindFilter === kindOpt
-                            ? 'bg-[#242424] text-white'
-                            : 'text-[#8e98ad] hover:text-white'
-                        }`}
-                      >
-                        {kindOpt === 'all'
-                          ? 'All'
-                          : kindOpt === 'video'
-                          ? 'Videos'
-                          : kindOpt === 'audio'
-                          ? 'Audio'
-                          : 'Posters'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Stored Files List */}
-              <div className="rounded-xl bg-[#0a0a0a] border border-[#1f1f1f] divide-y divide-[#1c1c1c] overflow-hidden">
-                {filteredStorageAssets.map((asset) => {
-                  const isCopied = copiedAssetId === asset.id;
-                  const isConfirmingDelete = confirmDeleteAssetId === asset.id;
-
-                  return (
-                    <div
-                      key={`${asset.provider}-${asset.path}-${asset.id}`}
-                      className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#141414]/60 transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {asset.kind === 'image' ? (
-                          <ResilientPosterImage
-                            src={asset.url}
-                            alt={asset.name}
-                            className="w-11 h-14 rounded-lg object-cover bg-black border border-[#222222] shrink-0"
-                            fallback={
-                              <div className="w-11 h-14 rounded-lg bg-black border border-[#222222] flex items-center justify-center shrink-0">
-                                <ImageIcon className="w-4 h-4 text-[#6d778a]" />
-                              </div>
-                            }
-                          />
-                        ) : asset.kind === 'audio' ? (
-                          <div className="w-11 h-14 rounded-lg bg-black border border-[#222222] flex items-center justify-center shrink-0">
-                            <Music className="w-5 h-5 text-[#ef4444]" />
-                          </div>
-                        ) : (
-                          <div className="w-11 h-14 rounded-lg bg-black border border-[#222222] flex items-center justify-center shrink-0">
-                            <Film className="w-5 h-5 text-[#fdba74]" />
-                          </div>
-                        )}
-
-                        <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-semibold text-white truncate">
-                            {asset.name}
-                          </p>
-                          <p className="text-[11px] text-[#8e98ad] mt-1 tabular-nums truncate">
-                            {formatFileSize(asset.sizeBytes)} · {asset.contentType} ·{' '}
-                            <span
-                              className={
-                                asset.provider === 'r2'
-                                  ? 'text-[#fdba74]'
-                                  : asset.provider === 'firebase'
-                                  ? 'text-[#fdba74]'
-                                  : 'text-[#8b93f8]'
-                              }
-                            >
-                              {asset.provider === 'r2'
-                                ? 'Cloudflare R2'
-                                : asset.provider === 'firebase'
-                                ? 'Firebase Cloud'
-                                : 'Local Server'}
-                            </span>
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {!asset.isIndexed && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void runAction(`Indexing ${asset.name}...`, async () => {
-                                await adminIndexStorageAssets([asset], adminUid);
-                              })
-                            }
-                            className="h-9 px-3 rounded-lg bg-[#162721] hover:bg-[#1d342b] border border-[#2a5440] text-xs font-medium text-[#a7f3d0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                          >
-                            <Database className="w-3.5 h-3.5" />
-                            <span>Index File</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyAssetUrl(asset)}
-                          className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                            isCopied
-                              ? 'bg-[#162721] border-[#2a5440] text-[#a7f3d0]'
-                              : 'bg-[#141414] hover:bg-[#1f1f1f] border-[#2b2b2b] text-white'
-                          }`}
-                        >
-                          {isCopied ? (
-                            <>
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Copy Link</span>
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleUseAssetInTitle(asset)}
-                          className="h-9 px-3 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-[#2b2b2b] text-xs font-medium text-[#fdba74] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                        >
-                          <Link2 className="w-3.5 h-3.5" />
-                          <span>Use in Title</span>
-                        </button>
-
-                        {isConfirmingDelete ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                runAction(`Deleting ${asset.name}...`, async () => {
-                                  await deleteStorageAsset(asset);
-                                  setDiscoveredStorage((prev) =>
-                                    prev.filter(
-                                      (f) => f.id !== asset.id && f.path !== asset.path
-                                    )
-                                  );
-                                  setConfirmDeleteAssetId(null);
-                                })
-                              }
-                              className="h-9 px-3 rounded-lg bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-semibold"
-                            >
-                              Confirm
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteAssetId(null)}
-                              aria-label="Cancel delete"
-                              className="h-9 w-9 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] text-[#9aa5ba] hover:text-white flex items-center justify-center"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteAssetId(asset.id)}
-                            aria-label={`Delete ${asset.name}`}
-                            className="h-9 px-2.5 rounded-lg bg-[#25171c] hover:bg-[#3a1f26] text-[#fca5a5] inline-flex items-center gap-1 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {filteredStorageAssets.length === 0 && (
-                  <div className="py-12 px-4 text-center space-y-2">
-                    <HardDrive className="w-7 h-7 text-[#6d778a] mx-auto" />
-                    <p className="text-xs font-medium text-[#b7c0d1]">
-                      No media files in storage yet.
-                    </p>
-                    <p className="text-[11px] text-[#7c869a]">
-                      Direct uploads are disabled. Add external links when creating or editing titles in Catalog.
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -3464,9 +3187,6 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* WALLET & COMMISSION SPLITS (ROOT OWNER ONLY) */}
-          {section === 'wallet' && isRootOwner && <AdminWalletPanel />}
-
           {/* PAYMENTS / SUBSCRIPTIONS SECTION */}
           {section === 'payments' && (
             <div className="space-y-4">
@@ -3483,6 +3203,20 @@ export function AdminDashboard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {onRefreshSubscriptions && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runAction('Refreshing confirmed payments...', async () => {
+                          await onRefreshSubscriptions();
+                        })
+                      }
+                      className="h-9 px-3.5 rounded-full bg-[#141414] border border-[#2b2b2b] hover:border-[#fdba74] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Refresh</span>
+                    </button>
+                  )}
                   {failedPayments.length > 0 && (
                     <button
                       type="button"
@@ -3617,9 +3351,11 @@ export function AdminDashboard({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                      runAction('Activating pass...', () =>
-                                        adminUpdateSubscriptionStatus(sub, 'active', pricingPlans)
-                                      )
+                                      runAction('Activating pass...', async () => {
+                                        await adminUpdateSubscriptionStatus(sub, 'active', pricingPlans);
+                                        await updateAdminServerSubscriptionStatus(sub.id, 'active').catch(() => false);
+                                        await onRefreshSubscriptions?.();
+                                      })
                                     }
                                     className="h-8 px-2.5 rounded-lg bg-[#162721] text-[#a7f3d0] hover:bg-[#1e372e]"
                                   >
@@ -3631,9 +3367,11 @@ export function AdminDashboard({
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        runAction('Pausing pass...', () =>
-                                          adminUpdateSubscriptionStatus(sub, 'paused', pricingPlans)
-                                        )
+                                        runAction('Pausing pass...', async () => {
+                                          await adminUpdateSubscriptionStatus(sub, 'paused', pricingPlans);
+                                          await updateAdminServerSubscriptionStatus(sub.id, 'paused').catch(() => false);
+                                          await onRefreshSubscriptions?.();
+                                        })
                                       }
                                       className="h-8 px-2.5 rounded-lg bg-[#141414] text-[#fde68a] hover:bg-[#1f1f1f]"
                                     >
@@ -3642,9 +3380,11 @@ export function AdminDashboard({
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        runAction('Revoking pass...', () =>
-                                          adminUpdateSubscriptionStatus(sub, 'revoked', pricingPlans)
-                                        )
+                                        runAction('Revoking pass...', async () => {
+                                          await adminUpdateSubscriptionStatus(sub, 'revoked', pricingPlans);
+                                          await updateAdminServerSubscriptionStatus(sub.id, 'revoked').catch(() => false);
+                                          await onRefreshSubscriptions?.();
+                                        })
                                       }
                                       className="h-8 px-2.5 rounded-lg bg-[#fb923c]/15 text-[#fbbf24] hover:bg-[#141414]"
                                     >
@@ -3660,6 +3400,8 @@ export function AdminDashboard({
                                       onClick={() =>
                                         runAction('Deleting record...', async () => {
                                           await adminDeleteSubscription(sub, pricingPlans);
+                                          await deleteAdminServerSubscription(sub.id).catch(() => false);
+                                          await onRefreshSubscriptions?.();
                                           setConfirmDeleteSubscriptionId(null);
                                         })
                                       }
@@ -4292,441 +4034,6 @@ export function AdminDashboard({
                 onSaveSiteAppearance={onSaveSiteAppearance}
                 onLayoutSaved={(patch) => onSiteLayoutUpdated?.(patch)}
               />
-
-              <section className="space-y-5" aria-labelledby="r2-heading">
-                <div>
-                  <h2 id="r2-heading" className="text-base font-semibold text-white">Cloudflare R2 Storage</h2>
-                  <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                    Configure your Cloudflare R2 bucket credentials to store videos and posters in your own R2 object storage with automatic server proxy routing.
-                  </p>
-                </div>
-
-                {r2Notice && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#a7f3d0]">
-                    {r2Notice}
-                  </div>
-                )}
-
-                {r2Error && (
-                  <div role="alert" className="rounded-xl border border-[#ef4444]/40 bg-[#2a151b] p-3.5 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
-                    <span>{r2Error}</span>
-                    <button
-                      type="button"
-                      onClick={() => setR2Error(null)}
-                      className="text-white/70 hover:text-white shrink-0"
-                      aria-label="Dismiss R2 error"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-
-                <form onSubmit={handleSaveR2Credentials} className="rounded-xl border border-[#1f1f1f] bg-[#0a0a0a] p-5 space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-semibold text-white">R2 Bucket Credentials</h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                        Saving tests connection against your R2 bucket before saving.
-                      </p>
-                    </div>
-                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${r2AdminStatus?.configured ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]' : 'border-[#2b2b2b] text-[#8e98ad]'}`}>
-                      {r2AdminStatus?.configured ? `Configured (${r2AdminStatus.source})` : 'Not configured'}
-                    </span>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <label htmlFor="r2-account-id" className="text-xs font-medium text-white">Cloudflare Account ID</label>
-                      <input
-                        id="r2-account-id"
-                        type="text"
-                        required
-                        value={r2Draft.accountId}
-                        onChange={(e) => setR2Draft((curr) => ({ ...curr, accountId: e.target.value }))}
-                        placeholder="e.g. 123456789abcdef..."
-                        className="h-10 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="r2-bucket-name" className="text-xs font-medium text-white">Bucket Name</label>
-                      <input
-                        id="r2-bucket-name"
-                        type="text"
-                        required
-                        value={r2Draft.bucket}
-                        onChange={(e) => setR2Draft((curr) => ({ ...curr, bucket: e.target.value }))}
-                        placeholder="e.g. wanluo-media"
-                        className="h-10 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="r2-access-key" className="text-xs font-medium text-white">Access Key ID</label>
-                      <input
-                        id="r2-access-key"
-                        type="text"
-                        required={!r2AdminStatus?.hasKeysInEnv && !r2AdminStatus?.configured}
-                        value={r2Draft.accessKeyId}
-                        onChange={(e) => setR2Draft((curr) => ({ ...curr, accessKeyId: e.target.value }))}
-                        placeholder={
-                          r2AdminStatus?.hasKeysInEnv || r2AdminStatus?.configured
-                            ? 'Saved on server (leave blank to keep)'
-                            : 'R2 Access Key ID'
-                        }
-                        className="h-10 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="r2-secret-key" className="text-xs font-medium text-white">Secret Access Key</label>
-                      <input
-                        id="r2-secret-key"
-                        type="password"
-                        required={!r2AdminStatus?.hasKeysInEnv && !r2AdminStatus?.configured}
-                        value={r2Draft.secretAccessKey}
-                        onChange={(e) => setR2Draft((curr) => ({ ...curr, secretAccessKey: e.target.value }))}
-                        placeholder={
-                          r2AdminStatus?.hasKeysInEnv || r2AdminStatus?.configured
-                            ? 'Saved on server (leave blank to keep)'
-                            : 'R2 Secret Access Key'
-                        }
-                        className="h-10 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <label htmlFor="r2-public-url" className="text-xs font-medium text-white">Public CDN Domain URL (Optional)</label>
-                      <input
-                        id="r2-public-url"
-                        type="url"
-                        value={r2Draft.publicUrl}
-                        onChange={(e) => setR2Draft((curr) => ({ ...curr, publicUrl: e.target.value }))}
-                        placeholder="e.g. https://cdn.wanluomovies.com"
-                        className="h-10 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#1f1f1f] pt-3">
-                    {r2AdminStatus?.source === 'admin' && (
-                      <button
-                        type="button"
-                        disabled={Boolean(busyMessage)}
-                        onClick={() => void handleDisconnectR2Credentials()}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#59262f] bg-[#25171c] hover:bg-[#351f26] px-4 text-xs font-medium text-[#fca5a5] disabled:opacity-60"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Disconnect R2
-                      </button>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={Boolean(busyMessage)}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#fb923c] to-[#fdba74] hover:from-[#f97316] hover:to-[#fdba74] px-4 text-xs font-semibold text-[#1f1308] disabled:opacity-60"
-                    >
-                      <Check className="h-4 w-4" />
-                      Test and Save R2 Storage
-                    </button>
-                  </div>
-                </form>
-              </section>
-
-              <AdminPaymentBackendPanel
-                adminUid={adminUid}
-                isRootOwner={Boolean(isRootOwner)}
-              />
-
-              <section className="border-t border-[#1f1f1f] pt-6 space-y-5" aria-labelledby="gateway-heading">
-                <div>
-                  <h2 id="gateway-heading" className="text-base font-semibold text-white">PesaJet payment gateway</h2>
-                  <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                    PesaJet is the sole payment gateway for MTN MoMo and Airtel Money checkout and payouts. Credentials remain encrypted on the server and are never exposed to visitors.
-                  </p>
-                </div>
-
-                {gatewayStatus?.staleConfigured && gatewayStatus.staleConfigured.length > 0 && (
-                  <div role="alert" className="rounded-xl border border-[#fdba74]/40 bg-[#0a0a0a] p-3.5 text-xs text-[#fde68a]">
-                    Saved credentials for {gatewayStatus.staleConfigured.join(', ')} need to be re-entered on this server before checkout will process payments
-                    {!gatewayStatus.persistentKeyConfigured
-                      ? ' (set GATEWAY_SECRETS_KEY in environment to persist vault keys across server restarts).'
-                      : '.'}
-                  </div>
-                )}
-
-                {gatewayError && (
-                  <div role="alert" className="rounded-xl border border-[#ef4444]/40 bg-[#2a151b] p-3.5 text-xs text-[#fca5a5] flex items-center justify-between gap-3">
-                    <span className="min-w-0 flex-1">{gatewayError}</span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGatewayError(null);
-                          void refreshGatewayStatus().catch((err) => {
-                            const message =
-                              err instanceof Error ? err.message : 'Unable to load gateway settings.';
-                            setGatewayError(message);
-                          });
-                        }}
-                        className="h-7 px-2.5 rounded-lg border border-[#fca5a5]/40 bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-white"
-                      >
-                        Retry
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setGatewayError(null)}
-                        className="text-white/70 hover:text-white shrink-0"
-                        aria-label="Dismiss payment gateway error"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {gatewayNotice && (
-                  <div role="status" className="rounded-xl border border-[#2a5440] bg-[#162721] p-3.5 text-xs text-[#a7f3d0]">
-                    {gatewayNotice}
-                  </div>
-                )}
-
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {gatewayList.map((gw) => {
-                    const configured = Boolean(gatewayStatus?.configured[gw.id]);
-                    const isStale = Boolean(gatewayStatus?.staleConfigured?.includes(gw.id));
-                    const active = gatewayStatus?.activeGateway === gw.id;
-                    const isSelected = selectedGateway?.id === gw.id;
-                    return (
-                      <div
-                        key={gw.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleSelectGateway(gw)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handleSelectGateway(gw);
-                          }
-                        }}
-                        className={`rounded-xl border p-4 text-left transition-colors cursor-pointer space-y-2.5 ${
-                          isSelected
-                            ? 'border-[#fdba74] bg-[#141414]'
-                            : active
-                            ? 'border-[#fdba74]/50 bg-[#0d0d0d] hover:border-[#fdba74]'
-                            : 'border-[#1f1f1f] bg-[#0a0a0a] hover:border-[#3f3f46]'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-semibold text-white truncate">{gw.name}</h3>
-                            <p className="text-[10px] text-[#7c869a] mt-0.5">
-                              {gw.checkoutMode === 'push' ? 'Mobile money push' : 'Hosted checkout'}
-                              {gw.kind === 'custom' ? ' · Custom' : ''}
-                            </p>
-                          </div>
-                          <span
-                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${
-                              isStale
-                                ? 'border-[#fdba74]/60 bg-[#0a0a0a] text-[#fde68a]'
-                                : active
-                                ? 'border-[#fdba74]/60 text-[#ffc18e]'
-                                : configured
-                                ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
-                                : 'border-[#2b2b2b] text-[#8e98ad]'
-                            }`}
-                          >
-                            {isStale
-                              ? gw.id === 'pesajet'
-                                ? 'Default · Re-enter'
-                                : 'Re-enter'
-                              : gw.id === 'pesajet' && active
-                              ? 'Active · Permanent'
-                              : gw.id === 'pesajet'
-                              ? 'Default · Permanent'
-                              : active
-                              ? 'Active'
-                              : configured
-                              ? 'Ready'
-                              : 'Setup'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] leading-snug text-[#8e98ad] line-clamp-2">
-                          {gw.description}
-                        </p>
-                        {gw.id === 'pesajet' && configured && !active && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyMessage)}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleActivateGateway(gw.id);
-                            }}
-                            className="h-8 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 text-[11px] font-medium text-[#d4d9e4] hover:border-[#fdba74] disabled:opacity-60"
-                          >
-                            Set active
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {selectedGateway && (
-                  <form onSubmit={handleSaveGatewayCredentials} className="rounded-xl border border-[#1f1f1f] bg-[#0a0a0a] p-5 space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-white">{selectedGateway.name} credentials</h3>
-                        <p className="mt-1 text-xs leading-relaxed text-[#8e98ad]">
-                          Enter your PesaJet Public Key (pk_...) and Secret Key (sk_...) — add your Webhook Signing Secret to verify instant callbacks at /api/pesajet/webhook. Keys are encrypted with AES-256-GCM before saving; no payment is initiated during validation.
-                        </p>
-                      </div>
-                      <span className="rounded-full border border-[#2b2b2b] bg-[#0a0a0a] px-2.5 py-1 text-[10px] text-[#b7c0d1] shrink-0">
-                        {gatewayStatus?.validatedAt[selectedGateway.id] ? 'Validated' : 'Validation required'}
-                      </span>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {selectedGateway.fields.map((field) => {
-                        const isPassword = field.type === 'password';
-                        const isRevealed = Boolean(revealedSecretFields[field.id]);
-                        const isConfiguredGateway = Boolean(gatewayStatus?.configured[selectedGateway.id]);
-                        const placeholderText = isConfiguredGateway
-                          ? 'Saved securely · enter a new value to rotate'
-                          : field.optional
-                          ? 'Optional'
-                          : '';
-                        return (
-                          <div key={field.id} className="space-y-1.5">
-                            <label htmlFor={`gateway-${selectedGateway.id}-${field.id}`} className="text-xs font-medium text-white">
-                              {field.label}
-                            </label>
-                            {field.type === 'environment' ? (
-                              <select
-                                id={`gateway-${selectedGateway.id}-${field.id}`}
-                                value={gatewayCredentialDraft[field.id] || 'live'}
-                                onChange={(event) => {
-                                  setGatewayError(null);
-                                  setGatewayNotice(null);
-                                  setGatewayCredentialDraft((current) => ({
-                                    ...current,
-                                    [field.id]: event.target.value,
-                                  }));
-                                }}
-                                className="h-10 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 text-sm text-white focus:outline-none focus:border-[#fdba74]"
-                              >
-                                <option value="live">Live</option>
-                                <option value="sandbox">Sandbox</option>
-                              </select>
-                            ) : (
-                              <div className="relative">
-                                <input
-                                  id={`gateway-${selectedGateway.id}-${field.id}`}
-                                  type={isPassword && !isRevealed ? 'password' : 'text'}
-                                  autoComplete="off"
-                                  maxLength={512}
-                                  required={!field.optional && !isConfiguredGateway}
-                                  value={gatewayCredentialDraft[field.id] || ''}
-                                  onChange={(event) => {
-                                    setGatewayError(null);
-                                    setGatewayNotice(null);
-                                    setGatewayCredentialDraft((current) => ({
-                                      ...current,
-                                      [field.id]: event.target.value,
-                                    }));
-                                  }}
-                                  placeholder={placeholderText}
-                                  className={`h-10 w-full rounded-lg border border-[#2b2b2b] bg-[#0a0a0a] px-3 ${
-                                    isPassword ? 'pr-10' : ''
-                                  } text-sm text-white placeholder-[#6d778a] focus:outline-none focus:border-[#fdba74]`}
-                                />
-                                {isPassword && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setRevealedSecretFields((prev) => ({
-                                        ...prev,
-                                        [field.id]: !prev[field.id],
-                                      }))
-                                    }
-                                    aria-label={isRevealed ? `Hide ${field.label}` : `Show ${field.label}`}
-                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md text-[#7c869a] hover:text-white flex items-center justify-center"
-                                  >
-                                    {isRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {gatewayDiagnosticsResult && gatewayDiagnosticsResult.provider === selectedGateway.id && (
-                      <div
-                        role="status"
-                        className={`rounded-lg border p-3 text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums ${
-                          gatewayDiagnosticsResult.valid
-                            ? 'border-[#2a5440] bg-[#162721] text-[#a7f3d0]'
-                            : 'border-[#ef4444]/40 bg-[#2a151b] text-[#fca5a5]'
-                        }`}
-                      >
-                        <span>{gatewayDiagnosticsResult.message}</span>
-                        <span className="text-[11px] opacity-80">Checked {gatewayDiagnosticsResult.checkedAt}</span>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f1f1f] pt-3">
-                      <p className="max-w-xl text-[11px] leading-relaxed text-[#7c869a]">
-                        {gatewayStatus?.staleConfigured?.includes(selectedGateway.id)
-                          ? `Credentials need to be re-entered on this server to restore ${selectedGateway.name} checkout.`
-                          : gatewayStatus?.activeGateway === selectedGateway.id
-                          ? `${selectedGateway.name} is active for checkout. Saving valid credentials keeps it active.`
-                          : `Valid ${selectedGateway.name} credentials are encrypted, saved, and activated for checkout.`}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {(gatewayStatus?.configured[selectedGateway.id] ||
-                          gatewayStatus?.staleConfigured?.includes(selectedGateway.id)) && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyMessage)}
-                            onClick={() => void handleDisconnectGatewayCredentials(selectedGateway.id)}
-                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#59262f] bg-[#25171c] hover:bg-[#351f26] px-4 text-xs font-medium text-[#fca5a5] disabled:opacity-60 whitespace-nowrap"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Disconnect keys
-                          </button>
-                        )}
-                        {gatewayStatus?.configured[selectedGateway.id] && (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyMessage)}
-                            onClick={() => void handleTestSavedGatewayCredentials()}
-                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#2a5440] bg-[#162721] hover:border-[#34d399] px-4 text-xs font-medium text-[#a7f3d0] disabled:opacity-60 whitespace-nowrap"
-                          >
-                            Test saved key
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={Boolean(busyMessage)}
-                          onClick={() => void handleTestGatewayCredentials()}
-                          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#2b2b2b] bg-[#0a0a0a] hover:border-[#fdba74] px-4 text-xs font-medium text-[#d4d9e4] disabled:opacity-60 whitespace-nowrap"
-                        >
-                          Test connection
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={Boolean(busyMessage)}
-                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#fb923c] px-4 text-xs font-semibold text-[#1f1308] disabled:opacity-60 whitespace-nowrap"
-                        >
-                          <Check className="h-4 w-4" />
-                          {busyMessage?.includes('Validating') ? 'Validating...' : `Save & activate ${selectedGateway.name}`}
-                        </button>
-                      </div>
-                    </div>
-                  </form>
-                )}
-              </section>
             </div>
           )}
 
@@ -5174,6 +4481,8 @@ export function AdminDashboard({
                   placeholder={
                     formType === 'music'
                       ? 'https://.../song.mp3 or upload audio above'
+                      : formType === 'live-tv'
+                      ? 'https://.../stream.m3u8 (HLS or direct MP4 live stream URL)'
                       : 'https://drive.google.com/file/d/... (Google Drive, YouTube, MP4, or stream URL)'
                   }
                   className="w-full h-10 px-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white"

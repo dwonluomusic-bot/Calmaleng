@@ -2127,6 +2127,159 @@ async function recordVerifiedAgentSubscription(
   await verifiedAgentSubWriteChain;
 }
 
+interface ServerConfirmedSubscriptionEntry {
+  id: string;
+  userId: string;
+  userEmail: string;
+  planId: string;
+  planLabel: string;
+  amountUgx: number;
+  phoneNumber?: string;
+  movieId?: string;
+  movieTitle?: string;
+  expiresAtMs?: number;
+  status: 'active' | 'paused' | 'revoked';
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+const CONFIRMED_SUBSCRIPTIONS_FILE = path.join(
+  VERIFIED_AGENT_SUB_DIR,
+  'confirmed-subscriptions.json'
+);
+const confirmedSubscriptionsById = new Map<string, ServerConfirmedSubscriptionEntry>();
+let confirmedSubscriptionsLoaded = false;
+let confirmedSubscriptionsWriteChain: Promise<unknown> = Promise.resolve();
+
+async function ensureConfirmedSubscriptionsLoaded(): Promise<void> {
+  if (confirmedSubscriptionsLoaded) return;
+  confirmedSubscriptionsLoaded = true;
+  try {
+    const raw = await fs.promises.readFile(CONFIRMED_SUBSCRIPTIONS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as Partial<ServerConfirmedSubscriptionEntry>;
+      if (typeof entry.id !== 'string' || !entry.id.trim()) continue;
+      const status: 'active' | 'paused' | 'revoked' =
+        entry.status === 'paused' || entry.status === 'revoked' ? entry.status : 'active';
+      const createdAtMs =
+        typeof entry.createdAtMs === 'number' && Number.isFinite(entry.createdAtMs)
+          ? entry.createdAtMs
+          : Date.now();
+      const updatedAtMs =
+        typeof entry.updatedAtMs === 'number' && Number.isFinite(entry.updatedAtMs)
+          ? entry.updatedAtMs
+          : createdAtMs;
+      confirmedSubscriptionsById.set(entry.id.trim(), {
+        id: entry.id.trim(),
+        userId: typeof entry.userId === 'string' ? entry.userId : '',
+        userEmail: typeof entry.userEmail === 'string' ? entry.userEmail : '',
+        planId: typeof entry.planId === 'string' ? entry.planId : 'watch-4h',
+        planLabel: typeof entry.planLabel === 'string' ? entry.planLabel : 'Subscription Pass',
+        amountUgx:
+          typeof entry.amountUgx === 'number' && Number.isFinite(entry.amountUgx)
+            ? entry.amountUgx
+            : 0,
+        ...(typeof entry.phoneNumber === 'string' && entry.phoneNumber.trim()
+          ? { phoneNumber: entry.phoneNumber.trim().slice(0, 32) }
+          : {}),
+        ...(typeof entry.movieId === 'string' && entry.movieId.trim()
+          ? { movieId: entry.movieId.trim().slice(0, 128) }
+          : {}),
+        ...(typeof entry.movieTitle === 'string' && entry.movieTitle.trim()
+          ? { movieTitle: entry.movieTitle.trim().slice(0, 160) }
+          : {}),
+        ...(typeof entry.expiresAtMs === 'number' && Number.isFinite(entry.expiresAtMs)
+          ? { expiresAtMs: entry.expiresAtMs }
+          : {}),
+        status,
+        createdAtMs,
+        updatedAtMs,
+      });
+    }
+  } catch {
+    // No confirmed subscriptions persisted yet
+  }
+}
+
+async function flushConfirmedSubscriptions(): Promise<void> {
+  const snapshot = Array.from(confirmedSubscriptionsById.values())
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, 5000);
+  confirmedSubscriptionsWriteChain = confirmedSubscriptionsWriteChain
+    .then(async () => {
+      await fs.promises.mkdir(VERIFIED_AGENT_SUB_DIR, { recursive: true });
+      const tempPath = `${CONFIRMED_SUBSCRIPTIONS_FILE}.${process.pid}.${Date.now()}.tmp`;
+      await fs.promises.writeFile(tempPath, JSON.stringify(snapshot, null, 2), 'utf8');
+      await fs.promises.rename(tempPath, CONFIRMED_SUBSCRIPTIONS_FILE);
+    })
+    .catch(() => undefined);
+  await confirmedSubscriptionsWriteChain;
+}
+
+async function recordServerConfirmedSubscription(input: {
+  id: string;
+  userId: string;
+  userEmail: string;
+  planId: string;
+  planLabel: string;
+  amountUgx: number;
+  phoneNumber?: string | null;
+  movieId?: string | null;
+  movieTitle?: string | null;
+  accessType?: unknown;
+  durationMinutes?: number | null;
+}): Promise<void> {
+  const safeId = (input.id || '').trim().slice(0, 128);
+  if (!safeId) return;
+  await ensureConfirmedSubscriptionsLoaded();
+  const existing = confirmedSubscriptionsById.get(safeId);
+  const now = Date.now();
+  const computedExpiry = computeAgentPlanExpiryMs(
+    input.planId,
+    input.accessType,
+    input.durationMinutes
+  );
+  const cleanPhone =
+    typeof input.phoneNumber === 'string' && input.phoneNumber.trim()
+      ? input.phoneNumber.trim().slice(0, 32)
+      : existing?.phoneNumber;
+  const entry: ServerConfirmedSubscriptionEntry = {
+    id: safeId,
+    userId: (input.userId || existing?.userId || '').trim().slice(0, 128),
+    userEmail: (input.userEmail || existing?.userEmail || '').trim().slice(0, 160),
+    planId: (input.planId || existing?.planId || 'watch-4h').trim().slice(0, 64),
+    planLabel: (input.planLabel || existing?.planLabel || 'Subscription Pass').trim().slice(0, 120),
+    amountUgx:
+      Number.isFinite(input.amountUgx) && input.amountUgx >= 0
+        ? Math.round(input.amountUgx)
+        : existing?.amountUgx ?? 0,
+    ...(cleanPhone ? { phoneNumber: cleanPhone } : {}),
+    ...(typeof input.movieId === 'string' && input.movieId.trim()
+      ? { movieId: input.movieId.trim().slice(0, 128) }
+      : existing?.movieId
+      ? { movieId: existing.movieId }
+      : {}),
+    ...(typeof input.movieTitle === 'string' && input.movieTitle.trim()
+      ? { movieTitle: input.movieTitle.trim().slice(0, 160) }
+      : existing?.movieTitle
+      ? { movieTitle: existing.movieTitle }
+      : {}),
+    ...(existing?.expiresAtMs !== undefined
+      ? { expiresAtMs: existing.expiresAtMs }
+      : computedExpiry > 0
+      ? { expiresAtMs: computedExpiry }
+      : {}),
+    status: existing?.status ?? 'active',
+    createdAtMs: existing?.createdAtMs ?? now,
+    updatedAtMs: now,
+  };
+  confirmedSubscriptionsById.set(safeId, entry);
+  await flushConfirmedSubscriptions();
+}
+
 async function hasActiveAgentSubscriptionOnServer(
   uid: string,
   idToken: string
@@ -8225,6 +8378,21 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
             splitSession.accessType,
             splitSession.durationMinutes
           );
+          await recordServerConfirmedSubscription({
+            id: paymentId,
+            userId: authResult.user.uid,
+            userEmail: authResult.user.email || '',
+            planId: splitSession.planId,
+            planLabel: splitSession.planLabel,
+            amountUgx: splitSession.totalAmount,
+            phoneNumber: order.payerPhone || null,
+            movieId: splitSession.movieId || null,
+            movieTitle: splitSession.movieTitle || null,
+            accessType: splitSession.accessType,
+            durationMinutes: splitSession.durationMinutes,
+          }).catch((err) => {
+            console.error('Confirmed split subscription save failed:', err);
+          });
         }
 
         res.json({
@@ -8286,6 +8454,21 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           order.accessType,
           order.durationMinutes
         );
+        await recordServerConfirmedSubscription({
+          id: paymentId,
+          userId: authResult.user.uid,
+          userEmail: authResult.user.email || '',
+          planId: order.planId,
+          planLabel: order.planLabel,
+          amountUgx: creditedAmount,
+          phoneNumber: order.payerPhone || null,
+          movieId: order.movieId || null,
+          movieTitle: order.movieTitle || null,
+          accessType: order.accessType,
+          durationMinutes: order.durationMinutes,
+        }).catch((err) => {
+          console.error('Confirmed subscription save failed:', err);
+        });
       }
 
       res.json({
@@ -8312,6 +8495,97 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to verify payment status.';
       res.status(message.includes('does not belong') || message.includes('does not match') ? 403 : 400).json({ error: message });
+    }
+  });
+
+  app.get('/api/admin/subscriptions', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to view confirmed subscriptions.' });
+        return;
+      }
+      await ensureConfirmedSubscriptionsLoaded();
+      const subscriptions = Array.from(confirmedSubscriptionsById.values()).sort(
+        (a, b) => b.createdAtMs - a.createdAtMs
+      );
+      res.json({ subscriptions });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load confirmed subscriptions.',
+      });
+    }
+  });
+
+  app.patch('/api/admin/subscriptions/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to update subscriptions.' });
+        return;
+      }
+      const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const rawStatus = (req.body as { status?: unknown } | undefined)?.status;
+      if (rawStatus !== 'active' && rawStatus !== 'paused' && rawStatus !== 'revoked') {
+        res.status(400).json({ error: 'Invalid subscription status.' });
+        return;
+      }
+      await ensureConfirmedSubscriptionsLoaded();
+      const existing = confirmedSubscriptionsById.get(targetId);
+      if (!existing) {
+        res.status(404).json({ error: 'Subscription not found.' });
+        return;
+      }
+      const updated: ServerConfirmedSubscriptionEntry = {
+        ...existing,
+        status: rawStatus,
+        updatedAtMs: Date.now(),
+      };
+      confirmedSubscriptionsById.set(targetId, updated);
+      await flushConfirmedSubscriptions();
+      res.json({ subscription: updated });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to update subscription.',
+      });
+    }
+  });
+
+  app.delete('/api/admin/subscriptions/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to delete subscriptions.' });
+        return;
+      }
+      const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      await ensureConfirmedSubscriptionsLoaded();
+      if (!confirmedSubscriptionsById.has(targetId)) {
+        res.status(404).json({ error: 'Subscription not found.' });
+        return;
+      }
+      confirmedSubscriptionsById.delete(targetId);
+      await flushConfirmedSubscriptions();
+      res.json({ ok: true, id: targetId });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to delete subscription.',
+      });
     }
   });
 

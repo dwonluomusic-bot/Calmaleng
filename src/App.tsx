@@ -88,6 +88,7 @@ import {
   readStoredLiveTvPhone,
   subscribeToLiveTvPhones,
 } from './services/liveTvPhoneService';
+import { fetchAdminServerSubscriptions } from './services/serverSubscriptionsService';
 import { trackReferralCode } from './services/referralService';
 import {
   clearPendingPaymentState,
@@ -323,6 +324,7 @@ export default function App() {
   );
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allSubscriptions, setAllSubscriptions] = useState<SubscriptionRecord[]>([]);
+  const [serverSubscriptions, setServerSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [storageAssets, setStorageAssets] = useState<StorageAssetRecord[]>([]);
   const [firestoreAgentRegs, setFirestoreAgentRegs] = useState<AgentRegistrationRecord[]>([]);
   const [serverAgentRegs, setServerAgentRegs] = useState<AgentRegistrationRecord[]>([]);
@@ -583,6 +585,7 @@ export default function App() {
         setSiteAppearance(settings);
         if (settings.posterOrderIds !== undefined) {
           setSiteLayout((prev) => {
+            if (prev.hasSaved) return prev;
             const next: SiteLayoutState = {
               ...prev,
               hasSaved: true,
@@ -595,7 +598,9 @@ export default function App() {
         }
       }),
       fetchSiteLayout().then((layout) => {
-        if (active && layout.hasSaved) setSiteLayout(layout);
+        if (active && layout.hasSaved) {
+          setSiteLayout(layout);
+        }
       }),
     ]).finally(() => {
       if (active) setIsInitialContentReady(true);
@@ -1125,6 +1130,7 @@ export default function App() {
           setSiteAppearance(settings);
           if (settings.posterOrderIds !== undefined) {
             setSiteLayout((prev) => {
+              if (prev.hasSaved) return prev;
               const next: SiteLayoutState = {
                 ...prev,
                 hasSaved: true,
@@ -1182,6 +1188,7 @@ export default function App() {
         setSiteAppearance(settings);
         if (settings.posterOrderIds !== undefined) {
           setSiteLayout((prev) => {
+            if (prev.hasSaved) return prev;
             const next: SiteLayoutState = {
               ...prev,
               hasSaved: true,
@@ -1227,6 +1234,7 @@ export default function App() {
         setIsAdminOpen(false);
         setAllUsers([]);
         setAllSubscriptions([]);
+        setServerSubscriptions([]);
         setStorageAssets([]);
         setFirestoreAgentRegs([]);
         setServerAgentRegs([]);
@@ -1378,6 +1386,9 @@ export default function App() {
       },
       (err) => setListenerError('subs', err)
     );
+    void fetchAdminServerSubscriptions().then((entries) => {
+      setServerSubscriptions(entries);
+    });
     const unsubStorage = subscribeToStorageAssets(
       (nextAssets) => {
         clearListenerError('storage');
@@ -1447,6 +1458,32 @@ export default function App() {
     const regs = await fetchServerAgentRegistrations(currentUser);
     setServerAgentRegs(regs);
   }, [currentUser, isAdmin]);
+
+  const refreshServerSubscriptions = useCallback(async () => {
+    if (!currentUser || !isAdmin) return;
+    const entries = await fetchAdminServerSubscriptions();
+    setServerSubscriptions(entries);
+  }, [currentUser, isAdmin]);
+
+  const mergedAdminSubscriptions = useMemo(() => {
+    const map = new Map<string, SubscriptionRecord>();
+    for (const sub of serverSubscriptions) {
+      map.set(sub.id, sub);
+    }
+    for (const sub of allSubscriptions) {
+      const existing = map.get(sub.id);
+      if (!existing) {
+        map.set(sub.id, sub);
+      } else if (!existing.phoneNumber && sub.phoneNumber) {
+        map.set(sub.id, { ...existing, phoneNumber: sub.phoneNumber });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const timeA = typeof a.createdAt?.toMillis === 'function' ? a.createdAt.toMillis() : 0;
+      const timeB = typeof b.createdAt?.toMillis === 'function' ? b.createdAt.toMillis() : 0;
+      return timeB - timeA;
+    });
+  }, [serverSubscriptions, allSubscriptions]);
 
   const refreshServerLiveTvPhones = useCallback(async () => {
     if (!currentUser || !isAdmin) return;
@@ -2578,10 +2615,10 @@ export default function App() {
 
   const effectivePosterOrderIds = useMemo(
     () =>
-      siteAppearance.posterOrderIds !== undefined
-        ? siteAppearance.posterOrderIds
-        : siteLayout.posterOrderIds,
-    [siteAppearance.posterOrderIds, siteLayout.posterOrderIds]
+      siteLayout.hasSaved
+        ? siteLayout.posterOrderIds
+        : siteAppearance.posterOrderIds ?? [],
+    [siteLayout.hasSaved, siteLayout.posterOrderIds, siteAppearance.posterOrderIds]
   );
 
   const filteredItems = useMemo(() => {
@@ -3738,7 +3775,8 @@ export default function App() {
           catalog={catalogItems}
           isCatalogSeeded={isCatalogSeeded}
           users={allUsers}
-          subscriptions={allSubscriptions}
+          subscriptions={mergedAdminSubscriptions}
+          onRefreshSubscriptions={refreshServerSubscriptions}
           storageAssets={storageAssets}
           agentRegistrations={agentRegistrations}
           onRefreshAgentRegistrations={refreshServerAgentRegistrations}
@@ -3764,50 +3802,32 @@ export default function App() {
           }}
           posterOrderIds={effectivePosterOrderIds}
           onSavePosterOrder={async (nextIds) => {
-            let serverSavedIds: string[] | null = null;
-            try {
-              const mirrored = await saveSiteLayout({ posterOrderIds: nextIds });
-              serverSavedIds = mirrored.posterOrderIds;
-              setSiteLayout((prev) => {
-                const next: SiteLayoutState = {
-                  ...prev,
-                  hasSaved: true,
-                  posterOrderIds: mirrored.posterOrderIds,
-                  updatedAtMs: Date.now(),
-                };
-                writeCachedSiteLayout(next);
-                return next;
-              });
-            } catch {
-              // Server mirror is secondary; Firestore is the permanent source of truth.
-            }
-            try {
-              const savedIds = currentUser
-                ? await adminSavePosterOrder(nextIds, currentUser.uid, siteAppearance)
-                : await apiSavePosterOrder(nextIds);
-              setSiteAppearance((prev) => ({
+            const mirrored = await saveSiteLayout({ posterOrderIds: nextIds });
+            const savedIds = mirrored.posterOrderIds;
+            setSiteLayout((prev) => {
+              const next: SiteLayoutState = {
                 ...prev,
+                hasSaved: true,
                 posterOrderIds: savedIds,
-              }));
-              setSiteLayout((prev) => {
-                const next: SiteLayoutState = {
-                  ...prev,
-                  hasSaved: true,
-                  posterOrderIds: savedIds,
-                  updatedAtMs: Date.now(),
-                };
-                writeCachedSiteLayout(next);
-                return next;
-              });
-              return savedIds;
-            } catch (err) {
-              if (serverSavedIds !== null && isFirestorePermissionDenied(err)) {
-                throw new Error(
-                  'Saved locally and on the live server for this session.'
-                );
+                updatedAtMs: mirrored.updatedAtMs || Date.now(),
+              };
+              writeCachedSiteLayout(next);
+              return next;
+            });
+            setSiteAppearance((prev) => ({
+              ...prev,
+              posterOrderIds: savedIds,
+            }));
+            try {
+              if (currentUser) {
+                await adminSavePosterOrder(savedIds, currentUser.uid, siteAppearance);
+              } else {
+                await apiSavePosterOrder(savedIds);
               }
-              throw err;
+            } catch {
+              // Server site-layout save succeeded; local mirror sync is optional.
             }
+            return savedIds;
           }}
           scrollingContactsOverride={siteLayout.scrollingContacts}
           showProducerStripOverride={siteLayout.showProducerStrip}

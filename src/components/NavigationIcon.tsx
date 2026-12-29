@@ -18,73 +18,85 @@ interface IconProps {
 
 function HomeIcon({ className }: IconProps) {
   return (
-    <img
-      src="/images/home-page-icon.png"
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={`${className ?? ''} object-contain select-none pointer-events-none`}
-    />
+    <span className={`inline-flex items-center justify-center shrink-0 ${className ?? ''}`} aria-hidden="true">
+      <img
+        src="/images/home-page-icon.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="h-full w-full scale-[1.22] object-contain select-none pointer-events-none"
+      />
+    </span>
   );
 }
 
 function MoviesIcon({ className }: IconProps) {
   return (
-    <img
-      src="/images/nigeria-logo-icon.svg"
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={`${className ?? ''} object-contain select-none pointer-events-none`}
-    />
+    <span className={`inline-flex items-center justify-center shrink-0 ${className ?? ''}`} aria-hidden="true">
+      <img
+        src="/images/nigeria-logo-icon.svg"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="h-full w-full object-contain select-none pointer-events-none"
+      />
+    </span>
   );
 }
 
 function SeriesIcon({ className }: IconProps) {
   return (
-    <img
-      src="/assets/aistudio/pngtree-3d-movie-clapper-icon-for-video-editing-app-png-image_17975365_ee18159a.webp"
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={`${className ?? ''} object-contain select-none pointer-events-none`}
-    />
+    <span className={`inline-flex items-center justify-center shrink-0 ${className ?? ''}`} aria-hidden="true">
+      <img
+        src="/assets/aistudio/pngtree-3d-movie-clapper-icon-for-video-editing-app-png-image_17975365_ee18159a.webp"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="h-full w-full scale-[1.08] object-contain select-none pointer-events-none"
+      />
+    </span>
   );
 }
 
 function LiveTvIcon({ className }: IconProps) {
   return (
-    <img
-      src="/images/startimes-icon.png"
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={`${className ?? ''} object-contain select-none pointer-events-none`}
-    />
+    <span className={`inline-flex items-center justify-center shrink-0 ${className ?? ''}`} aria-hidden="true">
+      <img
+        src="/images/startimes-icon.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="h-full w-full scale-[0.93] object-contain select-none pointer-events-none"
+      />
+    </span>
   );
 }
 
 function MusicIcon({ className }: IconProps) {
   return (
-    <img
-      src="/images/agent-group-icon.png"
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={`${className ?? ''} object-contain select-none pointer-events-none`}
-    />
+    <span className={`inline-flex items-center justify-center shrink-0 ${className ?? ''}`} aria-hidden="true">
+      <img
+        src="/images/agent-group-icon.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="h-full w-full scale-[0.84] object-contain select-none pointer-events-none"
+      />
+    </span>
   );
 }
 
 function LoginIcon({ className }: IconProps) {
   return (
-    <img
-      src="/assets/aistudio/11284777_a8b93ea8.png"
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={`${className ?? ''} object-contain select-none pointer-events-none`}
-    />
+    <span className={`inline-flex items-center justify-center shrink-0 ${className ?? ''}`} aria-hidden="true">
+      <img
+        src="/assets/aistudio/11284777_a8b93ea8.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="h-full w-full object-contain select-none pointer-events-none"
+      />
+    </span>
   );
 }
 
