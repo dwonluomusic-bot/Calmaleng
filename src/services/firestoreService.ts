@@ -49,6 +49,7 @@ import {
 
 export const BOOTSTRAPPED_ADMIN_EMAILS = [
   'wanluomovies@gmail.com',
+  'rubangakenerobinson96@gmail.com',
 ] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAILS[0];
@@ -5846,7 +5847,7 @@ export async function importMigrationSnapshot(
 ): Promise<MigrationImportResult> {
   const currentUser = auth.currentUser;
   if (!currentUser || !currentUser.emailVerified || !isBootstrappedAdminEmail(currentUser.email)) {
-    throw new Error('Only the verified root owner (wanluomovies@gmail.com) can import the migration snapshot.');
+    throw new Error('Only a verified root owner account can import the migration snapshot.');
   }
 
   let catalogCreated = 0;

@@ -255,6 +255,7 @@ fs.mkdirSync(R2_CHUNK_STAGING_ROOT, { recursive: true });
 
 const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   'wanluomovies@gmail.com',
+  'rubangakenerobinson96@gmail.com',
 ]);
 const ALLOWED_VIDEO_EXTS = new Set([
   '.mp4',
