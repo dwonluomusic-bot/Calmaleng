@@ -3808,6 +3808,160 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   );
 
+  const NON_NATIVE_BROWSER_VIDEO_EXTS = new Set([
+    '.mkv',
+    '.avi',
+    '.wmv',
+    '.flv',
+    '.f4v',
+    '.ts',
+    '.m2ts',
+    '.mts',
+    '.mpg',
+    '.mpeg',
+    '.m2p',
+    '.m2v',
+    '.3gp',
+    '.3g2',
+    '.vob',
+    '.asf',
+    '.divx',
+    '.mov',
+  ]);
+
+  const DRIVE_BOUNDED_CHUNK_BYTES = 4 * 1024 * 1024;
+
+  function parseTotalSizeFromContentRange(contentRange: string | null): number | null {
+    if (!contentRange) return null;
+    const match = /bytes\s+\d+-\d+\/(\d+)/i.exec(contentRange);
+    if (!match) return null;
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+
+  function isHtmlUpstreamResponse(contentType: string): boolean {
+    const ct = (contentType || '').toLowerCase();
+    return ct.includes('text/html') || ct.includes('application/xhtml+xml');
+  }
+
+  async function openChunkedExternalMediaReadable(
+    sourceUrl: string,
+    options: {
+      cookieHeader?: string;
+      connectTimeoutMs?: number;
+      signal: AbortSignal;
+      startOffset?: number;
+    }
+  ): Promise<{ stream: Readable; totalSize: number | null; contentType: string } | null> {
+    const startOffset = Math.max(0, options.startOffset ?? 0);
+    const firstEnd = startOffset + DRIVE_BOUNDED_CHUNK_BYTES - 1;
+    let firstResult;
+    try {
+      firstResult = await openExternalMediaStream(sourceUrl, {
+        rangeHeader: `bytes=${startOffset}-${firstEnd}`,
+        cookieHeader: options.cookieHeader,
+        connectTimeoutMs: options.connectTimeoutMs ?? 35000,
+        signal: options.signal,
+      });
+    } catch {
+      return null;
+    }
+    if (
+      isHtmlUpstreamResponse(firstResult.contentType) ||
+      (firstResult.upstream.status !== 206 && !firstResult.upstream.ok) ||
+      !firstResult.upstream.body
+    ) {
+      await firstResult.upstream.body?.cancel().catch(() => undefined);
+      return null;
+    }
+
+    const totalSize = parseTotalSizeFromContentRange(
+      firstResult.upstream.headers.get('content-range')
+    );
+    const contentType = firstResult.contentType || 'video/mp4';
+
+    const out = new (await import('stream')).PassThrough();
+    const pump = async () => {
+      try {
+        let currentStart = startOffset;
+        let currentResult: typeof firstResult | null = firstResult;
+
+        while (!options.signal.aborted && !out.destroyed && !out.writableEnded) {
+          if (!currentResult) {
+            if (totalSize !== null && currentStart >= totalSize) break;
+            const nextEnd =
+              totalSize !== null
+                ? Math.min(currentStart + DRIVE_BOUNDED_CHUNK_BYTES - 1, totalSize - 1)
+                : currentStart + DRIVE_BOUNDED_CHUNK_BYTES - 1;
+            let fetched = null;
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+              try {
+                const candidate = await openExternalMediaStream(sourceUrl, {
+                  rangeHeader: `bytes=${currentStart}-${nextEnd}`,
+                  cookieHeader: options.cookieHeader,
+                  connectTimeoutMs: options.connectTimeoutMs ?? 35000,
+                  signal: options.signal,
+                });
+                if (
+                  !isHtmlUpstreamResponse(candidate.contentType) &&
+                  (candidate.upstream.status === 206 || candidate.upstream.ok) &&
+                  candidate.upstream.body
+                ) {
+                  fetched = candidate;
+                  break;
+                }
+                await candidate.upstream.body?.cancel().catch(() => undefined);
+              } catch {
+                if (options.signal.aborted) return;
+              }
+            }
+            if (!fetched) break;
+            currentResult = fetched;
+          }
+
+          const body = currentResult.upstream.body;
+          if (!body) break;
+          const nodeChunk = Readable.fromWeb(body as unknown as NodeWebReadableStream);
+          let bytesRead = 0;
+          for await (const chunk of nodeChunk) {
+            if (options.signal.aborted || out.destroyed || out.writableEnded) {
+              nodeChunk.destroy();
+              return;
+            }
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            bytesRead += buf.length;
+            if (!out.write(buf)) {
+              await new Promise<void>((resolve) => {
+                const onDrain = () => {
+                  out.off('close', onClose);
+                  resolve();
+                };
+                const onClose = () => {
+                  out.off('drain', onDrain);
+                  resolve();
+                };
+                out.once('drain', onDrain);
+                out.once('close', onClose);
+              });
+            }
+          }
+          currentResult = null;
+          if (bytesRead <= 0) break;
+          currentStart += bytesRead;
+          if (totalSize !== null && currentStart >= totalSize) break;
+        }
+        if (!out.destroyed && !out.writableEnded) out.end();
+      } catch (err) {
+        if (!options.signal.aborted && !out.destroyed) {
+          out.destroy(err instanceof Error ? err : new Error('Chunked stream failed'));
+        }
+      }
+    };
+
+    void pump();
+    return { stream: out, totalSize, contentType };
+  }
+
   app.post(
     '/api/media/stream-ticket',
     express.json({ limit: '32kb' }),
@@ -3837,7 +3991,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         }
 
         const resolved = await resolveExternalDownloadTarget(rawUrl, 'video');
-        const convertMpgToMp4 = Boolean(resolved.isMpg);
+        const resolvedExtLower = (resolved.ext || '').toLowerCase();
+        const convertMpgToMp4 =
+          Boolean(resolved.isMpg) || NON_NATIVE_BROWSER_VIDEO_EXTS.has(resolvedExtLower);
         const outputExt = convertMpgToMp4 ? '.mp4' : resolved.ext;
         const outputMime = convertMpgToMp4 ? 'video/mp4' : resolved.contentType;
         const safeName = sanitizeDownloadFilename(
@@ -4003,6 +4159,157 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
       if (isHtmlResponse || isJsonErrorResponse || isTextPlainNonVideo) {
         await streamResult.upstream.body?.cancel().catch(() => undefined);
+        // Google Drive may return a quota HTML page on full/open-ended GET while still serving bounded HTTP 206 chunks.
+        if (isHtmlResponse && payload.mediaKind !== 'audio' && req.method !== 'HEAD') {
+          const openMatch = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader || '');
+          const startByte = openMatch ? Number(openMatch[1]) : 0;
+          const requestedEnd = openMatch && openMatch[2] ? Number(openMatch[2]) : null;
+          const isForceTranscode =
+            wantTranscode ||
+            isMpgExtOrMime(
+              (payload.sourceExt || path.extname(payload.filename || '')).toLowerCase(),
+              payload.contentType || '',
+              payload.filename,
+              payload.originalUrl
+            ) ||
+            NON_NATIVE_BROWSER_VIDEO_EXTS.has(
+              (payload.sourceExt || path.extname(payload.filename || '')).toLowerCase()
+            );
+          if (isForceTranscode) {
+            const chunked = await openChunkedExternalMediaReadable(activeSourceUrl, {
+              cookieHeader: activeCookieHeader,
+              connectTimeoutMs: 35000,
+              signal: streamAbortController.signal,
+            });
+            if (chunked) {
+              const outName = replaceVideoExtWithMp4(payload.filename);
+              const outStar = encodeRfc3986(outName);
+              const ffmpeg = spawn(
+                resolveServerFfmpegBin(),
+                [
+                  '-hide_banner',
+                  '-loglevel',
+                  'error',
+                  '-fflags',
+                  '+genpts',
+                  '-err_detect',
+                  'ignore_err',
+                  '-analyzeduration',
+                  '20M',
+                  '-probesize',
+                  '20M',
+                  '-i',
+                  'pipe:0',
+                  '-map',
+                  '0:v:0',
+                  '-map',
+                  '0:a:0?',
+                  '-vf',
+                  'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+                  '-c:v',
+                  'libx264',
+                  '-preset',
+                  'veryfast',
+                  '-crf',
+                  '24',
+                  '-pix_fmt',
+                  'yuv420p',
+                  '-c:a',
+                  'aac',
+                  '-b:a',
+                  '128k',
+                  '-ac',
+                  '2',
+                  '-movflags',
+                  'frag_keyframe+empty_moov+default_base_moof',
+                  '-f',
+                  'mp4',
+                  'pipe:1',
+                ],
+                { stdio: ['pipe', 'pipe', 'ignore'] }
+              );
+              activeFfmpeg = ffmpeg;
+              activeNodeStream = chunked.stream;
+              let sentHdr = false;
+              ffmpeg.stdin.on('error', () => undefined);
+              chunked.stream.on('error', () => {
+                if (!ffmpeg.killed) ffmpeg.kill('SIGKILL');
+                if (!res.headersSent) res.status(502).end();
+                else res.end();
+              });
+              ffmpeg.stdout.once('data', (firstChunk: Buffer) => {
+                if (!sentHdr && !res.headersSent) {
+                  sentHdr = true;
+                  res.status(200);
+                  res.setHeader('Content-Type', 'video/mp4');
+                  res.setHeader('X-Content-Type-Options', 'nosniff');
+                  res.setHeader('Cache-Control', 'private, no-store');
+                  res.setHeader(
+                    'Content-Disposition',
+                    `${expectedDisposition}; filename="${outName}"; filename*=UTF-8''${outStar}`
+                  );
+                }
+                if (!res.writableEnded) res.write(firstChunk);
+                ffmpeg.stdout.pipe(res);
+              });
+              ffmpeg.on('error', () => {
+                chunked.stream.destroy();
+                if (!res.headersSent) {
+                  res.status(502).json({ error: 'Video conversion tool (ffmpeg) is unavailable.' });
+                } else if (!res.writableEnded) res.end();
+              });
+              ffmpeg.on('close', () => {
+                if (!sentHdr && !res.headersSent && !streamAbortController.signal.aborted) {
+                  res.status(502).json({ error: 'Unable to convert this video for browser playback.' });
+                } else if (!res.writableEnded) res.end();
+              });
+              chunked.stream.pipe(ffmpeg.stdin);
+              return;
+            }
+          } else {
+            const boundedEnd =
+              requestedEnd !== null
+                ? Math.min(requestedEnd, startByte + DRIVE_BOUNDED_CHUNK_BYTES - 1)
+                : startByte + DRIVE_BOUNDED_CHUNK_BYTES - 1;
+            const boundedProbe = await openExternalMediaStream(activeSourceUrl, {
+              rangeHeader: `bytes=${startByte}-${boundedEnd}`,
+              cookieHeader: activeCookieHeader,
+              connectTimeoutMs: 35000,
+              signal: streamAbortController.signal,
+            }).catch(() => null);
+            if (
+              boundedProbe &&
+              !isHtmlUpstreamResponse(boundedProbe.contentType) &&
+              (boundedProbe.upstream.status === 206 || boundedProbe.upstream.ok) &&
+              boundedProbe.upstream.body
+            ) {
+              res.status(boundedProbe.upstream.status);
+              res.setHeader('Content-Type', payload.contentType || 'video/mp4');
+              res.setHeader('X-Content-Type-Options', 'nosniff');
+              res.setHeader('Cache-Control', 'private, no-store');
+              res.setHeader(
+                'Content-Disposition',
+                `${expectedDisposition}; filename="${payload.filename}"; filename*=UTF-8''${encodeRfc3986(payload.filename)}`
+              );
+              const blen = boundedProbe.upstream.headers.get('content-length');
+              if (blen) res.setHeader('Content-Length', blen);
+              const brange = boundedProbe.upstream.headers.get('content-range');
+              if (brange) res.setHeader('Content-Range', brange);
+              res.setHeader('Accept-Ranges', 'bytes');
+              const bnode = Readable.fromWeb(
+                boundedProbe.upstream.body as unknown as NodeWebReadableStream
+              );
+              activeNodeStream = bnode;
+              bnode.on('error', () => {
+                if (!res.headersSent) res.status(502).end();
+                else res.end();
+              });
+              bnode.pipe(res);
+              return;
+            }
+            await boundedProbe?.upstream.body?.cancel().catch(() => undefined);
+          }
+        }
         console.warn(
           `[media/proxy-stream] upstream returned ${streamResult.contentType || 'non-video'} (HTTP ${streamResult.upstream.status}) instead of video`
         );
@@ -4144,24 +4451,40 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
 
       if (shouldTranscodeToMp4 && streamResult.upstream.body) {
         const ffmpegBin = resolveFfmpegBin();
-        let sourceResult = streamResult;
-        if (sourceResult.upstream.status === 206) {
-          await sourceResult.upstream.body?.cancel().catch(() => undefined);
-          sourceResult = await openExternalMediaStream(activeSourceUrl, {
+        let nodeStream: Readable;
+        if (streamResult.upstream.status === 206) {
+          await streamResult.upstream.body.cancel().catch(() => undefined);
+          const fullAttempt = await openExternalMediaStream(activeSourceUrl, {
             cookieHeader: activeCookieHeader,
             connectTimeoutMs: 35000,
             signal: streamAbortController.signal,
           });
-          if (!sourceResult.upstream.ok || !sourceResult.upstream.body) {
-            await sourceResult.upstream.body?.cancel().catch(() => undefined);
-            res.status(502).json({ error: 'Unable to open video source for transcoding.' });
-            return;
+          if (
+            fullAttempt.upstream.ok &&
+            !isHtmlUpstreamResponse(fullAttempt.contentType) &&
+            fullAttempt.upstream.body
+          ) {
+            nodeStream = Readable.fromWeb(
+              fullAttempt.upstream.body as unknown as NodeWebReadableStream
+            );
+          } else {
+            await fullAttempt.upstream.body?.cancel().catch(() => undefined);
+            const chunked = await openChunkedExternalMediaReadable(activeSourceUrl, {
+              cookieHeader: activeCookieHeader,
+              connectTimeoutMs: 35000,
+              signal: streamAbortController.signal,
+            });
+            if (!chunked) {
+              res.status(502).json({ error: 'Unable to open video source for transcoding.' });
+              return;
+            }
+            nodeStream = chunked.stream;
           }
+        } else {
+          nodeStream = Readable.fromWeb(
+            streamResult.upstream.body as unknown as NodeWebReadableStream
+          );
         }
-
-        const nodeStream = Readable.fromWeb(
-          sourceResult.upstream.body as unknown as NodeWebReadableStream
-        );
         activeNodeStream = nodeStream;
 
         const ffmpeg = spawn(
@@ -4607,31 +4930,6 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         });
       }
 
-      if (
-        streamResult.contentType.includes('text/html') ||
-        streamResult.contentType.includes('application/xhtml+xml')
-      ) {
-        await streamResult.upstream.body?.cancel().catch(() => undefined);
-        res.status(502).json({
-          error: 'This Google Drive link returned a webpage instead of a video. Make sure it is shared with "Anyone with the link".',
-        });
-        return;
-      }
-
-      if (!streamResult.upstream.ok && streamResult.upstream.status !== 206) {
-        const status = streamResult.upstream.status;
-        await streamResult.upstream.body?.cancel().catch(() => undefined);
-        res.status(status === 404 ? 404 : 502).json({
-          error: `Google Drive returned status ${status}.`,
-        });
-        return;
-      }
-
-      if (!streamResult.upstream.body) {
-        res.status(502).json({ error: 'Google Drive returned an empty video stream.' });
-        return;
-      }
-
       const startFfmpegTranscode = (sourceNodeStream: Readable) => {
         const ffmpegBin = resolveServerFfmpegBin();
         const ffmpeg = spawn(
@@ -4725,19 +5023,124 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         sourceNodeStream.pipe(ffmpeg.stdin);
       };
 
-      if (forceTranscode) {
-        if (streamResult.upstream.status === 206) {
-          await streamResult.upstream.body.cancel().catch(() => undefined);
-          streamResult = await openExternalMediaStream(activeSourceUrl, {
+      if (
+        streamResult.contentType.includes('text/html') ||
+        streamResult.contentType.includes('application/xhtml+xml')
+      ) {
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        // Google Drive quota blocks full/open-ended GET requests with HTML while still serving bounded HTTP 206 chunks.
+        if (forceTranscode) {
+          const chunked = await openChunkedExternalMediaReadable(activeSourceUrl, {
             cookieHeader: activeCookieHeader,
             connectTimeoutMs: 35000,
             signal: streamAbortController.signal,
           });
-          if (!streamResult.upstream.ok || !streamResult.upstream.body) {
-            await streamResult.upstream.body?.cancel().catch(() => undefined);
+          if (chunked) {
+            startFfmpegTranscode(chunked.stream);
+            return;
+          }
+        } else {
+          const openMatch = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader || '');
+          const startByte = openMatch ? Number(openMatch[1]) : 0;
+          const requestedEnd = openMatch && openMatch[2] ? Number(openMatch[2]) : null;
+          const boundedEnd =
+            requestedEnd !== null
+              ? Math.min(requestedEnd, startByte + DRIVE_BOUNDED_CHUNK_BYTES - 1)
+              : startByte + DRIVE_BOUNDED_CHUNK_BYTES - 1;
+          const boundedProbe = await openExternalMediaStream(activeSourceUrl, {
+            rangeHeader: `bytes=${startByte}-${boundedEnd}`,
+            cookieHeader: activeCookieHeader,
+            connectTimeoutMs: 35000,
+            signal: streamAbortController.signal,
+          }).catch(() => null);
+          if (
+            boundedProbe &&
+            !isHtmlUpstreamResponse(boundedProbe.contentType) &&
+            (boundedProbe.upstream.status === 206 || boundedProbe.upstream.ok) &&
+            boundedProbe.upstream.body
+          ) {
+            res.status(boundedProbe.upstream.status);
+            res.setHeader(
+              'Content-Type',
+              boundedProbe.contentType && boundedProbe.contentType.startsWith('video/')
+                ? boundedProbe.contentType
+                : 'video/mp4'
+            );
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Cache-Control', 'private, no-store');
+            res.setHeader(
+              'Content-Disposition',
+              `${disposition}; filename="${outputFilename}"; filename*=UTF-8''${encodedStar}`
+            );
+            const blen = boundedProbe.upstream.headers.get('content-length');
+            if (blen) res.setHeader('Content-Length', blen);
+            const brange = boundedProbe.upstream.headers.get('content-range');
+            if (brange) res.setHeader('Content-Range', brange);
+            res.setHeader('Accept-Ranges', 'bytes');
+            const nodeStream = Readable.fromWeb(
+              boundedProbe.upstream.body as unknown as NodeWebReadableStream
+            );
+            activeNodeStream = nodeStream;
+            nodeStream.on('error', () => {
+              if (!res.headersSent) res.status(502).end();
+              else res.end();
+            });
+            nodeStream.pipe(res);
+            return;
+          }
+          await boundedProbe?.upstream.body?.cancel().catch(() => undefined);
+        }
+        res.status(502).json({
+          error: 'This Google Drive link returned a webpage instead of a video. Make sure it is shared with "Anyone with the link".',
+        });
+        return;
+      }
+
+      if (!streamResult.upstream.ok && streamResult.upstream.status !== 206) {
+        const status = streamResult.upstream.status;
+        await streamResult.upstream.body?.cancel().catch(() => undefined);
+        res.status(status === 404 ? 404 : 502).json({
+          error: `Google Drive returned status ${status}.`,
+        });
+        return;
+      }
+
+      if (!streamResult.upstream.body) {
+        res.status(502).json({ error: 'Google Drive returned an empty video stream.' });
+        return;
+      }
+
+      if (forceTranscode) {
+        if (streamResult.upstream.status === 206) {
+          await streamResult.upstream.body.cancel().catch(() => undefined);
+          const fullAttempt = await openExternalMediaStream(activeSourceUrl, {
+            cookieHeader: activeCookieHeader,
+            connectTimeoutMs: 35000,
+            signal: streamAbortController.signal,
+          });
+          if (
+            fullAttempt.upstream.ok &&
+            !isHtmlUpstreamResponse(fullAttempt.contentType) &&
+            fullAttempt.upstream.body
+          ) {
+            const nodeStream = Readable.fromWeb(
+              fullAttempt.upstream.body as unknown as NodeWebReadableStream
+            );
+            startFfmpegTranscode(nodeStream);
+            return;
+          }
+          await fullAttempt.upstream.body?.cancel().catch(() => undefined);
+          const chunked = await openChunkedExternalMediaReadable(activeSourceUrl, {
+            cookieHeader: activeCookieHeader,
+            connectTimeoutMs: 35000,
+            signal: streamAbortController.signal,
+          });
+          if (!chunked) {
             res.status(502).json({ error: 'Unable to open Google Drive video for MP4 conversion.' });
             return;
           }
+          startFfmpegTranscode(chunked.stream);
+          return;
         }
         const nodeStream = Readable.fromWeb(
           streamResult.upstream.body as unknown as NodeWebReadableStream

@@ -1368,6 +1368,7 @@ export function YouTubeVideoPlayer({
                       onStreamError(`Unable to load video stream (HTTP ${res.status}).`);
                       return;
                     }
+                    await res.body?.cancel().catch(() => undefined);
                     if (canSwitchToTranscode) {
                       onStreamError(null);
                       setIsBuffering(true);
