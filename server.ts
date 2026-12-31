@@ -2347,9 +2347,167 @@ async function hasActiveAgentSubscriptionOnServer(
   return false;
 }
 
+interface ServerStoredPricingPlan {
+  id: string;
+  label: string;
+  priceUgx: number;
+  subtitle: string;
+  accessType: PlanAccessType;
+  durationMinutes?: number;
+  tag?: string;
+}
+
+interface ServerPricingPlansState {
+  hasSaved: boolean;
+  plans: ServerStoredPricingPlan[];
+  updatedAtMs: number;
+}
+
+const PRICING_PLANS_DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'calmaleng-data')
+  : path.resolve(process.cwd(), '.data');
+const PRICING_PLANS_FILE = path.join(PRICING_PLANS_DATA_DIR, 'pricing-plans.json');
+let pricingPlanWriteChain: Promise<unknown> = Promise.resolve();
+
+function enqueuePricingPlanOp<T>(fn: () => Promise<T>): Promise<T> {
+  const next = pricingPlanWriteChain.then(fn, fn);
+  pricingPlanWriteChain = next.catch(() => undefined);
+  return next;
+}
+
+function buildDefaultStoredPricingPlans(): ServerStoredPricingPlan[] {
+  return [
+    {
+      id: 'watch-4h',
+      label: DEFAULT_PLAN_CATALOG['watch-4h'].title,
+      priceUgx: DEFAULT_PLAN_CATALOG['watch-4h'].amountUgx,
+      subtitle: 'Watch all movies & series for 4 hours (without downloading)',
+      accessType: 'timed',
+      durationMinutes: DEFAULT_PLAN_CATALOG['watch-4h'].durationMinutes,
+    },
+    {
+      id: 'single-movie',
+      label: DEFAULT_PLAN_CATALOG['single-movie'].title,
+      priceUgx: DEFAULT_PLAN_CATALOG['single-movie'].amountUgx,
+      subtitle: 'Watch & download 1 selected movie for 1 day',
+      accessType: 'per-movie',
+      durationMinutes: DEFAULT_PLAN_CATALOG['single-movie'].durationMinutes,
+    },
+    {
+      id: 'agent',
+      label: DEFAULT_PLAN_CATALOG.agent.title,
+      priceUgx: DEFAULT_PLAN_CATALOG.agent.amountUgx,
+      subtitle: 'Watch & download all movies & series for 3 days',
+      accessType: 'timed',
+      durationMinutes: DEFAULT_PLAN_CATALOG.agent.durationMinutes,
+    },
+  ];
+}
+
+function sanitizeServerPricingPlans(raw: unknown): ServerStoredPricingPlan[] | null {
+  if (!Array.isArray(raw) || raw.length > 30) return null;
+  const seenIds = new Set<string>();
+  const plans: ServerStoredPricingPlan[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') return null;
+    const item = entry as Record<string, unknown>;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 60) : '';
+    const priceUgx = Number(item.priceUgx);
+    if (
+      !id ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(id) ||
+      !label ||
+      !Number.isInteger(priceUgx) ||
+      priceUgx < 1 ||
+      priceUgx > 100_000_000
+    ) {
+      return null;
+    }
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    const subtitle = typeof item.subtitle === 'string' ? item.subtitle.trim().slice(0, 160) : '';
+    const accessType = inferServerPlanAccessType(id, item.accessType);
+    const rawDuration = item.durationMinutes === undefined ? undefined : Number(item.durationMinutes);
+    const durationMinutes =
+      rawDuration !== undefined &&
+      Number.isInteger(rawDuration) &&
+      rawDuration >= 0 &&
+      rawDuration <= 5_256_000
+        ? rawDuration
+        : accessType === 'timed' || accessType === 'per-movie'
+        ? getServerDefaultDurationMinutes(id)
+        : undefined;
+    const tag = typeof item.tag === 'string' && item.tag.trim() ? item.tag.trim().slice(0, 24) : undefined;
+    plans.push({
+      id,
+      label,
+      priceUgx,
+      subtitle,
+      accessType,
+      ...(durationMinutes !== undefined ? { durationMinutes } : {}),
+      ...(tag ? { tag } : {}),
+    });
+  }
+  return plans;
+}
+
+async function readServerPricingPlans(): Promise<ServerPricingPlansState> {
+  try {
+    const raw = await fs.promises.readFile(PRICING_PLANS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<ServerPricingPlansState> | null;
+    if (!parsed || typeof parsed !== 'object' || !parsed.hasSaved) {
+      return { hasSaved: false, plans: [], updatedAtMs: 0 };
+    }
+    const clean = sanitizeServerPricingPlans(parsed.plans);
+    if (!clean) {
+      return { hasSaved: false, plans: [], updatedAtMs: 0 };
+    }
+    return {
+      hasSaved: true,
+      plans: clean,
+      updatedAtMs:
+        typeof parsed.updatedAtMs === 'number' && Number.isFinite(parsed.updatedAtMs)
+          ? parsed.updatedAtMs
+          : 0,
+    };
+  } catch {
+    return { hasSaved: false, plans: [], updatedAtMs: 0 };
+  }
+}
+
+async function writeServerPricingPlans(plans: ServerStoredPricingPlan[]): Promise<ServerPricingPlansState> {
+  const nextState: ServerPricingPlansState = {
+    hasSaved: true,
+    plans,
+    updatedAtMs: Date.now(),
+  };
+  await fs.promises.mkdir(PRICING_PLANS_DATA_DIR, { recursive: true });
+  const tempPath = `${PRICING_PLANS_FILE}.${process.pid}.${Date.now()}.tmp`;
+  await fs.promises.writeFile(tempPath, JSON.stringify(nextState, null, 2), 'utf8');
+  await fs.promises.rename(tempPath, PRICING_PLANS_FILE);
+  return nextState;
+}
+
 async function getLiveUgandaPlanCatalog(): Promise<
   Record<string, ServerPricingPlan>
 > {
+  const stored = await readServerPricingPlans();
+  if (stored.hasSaved) {
+    const serverCatalog: Record<string, ServerPricingPlan> = {};
+    for (const plan of stored.plans) {
+      serverCatalog[plan.id] = {
+        id: plan.id,
+        title: plan.label,
+        label: `${plan.label} · ${plan.priceUgx.toLocaleString()} UGX`.slice(0, 80),
+        amountUgx: plan.priceUgx,
+        accessType: plan.accessType,
+        ...(plan.durationMinutes !== undefined ? { durationMinutes: plan.durationMinutes } : {}),
+      };
+    }
+    return serverCatalog;
+  }
+
   const buildDefaultCatalog = (): Record<string, ServerPricingPlan> => ({
     'watch-4h': {
       id: 'watch-4h',
@@ -11028,6 +11186,459 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Unable to save site layout.',
+      });
+    }
+  });
+
+  app.get('/api/pricing-plans', async (_req: Request, res: Response) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const stored = await readServerPricingPlans();
+      if (stored.hasSaved) {
+        res.json(stored);
+        return;
+      }
+      const fallbackCatalog = await getLiveUgandaPlanCatalog();
+      const defaultsById = new Map(buildDefaultStoredPricingPlans().map((p) => [p.id, p]));
+      const fallbackPlans = Object.values(fallbackCatalog).map((plan) => {
+        const def = defaultsById.get(plan.id);
+        return {
+          id: plan.id,
+          label: plan.title,
+          priceUgx: plan.amountUgx,
+          subtitle: def?.subtitle || '',
+          accessType: plan.accessType,
+          ...(plan.durationMinutes !== undefined ? { durationMinutes: plan.durationMinutes } : {}),
+          ...(def?.tag ? { tag: def.tag } : {}),
+        };
+      });
+      res.json({
+        hasSaved: false,
+        plans: fallbackPlans.length > 0 ? fallbackPlans : buildDefaultStoredPricingPlans(),
+        updatedAtMs: 0,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load pricing plans.',
+      });
+    }
+  });
+
+  app.put('/api/pricing-plans', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to update pricing plans.' });
+        return;
+      }
+
+      const body = (req.body || {}) as { plans?: unknown };
+      const cleanPlans = sanitizeServerPricingPlans(body.plans);
+      if (!cleanPlans) {
+        res.status(400).json({ error: 'Enter valid pricing plan details before saving.' });
+        return;
+      }
+
+      const saved = await enqueuePricingPlanOp(() => writeServerPricingPlans(cleanPlans));
+      res.json(saved);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save pricing plans.',
+      });
+    }
+  });
+
+  // Persistent site appearance settings (theme, branding, logo, hero, nav, sections, featured, footer, etc.)
+  const SITE_APPEARANCE_FILE = path.join(AGENT_REG_DATA_DIR, 'site-appearance.json');
+  let siteAppearanceWriteChain: Promise<unknown> = Promise.resolve();
+  function enqueueSiteAppearanceOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = siteAppearanceWriteChain.then(fn, fn);
+    siteAppearanceWriteChain = next.catch(() => undefined);
+    return next;
+  }
+
+  interface ServerSiteAppearanceState {
+    hasSaved: boolean;
+    settings: Record<string, unknown> | null;
+    updatedAtMs: number;
+  }
+
+  async function readServerSiteAppearance(): Promise<ServerSiteAppearanceState> {
+    try {
+      const raw = await fs.promises.readFile(SITE_APPEARANCE_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<ServerSiteAppearanceState> | null;
+      if (!parsed || typeof parsed !== 'object' || !parsed.hasSaved || !parsed.settings || typeof parsed.settings !== 'object' || Array.isArray(parsed.settings)) {
+        return { hasSaved: false, settings: null, updatedAtMs: 0 };
+      }
+      return {
+        hasSaved: true,
+        settings: parsed.settings,
+        updatedAtMs: typeof parsed.updatedAtMs === 'number' && Number.isFinite(parsed.updatedAtMs) ? parsed.updatedAtMs : 0,
+      };
+    } catch {
+      return { hasSaved: false, settings: null, updatedAtMs: 0 };
+    }
+  }
+
+  async function writeServerSiteAppearance(settings: Record<string, unknown>): Promise<ServerSiteAppearanceState> {
+    const nextState: ServerSiteAppearanceState = {
+      hasSaved: true,
+      settings,
+      updatedAtMs: Date.now(),
+    };
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${SITE_APPEARANCE_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(nextState, null, 2), 'utf8');
+    await fs.promises.rename(tempPath, SITE_APPEARANCE_FILE);
+    return nextState;
+  }
+
+  app.get('/api/site-appearance', async (_req: Request, res: Response) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const state = await readServerSiteAppearance();
+      res.json(state);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load site appearance.',
+      });
+    }
+  });
+
+  app.put('/api/site-appearance', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to update site appearance.' });
+        return;
+      }
+
+      const body = (req.body || {}) as { settings?: unknown };
+      if (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings)) {
+        res.status(400).json({ error: 'Valid site appearance settings are required.' });
+        return;
+      }
+      const serialized = JSON.stringify(body.settings);
+      if (serialized.length > 480_000) {
+        res.status(413).json({ error: 'Site appearance settings payload is too large.' });
+        return;
+      }
+
+      const saved = await enqueueSiteAppearanceOp(() =>
+        writeServerSiteAppearance(body.settings as Record<string, unknown>)
+      );
+      res.json(saved);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save site appearance.',
+      });
+    }
+  });
+
+  // Persistent full catalog overrides and delete tombstones (movies, series, live-tv, music)
+  const CATALOG_DATA_FILE = path.join(AGENT_REG_DATA_DIR, 'catalog.json');
+  let catalogWriteChain: Promise<unknown> = Promise.resolve();
+  function enqueueCatalogOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = catalogWriteChain.then(fn, fn);
+    catalogWriteChain = next.catch(() => undefined);
+    return next;
+  }
+
+  interface ServerCatalogState {
+    hasSaved: boolean;
+    items: Array<Record<string, unknown>>;
+    deletedIds: string[];
+    updatedAtMs: number;
+  }
+
+  const CATALOG_ITEM_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
+
+  function sanitizeCatalogItemEntry(raw: unknown): Record<string, unknown> | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const item = raw as Record<string, unknown>;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const title = typeof item.title === 'string' ? item.title.trim() : '';
+    if (!id || !CATALOG_ITEM_ID_RE.test(id) || !title) return null;
+    return {
+      ...item,
+      id,
+      title: title.slice(0, 160),
+    };
+  }
+
+  async function readServerCatalogState(): Promise<ServerCatalogState> {
+    try {
+      const raw = await fs.promises.readFile(CATALOG_DATA_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<ServerCatalogState> | null;
+      if (!parsed || typeof parsed !== 'object') {
+        return { hasSaved: false, items: [], deletedIds: [], updatedAtMs: 0 };
+      }
+      const items = Array.isArray(parsed.items)
+        ? parsed.items
+            .map(sanitizeCatalogItemEntry)
+            .filter((entry): entry is Record<string, unknown> => entry !== null)
+        : [];
+      const deletedIds = Array.isArray(parsed.deletedIds)
+        ? Array.from(
+            new Set(
+              parsed.deletedIds.filter(
+                (id): id is string => typeof id === 'string' && CATALOG_ITEM_ID_RE.test(id.trim())
+              )
+            )
+          ).slice(0, 2000)
+        : [];
+      return {
+        hasSaved: Boolean(parsed.hasSaved || items.length > 0 || deletedIds.length > 0),
+        items,
+        deletedIds,
+        updatedAtMs: typeof parsed.updatedAtMs === 'number' && Number.isFinite(parsed.updatedAtMs) ? parsed.updatedAtMs : 0,
+      };
+    } catch {
+      return { hasSaved: false, items: [], deletedIds: [], updatedAtMs: 0 };
+    }
+  }
+
+  async function writeServerCatalogState(
+    items: Array<Record<string, unknown>>,
+    deletedIds: string[]
+  ): Promise<ServerCatalogState> {
+    const nextState: ServerCatalogState = {
+      hasSaved: true,
+      items: items.slice(0, 2000),
+      deletedIds: Array.from(new Set(deletedIds)).slice(0, 2000),
+      updatedAtMs: Date.now(),
+    };
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${CATALOG_DATA_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(nextState, null, 2), 'utf8');
+    await fs.promises.rename(tempPath, CATALOG_DATA_FILE);
+    return nextState;
+  }
+
+  app.get('/api/catalog', async (_req: Request, res: Response) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const state = await readServerCatalogState();
+      res.json(state);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load catalog.',
+      });
+    }
+  });
+
+  app.post('/api/catalog/item', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to modify catalog items.' });
+        return;
+      }
+
+      const body = (req.body || {}) as { item?: unknown };
+      const cleanItem = sanitizeCatalogItemEntry(body.item);
+      if (!cleanItem) {
+        res.status(400).json({ error: 'A valid catalog item with id and title is required.' });
+        return;
+      }
+      const itemId = String(cleanItem.id);
+
+      const saved = await enqueueCatalogOp(async () => {
+        const current = await readServerCatalogState();
+        const filtered = current.items.filter((entry) => String(entry.id) !== itemId);
+        const nextItems = [cleanItem, ...filtered];
+        const nextDeleted = current.deletedIds.filter((id) => id !== itemId);
+        return writeServerCatalogState(nextItems, nextDeleted);
+      });
+
+      res.json({ ok: true, id: itemId, item: cleanItem, updatedAtMs: saved.updatedAtMs });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save catalog item.',
+      });
+    }
+  });
+
+  app.put('/api/catalog', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to update the catalog.' });
+        return;
+      }
+
+      const body = (req.body || {}) as { items?: unknown; deletedIds?: unknown };
+      if (!Array.isArray(body.items)) {
+        res.status(400).json({ error: 'Catalog items array is required.' });
+        return;
+      }
+      const cleanItems = body.items
+        .map(sanitizeCatalogItemEntry)
+        .filter((entry): entry is Record<string, unknown> => entry !== null);
+      const nextDeleted = Array.isArray(body.deletedIds)
+        ? body.deletedIds
+            .filter((id): id is string => typeof id === 'string' && CATALOG_ITEM_ID_RE.test(id.trim()))
+            .map((id) => id.trim())
+        : null;
+
+      const saved = await enqueueCatalogOp(async () => {
+        const current = await readServerCatalogState();
+        return writeServerCatalogState(cleanItems, nextDeleted ?? current.deletedIds);
+      });
+      res.json(saved);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to update catalog.',
+      });
+    }
+  });
+
+  app.delete('/api/catalog/:id', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to delete catalog items.' });
+        return;
+      }
+
+      const rawId = String(req.params.id || '').trim();
+      if (!CATALOG_ITEM_ID_RE.test(rawId)) {
+        res.status(400).json({ error: 'Invalid catalog item ID.' });
+        return;
+      }
+
+      const saved = await enqueueCatalogOp(async () => {
+        const current = await readServerCatalogState();
+        const nextItems = current.items.filter((entry) => String(entry.id) !== rawId);
+        const nextDeleted = current.deletedIds.includes(rawId)
+          ? current.deletedIds
+          : [rawId, ...current.deletedIds];
+        return writeServerCatalogState(nextItems, nextDeleted);
+      });
+
+      res.json({ ok: true, id: rawId, updatedAtMs: saved.updatedAtMs });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to delete catalog item.',
+      });
+    }
+  });
+
+  // Persistent payment backend URL setting
+  const PAYMENT_SETTINGS_FILE = path.join(AGENT_REG_DATA_DIR, 'payment-settings.json');
+  let paymentSettingsWriteChain: Promise<unknown> = Promise.resolve();
+  function enqueuePaymentSettingsOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = paymentSettingsWriteChain.then(fn, fn);
+    paymentSettingsWriteChain = next.catch(() => undefined);
+    return next;
+  }
+
+  interface ServerPaymentSettingsState {
+    hasSaved: boolean;
+    paymentBackendUrl: string;
+    updatedAtMs: number;
+  }
+
+  async function readServerPaymentSettings(): Promise<ServerPaymentSettingsState> {
+    try {
+      const raw = await fs.promises.readFile(PAYMENT_SETTINGS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<ServerPaymentSettingsState> | null;
+      if (!parsed || typeof parsed !== 'object' || !parsed.hasSaved) {
+        return { hasSaved: false, paymentBackendUrl: '', updatedAtMs: 0 };
+      }
+      return {
+        hasSaved: true,
+        paymentBackendUrl: typeof parsed.paymentBackendUrl === 'string' ? parsed.paymentBackendUrl : '',
+        updatedAtMs: typeof parsed.updatedAtMs === 'number' && Number.isFinite(parsed.updatedAtMs) ? parsed.updatedAtMs : 0,
+      };
+    } catch {
+      return { hasSaved: false, paymentBackendUrl: '', updatedAtMs: 0 };
+    }
+  }
+
+  async function writeServerPaymentSettings(paymentBackendUrl: string): Promise<ServerPaymentSettingsState> {
+    const nextState: ServerPaymentSettingsState = {
+      hasSaved: true,
+      paymentBackendUrl,
+      updatedAtMs: Date.now(),
+    };
+    await fs.promises.mkdir(AGENT_REG_DATA_DIR, { recursive: true });
+    const tempPath = `${PAYMENT_SETTINGS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.promises.writeFile(tempPath, JSON.stringify(nextState, null, 2), 'utf8');
+    await fs.promises.rename(tempPath, PAYMENT_SETTINGS_FILE);
+    return nextState;
+  }
+
+  app.get('/api/payment-settings', async (_req: Request, res: Response) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await readServerPaymentSettings());
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load payment settings.',
+      });
+    }
+  });
+
+  app.put('/api/payment-settings', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyFirebaseToken(req);
+      if (!authResult) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const isAdminCaller = await isServerAdmin(authResult.user, authResult.idToken);
+      if (!isAdminCaller) {
+        res.status(403).json({ error: 'Admin access is required to update payment settings.' });
+        return;
+      }
+
+      const body = (req.body || {}) as { paymentBackendUrl?: unknown };
+      const rawUrl = typeof body.paymentBackendUrl === 'string' ? body.paymentBackendUrl.trim() : '';
+      let cleanUrl = '';
+      if (rawUrl) {
+        try {
+          const parsed = new URL(rawUrl);
+          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+            throw new Error('Invalid protocol');
+          }
+          cleanUrl = rawUrl.slice(0, 300);
+        } catch {
+          res.status(400).json({ error: 'Enter a valid HTTP/HTTPS payment backend URL.' });
+          return;
+        }
+      }
+
+      const saved = await enqueuePaymentSettingsOp(() => writeServerPaymentSettings(cleanUrl));
+      res.json(saved);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save payment settings.',
       });
     }
   });

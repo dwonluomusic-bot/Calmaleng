@@ -868,6 +868,43 @@ function recomputeUserPassFromSubscriptions(
 }
 
 export async function fetchCatalogOnce(): Promise<CatalogItem[] | null> {
+  if (typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/catalog', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          hasSaved?: boolean;
+          items?: Array<Record<string, unknown>>;
+          deletedIds?: string[];
+        };
+        if (data.hasSaved) {
+          const deletedSet = new Set(Array.isArray(data.deletedIds) ? data.deletedIds : []);
+          const serverItems = Array.isArray(data.items)
+            ? data.items.map(hydrateCatalogItem).filter((item) => !deletedSet.has(item.id))
+            : [];
+          const serverById = new Map(serverItems.map((item) => [item.id, item]));
+          const merged: CatalogItem[] = [];
+          const seen = new Set<string>();
+          for (const item of serverItems) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              merged.push(item);
+            }
+          }
+          for (const def of getDefaultSnapshotCatalog()) {
+            if (!deletedSet.has(def.id) && !seen.has(def.id)) {
+              seen.add(def.id);
+              merged.push(serverById.get(def.id) ?? def);
+            }
+          }
+          writeLocalJson(KEYS.catalog, merged);
+          return merged;
+        }
+      }
+    } catch {
+      // Fall back to local cache when offline or unreachable
+    }
+  }
   return readCatalog();
 }
 
@@ -1038,14 +1075,37 @@ export async function seedDefaultCatalog() {
   writeLocalJson(KEYS.catalog, getDefaultSnapshotCatalog());
 }
 
+async function putFullCatalogToServer(items: CatalogItem[], deletedIds?: string[]): Promise<void> {
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
+    throw new Error('Admin sign-in is required to update the catalog.');
+  }
+  const res = await fetch('/api/catalog', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(deletedIds ? { items, deletedIds } : { items }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `Unable to update catalog (HTTP ${res.status}).`);
+  }
+}
+
 export async function cleanupLegacyDefaultCatalog() {
   const retired = new Set(RETIRED_DEFAULT_CATALOG_IDS);
   const next = readCatalog().filter((item) => !retired.has(item.id));
+  await putFullCatalogToServer(next, Array.from(retired));
   writeLocalJson(KEYS.catalog, next);
 }
 
 export async function leaveOnlyTheMechanicCatalog() {
-  const next = readCatalog().filter((item) => item.id.includes('mechanic'));
+  const existing = readCatalog();
+  const next = existing.filter((item) => item.id.includes('mechanic'));
+  const removed = existing.filter((item) => !item.id.includes('mechanic')).map((i) => i.id);
+  await putFullCatalogToServer(next, removed);
   writeLocalJson(KEYS.catalog, next);
 }
 
@@ -1077,6 +1137,22 @@ export async function upsertCatalogItem(
         ? item.agentAutoTargets
         : inferAgentAutoTargetsFromGenre(item.genre) || DEFAULT_AGENT_AUTO_TARGETS,
   });
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
+    throw new Error('Admin sign-in is required to save catalog items.');
+  }
+  const res = await fetch('/api/catalog/item', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify({ item: nextItem }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to save catalog item (HTTP ${res.status}).`);
+  }
   const idx = list.findIndex((entry) => entry.id === id);
   if (idx >= 0) {
     list[idx] = nextItem;
@@ -1139,6 +1215,18 @@ export async function fetchServerAgentMovies(): Promise<CatalogItem[]> {
 }
 
 export async function deleteCatalogItem(id: string, _adminUid?: string) {
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
+    throw new Error('Admin sign-in is required to delete catalog items.');
+  }
+  const res = await fetch(`/api/catalog/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: authHeaders,
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `Unable to delete catalog item (HTTP ${res.status}).`);
+  }
   writeLocalJson(
     KEYS.catalog,
     readCatalog().filter((item) => item.id !== id)
@@ -1392,10 +1480,57 @@ export async function adminCreateManualSubscription(input: {
   recomputeUserPassFromSubscriptions(input.targetUser.uid, input.pricingPlans);
 }
 
+function normalizeServerPricingPlans(raw: unknown): PricingPlan[] | null {
+  if (!Array.isArray(raw)) return null;
+  const cleaned: PricingPlan[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Partial<PricingPlan>;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const label = typeof item.label === 'string' ? item.label.trim() : '';
+    const priceUgx = Number(item.priceUgx);
+    if (!id || !label || !Number.isInteger(priceUgx) || priceUgx < 1) continue;
+    const accessType: PlanAccessType =
+      item.accessType === 'all-movies' ||
+      item.accessType === 'per-movie' ||
+      item.accessType === 'timed' ||
+      item.accessType === 'music-upload'
+        ? item.accessType
+        : inferPlanAccessType(id);
+    cleaned.push({
+      id,
+      label,
+      priceUgx,
+      subtitle: typeof item.subtitle === 'string' ? item.subtitle : '',
+      accessType,
+      ...(typeof item.durationMinutes === 'number' && Number.isInteger(item.durationMinutes) && item.durationMinutes >= 0
+        ? { durationMinutes: item.durationMinutes }
+        : {}),
+      ...(typeof item.tag === 'string' && item.tag.trim() ? { tag: item.tag.trim() } : {}),
+    });
+  }
+  return cleaned;
+}
+
 export async function fetchPricingPlansOnce(): Promise<{
   plans: PricingPlan[];
   requiresMigration: boolean;
 }> {
+  if (typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/pricing-plans', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { hasSaved?: boolean; plans?: unknown };
+        const serverPlans = normalizeServerPricingPlans(data?.plans);
+        if (serverPlans && (data.hasSaved || serverPlans.length > 0)) {
+          writeLocalJson(KEYS.pricing, serverPlans);
+          return { plans: serverPlans, requiresMigration: false };
+        }
+      }
+    } catch {
+      // Fall back to cached local pricing when offline or unreachable
+    }
+  }
   return { plans: readPricingPlansInternal(), requiresMigration: false };
 }
 
@@ -1424,14 +1559,31 @@ export function isFirestorePermissionDenied(_error: unknown): boolean {
 }
 
 export async function adminSavePricingPlans(plans: PricingPlan[], _adminUid: string) {
-  writeLocalJson(KEYS.pricing, plans);
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
+    throw new Error('Admin sign-in is required to update pricing plans.');
+  }
+  const res = await fetch('/api/pricing-plans', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify({ plans }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { plans?: unknown; error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to save pricing plans (HTTP ${res.status}).`);
+  }
+  const savedPlans = normalizeServerPricingPlans(data.plans) ?? plans;
+  writeLocalJson(KEYS.pricing, savedPlans);
 }
 
-export async function adminUpdatePricing(prices: Record<string, number>, _adminUid: string) {
+export async function adminUpdatePricing(prices: Record<string, number>, adminUid: string) {
   const next = readPricingPlansInternal().map((p) =>
     typeof prices[p.id] === 'number' && prices[p.id] > 0 ? { ...p, priceUgx: prices[p.id] } : p
   );
-  writeLocalJson(KEYS.pricing, next);
+  await adminSavePricingPlans(next, adminUid);
 }
 
 export function subscribeToPaymentSettings(
@@ -1445,7 +1597,45 @@ export function subscribeToPaymentSettings(
   );
 }
 
+export async function fetchPaymentSettingsOnce(): Promise<string> {
+  if (typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/payment-settings', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { hasSaved?: boolean; paymentBackendUrl?: string };
+        if (data.hasSaved) {
+          const clean =
+            sanitizeHttpsBackendUrl(data.paymentBackendUrl || '') || DEFAULT_PAYMENT_BACKEND_URL;
+          writeLocalJson(KEYS.paymentSettings, clean);
+          return clean;
+        }
+      }
+    } catch {
+      // Fall back to local cache when offline
+    }
+  }
+  return readLocalJson<string>(KEYS.paymentSettings, DEFAULT_PAYMENT_BACKEND_URL);
+}
+
 export async function fetchSiteAppearanceOnce(): Promise<SiteAppearanceSettings> {
+  if (typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/site-appearance', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          hasSaved?: boolean;
+          settings?: Partial<SiteAppearanceSettings> | null;
+        };
+        if (data.hasSaved && data.settings && typeof data.settings === 'object') {
+          const sanitized = sanitizeSiteAppearance(data.settings);
+          writeLocalJson(KEYS.appearance, sanitized);
+          return sanitized;
+        }
+      }
+    } catch {
+      // Fall back to local cache when offline
+    }
+  }
   return readAppearanceInternal();
 }
 
@@ -1460,22 +1650,55 @@ export async function adminUpdateSiteAppearance(
   settings: SiteAppearanceSettings,
   _adminUid: string
 ) {
-  writeLocalJson(KEYS.appearance, sanitizeSiteAppearance(settings));
+  const sanitized = sanitizeSiteAppearance(settings);
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
+    throw new Error('Admin sign-in is required to update site appearance.');
+  }
+  const res = await fetch('/api/site-appearance', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify({ settings: sanitized }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to save site appearance (HTTP ${res.status}).`);
+  }
+  writeLocalJson(KEYS.appearance, sanitized);
 }
 
 export async function adminSavePosterOrder(
   posterOrderIds: string[],
-  _adminUid: string,
+  adminUid: string,
   fallbackAppearance: SiteAppearanceSettings
 ): Promise<string[]> {
   const clean = sanitizePosterOrderIds(posterOrderIds);
   const current = readAppearanceInternal() || fallbackAppearance;
-  writeLocalJson(KEYS.appearance, sanitizeSiteAppearance({ ...current, posterOrderIds: clean }));
+  await adminUpdateSiteAppearance({ ...current, posterOrderIds: clean }, adminUid);
   return clean;
 }
 
 export async function adminUpdatePaymentSettings(paymentBackendUrl: string, _adminUid: string) {
   const clean = sanitizeHttpsBackendUrl(paymentBackendUrl) || DEFAULT_PAYMENT_BACKEND_URL;
+  const authHeaders = await getApiAuthHeaders(false);
+  if (!authHeaders.Authorization) {
+    throw new Error('Admin sign-in is required to update payment settings.');
+  }
+  const res = await fetch('/api/payment-settings', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify({ paymentBackendUrl: clean }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to save payment settings (HTTP ${res.status}).`);
+  }
   writeLocalJson(KEYS.paymentSettings, clean);
 }
 
@@ -1761,8 +1984,46 @@ export async function submitAgentRegistration(
   return record;
 }
 
+function hydrateServerAgentRegistration(raw: Record<string, unknown>): AgentRegistrationRecord {
+  const createdMs = typeof raw.createdAtMs === 'number' ? raw.createdAtMs : toMillis(raw.createdAt);
+  const updatedMs = typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : toMillis(raw.updatedAt);
+  return {
+    id: String(raw.id || ''),
+    userId: String(raw.userId || ''),
+    userEmail: String(raw.userEmail || ''),
+    fullName: String(raw.fullName || ''),
+    phone: String(raw.phone || ''),
+    location: String(raw.location || ''),
+    businessName: String(raw.businessName || ''),
+    status: (raw.status === 'approved' || raw.status === 'rejected'
+      ? raw.status
+      : 'pending') as AgentRegistrationStatus,
+    createdAt: hydrateTimestamp(createdMs || Date.now()),
+    updatedAt: hydrateTimestamp(updatedMs || createdMs || Date.now()),
+  };
+}
+
 export async function fetchServerAgentRegistrations(_user: User): Promise<AgentRegistrationRecord[]> {
-  return [];
+  try {
+    const authHeaders = await getApiAuthHeaders(false);
+    if (!authHeaders.Authorization) return [];
+    const res = await fetch('/api/agent-registrations', {
+      method: 'GET',
+      headers: authHeaders,
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as {
+      registrations?: Array<Record<string, unknown>>;
+    };
+    const list = Array.isArray(data.registrations)
+      ? data.registrations.map(hydrateServerAgentRegistration).filter((r) => Boolean(r.id))
+      : [];
+    writeLocalJson(KEYS.agentRegistrations, list);
+    return list;
+  } catch {
+    return readAgentRegistrations();
+  }
 }
 
 export function subscribeToAgentRegistrations(
@@ -1776,6 +2037,19 @@ export async function adminUpdateAgentRegistrationStatus(
   registrationId: string,
   status: AgentRegistrationStatus
 ): Promise<void> {
+  const res = await fetchAdminApiWithRetry(
+    `/api/agent-registrations/${encodeURIComponent(registrationId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+    'Admin sign-in is required to update agent registrations.'
+  );
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `Unable to update registration (HTTP ${res.status}).`);
+  }
   const next = readAgentRegistrations().map((r) =>
     r.id === registrationId ? { ...r, status, updatedAt: createTimestamp() } : r
   );
@@ -1783,6 +2057,15 @@ export async function adminUpdateAgentRegistrationStatus(
 }
 
 export async function adminDeleteAgentRegistration(registrationId: string): Promise<void> {
+  const res = await fetchAdminApiWithRetry(
+    `/api/agent-registrations/${encodeURIComponent(registrationId)}`,
+    { method: 'DELETE' },
+    'Admin sign-in is required to delete agent registrations.'
+  );
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `Unable to delete registration (HTTP ${res.status}).`);
+  }
   writeLocalJson(
     KEYS.agentRegistrations,
     readAgentRegistrations().filter((r) => r.id !== registrationId)
@@ -1793,16 +2076,33 @@ export async function adminUpdateAgentRegistration(
   registrationId: string,
   updates: AdminAgentRegistrationInput
 ): Promise<void> {
+  const payload = {
+    fullName: updates.fullName.trim().slice(0, 120),
+    phone: updates.phone.trim().slice(0, 32),
+    location: updates.location.trim().slice(0, 160),
+    businessName: (updates.businessName || '').trim().slice(0, 120),
+    ...(updates.userEmail ? { userEmail: updates.userEmail.trim() } : {}),
+    status: updates.status,
+  };
+  const res = await fetchAdminApiWithRetry(
+    `/api/agent-registrations/${encodeURIComponent(registrationId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Admin sign-in is required to update agent registrations.'
+  );
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `Unable to update registration (HTTP ${res.status}).`);
+  }
   const next = readAgentRegistrations().map((r) =>
     r.id === registrationId
       ? {
           ...r,
-          fullName: updates.fullName.trim().slice(0, 120),
-          phone: updates.phone.trim().slice(0, 32),
-          location: updates.location.trim().slice(0, 160),
-          businessName: (updates.businessName || '').trim().slice(0, 120),
-          userEmail: updates.userEmail ? updates.userEmail.trim() : r.userEmail,
-          status: updates.status,
+          ...payload,
+          userEmail: payload.userEmail ?? r.userEmail,
           updatedAt: createTimestamp(),
         }
       : r
@@ -1815,16 +2115,33 @@ export async function adminCreateAgentRegistration(
   adminEmail: string,
   input: AdminAgentRegistrationInput
 ): Promise<void> {
-  const now = createTimestamp();
-  const record: AgentRegistrationRecord = {
-    id: sanitizeId(`agent-${Date.now()}`),
-    userId: adminUid,
+  const id = sanitizeId(`agent-${Date.now()}`);
+  const payload = {
     userEmail: (input.userEmail || adminEmail).trim(),
     fullName: input.fullName.trim().slice(0, 120),
     phone: input.phone.trim().slice(0, 32),
     location: input.location.trim().slice(0, 160),
     businessName: (input.businessName || '').trim().slice(0, 120),
     status: input.status,
+  };
+  const res = await fetchAdminApiWithRetry(
+    `/api/agent-registrations/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Admin sign-in is required to add agent registrations.'
+  );
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `Unable to add registration (HTTP ${res.status}).`);
+  }
+  const now = createTimestamp();
+  const record: AgentRegistrationRecord = {
+    id,
+    userId: adminUid,
+    ...payload,
     createdAt: now,
     updatedAt: now,
   };
@@ -1860,7 +2177,10 @@ export async function adminClearExpiredAgentExclusives(items: CatalogItem[]): Pr
     }
     return item;
   });
-  if (cleared > 0) writeLocalJson(KEYS.catalog, next);
+  if (cleared > 0) {
+    await putFullCatalogToServer(next);
+    writeLocalJson(KEYS.catalog, next);
+  }
   return cleared;
 }
 
@@ -1880,7 +2200,11 @@ export async function adminSyncServerAgentMoviesToFirestore(
       added += 1;
     }
   }
-  if (added > 0) writeLocalJson(KEYS.catalog, Array.from(byId.values()));
+  if (added > 0) {
+    const next = Array.from(byId.values());
+    await putFullCatalogToServer(next);
+    writeLocalJson(KEYS.catalog, next);
+  }
   return added;
 }
 

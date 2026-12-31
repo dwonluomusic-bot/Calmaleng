@@ -594,9 +594,22 @@ export default function App() {
     }
   };
 
+  const refreshPricingPlans = useCallback(async () => {
+    const { plans, requiresMigration } = await fetchPricingPlansOnce();
+    setPricingRequiresMigration(requiresMigration);
+    setPricingPlans(plans);
+    persistPricingCache(plans);
+  }, []);
+
   const refreshServerAgentMovies = useCallback(async () => {
-    const movies = await fetchServerAgentMovies();
+    const [movies, catalog] = await Promise.all([
+      fetchServerAgentMovies(),
+      fetchCatalogOnce().catch(() => null),
+    ]);
     setServerAgentMovies(movies);
+    if (catalog) {
+      setFirestoreCatalog(catalog);
+    }
   }, []);
 
   // Load public catalog, pricing, and appearance once on mount; attach live listeners only when authenticated
@@ -1154,11 +1167,11 @@ export default function App() {
     }
   }, [isCheckoutRelayFrame, resolvedSoundtrackSrc, showOpeningAd]);
 
-  // Refresh public appearance (including permanent poster order) via REST for guests on tab focus or reconnect
+  // Keep all admin-managed public settings, catalog, layout, and pricing plans synchronized for guests and signed-in users
   useEffect(() => {
-    if (!authReady || currentUser) return;
     let active = true;
-    const refreshPublicAppearance = () => {
+    const refreshAllPublicState = () => {
+      void refreshPricingPlans().catch(() => undefined);
       void fetchSiteAppearanceOnce()
         .then((settings) => {
           if (!active) return;
@@ -1183,20 +1196,30 @@ export default function App() {
           if (active && layout.hasSaved) setSiteLayout(layout);
         })
         .catch(() => undefined);
+      void fetchCatalogOnce()
+        .then((items) => {
+          if (active && items) setFirestoreCatalog(items);
+        })
+        .catch(() => undefined);
+      void fetchServerAgentMovies()
+        .then((movies) => {
+          if (active) setServerAgentMovies(movies);
+        })
+        .catch(() => undefined);
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        refreshPublicAppearance();
+        refreshAllPublicState();
       }
     };
-    window.addEventListener('online', refreshPublicAppearance);
+    window.addEventListener('online', refreshAllPublicState);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       active = false;
-      window.removeEventListener('online', refreshPublicAppearance);
+      window.removeEventListener('online', refreshAllPublicState);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [authReady, currentUser]);
+  }, [refreshPricingPlans]);
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -2106,6 +2129,7 @@ export default function App() {
     setGatewayLoadError(null);
     setIsGatewayLoading(true);
     void Promise.all([
+      refreshPricingPlans().catch(() => undefined),
       fetchActivePaymentGateway()
         .then((gateway) => {
           setActivePaymentGateway(gateway);
@@ -3772,7 +3796,7 @@ export default function App() {
         }}
         onOpenAdmin={() => setIsAdminOpen(true)}
         onClose={() => {
-          if (!currentUser && typeof window !== 'undefined') {
+          if (!currentUser && !auth.currentUser && typeof window !== 'undefined') {
             window.sessionStorage.removeItem('calmaleng-pending-checkout');
             window.sessionStorage.removeItem('calmaleng-pending-music-upload');
             setPendingAutoStartDraft(null);

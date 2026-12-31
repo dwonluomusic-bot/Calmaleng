@@ -442,7 +442,7 @@ export function SubscribeModal({
         setSelectedPlan(pickDefaultPlanId());
         setModalStep('plans');
       }
-      if (autoStartDraft) {
+      if (autoStartDraft && plans.length > 0) {
         onConsumeAutoStart?.();
       }
     }
@@ -1327,9 +1327,6 @@ export function SubscribeModal({
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-foreground truncate">
                   {currentPassPlan.label} Plan
-                </p>
-                <p className="text-[11px] text-muted truncate">
-                  Updates automatically once confirmed
                 </p>
               </div>
               <p className="text-sm font-extrabold text-foreground tabular-nums shrink-0">
