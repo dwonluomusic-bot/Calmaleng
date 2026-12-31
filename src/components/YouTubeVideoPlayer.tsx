@@ -33,6 +33,7 @@ import {
   MessageSquareText,
   Send,
   Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import { CatalogItem, Episode } from '../data/catalog';
 import {
@@ -155,6 +156,7 @@ interface YouTubeVideoPlayerProps {
   onStreamError: (msg: string | null) => void;
   streamRetryNonce: number;
   onRetryStream: () => void;
+  onUseBackupPlayer?: () => void;
   onDirectVideoErrorFallback?: () => boolean;
   canWatch: boolean;
   isLiveTv: boolean;
@@ -301,6 +303,7 @@ export function YouTubeVideoPlayer({
   onStreamError,
   streamRetryNonce,
   onRetryStream,
+  onUseBackupPlayer,
   onDirectVideoErrorFallback,
   canWatch,
   isLiveTv,
@@ -491,6 +494,45 @@ export function YouTubeVideoPlayer({
     video.playbackRate = playbackRate;
   }, [isMuted, volume, playbackRate]);
 
+  const showHudNoticeRef = useRef<(message: string) => void>(() => undefined);
+
+  // Shared Live TV-style autoplay helper for all direct <video> & HLS playback
+  const attemptVideoPlay = useCallback(
+    (video: HTMLVideoElement, opts?: { surfaceErrors?: boolean }) => {
+      const playPromise = video.play();
+      if (!playPromise || typeof playPromise.catch !== 'function') return;
+      void playPromise.catch((err: unknown) => {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'AbortError') return;
+        if (name === 'NotAllowedError' && !video.muted) {
+          video.muted = true;
+          setIsMuted(true);
+          showHudNoticeRef.current('Muted autoplay — tap volume to unmute');
+          void video.play().catch((retryErr: unknown) => {
+            const retryName = retryErr instanceof Error ? retryErr.name : '';
+            if (retryName === 'AbortError' || retryName === 'NotAllowedError') return;
+            if (opts?.surfaceErrors) {
+              setIsBuffering(false);
+              onStreamErrorRef.current(
+                retryErr instanceof Error && retryErr.message
+                  ? retryErr.message
+                  : 'Unable to start video playback.'
+              );
+            }
+          });
+          return;
+        }
+        if (opts?.surfaceErrors && name !== 'NotAllowedError') {
+          setIsBuffering(false);
+          onStreamErrorRef.current(
+            err instanceof Error && err.message ? err.message : 'Unable to start video playback.'
+          );
+        }
+      });
+    },
+    []
+  );
+
   // Respond to external Watch / Play / Pause triggers (Action button, Mini-player button, Episode switch)
   useEffect(() => {
     if (playTrigger === 0) return;
@@ -498,14 +540,14 @@ export function YouTubeVideoPlayer({
     const video = videoRef.current;
     if ((hasDirectVideo || hasHlsStream) && video && resolvedStreamUrl) {
       if (isPlaying) {
-        void video.play().catch(() => undefined);
+        attemptVideoPlay(video, { surfaceErrors: true });
       } else {
         video.pause();
       }
     }
-  }, [playTrigger, isPlaying, canWatch, hasDirectVideo, hasHlsStream, resolvedStreamUrl]);
+  }, [playTrigger, isPlaying, canWatch, hasDirectVideo, hasHlsStream, resolvedStreamUrl, attemptVideoPlay]);
 
-  // Sync volume/rate and start playback as soon as a proxied stream URL finishes resolving
+  // Sync volume/rate and start playback as soon as a direct or proxied stream URL finishes resolving
   useEffect(() => {
     if (!canWatch || !hasDirectVideo || hasHlsStream || !resolvedStreamUrl) return;
     const video = videoRef.current;
@@ -514,9 +556,9 @@ export function YouTubeVideoPlayer({
     video.volume = isMuted ? 0 : volume;
     video.playbackRate = playbackRate;
     if (isPlaying && video.paused) {
-      void video.play().catch(() => undefined);
+      attemptVideoPlay(video, { surfaceErrors: true });
     }
-  }, [canWatch, hasDirectVideo, hasHlsStream, resolvedStreamUrl]);
+  }, [canWatch, hasDirectVideo, hasHlsStream, resolvedStreamUrl, attemptVideoPlay]);
 
   // Pause and lock immediately if pass expires or is revoked
   useEffect(() => {
@@ -745,6 +787,7 @@ export function YouTubeVideoPlayer({
       setHudNotice(null);
     }, 1800);
   }, []);
+  showHudNoticeRef.current = showHudNotice;
 
   // Keep native video textTracks synced with CC toggle
   useEffect(() => {
@@ -764,7 +807,7 @@ export function YouTubeVideoPlayer({
     const video = videoRef.current;
     if ((hasDirectVideo || hasHlsStream) && video) {
       if (video.paused) {
-        void video.play().catch(() => undefined);
+        attemptVideoPlay(video, { surfaceErrors: true });
         onPlayingChange(true);
       } else {
         video.pause();
@@ -775,7 +818,7 @@ export function YouTubeVideoPlayer({
     }
     onPlayingChange(!isPlaying);
     wakeControls();
-  }, [canWatch, onRequireSubscribe, hasDirectVideo, hasHlsStream, isPlaying, onPlayingChange, wakeControls]);
+  }, [canWatch, onRequireSubscribe, hasDirectVideo, hasHlsStream, isPlaying, onPlayingChange, wakeControls, attemptVideoPlay]);
 
   const seekBy = useCallback(
     (deltaSeconds: number) => {
@@ -1272,6 +1315,8 @@ export function YouTubeVideoPlayer({
                 setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
               }
             }}
+            onCanPlay={() => setIsBuffering(false)}
+            onStalled={() => setIsBuffering(true)}
             onWaiting={() => setIsBuffering(true)}
             onPlaying={() => {
               setIsBuffering(false);
@@ -1399,6 +1444,7 @@ export function YouTubeVideoPlayer({
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             referrerPolicy="no-referrer-when-downgrade"
             allowFullScreen
+            onError={() => onStreamError('Unable to load the video player stream.')}
             className="block w-full h-full border-0 bg-black"
           />
         )
@@ -1581,20 +1627,53 @@ export function YouTubeVideoPlayer({
         </div>
       )}
 
-      {/* Stream Error Overlay */}
-      {!isMini && streamError && canWatch && (hasDirectVideo || hasHlsStream) && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/80 p-5 text-center">
-          <p className="text-sm font-semibold text-white">{streamError}</p>
-          <button
-            type="button"
-            onClick={onRetryStream}
-            className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-brand px-5 text-xs font-semibold text-brand-foreground hover:brightness-110"
+      {/* Stream & Missing-Link Error Overlay (Shown for ALL playback failures) */}
+      {!isMini &&
+        canWatch &&
+        !(needsLiveChannelResolution && !resolvedLiveEmbedUrl) &&
+        (Boolean(streamError) || (isFallbackPreview && !isLiveTv && item.type !== 'music')) && (
+          <div
+            role="alert"
+            className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/85 backdrop-blur-sm p-5 text-center"
           >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Retry Stream</span>
-          </button>
-        </div>
-      )}
+            <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300">
+              <AlertCircle className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <p className="max-w-sm text-sm font-semibold text-white">
+              {streamError || 'No playable video link is attached to this title yet.'}
+            </p>
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onRetryStream}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-4 text-xs font-semibold text-brand-foreground hover:brightness-110"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Retry Stream</span>
+              </button>
+              {onUseBackupPlayer && streamError && !hasExternalStream && (
+                <button
+                  type="button"
+                  onClick={onUseBackupPlayer}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Try Backup Player</span>
+                </button>
+              )}
+              {canDownload && onDownload && streamError && (
+                <button
+                  type="button"
+                  onClick={onDownload}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/5 px-4 text-xs font-semibold text-white/90 hover:bg-white/15"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Download</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
       {/* Lock / Pass Gate Overlay */}
       {!isMini && !canWatch && (

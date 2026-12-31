@@ -82,10 +82,14 @@ function isDirectVideoFile(url: string): boolean {
   }
   try {
     const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if ((host === 'dropbox.com' || host.endsWith('.dropbox.com')) && parsed.searchParams.get('raw') === '1') {
+      return true;
+    }
     const decodedPath = decodeURIComponent(parsed.pathname);
-    return /\.(mp4|webm|m4v|ogg|ogv)$/i.test(decodedPath);
+    return /\.(mp4|webm|mov|m4v|ogg|ogv)$/i.test(decodedPath);
   } catch {
-    return /\.(mp4|webm|m4v|ogg|ogv)(\?.*)?$/i.test(url);
+    return /\.(mp4|webm|mov|m4v|ogg|ogv)(\?.*)?$/i.test(url);
   }
 }
 
@@ -280,6 +284,8 @@ export function DetailModal({
     setResolvedProxyStream(null);
     setIsResolvingProxyStream(false);
     setStreamError(null);
+    setForceProxySourceKey(null);
+    setEmbedFallbackSourceKey(null);
     setUseDriveAudioFallback(false);
     setConfirmDeleteMusic(false);
     setIsDeletingMusic(false);
@@ -622,12 +628,6 @@ export function DetailModal({
         const message =
           err instanceof Error ? err.message : 'Unable to stream this video right now.';
         setResolvedProxyStream(null);
-        // Automatically fall back to the embedded player for any valid http(s) link
-        if (resolvedStreamUrl && /^https?:\/\//i.test(resolvedStreamUrl)) {
-          setStreamError(null);
-          setEmbedFallbackSourceKey(directFallbackSourceKey);
-          return;
-        }
         setStreamError(message);
       })
       .finally(() => {
@@ -1415,23 +1415,22 @@ export function DetailModal({
                   isResolvingLive={isResolvingLive}
                   streamError={streamError}
                   onStreamError={(msg) => {
-                    if (
-                      msg &&
-                      isVideoTitle &&
-                      !isAudioOnlyMusic &&
-                      needsProxyStreamResolution &&
-                      resolvedStreamUrl &&
-                      /^https?:\/\//i.test(resolvedStreamUrl) &&
-                      embedFallbackSourceKey !== directFallbackSourceKey
-                    ) {
-                      setStreamError(null);
-                      setEmbedFallbackSourceKey(directFallbackSourceKey);
-                      return;
-                    }
                     setStreamError(msg);
                   }}
                   streamRetryNonce={streamRetryNonce}
                   onRetryStream={handleRetryStream}
+                  onUseBackupPlayer={
+                    !isEmbedFallbackActive &&
+                    isVideoTitle &&
+                    !isAudioOnlyMusic &&
+                    resolvedStreamUrl &&
+                    /^https?:\/\//i.test(resolvedStreamUrl)
+                      ? () => {
+                          setStreamError(null);
+                          setEmbedFallbackSourceKey(directFallbackSourceKey);
+                        }
+                      : undefined
+                  }
                   onDirectVideoErrorFallback={() => {
                     if (
                       !user ||
