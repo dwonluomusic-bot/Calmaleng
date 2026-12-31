@@ -1379,9 +1379,9 @@ export function DetailModal({
                 className={
                   isMini
                     ? 'w-full h-full'
-                    : isTheater || (isPlaying && isVideoTitle && !isLiveTv && canWatch)
-                    ? 'w-full h-[calc(100dvh-3.5rem)] min-h-[260px]'
-                    : 'w-full aspect-video max-h-[calc(100dvh-3.5rem)]'
+                    : isTheater
+                    ? 'w-full h-[calc(100dvh-3.5rem)] min-h-[240px]'
+                    : 'mx-auto w-full aspect-video max-h-[calc(100dvh-3.5rem)] max-w-[calc((100dvh-3.5rem)*16/9)]'
                 }
               >
                 <YouTubeVideoPlayer
