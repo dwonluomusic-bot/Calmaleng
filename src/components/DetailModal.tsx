@@ -628,6 +628,11 @@ export function DetailModal({
         const message =
           err instanceof Error ? err.message : 'Unable to stream this video right now.';
         setResolvedProxyStream(null);
+        if (resolvedStreamUrl && /^https?:\/\//i.test(resolvedStreamUrl)) {
+          setStreamError(null);
+          setEmbedFallbackSourceKey(directFallbackSourceKey);
+          return;
+        }
         setStreamError(message);
       })
       .finally(() => {
@@ -1415,22 +1420,23 @@ export function DetailModal({
                   isResolvingLive={isResolvingLive}
                   streamError={streamError}
                   onStreamError={(msg) => {
+                    if (
+                      msg &&
+                      isVideoTitle &&
+                      !isAudioOnlyMusic &&
+                      needsProxyStreamResolution &&
+                      resolvedStreamUrl &&
+                      /^https?:\/\//i.test(resolvedStreamUrl) &&
+                      embedFallbackSourceKey !== directFallbackSourceKey
+                    ) {
+                      setStreamError(null);
+                      setEmbedFallbackSourceKey(directFallbackSourceKey);
+                      return;
+                    }
                     setStreamError(msg);
                   }}
                   streamRetryNonce={streamRetryNonce}
                   onRetryStream={handleRetryStream}
-                  onUseBackupPlayer={
-                    !isEmbedFallbackActive &&
-                    isVideoTitle &&
-                    !isAudioOnlyMusic &&
-                    resolvedStreamUrl &&
-                    /^https?:\/\//i.test(resolvedStreamUrl)
-                      ? () => {
-                          setStreamError(null);
-                          setEmbedFallbackSourceKey(directFallbackSourceKey);
-                        }
-                      : undefined
-                  }
                   onDirectVideoErrorFallback={() => {
                     if (
                       !user ||

@@ -1628,53 +1628,26 @@ export function YouTubeVideoPlayer({
         </div>
       )}
 
-      {/* Stream & Missing-Link Error Overlay (Shown for ALL playback failures) */}
-      {!isMini &&
-        canWatch &&
-        !(needsLiveChannelResolution && !resolvedLiveEmbedUrl) &&
-        (Boolean(streamError) || (isFallbackPreview && !isLiveTv && item.type !== 'music')) && (
-          <div
-            role="alert"
-            className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/85 backdrop-blur-sm p-5 text-center"
-          >
-            <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300">
-              <AlertCircle className="w-5 h-5" aria-hidden="true" />
-            </div>
-            <p className="max-w-sm text-sm font-semibold text-white">
-              {streamError || 'No playable video link is attached to this title yet.'}
-            </p>
-            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={onRetryStream}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-4 text-xs font-semibold text-brand-foreground hover:brightness-110"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Retry Stream</span>
-              </button>
-              {onUseBackupPlayer && streamError && !hasExternalStream && (
-                <button
-                  type="button"
-                  onClick={onUseBackupPlayer}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
-                >
-                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Try Backup Player</span>
-                </button>
-              )}
-              {canDownload && onDownload && streamError && (
-                <button
-                  type="button"
-                  onClick={onDownload}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/5 px-4 text-xs font-semibold text-white/90 hover:bg-white/15"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Download</span>
-                </button>
-              )}
-            </div>
+      {/* Stream Error Overlay */}
+      {!isMini && streamError && canWatch && (hasDirectVideo || hasHlsStream) && (
+        <div
+          role="alert"
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm p-5 text-center"
+        >
+          <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-brand/20 border border-brand-bright/40 text-brand-bright">
+            <AlertCircle className="w-5 h-5" aria-hidden="true" />
           </div>
-        )}
+          <p className="max-w-sm text-sm font-semibold text-white">{streamError}</p>
+          <button
+            type="button"
+            onClick={onRetryStream}
+            className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-brand px-5 text-xs font-semibold text-brand-foreground hover:brightness-110"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Retry Stream</span>
+          </button>
+        </div>
+      )}
 
       {/* Lock / Pass Gate Overlay */}
       {!isMini && !canWatch && (
@@ -1810,41 +1783,8 @@ export function YouTubeVideoPlayer({
                 </div>
               </div>
 
-              {/* Top-Right: Autoplay Switch, Cast, CC, Settings */}
+              {/* Top-Right: Cast, CC, Settings (unified Live TV player style) */}
               <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-                {!isLiveTv && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={autoplayEnabled}
-                    aria-label={autoplayEnabled ? 'Disable autoplay next' : 'Enable autoplay next'}
-                    title={autoplayEnabled ? 'Autoplay is on' : 'Autoplay is off'}
-                    onClick={handleToggleAutoplay}
-                    className="min-h-[44px] px-1 sm:px-1.5 flex items-center justify-center shrink-0"
-                  >
-                    <span
-                      className={`relative inline-flex items-center w-10 sm:w-11 h-5 sm:h-6 rounded-full backdrop-blur-md border transition-colors duration-200 ${
-                        autoplayEnabled
-                          ? 'bg-white/30 border-white/25'
-                          : 'bg-black/40 border-white/20'
-                      }`}
-                    >
-                      <span
-                        className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-white text-slate-950 shadow-sm flex items-center justify-center transition-transform duration-200 ${
-                          autoplayEnabled
-                            ? 'translate-x-5 sm:translate-x-[22px]'
-                            : 'translate-x-0.5'
-                        }`}
-                      >
-                        {autoplayEnabled ? (
-                          <Play className="w-2.5 h-2.5 fill-current ml-0.5 text-slate-950" />
-                        ) : (
-                          <Pause className="w-2.5 h-2.5 fill-current text-slate-700" />
-                        )}
-                      </span>
-                    </span>
-                  </button>
-                )}
 
                 <button
                   type="button"
@@ -1931,34 +1871,6 @@ export function YouTubeVideoPlayer({
                           {Math.round((isMuted ? 0 : volume) * 100)}%
                         </span>
                       </div>
-
-                      {!isLiveTv && (
-                        <div>
-                          <p className="text-[11px] font-semibold text-slate-400 mb-1.5">
-                            Playback Speed
-                          </p>
-                          <div className="grid grid-cols-3 gap-1">
-                            {PLAYBACK_SPEEDS.map((rate) => (
-                              <button
-                                key={rate}
-                                type="button"
-                                onClick={() => {
-                                  setPlaybackRate(rate);
-                                  setIsSettingsOpen(false);
-                                  showHudNotice(rate === 1 ? 'Speed: Normal' : `Speed: ${rate}x`);
-                                }}
-                                className={`h-9 rounded-lg text-xs font-medium tabular-nums transition-colors ${
-                                  playbackRate === rate
-                                    ? 'bg-brand text-brand-foreground font-bold'
-                                    : 'bg-white/10 text-zinc-200 hover:bg-white/15'
-                                }`}
-                              >
-                                {rate === 1 ? 'Normal' : `${rate}x`}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
 
                       <div className="pt-2 border-t border-white/10">
                         <div className="flex items-center justify-between text-[11px] mb-1.5">
