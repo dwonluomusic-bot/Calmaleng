@@ -9574,10 +9574,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       const body = (req.body || {}) as Record<string, unknown>;
-      const phone = typeof body.phone === 'string' ? body.phone.trim().replace(/\s+/g, ' ').slice(0, 32) : '';
-      const digitCount = phone.replace(/\D/g, '').length;
-      if (!LIVE_TV_PHONE_REGEX.test(phone) || digitCount < 7 || digitCount > 15) {
-        res.status(400).json({ error: 'Enter a valid phone number (e.g. 0771 234 567).' });
+      const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+      const phone = rawPhone.replace(/[\s\-()]+/g, '');
+      if (!/^\+256[2347]\d{8}$/.test(phone)) {
+        res.status(400).json({
+          error: 'Enter a valid Uganda phone number starting with +256 (e.g. +256 771 234 567).',
+        });
         return;
       }
 

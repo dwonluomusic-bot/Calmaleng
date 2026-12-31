@@ -123,9 +123,9 @@ export function PosterGrid({
           role="tab"
           aria-selected={!showDownloadedOnly}
           onClick={() => onToggleDownloadedOnly(false)}
-          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold backdrop-blur-md transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
             !showDownloadedOnly
-              ? 'border-brand bg-brand/15 text-brand-ink shadow-sm'
+              ? 'border-brand/60 bg-brand/20 text-brand-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_4px_12px_-4px_rgba(251,146,60,0.35)]'
               : 'border-subtle bg-surface text-foreground hover:border-brand/50 hover:bg-surface-hover'
           }`}
         >
@@ -136,9 +136,9 @@ export function PosterGrid({
           role="tab"
           aria-selected={showDownloadedOnly}
           onClick={() => onToggleDownloadedOnly(true)}
-          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+          className={`h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold backdrop-blur-md transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
             showDownloadedOnly
-              ? 'border-brand bg-brand text-brand-foreground shadow-sm'
+              ? 'border-brand bg-brand/90 text-brand-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_4px_12px_-4px_rgba(251,146,60,0.45)]'
               : 'border-subtle bg-surface text-foreground hover:border-brand/50 hover:bg-surface-hover'
           }`}
         >

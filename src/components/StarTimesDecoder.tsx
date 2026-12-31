@@ -10,8 +10,11 @@ import {
 import type { CatalogItem } from '../data/catalog';
 import {
   getStarTimesChannelNumber,
+  isBuiltinTvPoster,
   STARTIMES_CATEGORIES,
   STARTIMES_CHANNEL_META,
+  TV_CATEGORY_POSTERS,
+  type StarTimesCategory,
 } from '../data/startimesChannels';
 import { ResilientPosterImage } from './ResilientPosterImage';
 
@@ -232,7 +235,7 @@ export function StarTimesDecoder({
             <p className="text-xs font-semibold text-brand-ink">{dialNotice}</p>
           ) : (
             <p className="text-[11px] text-muted tabular-nums">
-              Showing {visibleChannels.length} of {sortedChannels.length} channels · Tap any channel to watch live free
+              Showing {visibleChannels.length} of {sortedChannels.length} channels · Enter a +256 phone number to watch live free
             </p>
           )}
         </div>
@@ -298,16 +301,27 @@ export function StarTimesDecoder({
             const isTuned = tunedChannel?.id === channel.id;
             const accent = meta?.accent || '#fb923c';
             const monogram = meta?.monogram || channel.title.slice(0, 4).toUpperCase();
-            const bgFrom = meta?.bgFrom || '#332114';
-            const bgTo = meta?.bgTo || '#1f140c';
+            const bgFrom = meta?.bgFrom || '#1e293b';
+            const bgTo = meta?.bgTo || '#0f172a';
             const rawPoster = (channel.poster || '').trim();
-            const isSvgPoster = rawPoster.toLowerCase().startsWith('data:image/svg+xml');
+            const categoryFallback =
+              TV_CATEGORY_POSTERS[channel.genre as Exclude<StarTimesCategory, 'All'>] || '';
+            const resolvedPoster = rawPoster || categoryFallback;
+            const isSvgPoster = resolvedPoster.toLowerCase().startsWith('data:image/svg+xml');
+            const isCustomPoster =
+              Boolean(resolvedPoster) && !isBuiltinTvPoster(resolvedPoster) && !isSvgPoster;
+
+            const brandGradientOverlay = {
+              background: `linear-gradient(155deg, color-mix(in srgb, ${bgFrom} 66%, transparent) 0%, color-mix(in srgb, ${bgTo} 82%, transparent) 100%)`,
+            };
+
             const monogramFallback = (
-              <div className="relative flex h-full w-full flex-col items-center justify-center p-3 text-center">
-                <div
-                  className="absolute inset-x-0 top-0 h-1"
-                  style={{ backgroundColor: accent }}
-                />
+              <div
+                className="relative flex h-full w-full flex-col items-center justify-center p-3 text-center"
+                style={{
+                  background: `linear-gradient(135deg, ${bgFrom} 0%, ${bgTo} 100%)`,
+                }}
+              >
                 <span className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow group-hover:scale-105 transition-transform truncate max-w-full">
                   {monogram}
                 </span>
@@ -328,33 +342,67 @@ export function StarTimesDecoder({
                   onSelectChannel(channel);
                 }}
                 aria-label={`Watch Live Tv Channel ${chNum} ${channel.title} live`}
-                className={`group flex h-full flex-col overflow-hidden rounded-xl border glass-panel text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                className={`group flex h-full flex-col overflow-hidden rounded-2xl border glass-panel text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   isTuned
-                    ? 'border-brand ring-1 ring-brand/40'
+                    ? 'border-brand ring-1 ring-brand/45'
                     : 'border-glass-edge hover:border-brand/60'
                 }`}
               >
                 <div
-                  className="relative aspect-[5/3] w-full overflow-hidden border-b border-white/10"
+                  className="relative aspect-video w-full overflow-hidden border-b border-white/15"
                   style={{
                     background: `linear-gradient(135deg, ${bgFrom} 0%, ${bgTo} 100%)`,
                   }}
                 >
-                  {rawPoster ? (
+                  {resolvedPoster ? (
                     <ResilientPosterImage
-                      src={rawPoster}
-                      alt={channel.title}
+                      src={resolvedPoster}
+                      alt={`${channel.title} live TV poster`}
                       loading="lazy"
-                      className={`h-full w-full transition-transform duration-300 group-hover:scale-105 ${
-                        isSvgPoster ? 'object-cover' : 'object-cover bg-[#140e0a]'
-                      }`}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       fallback={monogramFallback}
                     />
                   ) : (
                     monogramFallback
                   )}
+
+                  {!isCustomPoster && (
+                    <>
+                      <div
+                        className="pointer-events-none absolute inset-0"
+                        style={brandGradientOverlay}
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
+                        style={{ backgroundColor: accent }}
+                      />
+                      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-2.5">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-bold tracking-wider">
+                          <span
+                            className="tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
+                            style={{ color: accent }}
+                          >
+                            CH {chNum}
+                          </span>
+                          <span className="text-white/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
+                            LIVE
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-center justify-center text-center">
+                          <span className="font-display text-2xl sm:text-[26px] font-extrabold leading-none tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] transition-transform duration-200 group-hover:scale-105">
+                            {monogram}
+                          </span>
+                          <span className="mt-1 max-w-full truncate text-[10px] font-semibold tracking-wide text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
+                            {channel.genre}
+                          </span>
+                        </div>
+                        <div className="h-1" aria-hidden="true" />
+                      </div>
+                    </>
+                  )}
+
                   <div className="pointer-events-none absolute inset-0 bg-black/0 transition-colors duration-200 group-hover:bg-black/35 group-focus-visible:bg-black/35 flex items-center justify-center">
-                    <span className="flex h-11 w-11 scale-90 items-center justify-center rounded-full bg-brand text-brand-foreground opacity-0 shadow-lg transition-all duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100">
+                    <span className="flex h-11 w-11 scale-90 items-center justify-center rounded-full bg-brand/95 text-brand-foreground opacity-0 shadow-lg backdrop-blur-sm transition-all duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100">
                       <Play className="w-5 h-5 fill-current ml-0.5" aria-hidden="true" />
                     </span>
                   </div>
@@ -365,13 +413,13 @@ export function StarTimesDecoder({
                     <h2 className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-brand-ink transition-colors">
                       {channel.title}
                     </h2>
-                    <p className="mt-1 text-[11px] text-muted truncate tabular-nums">
+                    <p className="mt-0.5 text-[11px] text-muted truncate tabular-nums">
                       <span>CH {chNum}</span>
                       <span aria-hidden="true"> · </span>
                       <span>{channel.genre}</span>
                     </p>
                   </div>
-                  <p className="mt-1.5 text-[10px] font-medium text-brand-ink/90 truncate">
+                  <p className="mt-1.5 text-[10px] font-semibold text-brand-ink/90 truncate">
                     {meta?.region ? `${meta.region} · ` : ''}Live Free
                   </p>
                 </div>

@@ -12,7 +12,10 @@ import {
 export const LIVE_TV_PHONE_STORAGE_KEY = 'calmaleng-live-tv-phone';
 const SAVED_PHONE_STORAGE_KEY = 'calmaleng-saved-phone';
 const LIVE_TV_RECORDS_STORAGE_KEY = 'wanluo-local-live-tv-phones';
-const PHONE_PATTERN = /^[0-9+()\- ]{7,32}$/;
+const UGANDA_PLUS_256_PATTERN = /^\+256[2347]\d{8}$/;
+
+export const UGANDA_PHONE_ERROR_MESSAGE =
+  'Enter a valid Uganda phone number starting with +256 (e.g. +256 771 234 567).';
 
 export interface LiveTvPhoneRecord {
   id: string;
@@ -31,43 +34,58 @@ export function sanitizeLiveTvPhone(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ').slice(0, 32);
 }
 
+/**
+ * Validates and normalizes a phone number strictly requiring the +256 Uganda country code.
+ * Accepts spaces, hyphens, or parentheses (e.g. "+256 771 234 567" -> "+256771234567").
+ * Rejects numbers missing "+256" or using any other country code.
+ */
+export function normalizeUgandaPlus256Phone(raw: string): string | null {
+  const compact = raw.trim().replace(/[\s\-()]+/g, '');
+  if (!UGANDA_PLUS_256_PATTERN.test(compact)) {
+    return null;
+  }
+  return compact;
+}
+
 export function isValidLiveTvPhone(raw: string): boolean {
-  const cleaned = sanitizeLiveTvPhone(raw);
-  if (!PHONE_PATTERN.test(cleaned)) return false;
-  const digitCount = cleaned.replace(/\D/g, '').length;
-  return digitCount >= 7 && digitCount <= 15;
+  return normalizeUgandaPlus256Phone(raw) !== null;
 }
 
 export function readStoredLiveTvPhone(): string {
   if (typeof window === 'undefined') return '';
   try {
-    return window.localStorage.getItem(LIVE_TV_PHONE_STORAGE_KEY) || '';
+    const raw = window.localStorage.getItem(LIVE_TV_PHONE_STORAGE_KEY) || '';
+    return normalizeUgandaPlus256Phone(raw) || '';
   } catch {
     return '';
   }
 }
 
 export function readPrefillPhone(): string {
-  if (typeof window === 'undefined') return '';
+  if (typeof window === 'undefined') return '+256 ';
   try {
-    return (
-      window.localStorage.getItem(LIVE_TV_PHONE_STORAGE_KEY) ||
-      window.localStorage.getItem(SAVED_PHONE_STORAGE_KEY) ||
-      ''
+    const storedLive = normalizeUgandaPlus256Phone(
+      window.localStorage.getItem(LIVE_TV_PHONE_STORAGE_KEY) || ''
     );
+    if (storedLive) return storedLive;
+    const storedSaved = normalizeUgandaPlus256Phone(
+      window.localStorage.getItem(SAVED_PHONE_STORAGE_KEY) || ''
+    );
+    if (storedSaved) return storedSaved;
+    return '+256 ';
   } catch {
-    return '';
+    return '+256 ';
   }
 }
 
 export function saveStoredLiveTvPhone(phone: string): void {
   if (typeof window === 'undefined') return;
   try {
-    const cleaned = sanitizeLiveTvPhone(phone);
-    if (cleaned) {
-      window.localStorage.setItem(LIVE_TV_PHONE_STORAGE_KEY, cleaned);
+    const normalized = normalizeUgandaPlus256Phone(phone);
+    if (normalized) {
+      window.localStorage.setItem(LIVE_TV_PHONE_STORAGE_KEY, normalized);
       if (!window.localStorage.getItem(SAVED_PHONE_STORAGE_KEY)) {
-        window.localStorage.setItem(SAVED_PHONE_STORAGE_KEY, cleaned);
+        window.localStorage.setItem(SAVED_PHONE_STORAGE_KEY, normalized);
       }
     }
   } catch {
@@ -136,9 +154,9 @@ export async function submitLiveTvPhone(input: {
   channelTitle: string;
   user?: User | null;
 }): Promise<LiveTvPhoneRecord> {
-  const phone = sanitizeLiveTvPhone(input.phone);
-  if (!isValidLiveTvPhone(phone)) {
-    throw new Error('Enter a valid phone number (e.g. 0771 234 567).');
+  const phone = normalizeUgandaPlus256Phone(input.phone);
+  if (!phone) {
+    throw new Error(UGANDA_PHONE_ERROR_MESSAGE);
   }
 
   const id = makeEntryId();

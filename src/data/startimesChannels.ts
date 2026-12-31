@@ -21,55 +21,113 @@ export interface StarTimesChannelMeta {
   bgTo: string;
   streamFormat: 'HLS' | 'LIVE';
   region?: string;
+  hasBackdropPoster?: boolean;
+}
+
+export const TV_CATEGORY_POSTERS: Record<Exclude<StarTimesCategory, 'All'>, string> = {
+  'Local & East Africa': '/src/assets/images/tv_poster_east_africa_1798711748070.jpg',
+  Entertainment: '/src/assets/images/tv_poster_entertainment_1798711747526.jpg',
+  Sports: '/src/assets/images/tv_poster_sports_1798711748426.jpg',
+  'News & Business': '/src/assets/images/tv_poster_news_1798711748350.jpg',
+  'Docs & Lifestyle': '/src/assets/images/tv_poster_docs_1798711749142.jpg',
+  'Kids & Family': '',
+  Faith: '/src/assets/images/tv_poster_faith_1798711749207.jpg',
+};
+
+const BUILTIN_TV_POSTER_SET = new Set<string>(
+  Object.values(TV_CATEGORY_POSTERS).filter(Boolean)
+);
+
+export function isBuiltinTvPoster(url?: string | null): boolean {
+  if (!url) return false;
+  return BUILTIN_TV_POSTER_SET.has(url.trim());
 }
 
 const CATEGORY_THEME: Record<
   Exclude<StarTimesCategory, 'All'>,
   { accent: string; bgFrom: string; bgTo: string }
 > = {
-  'Local & East Africa': { accent: '#fb923c', bgFrom: '#332114', bgTo: '#1f140c' },
-  Entertainment: { accent: '#fdba74', bgFrom: '#362316', bgTo: '#1f140c' },
-  Sports: { accent: '#f97316', bgFrom: '#352214', bgTo: '#1f140c' },
-  'News & Business': { accent: '#fdba74', bgFrom: '#332114', bgTo: '#1f140c' },
-  'Docs & Lifestyle': { accent: '#fed7aa', bgFrom: '#342417', bgTo: '#1f140c' },
-  'Kids & Family': { accent: '#fdba74', bgFrom: '#382518', bgTo: '#1f140c' },
-  Faith: { accent: '#fed7aa', bgFrom: '#332114', bgTo: '#1f140c' },
+  'Local & East Africa': { accent: '#fb923c', bgFrom: '#1e293b', bgTo: '#431407' },
+  Entertainment: { accent: '#f472b6', bgFrom: '#3b0764', bgTo: '#1f102e' },
+  Sports: { accent: '#4ade80', bgFrom: '#064e3b', bgTo: '#091e1a' },
+  'News & Business': { accent: '#60a5fa', bgFrom: '#0f172a', bgTo: '#1e3a8a' },
+  'Docs & Lifestyle': { accent: '#fbbf24', bgFrom: '#3b2506', bgTo: '#1a1207' },
+  'Kids & Family': { accent: '#fde047', bgFrom: '#0891b2', bgTo: '#155e75' },
+  Faith: { accent: '#fcd34d', bgFrom: '#1e293b', bgTo: '#451a03' },
 };
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+const CHANNEL_BRAND_PALETTE: Record<
+  string,
+  { accent: string; bgFrom: string; bgTo: string }
+> = {
+  k24: { accent: '#f87171', bgFrom: '#7f1d1d', bgTo: '#0f172a' },
+  'inooro-tv': { accent: '#38bdf8', bgFrom: '#0c4a6e', bgTo: '#172554' },
+  'kameme-tv': { accent: '#fb923c', bgFrom: '#7c2d12', bgTo: '#1c1917' },
+  'bukedde-tv-1': { accent: '#34d399', bgFrom: '#065f46', bgTo: '#0f172a' },
+  'bukedde-tv-2': { accent: '#facc15', bgFrom: '#047857', bgTo: '#1c1917' },
+  'wanluo-tv': { accent: '#fb923c', bgFrom: '#9a3412', bgTo: '#1f1308' },
+  'tooro-tv': { accent: '#a78bfa', bgFrom: '#4c1d95', bgTo: '#1e1b4b' },
+  'tv-west': { accent: '#fbbf24', bgFrom: '#1e3a8a', bgTo: '#0f172a' },
+  'tayari-west-tv': { accent: '#f97316', bgFrom: '#7c2d12', bgTo: '#0c4a6e' },
+  'krc-tv': { accent: '#2dd4bf', bgFrom: '#115e59', bgTo: '#0f172a' },
+  'spark-tv': { accent: '#f472b6', bgFrom: '#831843', bgTo: '#3b0764' },
+  'tv10-rwanda': { accent: '#60a5fa', bgFrom: '#1d4ed8', bgTo: '#0f172a' },
+  'isibo-tv': { accent: '#fbbf24', bgFrom: '#92400e', bgTo: '#1e1b4b' },
+  'btn-tv': { accent: '#4ade80', bgFrom: '#14532d', bgTo: '#0f172a' },
+  'galaxy-tv-ng': { accent: '#c084fc', bgFrom: '#581c87', bgTo: '#0f172a' },
+  'africa-24-sport': { accent: '#4ade80', bgFrom: '#14532d', bgTo: '#0c4a6e' },
+  'red-bull-tv': { accent: '#f87171', bgFrom: '#1e1b4b', bgTo: '#7f1d1d' },
+  'real-madrid-tv': { accent: '#fde047', bgFrom: '#1e293b', bgTo: '#451a03' },
+  'fifa-plus': { accent: '#38bdf8', bgFrom: '#0c4a6e', bgTo: '#052e16' },
+  'cgtn-documentary': { accent: '#fbbf24', bgFrom: '#1c1917', bgTo: '#713f12' },
+  'documentary-plus': { accent: '#f59e0b', bgFrom: '#0f172a', bgTo: '#78350f' },
+  euronews: { accent: '#38bdf8', bgFrom: '#0f172a', bgTo: '#0369a1' },
+  'africa-24': { accent: '#fbbf24', bgFrom: '#1e3a8a', bgTo: '#7c2d12' },
+  'nhk-world': { accent: '#fb7185', bgFrom: '#1e3a8a', bgTo: '#0f172a' },
+  'voa-tv': { accent: '#60a5fa', bgFrom: '#172554', bgTo: '#7f1d1d' },
+  'news-central': { accent: '#f97316', bgFrom: '#0f172a', bgTo: '#7c2d12' },
+  'bbc-world-news': { accent: '#ef4444', bgFrom: '#7f1d1d', bgTo: '#18181b' },
+  'sky-news': { accent: '#38bdf8', bgFrom: '#0369a1', bgTo: '#1e1b4b' },
+  'al-jazeera': { accent: '#fbbf24', bgFrom: '#1c1917', bgTo: '#92400e' },
+  cgtn: { accent: '#60a5fa', bgFrom: '#1e3a8a', bgTo: '#1e293b' },
+  bloomberg: { accent: '#34d399', bgFrom: '#09090b', bgTo: '#064e3b' },
+  'france-24': { accent: '#60a5fa', bgFrom: '#1d4ed8', bgTo: '#0284c7' },
+  africanews: { accent: '#fb923c', bgFrom: '#064e3b', bgTo: '#7c2d12' },
+  'trt-world': { accent: '#22d3ee', bgFrom: '#0e7490', bgTo: '#0f172a' },
+  'dw-news': { accent: '#38bdf8', bgFrom: '#075985', bgTo: '#0f172a' },
+  'akili-kids': { accent: '#fde047', bgFrom: '#0891b2', bgTo: '#0284c7' },
+  'ark-tv': { accent: '#fcd34d', bgFrom: '#1e3a8a', bgTo: '#713f12' },
+  'glorious-times-tv': { accent: '#f59e0b', bgFrom: '#451a03', bgTo: '#1e293b' },
+  daystar: { accent: '#7dd3fc', bgFrom: '#0c4a6e', bgTo: '#1e293b' },
+  ewtn: { accent: '#fbbf24', bgFrom: '#7f1d1d', bgTo: '#292524' },
+  'loveworld-sat': { accent: '#a78bfa', bgFrom: '#312e81', bgTo: '#4c1d95' },
+};
 
-function buildPosterDataUri(opts: {
-  channelNumber: number;
-  title: string;
-  monogram: string;
-  genre: Exclude<StarTimesCategory, 'All'>;
-}): string {
-  const theme = CATEGORY_THEME[opts.genre];
-  const chText = `CH ${opts.channelNumber}`;
-  const safeMono = escapeXml(opts.monogram.slice(0, 5));
-  const safeTitle = escapeXml(opts.title.slice(0, 22));
-  const safeGenre = escapeXml(opts.genre.slice(0, 22));
+function buildKidsPosterDataUri(): string {
   const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240">`,
-    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">`,
-    `<stop offset="0%" stop-color="${theme.bgFrom}"/>`,
-    `<stop offset="100%" stop-color="${theme.bgTo}"/>`,
-    `</linearGradient></defs>`,
-    `<rect width="400" height="240" fill="url(#g)"/>`,
-    `<rect x="0" y="0" width="400" height="4" fill="${theme.accent}"/>`,
-    `<circle cx="350" cy="40" r="95" fill="${theme.accent}" fill-opacity="0.09"/>`,
-    `<text x="24" y="38" fill="${theme.accent}" font-family="Arial,sans-serif" font-size="16" font-weight="800" letter-spacing="1">${chText}</text>`,
-    `<text x="376" y="38" text-anchor="end" fill="#ffffff" fill-opacity="0.65" font-family="Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.2">STARTIMES</text>`,
-    `<text x="200" y="138" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="60" font-weight="900" letter-spacing="-1">${safeMono}</text>`,
-    `<text x="200" y="182" text-anchor="middle" fill="#f8fafc" font-family="Arial,sans-serif" font-size="18" font-weight="700">${safeTitle}</text>`,
-    `<text x="200" y="206" text-anchor="middle" fill="${theme.accent}" font-family="Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="0.8">${safeGenre.toUpperCase()}</text>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">`,
+    `<defs>`,
+    `<linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">`,
+    `<stop offset="0%" stop-color="#06b6d4"/>`,
+    `<stop offset="55%" stop-color="#0284c7"/>`,
+    `<stop offset="100%" stop-color="#2563eb"/>`,
+    `</linearGradient>`,
+    `<radialGradient id="sun" cx="84%" cy="18%" r="42%">`,
+    `<stop offset="0%" stop-color="#fde047" stop-opacity="0.95"/>`,
+    `<stop offset="55%" stop-color="#facc15" stop-opacity="0.28"/>`,
+    `<stop offset="100%" stop-color="#facc15" stop-opacity="0"/>`,
+    `</radialGradient>`,
+    `</defs>`,
+    `<rect width="640" height="360" fill="url(#sky)"/>`,
+    `<rect width="640" height="360" fill="url(#sun)"/>`,
+    `<circle cx="96" cy="292" r="110" fill="#34d399" fill-opacity="0.55"/>`,
+    `<circle cx="535" cy="316" r="130" fill="#a78bfa" fill-opacity="0.42"/>`,
+    `<circle cx="110" cy="76" r="18" fill="#fde047" fill-opacity="0.88"/>`,
+    `<circle cx="144" cy="54" r="10" fill="#f472b6" fill-opacity="0.85"/>`,
+    `<circle cx="516" cy="116" r="14" fill="#fb923c" fill-opacity="0.88"/>`,
+    `<path d="M548 56 l6 16 l17 1 l-13 10 l4 16 l-14 -9 l-14 9 l4 -16 l-13 -10 l17 -1 z" fill="#fde047" fill-opacity="0.9"/>`,
+    `<path d="M74 160 l4 10 l11 1 l-8 7 l2 10 l-9 -5 l-9 5 l2 -10 l-8 -7 l11 -1 z" fill="#ffffff" fill-opacity="0.72"/>`,
+    `<ellipse cx="320" cy="356" rx="340" ry="70" fill="#0f766e" fill-opacity="0.32"/>`,
     `</svg>`,
   ].join('');
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -103,9 +161,10 @@ function stChannel(opts: {
   tags?: string[];
 }): CatalogItem {
   const id = `startimes-${opts.slug}`;
-  const theme = CATEGORY_THEME[opts.genre];
+  const theme = CHANNEL_BRAND_PALETTE[opts.slug] ?? CATEGORY_THEME[opts.genre];
   const monogram = (opts.monogram || makeMonogram(opts.title)).toUpperCase();
   const isHls = /\.m3u8(\?|$)/i.test(opts.streamUrl);
+  const categoryPoster = TV_CATEGORY_POSTERS[opts.genre] || buildKidsPosterDataUri();
   STARTIMES_CHANNEL_META[id] = {
     channelNumber: opts.channelNumber,
     monogram,
@@ -114,6 +173,7 @@ function stChannel(opts: {
     bgTo: theme.bgTo,
     streamFormat: isHls ? 'HLS' : 'LIVE',
     region: opts.region,
+    hasBackdropPoster: true,
   };
   const chLabel = `StarTimes Ch ${opts.channelNumber}`;
   return {
@@ -124,12 +184,7 @@ function stChannel(opts: {
     genre: opts.genre,
     duration: chLabel,
     rating: 'LIVE',
-    poster: buildPosterDataUri({
-      channelNumber: opts.channelNumber,
-      title: opts.title,
-      monogram,
-      genre: opts.genre,
-    }),
+    poster: categoryPoster,
     cast: [chLabel, 'StarTimes', opts.genre, ...(opts.tags ?? [])],
     synopsis: opts.synopsis,
     streamUrl: opts.streamUrl,
