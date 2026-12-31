@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Check, Search, Shield, X } from 'lucide-react';
 import { DEFAULT_SITE_BRANDING, type SiteBrandingSettings } from '../data/siteAppearance';
 
@@ -31,15 +31,6 @@ export function Header({
   searchPlaceholder,
 }: HeaderProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [showLiveTvBadge, setShowLiveTvBadge] = useState(false);
-
-  useEffect(() => {
-    const delayMs = showLiveTvBadge ? 7000 : 13000;
-    const timerId = window.setTimeout(() => {
-      setShowLiveTvBadge((prev) => !prev);
-    }, delayMs);
-    return () => window.clearTimeout(timerId);
-  }, [showLiveTvBadge]);
 
   const siteName = branding.siteName || DEFAULT_SITE_BRANDING.siteName;
   const logoSrc = branding.logoUrl || DEFAULT_SITE_BRANDING.logoUrl;
@@ -75,35 +66,22 @@ export function Header({
             </button>
 
             <div
-              className="pointer-events-none relative -my-0.5 flex h-9 w-[46px] shrink-0 items-center justify-center overflow-hidden select-none sm:h-10 sm:w-[52px] lg:h-11 lg:w-[58px]"
+              className="pointer-events-none -my-0.5 flex h-9 w-[42px] shrink-0 items-center justify-center overflow-hidden select-none sm:h-10 sm:w-[46px] lg:h-11 lg:w-[50px]"
               aria-hidden="true"
             >
-              <img
-                src="/assets/aistudio/Six_Friends_Sharing_Smartphone_Laughs_a9c8b5e0.png"
-                alt=""
-                decoding="async"
-                draggable={false}
-                className={`absolute inset-0 h-full w-full -translate-y-[4.3%] scale-[1.26] object-contain transition-opacity duration-500 ${
-                  showLiveTvBadge ? 'opacity-0' : 'opacity-100'
-                }`}
-              />
               <img
                 src="/images/live-tv-purple-transparent.png"
                 alt="Live TV"
                 decoding="async"
                 draggable={false}
-                className={`absolute inset-0 h-full w-full object-contain py-0.5 transition-opacity duration-500 dark:hidden ${
-                  showLiveTvBadge ? 'opacity-100' : 'opacity-0'
-                }`}
+                className="h-full w-full object-contain py-0.5 dark:hidden"
               />
               <img
                 src="/images/live-tv-purple-transparent-dark.png"
                 alt="Live TV"
                 decoding="async"
                 draggable={false}
-                className={`absolute inset-0 hidden h-full w-full object-contain py-0.5 transition-opacity duration-500 dark:block ${
-                  showLiveTvBadge ? 'opacity-100' : 'opacity-0'
-                }`}
+                className="hidden h-full w-full object-contain py-0.5 dark:block"
               />
             </div>
           </div>
