@@ -632,7 +632,7 @@ export function AdminAgentModal({
                 maxLength={32}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="0783018655"
+                placeholder="0771234567"
                 className={`w-full h-10 pl-3 rounded-xl bg-[#050505] border border-[#222222] text-xs text-white ${
                   hasUgandaNetworkBadge(phone) ? 'pr-10' : 'pr-3'
                 }`}

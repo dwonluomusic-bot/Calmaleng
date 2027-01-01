@@ -2489,6 +2489,160 @@ async function writeServerPricingPlans(plans: ServerStoredPricingPlan[]): Promis
   return nextState;
 }
 
+function buildFirestorePricingPlansField(plans: ServerStoredPricingPlan[]) {
+  return {
+    arrayValue: {
+      values: plans.map((plan) => {
+        const fields: Record<string, unknown> = {
+          id: { stringValue: plan.id },
+          label: { stringValue: plan.label },
+          priceUgx: { integerValue: String(plan.priceUgx) },
+          subtitle: { stringValue: plan.subtitle || '' },
+          accessType: { stringValue: plan.accessType },
+        };
+        if (plan.durationMinutes !== undefined) {
+          fields.durationMinutes = { integerValue: String(plan.durationMinutes) };
+        }
+        if (plan.tag) {
+          fields.tag = { stringValue: plan.tag };
+        }
+        return { mapValue: { fields } };
+      }),
+    },
+  };
+}
+
+async function readFirestorePricingPlans(
+  idToken?: string
+): Promise<ServerPricingPlansState | null> {
+  if (!firebaseProjectId) return null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseProjectId
+    )}/databases/${encodeURIComponent(
+      firebaseDatabaseId
+    )}/documents/settings/pricing`;
+    const res = await fetch(url, {
+      headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    const docData = (await res.json()) as {
+      updateTime?: string;
+      fields?: {
+        plans?: {
+          arrayValue?: {
+            values?: Array<{
+              mapValue?: {
+                fields?: {
+                  id?: { stringValue?: string };
+                  label?: { stringValue?: string };
+                  priceUgx?: { integerValue?: string; doubleValue?: number | string };
+                  subtitle?: { stringValue?: string };
+                  accessType?: { stringValue?: string };
+                  durationMinutes?: { integerValue?: string; doubleValue?: number | string };
+                  tag?: { stringValue?: string };
+                };
+              };
+            }>;
+          };
+        };
+        updatedAt?: { timestampValue?: string };
+      };
+    };
+    const rawValues = docData.fields?.plans?.arrayValue?.values;
+    if (!Array.isArray(rawValues)) return null;
+    const parsedPlans = sanitizeServerPricingPlans(
+      rawValues.map((entry) => {
+        const f = entry.mapValue?.fields;
+        const durationRaw =
+          f?.durationMinutes?.integerValue ?? f?.durationMinutes?.doubleValue;
+        return {
+          id: f?.id?.stringValue ?? '',
+          label: f?.label?.stringValue ?? '',
+          priceUgx: Number(f?.priceUgx?.integerValue ?? f?.priceUgx?.doubleValue),
+          subtitle: f?.subtitle?.stringValue ?? '',
+          accessType: f?.accessType?.stringValue,
+          ...(durationRaw !== undefined ? { durationMinutes: Number(durationRaw) } : {}),
+          ...(f?.tag?.stringValue ? { tag: f.tag.stringValue } : {}),
+        };
+      })
+    );
+    if (!parsedPlans || parsedPlans.length === 0) return null;
+    const updatedAtIso = docData.fields?.updatedAt?.timestampValue ?? docData.updateTime;
+    const updatedAtMs = updatedAtIso ? Date.parse(updatedAtIso) : NaN;
+    return {
+      hasSaved: true,
+      plans: parsedPlans,
+      updatedAtMs: Number.isFinite(updatedAtMs) ? updatedAtMs : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function writePricingPlansToFirestore(
+  plans: ServerStoredPricingPlan[],
+  idToken: string
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  if (!firebaseProjectId || !idToken) {
+    return { ok: false, error: 'Missing Firebase project or admin ID token.' };
+  }
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseProjectId
+    )}/databases/${encodeURIComponent(
+      firebaseDatabaseId
+    )}/documents:commit`;
+    const docName = `projects/${firebaseProjectId}/databases/${firebaseDatabaseId}/documents/settings/pricing`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: docName,
+              fields: {
+                plans: buildFirestorePricingPlansField(plans),
+              },
+            },
+            updateMask: {
+              fieldPaths: ['plans'],
+            },
+            updateTransforms: [
+              {
+                fieldPath: 'updatedAt',
+                setToServerValue: 'REQUEST_TIME',
+              },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => null)) as {
+        error?: { message?: string; status?: string };
+      } | null;
+      const detail =
+        errBody?.error?.message ||
+        errBody?.error?.status ||
+        `HTTP ${res.status}`;
+      console.error(`[pricing-plans] Firestore sync failed (${res.status}): ${detail}`);
+      return { ok: false, status: res.status, error: detail };
+    }
+    return { ok: true, status: res.status };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to reach Firestore.';
+    console.error('[pricing-plans] Firestore sync error:', message);
+    return { ok: false, error: message };
+  }
+}
+
 async function getLiveUgandaPlanCatalog(): Promise<
   Record<string, ServerPricingPlan>
 > {
@@ -9801,7 +9955,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         return;
       }
       if (phone.length < 7) {
-        res.status(400).json({ error: 'Enter a valid Uganda mobile number (e.g. 0783018655).' });
+        res.status(400).json({ error: 'Enter a valid Uganda mobile number (e.g. 0771234567).' });
         return;
       }
       if (!location) {
@@ -11190,10 +11344,22 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     }
   });
 
-  app.get('/api/pricing-plans', async (_req: Request, res: Response) => {
+  app.get('/api/pricing-plans', async (req: Request, res: Response) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
-      const stored = await readServerPricingPlans();
+      const authHeader = extractBearerHeaderOnly(req) || extractFirebaseHeaderOnly(req) || undefined;
+      const [stored, firestoreState] = await Promise.all([
+        readServerPricingPlans(),
+        readFirestorePricingPlans(authHeader),
+      ]);
+      if (
+        firestoreState?.hasSaved &&
+        (!stored.hasSaved || firestoreState.updatedAtMs > stored.updatedAtMs)
+      ) {
+        void enqueuePricingPlanOp(() => writeServerPricingPlans(firestoreState.plans)).catch(() => undefined);
+        res.json(firestoreState);
+        return;
+      }
       if (stored.hasSaved) {
         res.json(stored);
         return;
@@ -11245,7 +11411,12 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
       }
 
       const saved = await enqueuePricingPlanOp(() => writeServerPricingPlans(cleanPlans));
-      res.json(saved);
+      const fsResult = await writePricingPlansToFirestore(cleanPlans, authResult.idToken);
+      res.json({
+        ...saved,
+        firestoreSynced: fsResult.ok,
+        ...(fsResult.error ? { firestoreError: fsResult.error } : {}),
+      });
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Unable to save pricing plans.',
@@ -13245,12 +13416,105 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     res.status(404).json({ error: 'API route not found.' });
   });
 
+  const escapeHtmlAttr = (value: string): string =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/'/g, '&#39;');
+
+  const resolvePublicShareOrigin = (req: Request): string => {
+    const rawForwardedHost = String(req.headers['x-forwarded-host'] || '')
+      .split(',')[0]
+      .trim();
+    const rawHost = rawForwardedHost || String(req.headers.host || '').trim();
+    const validHost = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : '';
+    const isLocalHost =
+      !validHost ||
+      /^localhost(?::\d+)?$/i.test(validHost) ||
+      /^127\.0\.0\.1(?::\d+)?$/.test(validHost);
+
+    const envAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    if (isLocalHost && envAppUrl && /^https?:\/\//i.test(envAppUrl) && !envAppUrl.includes('MY_APP_URL')) {
+      try {
+        return new URL(envAppUrl).origin;
+      } catch {
+        // Fall through to request host
+      }
+    }
+
+    if (!validHost) return '';
+
+    const rawProto = String(req.headers['x-forwarded-proto'] || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const protocol = rawProto === 'https' || !isLocalHost ? 'https' : rawProto === 'http' ? 'http' : req.protocol || 'http';
+    return `${protocol}://${validHost}`;
+  };
+
+  const injectSocialShareMeta = (html: string, req: Request): string => {
+    const origin = resolvePublicShareOrigin(req);
+    if (!origin) return html;
+    const rawPath = (req.path || '/').startsWith('/') ? req.path || '/' : `/${req.path}`;
+    const safeCanonical = escapeHtmlAttr(`${origin}${rawPath}`);
+    const safeImage = escapeHtmlAttr(`${origin}/pwa-512x512.png`);
+    const jsonSafeImage = JSON.stringify(`${origin}/pwa-512x512.png`).slice(1, -1);
+
+    let updated = html
+      .replace(
+        /(<link\s+rel=["']image_src["']\s+href=["'])[^"']*(['"]\s*\/?>)/i,
+        `$1${safeImage}$2`
+      )
+      .replace(
+        /(<meta\s+property=["']og:url["']\s+content=["'])[^"']*(['"]\s*\/?>)/i,
+        `$1${safeCanonical}$2`
+      )
+      .replace(
+        /(<meta\s+property=["']og:image["']\s+content=["'])[^"']*(['"]\s*\/?>)/i,
+        `$1${safeImage}$2`
+      )
+      .replace(
+        /(<meta\s+property=["']og:image:secure_url["']\s+content=["'])[^"']*(['"]\s*\/?>)/i,
+        `$1${safeImage}$2`
+      )
+      .replace(
+        /(<meta\s+name=["']twitter:image["']\s+content=["'])[^"']*(['"]\s*\/?>)/i,
+        `$1${safeImage}$2`
+      )
+      .replace(/"(image|logo)"\s*:\s*"\/pwa-512x512\.png"/g, `"$1": "${jsonSafeImage}"`);
+
+    if (/<link\s+rel=["']canonical["']/i.test(updated)) {
+      updated = updated.replace(
+        /(<link\s+rel=["']canonical["']\s+href=["'])[^"']*(['"]\s*\/?>)/i,
+        `$1${safeCanonical}$2`
+      );
+    } else {
+      updated = updated.replace(
+        /<\/head>/i,
+        `    <link rel="canonical" href="${safeCanonical}" />\n  </head>`
+      );
+    }
+
+    return updated;
+  };
+
   if (withFrontend && !process.env.VERCEL) {
     const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(__dirname, 'dist'));
     if (isProd) {
-      app.use(express.static(path.join(__dirname, 'dist')));
-      app.get('*', (_req: Request, res: Response) => {
-        res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+      app.use(express.static(path.join(__dirname, 'dist'), { index: false }));
+      app.get('*', (req: Request, res: Response) => {
+        const indexPath = path.join(__dirname, 'dist', 'index.html');
+        try {
+          const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+          res
+            .status(200)
+            .setHeader('Content-Type', 'text/html; charset=utf-8')
+            .end(injectSocialShareMeta(rawHtml, req));
+        } catch {
+          res.sendFile(indexPath);
+        }
       });
     } else {
       app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
@@ -13321,6 +13585,40 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
           forwardConsole: false,
         },
         appType: 'spa',
+      });
+      app.use(async (req: Request, res: Response, next: NextFunction) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          next();
+          return;
+        }
+        const reqPath = req.path || '/';
+        if (
+          reqPath.startsWith('/api/') ||
+          reqPath.startsWith('/assets/') ||
+          reqPath.startsWith('/images/') ||
+          reqPath.startsWith('/audio/') ||
+          reqPath.startsWith('/uploads/') ||
+          reqPath.startsWith('/@') ||
+          reqPath.startsWith('/src/') ||
+          reqPath.startsWith('/node_modules/') ||
+          (path.extname(reqPath) !== '' && path.extname(reqPath) !== '.html')
+        ) {
+          next();
+          return;
+        }
+        const accept = String(req.headers.accept || '');
+        if (accept && !accept.includes('text/html') && !accept.includes('*/*')) {
+          next();
+          return;
+        }
+        try {
+          const rawHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf-8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+          const withMeta = injectSocialShareMeta(transformed, req);
+          res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(withMeta);
+        } catch (err) {
+          next(err);
+        }
       });
       app.use(vite.middlewares);
     }

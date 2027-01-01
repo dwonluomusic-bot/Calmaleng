@@ -252,7 +252,7 @@ export function AdminSiteLayoutPanel({
                   type="tel"
                   maxLength={32}
                   value={contact.phone}
-                  placeholder="Phone (e.g. 0783018655)"
+                  placeholder="Phone (e.g. 0771234567)"
                   onChange={(e) =>
                     setContacts((prev) =>
                       prev.map((item, i) => (i === idx ? { ...item, phone: e.target.value } : item))

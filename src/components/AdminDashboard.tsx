@@ -1365,11 +1365,18 @@ export function AdminDashboard({
     }
 
     await runAction('Saving Uganda pass prices...', async () => {
-      await adminSavePricingPlans(nextPlans, adminUid);
-      onPricingPlansUpdated?.(nextPlans);
+      const result = await adminSavePricingPlans(nextPlans, adminUid);
+      onPricingPlansUpdated?.(result.plans);
       setIsPricingDirty(false);
-      setPlanDrafts(nextPlans.map(planToDraft));
-      setPricingNotice('Prices updated across Checkout, Admin pass grants, and Payment orders.');
+      setPlanDrafts(result.plans.map(planToDraft));
+      if (result.firestoreSynced) {
+        setPricingNotice('Prices updated in Firestore, Checkout, Admin pass grants, and Payment orders.');
+      } else {
+        setPricingNotice('Prices saved in the app, but Firestore sync failed.');
+        setErrorBanner(
+          `Saved in app, but Firestore update failed: ${result.firestoreError || 'Permission denied.'}`
+        );
+      }
     });
   };
 
@@ -1394,10 +1401,10 @@ export function AdminDashboard({
 
     const nextPlans = [...currentPlans, addedPlan];
     await runAction('Adding new price plan...', async () => {
-      await adminSavePricingPlans(nextPlans, adminUid);
-      onPricingPlansUpdated?.(nextPlans);
+      const result = await adminSavePricingPlans(nextPlans, adminUid);
+      onPricingPlansUpdated?.(result.plans);
       setIsPricingDirty(false);
-      setPlanDrafts(nextPlans.map(planToDraft));
+      setPlanDrafts(result.plans.map(planToDraft));
       setNewPlanDraft({
         id: '',
         label: '',
@@ -1409,7 +1416,16 @@ export function AdminDashboard({
         tag: '',
       });
       setIsAddPriceOpen(false);
-      setPricingNotice(`Added "${addedPlan.label}" (${addedPlan.priceUgx.toLocaleString()} UGX).`);
+      if (result.firestoreSynced) {
+        setPricingNotice(
+          `Added "${addedPlan.label}" (${addedPlan.priceUgx.toLocaleString()} UGX) and synced to Firestore.`
+        );
+      } else {
+        setPricingNotice(`Added "${addedPlan.label}" locally, but Firestore sync failed.`);
+        setErrorBanner(
+          `Added in app, but Firestore update failed: ${result.firestoreError || 'Permission denied.'}`
+        );
+      }
     });
   };
 
@@ -1430,12 +1446,23 @@ export function AdminDashboard({
     const target =
       planDrafts.find((p) => p.id === planId) ?? pricingPlans.find((p) => p.id === planId);
     await runAction('Deleting price plan...', async () => {
-      await adminSavePricingPlans(sourcePlans, adminUid);
-      onPricingPlansUpdated?.(sourcePlans);
+      const result = await adminSavePricingPlans(sourcePlans, adminUid);
+      onPricingPlansUpdated?.(result.plans);
       setIsPricingDirty(false);
-      setPlanDrafts(sourcePlans.map(planToDraft));
+      setPlanDrafts(result.plans.map(planToDraft));
       setConfirmDeletePlanId(null);
-      setPricingNotice(target ? `Deleted "${target.label}".` : 'Price plan deleted.');
+      if (result.firestoreSynced) {
+        setPricingNotice(
+          target ? `Deleted "${target.label}" and synced to Firestore.` : 'Price plan deleted and synced to Firestore.'
+        );
+      } else {
+        setPricingNotice(
+          target ? `Deleted "${target.label}" locally, but Firestore sync failed.` : 'Price plan deleted locally, but Firestore sync failed.'
+        );
+        setErrorBanner(
+          `Deleted in app, but Firestore update failed: ${result.firestoreError || 'Permission denied.'}`
+        );
+      }
     });
   };
 
@@ -1455,12 +1482,19 @@ export function AdminDashboard({
   const handleRestoreDefaultPricing = async () => {
     setPricingNotice(null);
     await runAction('Restoring default Uganda prices...', async () => {
-      await adminSavePricingPlans(DEFAULT_PRICING_PLANS, adminUid);
-      onPricingPlansUpdated?.(DEFAULT_PRICING_PLANS);
+      const result = await adminSavePricingPlans(DEFAULT_PRICING_PLANS, adminUid);
+      onPricingPlansUpdated?.(result.plans);
       setIsPricingDirty(false);
-      setPlanDrafts(DEFAULT_PRICING_PLANS.map(planToDraft));
+      setPlanDrafts(result.plans.map(planToDraft));
       setConfirmDeletePlanId(null);
-      setPricingNotice('Default Uganda prices restored.');
+      if (result.firestoreSynced) {
+        setPricingNotice('Default Uganda prices restored and synced to Firestore.');
+      } else {
+        setPricingNotice('Default Uganda prices restored locally, but Firestore sync failed.');
+        setErrorBanner(
+          `Restored in app, but Firestore update failed: ${result.firestoreError || 'Permission denied.'}`
+        );
+      }
     });
   };
 

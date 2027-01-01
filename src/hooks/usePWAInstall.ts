@@ -23,23 +23,27 @@ if (typeof window !== 'undefined') {
 
 function detectStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
+  const matchesStandalone =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
   return (
-    window.matchMedia('(display-mode: standalone)').matches ||
+    matchesStandalone ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
   );
 }
 
 function detectDeviceFlags() {
   if (typeof window === 'undefined') {
-    return { isIOS: false, isAndroid: false, isTablet: false };
+    return { isIOS: false, isAndroid: false, isTablet: false, isDesktop: true };
   }
-  const ua = window.navigator.userAgent.toLowerCase();
+  const ua = (window.navigator.userAgent || '').toLowerCase();
   const maxTouchPoints = window.navigator.maxTouchPoints || 0;
   const isIPadOS = /macintosh/.test(ua) && maxTouchPoints > 1;
   const isIOS = /iphone|ipad|ipod/.test(ua) || isIPadOS;
   const isAndroid = /android/.test(ua);
   const isTablet = /ipad|tablet/.test(ua) || isIPadOS || (isAndroid && !/mobile/.test(ua));
-  return { isIOS, isAndroid, isTablet };
+  const isDesktop = !isIOS && !isAndroid && !isTablet;
+  return { isIOS, isAndroid, isTablet, isDesktop };
 }
 
 export function usePWAInstall() {
@@ -56,7 +60,10 @@ export function usePWAInstall() {
     promptListeners.add(syncPrompt);
     setDeferredPrompt(sharedDeferredPrompt);
 
-    const mediaQuery = window.matchMedia('(display-mode: standalone)');
+    const mediaQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(display-mode: standalone)')
+        : null;
     const handleDisplayChange = () => {
       setIsInstalled(detectStandaloneMode());
     };
@@ -66,12 +73,24 @@ export function usePWAInstall() {
       setIsInstalled(true);
     };
 
-    mediaQuery.addEventListener?.('change', handleDisplayChange);
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === 'function') {
+        mediaQuery.addEventListener('change', handleDisplayChange);
+      } else if (typeof mediaQuery.addListener === 'function') {
+        mediaQuery.addListener(handleDisplayChange);
+      }
+    }
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
       promptListeners.delete(syncPrompt);
-      mediaQuery.removeEventListener?.('change', handleDisplayChange);
+      if (mediaQuery) {
+        if (typeof mediaQuery.removeEventListener === 'function') {
+          mediaQuery.removeEventListener('change', handleDisplayChange);
+        } else if (typeof mediaQuery.removeListener === 'function') {
+          mediaQuery.removeListener(handleDisplayChange);
+        }
+      }
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
@@ -97,6 +116,7 @@ export function usePWAInstall() {
     isIOS: device.isIOS,
     isAndroid: device.isAndroid,
     isTablet: device.isTablet,
+    isDesktop: device.isDesktop,
     install,
   };
 }

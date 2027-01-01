@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Share, Smartphone, Tablet, X } from 'lucide-react';
+import { Download, Monitor, Share, Smartphone, Tablet, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 const GET_APP_VISIBLE_MS = 9000;
@@ -9,11 +9,13 @@ const INSTALL_PROMPT_COUNTDOWN_SECONDS = 9;
 const INSTALL_PROMPT_REAPPEAR_MS = 20000;
 const COUNTDOWN_RING_CIRCUMFERENCE = 94.25;
 
+type InstallGuideTab = 'android' | 'ios' | 'desktop';
+
 interface InstallGuideModalProps {
   isOpen: boolean;
   siteName: string;
   isInstallable: boolean;
-  initialTab: 'android' | 'ios';
+  initialTab: InstallGuideTab;
   onInstallNow: () => void;
   onClose: () => void;
 }
@@ -26,7 +28,7 @@ function InstallGuideModal({
   onInstallNow,
   onClose,
 }: InstallGuideModalProps) {
-  const [guideTab, setGuideTab] = useState<'android' | 'ios'>(initialTab);
+  const [guideTab, setGuideTab] = useState<InstallGuideTab>(initialTab);
 
   useEffect(() => {
     if (isOpen) {
@@ -63,7 +65,7 @@ function InstallGuideModal({
                 Download {siteName} App
               </h3>
               <p className="text-xs text-muted">
-                Runs full-screen on Android, Tablet &amp; iPhone
+                Works on iPhone, Android, Tablet &amp; Computer
               </p>
             </div>
           </div>
@@ -88,30 +90,42 @@ function InstallGuideModal({
           </button>
         )}
 
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface border border-subtle">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface border border-subtle">
           <button
             type="button"
             onClick={() => setGuideTab('android')}
-            className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`h-9 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors px-1 ${
               guideTab === 'android'
                 ? 'bg-brand text-brand-foreground shadow-sm'
                 : 'text-muted hover:text-foreground'
             }`}
           >
-            <Tablet className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Android &amp; Tablet</span>
+            <Tablet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Android</span>
           </button>
           <button
             type="button"
             onClick={() => setGuideTab('ios')}
-            className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`h-9 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors px-1 ${
               guideTab === 'ios'
                 ? 'bg-brand text-brand-foreground shadow-sm'
                 : 'text-muted hover:text-foreground'
             }`}
           >
-            <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>iPhone &amp; iPad</span>
+            <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>iPhone</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setGuideTab('desktop')}
+            className={`h-9 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors px-1 ${
+              guideTab === 'desktop'
+                ? 'bg-brand text-brand-foreground shadow-sm'
+                : 'text-muted hover:text-foreground'
+            }`}
+          >
+            <Monitor className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Computer</span>
           </button>
         </div>
 
@@ -139,6 +153,33 @@ function InstallGuideModal({
               </span>
               <span>
                 Scroll down, tap <strong className="text-foreground">Add to Home Screen</strong>, then tap <strong className="text-foreground">Add</strong>.
+              </span>
+            </li>
+          </ol>
+        ) : guideTab === 'desktop' ? (
+          <ol className="space-y-2.5 rounded-2xl glass-panel border border-subtle p-4 text-xs text-muted shadow-sm">
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-strong border border-brand/45 text-[11px] font-bold text-brand-ink">
+                1
+              </span>
+              <span>
+                Open <strong className="text-foreground">{siteName}</strong> in <strong className="text-foreground">Chrome</strong>, <strong className="text-foreground">Edge</strong>, <strong className="text-foreground">Brave</strong>, or <strong className="text-foreground">Safari</strong> (Mac).
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-strong border border-brand/45 text-[11px] font-bold text-brand-ink">
+                2
+              </span>
+              <span>
+                Click the <strong className="text-foreground">Install</strong> icon in the address bar (or <strong className="text-foreground">File &rarr; Add to Dock</strong> in Safari on Mac).
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-strong border border-brand/45 text-[11px] font-bold text-brand-ink">
+                3
+              </span>
+              <span>
+                Confirm <strong className="text-foreground">Install</strong> to open it anytime like a desktop app, or bookmark it in any browser.
               </span>
             </li>
           </ol>
@@ -198,7 +239,7 @@ export function PWAInstallButton({
   autoCycle = false,
   className = 'inline-flex',
 }: PWAInstallButtonProps) {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isDesktop, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [isCycleVisible, setIsCycleVisible] = useState(true);
 
@@ -242,7 +283,7 @@ export function PWAInstallButton({
           type="button"
           onClick={() => void handleInstallAction()}
           aria-label="Install App"
-          title="Install App for Android, Tablet & iPhone"
+          title="Install App for iPhone, Android, Tablet & Computer"
           className={`h-9 px-2 min-[380px]:px-2.5 sm:px-3.5 rounded-full border border-brand/45 bg-brand/15 hover:bg-brand/25 text-brand-ink items-center justify-center gap-1 sm:gap-1.5 shrink-0 text-[10.5px] min-[380px]:text-[11px] sm:text-xs font-bold tracking-[0.02em] sm:tracking-[0.04em] whitespace-nowrap transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
           <Download className="w-3 h-3 min-[380px]:w-3.5 min-[380px]:h-3.5 shrink-0" aria-hidden="true" />
@@ -255,7 +296,7 @@ export function PWAInstallButton({
           type="button"
           onClick={() => void handleInstallAction()}
           aria-label="Install App"
-          title="Install App for Android, Tablet & iPhone"
+          title="Install App for iPhone, Android, Tablet & Computer"
           className={`h-9 min-w-[130px] shrink-0 rounded-full border border-subtle bg-surface hover:border-brand/50 hover:bg-surface-hover text-foreground px-3.5 text-xs font-semibold transition-colors items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
           <Download className="w-3.5 h-3.5 text-brand-ink" aria-hidden="true" />
@@ -277,7 +318,7 @@ export function PWAInstallButton({
                   Install {siteName} App
                 </p>
                 <p className="truncate text-[11px] text-muted">
-                  Android phone, tablet &amp; iPhone
+                  iPhone, Android, Tablet &amp; Computer
                 </p>
               </div>
             </div>
@@ -318,7 +359,7 @@ export function PWAInstallButton({
                 Download {siteName} App
               </p>
               <p className="text-[11px] text-muted truncate">
-                Install on Android phone, tablet, or iPhone
+                Install on iPhone, Android, Tablet, or Computer
               </p>
             </div>
           </div>
@@ -337,7 +378,7 @@ export function PWAInstallButton({
         isOpen={showGuideModal}
         siteName={siteName}
         isInstallable={isInstallable}
-        initialTab={isIOS ? 'ios' : 'android'}
+        initialTab={isIOS ? 'ios' : isDesktop ? 'desktop' : 'android'}
         onInstallNow={() => void handleInstallAction()}
         onClose={() => setShowGuideModal(false)}
       />
@@ -356,7 +397,7 @@ export function PWAInstallPrompt({
   suppressed = false,
   inline = false,
 }: PWAInstallPromptProps) {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isDesktop, install } = usePWAInstall();
   const [isVisible, setIsVisible] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [ringOffset, setRingOffset] = useState(0);
@@ -531,20 +572,14 @@ export function PWAInstallPrompt({
           <div
             role="region"
             aria-label={`Install ${siteName}`}
-            style={{
-              borderColor: 'color-mix(in srgb, var(--brand, #fb923c) 40%, rgba(255, 255, 255, 0.22))',
-            }}
             className={`glass-panel-strong pointer-events-auto flex w-full ${
               inline ? 'max-w-[420px]' : 'max-w-[380px]'
-            } items-center gap-2.5 rounded-2xl border p-3 pr-3.5 ${
+            } items-center gap-2.5 rounded-2xl border border-brand/40 p-3 pr-3.5 ${
               isClosing ? 'animate-pwa-install-exit' : 'animate-pwa-install-enter'
             }`}
           >
             <div
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--brand, #fb923c) 16%, transparent)',
-              }}
-              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl"
+              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand/15"
             >
               {!iconFailed ? (
                 <img
@@ -622,7 +657,7 @@ export function PWAInstallPrompt({
         isOpen={showGuideModal}
         siteName={siteName}
         isInstallable={isInstallable}
-        initialTab={isIOS ? 'ios' : 'android'}
+        initialTab={isIOS ? 'ios' : isDesktop ? 'desktop' : 'android'}
         onInstallNow={() => void handleInstallClick()}
         onClose={() => setShowGuideModal(false)}
       />

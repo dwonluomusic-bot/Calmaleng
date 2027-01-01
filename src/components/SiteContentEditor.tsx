@@ -1426,7 +1426,7 @@ export function SiteContentEditor({
                     <input
                       type="tel"
                       maxLength={32}
-                      placeholder="Phone (e.g. 0783018655)"
+                      placeholder="Phone (e.g. 0771234567)"
                       value={contact.phone}
                       onChange={(e) =>
                         updateDraft((curr) => ({

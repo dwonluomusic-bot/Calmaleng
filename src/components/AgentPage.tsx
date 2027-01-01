@@ -218,7 +218,7 @@ export function AgentPage({
       return 'Enter your full name to save your agent registration.';
     }
     if (value.phone.trim().length < 7) {
-      return 'Enter a valid Uganda mobile number (e.g. 0783018655).';
+      return 'Enter a valid Uganda mobile number (e.g. 0771234567).';
     }
     if (!value.location.trim()) {
       return 'Enter your town or district (e.g. Kampala, Gulu, Lira).';
@@ -1107,7 +1107,7 @@ export function AgentPage({
                     if (formError) setFormError('');
                     if (formSuccess) setFormSuccess('');
                   }}
-                  placeholder="0783018655"
+                  placeholder="0771234567"
                   className={`w-full h-11 pl-3.5 rounded-xl border border-subtle bg-surface-strong text-sm text-foreground placeholder:text-muted tabular-nums focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 ${
                     hasUgandaNetworkBadge(draft.phone) ? 'pr-12' : 'pr-3.5'
                   }`}

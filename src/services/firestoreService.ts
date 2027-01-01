@@ -15,6 +15,8 @@ import {
   sanitizeSiteAppearance,
   type SiteAppearanceSettings,
 } from '../data/siteAppearance';
+import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import { getApiAuthHeaders, getCurrentFirebaseUser } from './firebaseAuth';
 import {
   createTimestamp,
@@ -1512,35 +1514,192 @@ function normalizeServerPricingPlans(raw: unknown): PricingPlan[] | null {
   return cleaned;
 }
 
+function parseFirestorePricingPlansDoc(
+  rawData: Record<string, unknown> | undefined
+): PricingPlan[] | null {
+  if (!rawData || typeof rawData !== 'object') return null;
+  if (Array.isArray(rawData.plans)) {
+    const parsed = normalizeServerPricingPlans(rawData.plans);
+    return parsed && parsed.length > 0 ? parsed : null;
+  }
+  const scalarPlans: PricingPlan[] = [];
+  const legacyDefs: Array<{
+    key: string;
+    plan: Omit<PricingPlan, 'priceUgx'>;
+  }> = [
+    {
+      key: 'thirtyMinsUgx',
+      plan: {
+        id: 'watch-4h',
+        label: 'Watch Only (4h)',
+        subtitle: 'Watch all movies & series for 4 hours (without downloading)',
+        accessType: 'timed',
+        durationMinutes: 240,
+      },
+    },
+    {
+      key: 'perMovieUgx',
+      plan: {
+        id: 'single-movie',
+        label: 'Per Movie',
+        subtitle: 'Watch & download 1 selected movie for 1 day',
+        accessType: 'per-movie',
+        durationMinutes: 1440,
+      },
+    },
+    {
+      key: 'allMoviesUgx',
+      plan: {
+        id: 'agent',
+        label: DEFAULT_AGENT_PLAN.label,
+        subtitle: DEFAULT_AGENT_PLAN.subtitle,
+        accessType: DEFAULT_AGENT_PLAN.accessType,
+        durationMinutes: DEFAULT_AGENT_PLAN.durationMinutes,
+      },
+    },
+  ];
+  for (const { key, plan } of legacyDefs) {
+    const val = Number(rawData[key]);
+    if (Number.isInteger(val) && val >= 1) {
+      scalarPlans.push({ ...plan, priceUgx: val });
+    }
+  }
+  return scalarPlans.length > 0 ? scalarPlans : null;
+}
+
+function serializePricingPlansForFirestore(plans: PricingPlan[]): Array<Record<string, unknown>> {
+  return plans.map((plan) => {
+    const clean: Record<string, unknown> = {
+      id: plan.id.trim(),
+      label: plan.label.trim().slice(0, 60),
+      priceUgx: Math.round(Number(plan.priceUgx)),
+      subtitle: (plan.subtitle || '').trim().slice(0, 160),
+      accessType: plan.accessType,
+    };
+    if (
+      typeof plan.durationMinutes === 'number' &&
+      Number.isInteger(plan.durationMinutes) &&
+      plan.durationMinutes >= 0
+    ) {
+      clean.durationMinutes = plan.durationMinutes;
+    }
+    if (typeof plan.tag === 'string' && plan.tag.trim()) {
+      clean.tag = plan.tag.trim().slice(0, 24);
+    }
+    return clean;
+  });
+}
+
+async function writePricingPlansToFirestoreClient(
+  plans: PricingPlan[]
+): Promise<{ ok: boolean; error?: string }> {
+  if (!getCurrentFirebaseUser()) {
+    return { ok: false, error: 'Sign in with your admin account to update Firestore.' };
+  }
+  try {
+    const sanitized = serializePricingPlansForFirestore(plans);
+    await setDoc(
+      doc(db, 'settings', 'pricing'),
+      {
+        plans: sanitized,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to write pricing plans to Firestore.';
+    return { ok: false, error: message };
+  }
+}
+
 export async function fetchPricingPlansOnce(): Promise<{
   plans: PricingPlan[];
   requiresMigration: boolean;
 }> {
+  let serverPlans: PricingPlan[] | null = null;
+  let serverUpdatedAtMs = 0;
+  let serverHasSaved = false;
+
   if (typeof fetch !== 'undefined') {
     try {
-      const res = await fetch('/api/pricing-plans', { cache: 'no-store' });
+      const authHeaders = await getApiAuthHeaders(false);
+      const res = await fetch('/api/pricing-plans', {
+        cache: 'no-store',
+        headers: authHeaders.Authorization ? authHeaders : undefined,
+      });
       if (res.ok) {
-        const data = (await res.json()) as { hasSaved?: boolean; plans?: unknown };
-        const serverPlans = normalizeServerPricingPlans(data?.plans);
-        if (serverPlans && (data.hasSaved || serverPlans.length > 0)) {
-          writeLocalJson(KEYS.pricing, serverPlans);
-          return { plans: serverPlans, requiresMigration: false };
-        }
+        const data = (await res.json()) as {
+          hasSaved?: boolean;
+          plans?: unknown;
+          updatedAtMs?: number;
+        };
+        serverPlans = normalizeServerPricingPlans(data?.plans);
+        serverHasSaved = Boolean(data?.hasSaved);
+        serverUpdatedAtMs =
+          typeof data?.updatedAtMs === 'number' && Number.isFinite(data.updatedAtMs)
+            ? data.updatedAtMs
+            : 0;
       }
     } catch {
-      // Fall back to cached local pricing when offline or unreachable
+      // Fall back to Firestore / cached local pricing when offline or unreachable
     }
   }
+
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'pricing'));
+    if (snap.exists()) {
+      const raw = snap.data() as Record<string, unknown>;
+      const fsPlans = parseFirestorePricingPlansDoc(raw);
+      const fsUpdatedAtMs = toMillis(raw.updatedAt);
+      if (fsPlans && (!serverHasSaved || fsUpdatedAtMs >= serverUpdatedAtMs)) {
+        writeLocalJson(KEYS.pricing, fsPlans);
+        return { plans: fsPlans, requiresMigration: !Array.isArray(raw.plans) };
+      }
+    }
+  } catch {
+    // Ignore Firestore read errors when unauthenticated or offline; use server/local cache
+  }
+
+  if (serverPlans && (serverHasSaved || serverPlans.length > 0)) {
+    writeLocalJson(KEYS.pricing, serverPlans);
+    return { plans: serverPlans, requiresMigration: false };
+  }
+
   return { plans: readPricingPlansInternal(), requiresMigration: false };
 }
 
 export function subscribeToPricingPlans(
   onData: (plans: PricingPlan[]) => void,
-  _onError?: (err: unknown) => void,
+  onError?: (err: unknown) => void,
   onMigrationNeeded?: (requiresMigration: boolean) => void
 ): () => void {
   onMigrationNeeded?.(false);
-  return subscribeLocalKey(KEYS.pricing, readPricingPlansInternal, onData);
+  const unsubLocal = subscribeLocalKey(KEYS.pricing, readPricingPlansInternal, onData);
+  let unsubFirestore: (() => void) | null = null;
+  try {
+    unsubFirestore = onSnapshot(
+      doc(db, 'settings', 'pricing'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const raw = snap.data() as Record<string, unknown>;
+        const fsPlans = parseFirestorePricingPlansDoc(raw);
+        if (!fsPlans || fsPlans.length === 0) return;
+        onMigrationNeeded?.(!Array.isArray(raw.plans));
+        writeLocalJson(KEYS.pricing, fsPlans);
+        onData(fsPlans);
+      },
+      (err) => {
+        onError?.(err);
+      }
+    );
+  } catch (err) {
+    onError?.(err);
+  }
+  return () => {
+    unsubLocal();
+    unsubFirestore?.();
+  };
 }
 
 export function subscribeToPricing(
@@ -1554,11 +1713,24 @@ export function subscribeToPricing(
   );
 }
 
-export function isFirestorePermissionDenied(_error: unknown): boolean {
-  return false;
+export function isFirestorePermissionDenied(error: unknown): boolean {
+  if (!error) return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === 'permission-denied' || code === 'PERMISSION_DENIED') return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return /permission[_ -]?denied|missing or insufficient permissions/i.test(message);
 }
 
-export async function adminSavePricingPlans(plans: PricingPlan[], _adminUid: string) {
+export interface SavePricingPlansResult {
+  plans: PricingPlan[];
+  firestoreSynced: boolean;
+  firestoreError?: string;
+}
+
+export async function adminSavePricingPlans(
+  plans: PricingPlan[],
+  _adminUid: string
+): Promise<SavePricingPlansResult> {
   const authHeaders = await getApiAuthHeaders(false);
   if (!authHeaders.Authorization) {
     throw new Error('Admin sign-in is required to update pricing plans.');
@@ -1571,12 +1743,32 @@ export async function adminSavePricingPlans(plans: PricingPlan[], _adminUid: str
     },
     body: JSON.stringify({ plans }),
   });
-  const data = (await res.json().catch(() => ({}))) as { plans?: unknown; error?: string };
+  const data = (await res.json().catch(() => ({}))) as {
+    plans?: unknown;
+    error?: string;
+    firestoreSynced?: boolean;
+    firestoreError?: string;
+  };
   if (!res.ok) {
     throw new Error(data.error || `Unable to save pricing plans (HTTP ${res.status}).`);
   }
   const savedPlans = normalizeServerPricingPlans(data.plans) ?? plans;
   writeLocalJson(KEYS.pricing, savedPlans);
+
+  if (data.firestoreSynced) {
+    return { plans: savedPlans, firestoreSynced: true };
+  }
+
+  // Fallback: write directly via the signed-in admin's Firebase client SDK session
+  const clientSync = await writePricingPlansToFirestoreClient(savedPlans);
+  if (clientSync.ok) {
+    return { plans: savedPlans, firestoreSynced: true };
+  }
+  return {
+    plans: savedPlans,
+    firestoreSynced: false,
+    firestoreError: clientSync.error || data.firestoreError || 'Firestore sync failed.',
+  };
 }
 
 export async function adminUpdatePricing(prices: Record<string, number>, adminUid: string) {

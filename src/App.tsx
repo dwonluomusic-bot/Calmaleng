@@ -414,22 +414,36 @@ export default function App() {
     document.title = tagline ? `${siteName} — ${tagline}` : siteName;
 
     if (typeof window !== 'undefined') {
-      const canonicalHref = `${window.location.origin}${window.location.pathname}`;
-      let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-      if (!canonicalLink) {
-        canonicalLink = document.createElement('link');
-        canonicalLink.rel = 'canonical';
-        document.head.appendChild(canonicalLink);
-      }
-      canonicalLink.href = canonicalHref;
+      const origin = window.location.origin;
+      const canonicalHref = `${origin}${window.location.pathname}`;
+      const shareImageHref = `${origin}/pwa-512x512.png`;
 
-      let ogUrlMeta = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
-      if (!ogUrlMeta) {
-        ogUrlMeta = document.createElement('meta');
-        ogUrlMeta.setAttribute('property', 'og:url');
-        document.head.appendChild(ogUrlMeta);
-      }
-      ogUrlMeta.content = canonicalHref;
+      const setLinkHref = (rel: string, href: string) => {
+        let linkEl = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+        if (!linkEl) {
+          linkEl = document.createElement('link');
+          linkEl.rel = rel;
+          document.head.appendChild(linkEl);
+        }
+        linkEl.href = href;
+      };
+
+      const setMetaContent = (attrName: 'property' | 'name', attrVal: string, content: string) => {
+        let metaEl = document.querySelector<HTMLMetaElement>(`meta[${attrName}="${attrVal}"]`);
+        if (!metaEl) {
+          metaEl = document.createElement('meta');
+          metaEl.setAttribute(attrName, attrVal);
+          document.head.appendChild(metaEl);
+        }
+        metaEl.content = content;
+      };
+
+      setLinkHref('canonical', canonicalHref);
+      setLinkHref('image_src', shareImageHref);
+      setMetaContent('property', 'og:url', canonicalHref);
+      setMetaContent('property', 'og:image', shareImageHref);
+      setMetaContent('property', 'og:image:secure_url', shareImageHref);
+      setMetaContent('name', 'twitter:image', shareImageHref);
     }
 
     const theme = siteAppearance.theme;
@@ -499,6 +513,22 @@ export default function App() {
       metaTheme.setAttribute('content', navBg);
     }
 
+    const toRgba = (hex: string, alpha: number, fallback: string) => {
+      const clean = hex.replace('#', '').trim();
+      const full =
+        clean.length === 3
+          ? clean
+              .split('')
+              .map((ch) => ch + ch)
+              .join('')
+          : clean;
+      if (!/^[0-9a-f]{6}$/i.test(full)) return fallback;
+      const r = parseInt(full.slice(0, 2), 16);
+      const g = parseInt(full.slice(2, 4), 16);
+      const b = parseInt(full.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    };
+
     rootStyle.setProperty('--brand', theme.brandColor);
     rootStyle.setProperty('--brand-secondary', `color-mix(in srgb, ${theme.brandColor} 64%, #ffffff)`);
     rootStyle.setProperty('--brand-foreground', brandFg);
@@ -506,11 +536,11 @@ export default function App() {
     rootStyle.setProperty('--brand-bright', `color-mix(in srgb, ${theme.brandColor} 38%, #ffffff)`);
     rootStyle.setProperty(
       '--header-bg',
-      `color-mix(in srgb, ${navBg} ${isLightNav ? '64%' : '62%'}, transparent)`
+      toRgba(navBg, isLightNav ? 0.64 : 0.62, isLightNav ? 'rgba(240, 246, 255, 0.64)' : 'rgba(15, 23, 42, 0.62)')
     );
     rootStyle.setProperty(
       '--footer-bg',
-      `color-mix(in srgb, ${footerBg} ${isLightNav ? '60%' : '58%'}, transparent)`
+      toRgba(footerBg, isLightNav ? 0.6 : 0.58, isLightNav ? 'rgba(240, 246, 255, 0.6)' : 'rgba(15, 23, 42, 0.58)')
     );
     rootStyle.setProperty('--header-fg', isLightNav ? '#1e293b' : '#f8fafc');
     rootStyle.setProperty('--header-muted', isLightNav ? '#4b5d78' : '#cbd5e1');
@@ -564,8 +594,8 @@ export default function App() {
       );
       rootStyle.setProperty('--surface-hover', 'rgba(255, 255, 255, 0.15)');
       rootStyle.setProperty('--border-subtle', 'rgba(255, 255, 255, 0.18)');
-      rootStyle.setProperty('--glass', `color-mix(in srgb, ${pageBg} 52%, transparent)`);
-      rootStyle.setProperty('--glass-strong', `color-mix(in srgb, ${pageBg} 72%, transparent)`);
+      rootStyle.setProperty('--glass', toRgba(pageBg, 0.52, 'rgba(18, 28, 48, 0.52)'));
+      rootStyle.setProperty('--glass-strong', toRgba(pageBg, 0.72, 'rgba(16, 25, 44, 0.72)'));
       rootStyle.setProperty('--glass-edge', 'rgba(255, 255, 255, 0.22)');
       rootStyle.setProperty(
         '--glass-sheen',
@@ -3460,22 +3490,24 @@ export default function App() {
           (siteAppearance.theme.backgroundColor || '#f0f5fc').toLowerCase() === '#ffffff'
             ? '#f0f5fc'
             : siteAppearance.theme.backgroundColor || '#f0f5fc',
-        '--header-bg': `color-mix(in srgb, ${
-          (siteAppearance.theme.headerBackgroundColor || '#f0f5fc').toLowerCase() === '#ffffff'
-            ? '#f0f5fc'
-            : siteAppearance.theme.headerBackgroundColor || '#f0f5fc'
-        } 64%, transparent)`,
-        '--footer-bg': `color-mix(in srgb, ${
-          (
+        '--header-bg': (() => {
+          const raw = (siteAppearance.theme.headerBackgroundColor || '#f0f5fc').toLowerCase();
+          const hex = raw === '#ffffff' ? '#f0f5fc' : raw;
+          const clean = hex.replace('#', '');
+          if (!/^[0-9a-f]{6}$/i.test(clean)) return 'rgba(240, 246, 255, 0.64)';
+          return `rgba(${parseInt(clean.slice(0, 2), 16)}, ${parseInt(clean.slice(2, 4), 16)}, ${parseInt(clean.slice(4, 6), 16)}, 0.64)`;
+        })(),
+        '--footer-bg': (() => {
+          const raw = (
             siteAppearance.theme.footerBackgroundColor ||
             siteAppearance.theme.headerBackgroundColor ||
             '#f0f5fc'
-          ).toLowerCase() === '#ffffff'
-            ? '#f0f5fc'
-            : siteAppearance.theme.footerBackgroundColor ||
-              siteAppearance.theme.headerBackgroundColor ||
-              '#f0f5fc'
-        } 60%, transparent)`,
+          ).toLowerCase();
+          const hex = raw === '#ffffff' ? '#f0f5fc' : raw;
+          const clean = hex.replace('#', '');
+          if (!/^[0-9a-f]{6}$/i.test(clean)) return 'rgba(240, 246, 255, 0.6)';
+          return `rgba(${parseInt(clean.slice(0, 2), 16)}, ${parseInt(clean.slice(2, 4), 16)}, ${parseInt(clean.slice(4, 6), 16)}, 0.6)`;
+        })(),
       } as CSSProperties}
     >
       <div className="luo-ambient-backdrop" aria-hidden="true" />
