@@ -146,24 +146,30 @@ export function Header({
                 <Shield className="h-3.5 w-3.5 text-[var(--header-accent-ink)]" aria-hidden="true" />
                 <span>Admin</span>
               </button>
+            ) : isSubscribed ? (
+              <button
+                type="button"
+                onClick={onSubscribeClick}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[var(--glass-edge)] bg-[var(--header-surface)] px-3 text-[11px] font-bold text-[var(--header-fg)] whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] backdrop-blur-md transition-colors hover:bg-[var(--header-surface-hover)] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 lg:h-9 lg:px-4 lg:text-xs"
+              >
+                <Check className="h-3 w-3 text-red-400 lg:h-3.5 lg:w-3.5" strokeWidth={2.75} aria-hidden="true" />
+                <span>{branding.subscribedLabel || DEFAULT_SITE_BRANDING.subscribedLabel}</span>
+              </button>
             ) : (
               <button
                 type="button"
                 onClick={onSubscribeClick}
-                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold whitespace-nowrap backdrop-blur-md transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 lg:h-9 lg:px-4 lg:text-xs ${
-                  isSubscribed
-                    ? 'border border-[var(--glass-edge)] bg-[var(--header-surface)] text-[var(--header-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] hover:bg-[var(--header-surface-hover)]'
-                    : 'border border-red-300/65 bg-red-500/85 text-white shadow-[0_6px_16px_-6px_rgba(239,68,68,0.55),inset_0_1px_0_rgba(255,255,255,0.45)] hover:bg-red-500'
-                }`}
+                aria-label={branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
+                title={branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
+                className="relative h-[26px] aspect-[3.45/1] shrink-0 overflow-hidden bg-transparent transition-transform hover:brightness-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-1 sm:h-8 lg:h-9"
               >
-                {isSubscribed && (
-                  <Check className="h-3 w-3 text-red-400 lg:h-3.5 lg:w-3.5" strokeWidth={2.75} aria-hidden="true" />
-                )}
-                <span>
-                  {isSubscribed
-                    ? branding.subscribedLabel || DEFAULT_SITE_BRANDING.subscribedLabel
-                    : branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
-                </span>
+                <img
+                  src="/assets/aistudio/pngtree-orange-subscribe-button-png-image_21052589_fedb2829.png"
+                  alt={branding.subscribeLabel || DEFAULT_SITE_BRANDING.subscribeLabel}
+                  decoding="async"
+                  draggable={false}
+                  className="pointer-events-none absolute left-1/2 top-1/2 w-[112%] max-w-none -translate-x-[49.8%] -translate-y-[47.84%] select-none"
+                />
               </button>
             )}
 
