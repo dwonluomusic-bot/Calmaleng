@@ -11822,12 +11822,13 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
   });
 
   app.get('/sitemap.xml', (req: Request, res: Response) => {
-    const origin = resolvePublicOrigin(req);
+    const rawOrigin = resolvePublicOrigin(req);
+    const origin = rawOrigin.replace(/[&<>"']/g, '');
     const lastMod = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n    <image:image>\n      <image:loc>${origin}/pwa-512x512.png</image:loc>\n      <image:title>Wanluomovies</image:title>\n    </image:image>\n  </url>\n</urlset>\n`
     );
   });
 
@@ -13461,6 +13462,7 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
     const safeCanonical = escapeHtmlAttr(`${origin}${rawPath}`);
     const safeImage = escapeHtmlAttr(`${origin}/pwa-512x512.png`);
     const jsonSafeImage = JSON.stringify(`${origin}/pwa-512x512.png`).slice(1, -1);
+    const jsonSafeHomeUrl = JSON.stringify(`${origin}/`).slice(1, -1);
 
     let updated = html
       .replace(
@@ -13483,7 +13485,8 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         /(<meta\s+name=["']twitter:image["']\s+content=["'])[^"']*(['"]\s*\/?>)/i,
         `$1${safeImage}$2`
       )
-      .replace(/"(image|logo)"\s*:\s*"\/pwa-512x512\.png"/g, `"$1": "${jsonSafeImage}"`);
+      .replace(/"(image|logo)"\s*:\s*"\/pwa-512x512\.png"/g, `"$1": "${jsonSafeImage}"`)
+      .replace(/"url"\s*:\s*"\/"/g, `"url": "${jsonSafeHomeUrl}"`);
 
     if (/<link\s+rel=["']canonical["']/i.test(updated)) {
       updated = updated.replace(

@@ -3579,12 +3579,16 @@ export default function App() {
               onSelectChannel={handleOpenWatchItem}
             />
           ) : (
-            <PosterGrid
-              items={filteredItems}
-              allCatalogItems={catalogItems}
-              resolvedDurations={resolvedDurations}
-              onSelectItem={handleOpenWatchItem}
-              onResetFilters={handleResetFilters}
+            <>
+              <h1 className="sr-only">
+                {siteAppearance.branding?.siteName?.trim() || 'Wanluomovies'} — Nigerian &amp; Action Movies, Series &amp; TV
+              </h1>
+              <PosterGrid
+                items={filteredItems}
+                allCatalogItems={catalogItems}
+                resolvedDurations={resolvedDurations}
+                onSelectItem={handleOpenWatchItem}
+                onResetFilters={handleResetFilters}
               homeSections={{
                 ...siteAppearance.homeSections,
                 showProducerStrip:
@@ -3618,6 +3622,7 @@ export default function App() {
                 />
               }
             />
+            </>
           )}
         </div>
       </div>
