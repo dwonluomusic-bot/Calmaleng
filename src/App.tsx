@@ -1242,11 +1242,48 @@ export default function App() {
         refreshAllPublicState();
       }
     };
+    const handleFocus = () => {
+      void refreshPricingPlans().catch(() => undefined);
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== 'wanluo-cached-pricing-plans-v6' || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue) as unknown;
+        if (
+          Array.isArray(parsed) &&
+          parsed.length > 0 &&
+          parsed.every(
+            (item) =>
+              item &&
+              typeof item === 'object' &&
+              typeof (item as PricingPlan).id === 'string' &&
+              typeof (item as PricingPlan).label === 'string' &&
+              typeof (item as PricingPlan).priceUgx === 'number' &&
+              Number.isInteger((item as PricingPlan).priceUgx) &&
+              (item as PricingPlan).priceUgx >= 1
+          )
+        ) {
+          setPricingPlans(parsed as PricingPlan[]);
+        }
+      } catch {
+        // Ignore malformed cross-tab cache payloads
+      }
+    };
+    const pricingPollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshPricingPlans().catch(() => undefined);
+      }
+    }, 30_000);
     window.addEventListener('online', refreshAllPublicState);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('storage', handleStorage);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       active = false;
+      window.clearInterval(pricingPollId);
       window.removeEventListener('online', refreshAllPublicState);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('storage', handleStorage);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [refreshPricingPlans]);
@@ -2235,6 +2272,7 @@ export default function App() {
     }
     setSelectedItem(item);
     setWatchMode('full');
+    void refreshPricingPlans().catch(() => undefined);
   };
 
   const buildVerifiedSubscriptionFallback = (

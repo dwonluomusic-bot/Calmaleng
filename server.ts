@@ -2643,13 +2643,29 @@ async function writePricingPlansToFirestore(
   }
 }
 
-async function getLiveUgandaPlanCatalog(): Promise<
-  Record<string, ServerPricingPlan>
-> {
-  const stored = await readServerPricingPlans();
-  if (stored.hasSaved) {
+async function getLiveUgandaPlanCatalog(
+  idToken?: string
+): Promise<Record<string, ServerPricingPlan>> {
+  const [stored, firestoreState] = await Promise.all([
+    readServerPricingPlans(),
+    readFirestorePricingPlans(idToken),
+  ]);
+  const newestPlans =
+    firestoreState?.hasSaved &&
+    (!stored.hasSaved || firestoreState.updatedAtMs > stored.updatedAtMs)
+      ? (() => {
+          void enqueuePricingPlanOp(() => writeServerPricingPlans(firestoreState.plans)).catch(
+            () => undefined
+          );
+          return firestoreState;
+        })()
+      : stored.hasSaved
+      ? stored
+      : null;
+
+  if (newestPlans) {
     const serverCatalog: Record<string, ServerPricingPlan> = {};
-    for (const plan of stored.plans) {
+    for (const plan of newestPlans.plans) {
       serverCatalog[plan.id] = {
         id: plan.id,
         title: plan.label,
@@ -8608,7 +8624,9 @@ export async function createServerApp(withFrontend = false, httpServer?: http.Se
         durationMinutes = existingSplit.durationMinutes;
       } else {
         const rawPlanId = String(body.planId || '').trim() as CheckoutPlanId;
-        const planCatalog = await getLiveUgandaPlanCatalog();
+        const pricingAuthToken =
+          extractBearerHeaderOnly(req) || extractFirebaseHeaderOnly(req) || undefined;
+        const planCatalog = await getLiveUgandaPlanCatalog(pricingAuthToken);
         const isCustomAmount = rawPlanId === 'custom-amount';
         const selectedPlan = !isCustomAmount && Object.hasOwn(planCatalog, rawPlanId)
           ? planCatalog[rawPlanId]

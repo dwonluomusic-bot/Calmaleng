@@ -1568,14 +1568,14 @@ export function YouTubeVideoPlayer({
         </div>
       )}
 
-      {/* Upper-Left Corner Brand Watermark During Active Playback */}
-      {!isMini && canWatch && isPlaying && (
+      {/* Upper-Right Open Corner Brand Watermark During Active Playback */}
+      {!isMini && canWatch && isPlaying && !isGuideOnlyLiveTv && (
         <img
           src="/assets/aistudio/file_000000005a3c820ea58926a6e3bcd782_76f4ad9d.png"
           alt=""
           aria-hidden="true"
           draggable={false}
-          className={`pointer-events-none absolute left-3 sm:left-5 z-20 h-11 w-11 sm:h-14 sm:w-14 object-contain mix-blend-screen drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] select-none transition-all duration-200 ${
+          className={`pointer-events-none absolute right-3 sm:right-5 z-20 h-12 w-12 sm:h-16 sm:w-16 object-contain mix-blend-screen drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] select-none transition-all duration-200 ${
             controlsVisible && !hasExternalStream
               ? 'top-14 sm:top-16 opacity-75'
               : 'top-2.5 sm:top-3.5 opacity-90'
