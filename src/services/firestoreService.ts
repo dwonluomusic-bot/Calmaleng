@@ -82,36 +82,36 @@ export const PREVIOUS_DEFAULT_PLAN_IDS = new Set<string>([
 export const DEFAULT_AGENT_PLAN: PricingPlan = {
   id: 'agent',
   label: 'Agent Pass',
-  priceUgx: 10000,
-  subtitle: 'Watch & download all movies & series for 3 days',
+  priceUgx: 35000,
+  subtitle: 'Watch & download all movies & series for 30 days',
   accessType: 'timed',
-  durationMinutes: 4320,
+  durationMinutes: 43200,
 };
 
 export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
   {
     id: 'watch-4h',
-    label: 'Watch Only (4h)',
+    label: 'Watch Only (3h)',
     priceUgx: 1000,
-    subtitle: 'Watch all movies & series for 4 hours (without downloading)',
+    subtitle: 'Watch all movies & series for 3 hours (without downloading)',
     accessType: 'timed',
-    durationMinutes: 240,
+    durationMinutes: 180,
   },
   {
     id: 'single-movie',
     label: 'Per Movie',
-    priceUgx: 3500,
-    subtitle: 'Watch & download 1 selected movie for 1 day',
+    priceUgx: 2000,
+    subtitle: 'Watch & download 1 selected movie for 2 hours',
     accessType: 'per-movie',
-    durationMinutes: 1440,
+    durationMinutes: 120,
   },
   { ...DEFAULT_AGENT_PLAN },
 ];
 
 export const DEFAULT_UGANDA_PRICES: Record<string, number> = {
   'watch-4h': 1000,
-  'single-movie': 3500,
-  agent: 10000,
+  'single-movie': 2000,
+  agent: 35000,
 };
 
 export const UGANDA_PLAN_PRICES = DEFAULT_UGANDA_PRICES;
@@ -192,14 +192,14 @@ export function inferPlanAccessType(planId: string, accessType?: PlanAccessType)
 }
 
 export function getDefaultDurationMinutesForPlan(planId: string): number {
-  if (planId === 'watch-4h') return 240;
-  if (planId === 'single-movie' || planId === 'per-movie') return 1440;
+  if (planId === 'watch-4h') return 180;
+  if (planId === 'single-movie' || planId === 'per-movie') return 120;
   if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
-  if (planId === 'agent' || planId === '3-days') return 4320;
-  if (planId === '1-month') return 43200;
+  if (planId === '3-days') return 4320;
+  if (planId === 'agent' || planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
-  return 240;
+  return 180;
 }
 
 export function calculateTwoMonthExpiryMs(fromMs = Date.now()): number {
@@ -221,7 +221,7 @@ export function formatUgandaPlanLabel(
     return `${cleanTitle} · ${planOrId.priceUgx.toLocaleString()} UGX`.slice(0, 80);
   }
   const titleMap: Record<string, string> = {
-    'watch-4h': 'Watch Only (4h)',
+    'watch-4h': 'Watch Only (3h)',
     'single-movie': 'Per Movie',
     'per-movie': 'Per Movie',
     agent: 'Agent Pass',
@@ -236,7 +236,7 @@ export function formatUgandaPlanLabel(
   const price =
     prices[planOrId] ??
     DEFAULT_UGANDA_PRICES[planOrId] ??
-    (planOrId === 'per-movie' ? 3500 : planOrId === 'agent' ? 10000 : 1000);
+    (planOrId === 'per-movie' ? 2000 : planOrId === 'agent' ? 35000 : 1000);
   const title = movieTitle?.trim() ? `${label} (${movieTitle.trim().slice(0, 32)})` : label;
   return `${title} · ${Number(price).toLocaleString()} UGX`.slice(0, 80);
 }
@@ -1013,7 +1013,7 @@ export async function activateUgandaSubscription(
   const resolvedAmount =
     typeof amountUgx === 'number' && Number.isFinite(amountUgx) && amountUgx > 0
       ? Math.round(amountUgx * 100) / 100
-      : DEFAULT_UGANDA_PRICES[safePlanId] ?? (safePlanId === 'per-movie' ? 3500 : safePlanId === 'agent' ? 10000 : 1000);
+      : DEFAULT_UGANDA_PRICES[safePlanId] ?? (safePlanId === 'per-movie' ? 2000 : safePlanId === 'agent' ? 35000 : 1000);
   const now = Date.now();
   const durationMinutes =
     typeof options?.durationMinutes === 'number' && options.durationMinutes > 0
@@ -1531,10 +1531,10 @@ function parseFirestorePricingPlansDoc(
       key: 'thirtyMinsUgx',
       plan: {
         id: 'watch-4h',
-        label: 'Watch Only (4h)',
-        subtitle: 'Watch all movies & series for 4 hours (without downloading)',
+        label: 'Watch Only (3h)',
+        subtitle: 'Watch all movies & series for 3 hours (without downloading)',
         accessType: 'timed',
-        durationMinutes: 240,
+        durationMinutes: 180,
       },
     },
     {
@@ -1542,9 +1542,9 @@ function parseFirestorePricingPlansDoc(
       plan: {
         id: 'single-movie',
         label: 'Per Movie',
-        subtitle: 'Watch & download 1 selected movie for 1 day',
+        subtitle: 'Watch & download 1 selected movie for 2 hours',
         accessType: 'per-movie',
-        durationMinutes: 1440,
+        durationMinutes: 120,
       },
     },
     {

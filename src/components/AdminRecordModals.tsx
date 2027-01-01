@@ -749,7 +749,7 @@ export function AdminSubscriptionModal({
     subscription?.planLabel || defaultPlan?.label || 'All Movies Pass'
   );
   const [amountUgx, setAmountUgx] = useState(
-    String(subscription?.amountUgx ?? defaultPlan?.priceUgx ?? 10000)
+    String(subscription?.amountUgx ?? defaultPlan?.priceUgx ?? 35000)
   );
   const [phoneNumber, setPhoneNumber] = useState(subscription?.phoneNumber ?? '');
   const [status, setStatus] = useState<'active' | 'paused' | 'revoked'>(

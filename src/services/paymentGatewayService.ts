@@ -295,15 +295,34 @@ export async function disconnectPaymentGatewayCredentials(
 }
 
 export async function fetchActivePaymentGateway(): Promise<ActivePaymentGateway | null> {
-  const response = await fetch('/api/payments/config', { cache: 'no-store' });
-  const data = await readJson<{ gateway?: ActivePaymentGateway | null }>(
-    response,
-    'Payment settings are unavailable.'
-  );
-  if (!Object.prototype.hasOwnProperty.call(data, 'gateway')) {
-    throw new Error('Payment settings are unavailable.');
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller && typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), 8000)
+      : null;
+  try {
+    const response = await fetch('/api/payments/config', {
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    const data = await readJson<{ gateway?: ActivePaymentGateway | null }>(
+      response,
+      'Payment settings are unavailable.'
+    );
+    if (!Object.prototype.hasOwnProperty.call(data, 'gateway')) {
+      throw new Error('Payment settings are unavailable.');
+    }
+    return data.gateway ?? null;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Payment settings timed out. Please try again.');
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timeoutId);
+    }
   }
-  return data.gateway ?? null;
 }
 
 export async function startPaymentGatewayCheckout(

@@ -361,7 +361,7 @@ export default function App() {
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v6');
+        const raw = window.localStorage.getItem('wanluo-cached-pricing-plans-v7');
         if (raw) {
           const parsed = JSON.parse(raw) as unknown;
           if (
@@ -618,7 +618,7 @@ export default function App() {
   const persistPricingCache = (plans: PricingPlan[]) => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem('wanluo-cached-pricing-plans-v6', JSON.stringify(plans));
+      window.localStorage.setItem('wanluo-cached-pricing-plans-v7', JSON.stringify(plans));
     } catch {
       // Ignore storage quota errors
     }
@@ -1246,7 +1246,7 @@ export default function App() {
       void refreshPricingPlans().catch(() => undefined);
     };
     const handleStorage = (event: StorageEvent) => {
-      if (event.key !== 'wanluo-cached-pricing-plans-v6' || !event.newValue) return;
+      if (event.key !== 'wanluo-cached-pricing-plans-v7' || !event.newValue) return;
       try {
         const parsed = JSON.parse(event.newValue) as unknown;
         if (
@@ -2194,25 +2194,26 @@ export default function App() {
     }
     setIsSubscribeOpen(true);
     setGatewayLoadError(null);
-    setIsGatewayLoading(true);
-    void Promise.all([
-      refreshPricingPlans().catch(() => undefined),
-      fetchActivePaymentGateway()
-        .then((gateway) => {
-          setActivePaymentGateway(gateway);
-          if (!gateway) {
-            setGatewayLoadError(
-              isAdmin
-                ? 'PesaJet credentials are not loaded on this server. Re-enter your PesaJet API keys in Payment Gateways or set PESAJET_PUBLIC_KEY and PESAJET_SECRET_KEY in environment secrets.'
-                : 'PesaJet payments are temporarily unavailable. Contact the site administrator.'
-            );
-          }
-        })
-        .catch((error) => {
-          setGatewayLoadError(error instanceof Error ? error.message : 'Payment settings are unavailable.');
-        }),
-      refreshGatewaySetupState(),
-    ]).finally(() => setIsGatewayLoading(false));
+    if (!activePaymentGatewayRef.current) {
+      setIsGatewayLoading(true);
+    }
+    void refreshPricingPlans().catch(() => undefined);
+    void refreshGatewaySetupState();
+    void fetchActivePaymentGateway()
+      .then((gateway) => {
+        setActivePaymentGateway(gateway);
+        if (!gateway) {
+          setGatewayLoadError(
+            isAdmin
+              ? 'PesaJet credentials are not loaded on this server. Re-enter your PesaJet API keys in Payment Gateways or set PESAJET_PUBLIC_KEY and PESAJET_SECRET_KEY in environment secrets.'
+              : 'PesaJet payments are temporarily unavailable. Contact the site administrator.'
+          );
+        }
+      })
+      .catch((error) => {
+        setGatewayLoadError(error instanceof Error ? error.message : 'Payment settings are unavailable.');
+      })
+      .finally(() => setIsGatewayLoading(false));
   };
 
   openSubscribeRef.current = (targetMovie, preferredPlan) =>
@@ -2296,7 +2297,7 @@ export default function App() {
       typeof amountUgx === 'number' && Number.isFinite(amountUgx) && amountUgx > 0
         ? Math.round(amountUgx * 100) / 100
         : DEFAULT_UGANDA_PRICES[safePlanId] ??
-          (safePlanId === 'per-movie' ? 3500 : safePlanId === 'agent' ? 10000 : 1000);
+          (safePlanId === 'per-movie' ? 2000 : safePlanId === 'agent' ? 35000 : 1000);
     const rawMovieId = options?.movieId?.trim() || '';
     const safeMovieId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawMovieId) ? rawMovieId : '';
     const safeMovieTitle = options?.movieTitle?.trim().slice(0, 120) || '';

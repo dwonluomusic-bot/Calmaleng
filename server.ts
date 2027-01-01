@@ -225,34 +225,34 @@ const DEFAULT_PLAN_CATALOG: Record<
   { title: string; amountUgx: number; accessType: PlanAccessType; durationMinutes?: number }
 > = {
   'watch-4h': {
-    title: 'Watch Only (4h)',
+    title: 'Watch Only (3h)',
     amountUgx: 1000,
     accessType: 'timed',
-    durationMinutes: 240,
+    durationMinutes: 180,
   },
   'single-movie': {
     title: 'Per Movie',
-    amountUgx: 3500,
+    amountUgx: 2000,
     accessType: 'per-movie',
-    durationMinutes: 1440,
+    durationMinutes: 120,
   },
   agent: {
     title: 'Agent Pass',
-    amountUgx: 10000,
+    amountUgx: 35000,
     accessType: 'timed',
-    durationMinutes: 4320,
+    durationMinutes: 43200,
   },
 };
 
 function getServerDefaultDurationMinutes(planId: string): number {
-  if (planId === 'watch-4h') return 240;
-  if (planId === 'single-movie' || planId === 'per-movie') return 1440;
+  if (planId === 'watch-4h') return 180;
+  if (planId === 'single-movie' || planId === 'per-movie') return 120;
   if (planId === 'watch-1-week' || planId === 'all-1-week' || planId === '1-week') return 10080;
   if (planId === '1-day') return 1440;
-  if (planId === 'agent' || planId === '3-days') return 4320;
-  if (planId === '1-month') return 43200;
+  if (planId === '3-days') return 4320;
+  if (planId === 'agent' || planId === '1-month') return 43200;
   if (planId === '30-mins') return 30;
-  return 240;
+  return 180;
 }
 
 function inferServerPlanAccessType(planId: string, rawAccessType?: unknown): PlanAccessType {
@@ -2381,7 +2381,7 @@ function buildDefaultStoredPricingPlans(): ServerStoredPricingPlan[] {
       id: 'watch-4h',
       label: DEFAULT_PLAN_CATALOG['watch-4h'].title,
       priceUgx: DEFAULT_PLAN_CATALOG['watch-4h'].amountUgx,
-      subtitle: 'Watch all movies & series for 4 hours (without downloading)',
+      subtitle: 'Watch all movies & series for 3 hours (without downloading)',
       accessType: 'timed',
       durationMinutes: DEFAULT_PLAN_CATALOG['watch-4h'].durationMinutes,
     },
@@ -2389,7 +2389,7 @@ function buildDefaultStoredPricingPlans(): ServerStoredPricingPlan[] {
       id: 'single-movie',
       label: DEFAULT_PLAN_CATALOG['single-movie'].title,
       priceUgx: DEFAULT_PLAN_CATALOG['single-movie'].amountUgx,
-      subtitle: 'Watch & download 1 selected movie for 1 day',
+      subtitle: 'Watch & download 1 selected movie for 2 hours',
       accessType: 'per-movie',
       durationMinutes: DEFAULT_PLAN_CATALOG['single-movie'].durationMinutes,
     },
@@ -2397,7 +2397,7 @@ function buildDefaultStoredPricingPlans(): ServerStoredPricingPlan[] {
       id: 'agent',
       label: DEFAULT_PLAN_CATALOG.agent.title,
       priceUgx: DEFAULT_PLAN_CATALOG.agent.amountUgx,
-      subtitle: 'Watch & download all movies & series for 3 days',
+      subtitle: 'Watch & download all movies & series for 30 days',
       accessType: 'timed',
       durationMinutes: DEFAULT_PLAN_CATALOG.agent.durationMinutes,
     },
@@ -2782,8 +2782,6 @@ async function getLiveUgandaPlanCatalog(
         );
         if (!existingAgent) {
           dynamicCatalog.agent = buildDefaultCatalog().agent;
-        } else if (existingAgent.durationMinutes === 43200) {
-          existingAgent.durationMinutes = 4320;
         }
       }
       return dynamicCatalog;
@@ -2802,16 +2800,16 @@ async function getLiveUgandaPlanCatalog(
     }> = [
       {
         id: 'watch-4h',
-        title: 'Watch Only (4h)',
+        title: 'Watch Only (3h)',
         accessType: 'timed',
-        durationMinutes: 240,
+        durationMinutes: 180,
         field: docData.fields?.thirtyMinsUgx,
       },
       {
         id: 'per-movie',
         title: 'Per Movie',
         accessType: 'per-movie',
-        durationMinutes: 1440,
+        durationMinutes: 120,
         field: docData.fields?.perMovieUgx,
       },
       {

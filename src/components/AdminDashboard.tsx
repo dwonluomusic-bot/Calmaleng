@@ -457,8 +457,8 @@ export function AdminDashboard({
   } | null>(null);
   const [perMovieSelectedId, setPerMovieSelectedId] = useState('');
   const [perMovieSearch, setPerMovieSearch] = useState('');
-  const [perMovieDurationMinutes, setPerMovieDurationMinutes] = useState(1440);
-  const [perMovieCustomValue, setPerMovieCustomValue] = useState('24');
+  const [perMovieDurationMinutes, setPerMovieDurationMinutes] = useState(120);
+  const [perMovieCustomValue, setPerMovieCustomValue] = useState('2');
   const [perMovieCustomUnit, setPerMovieCustomUnit] = useState<'minutes' | 'hours' | 'days'>('hours');
   const [adminNowMs, setAdminNowMs] = useState(() => Date.now());
   const [editingUserUid, setEditingUserUid] = useState<string | null>(null);
@@ -808,10 +808,10 @@ export function AdminDashboard({
       pricingPlans.find((p) => p.accessType === 'per-movie') ?? {
         id: 'single-movie',
         label: 'Per Movie',
-        priceUgx: prices['single-movie'] ?? 3500,
-        subtitle: 'Watch & download 1 selected movie for 1 day',
+        priceUgx: prices['single-movie'] ?? 2000,
+        subtitle: 'Watch & download 1 selected movie for 2 hours',
         accessType: 'per-movie',
-        durationMinutes: 1440,
+        durationMinutes: 120,
       }
     );
   }, [pricingPlans, prices]);
