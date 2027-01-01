@@ -375,6 +375,17 @@ export function YouTubeVideoPlayer({
   const [upNextCountdown, setUpNextCountdown] = useState<number | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
   const [didExpireWhileOpen, setDidExpireWhileOpen] = useState(false);
+  const [watermarkCorner, setWatermarkCorner] = useState<'top-left' | 'top-right' | 'bottom-left'>(
+    'top-right'
+  );
+  const watermarkCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const watermarkScoresRef = useRef<Record<'top-left' | 'top-right' | 'bottom-left', number>>({
+    'top-left': 0,
+    'top-right': 0,
+    'bottom-left': 0,
+  });
+  const watermarkCorsBlockedRef = useRef(false);
+  const watermarkSampleCountRef = useRef(0);
   const prevCanWatchRef = useRef<{ itemId: string; canWatch: boolean }>({
     itemId: item.id,
     canWatch,
@@ -596,6 +607,126 @@ export function YouTubeVideoPlayer({
     }
     onPlayingChange(false);
   }, [canWatch, item.id, onPlayingChange]);
+
+  // Reset auto-watermark corner analysis whenever the playing source changes
+  useEffect(() => {
+    watermarkScoresRef.current = { 'top-left': 0, 'top-right': 0, 'bottom-left': 0 };
+    watermarkCorsBlockedRef.current = false;
+    watermarkSampleCountRef.current = 0;
+    setWatermarkCorner(isLiveTv ? 'top-right' : 'top-right');
+  }, [item.id, resolvedStreamUrl, isLiveTv]);
+
+  // Automatically detect fixed movie/Live TV logos in video corners and move Wanluomovies logo to the clearest open corner
+  useEffect(() => {
+    if (isMini || !canWatch || !isPlaying || isGuideOnlyLiveTv) return;
+    if (hasExternalStream || (!hasDirectVideo && !hasHlsStream)) return;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const SAMPLE_W = 64;
+    const SAMPLE_H = 36;
+    if (!watermarkCanvasRef.current) {
+      const c = document.createElement('canvas');
+      c.width = SAMPLE_W;
+      c.height = SAMPLE_H;
+      watermarkCanvasRef.current = c;
+    }
+
+    const measureCornerClutter = (
+      pixels: Uint8ClampedArray,
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number
+    ): number => {
+      let edgeSum = 0;
+      let brightSum = 0;
+      let count = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * SAMPLE_W + x) * 4;
+          const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+          const rightI = (y * SAMPLE_W + (x + 1)) * 4;
+          const downI = ((y + 1) * SAMPLE_W + x) * 4;
+          const lumR = 0.299 * pixels[rightI] + 0.587 * pixels[rightI + 1] + 0.114 * pixels[rightI + 2];
+          const lumD = 0.299 * pixels[downI] + 0.587 * pixels[downI + 1] + 0.114 * pixels[downI + 2];
+          const edge = Math.abs(lum - lumR) + Math.abs(lum - lumD);
+          edgeSum += edge;
+          if (lum > 185) brightSum += 1;
+          count += 1;
+        }
+      }
+      if (count === 0) return 0;
+      return edgeSum / count + (brightSum / count) * 28;
+    };
+
+    const sampleCorners = () => {
+      if (watermarkCorsBlockedRef.current) return;
+      const video = videoRef.current;
+      const canvas = watermarkCanvasRef.current;
+      if (!video || !canvas || video.readyState < 2 || video.paused) return;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+
+      let pixels: Uint8ClampedArray;
+      try {
+        ctx.drawImage(video, 0, 0, SAMPLE_W, SAMPLE_H);
+        pixels = ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H).data;
+      } catch {
+        // Cross-origin video without CORS headers: stop pixel sampling cleanly
+        watermarkCorsBlockedRef.current = true;
+        return;
+      }
+
+      const rawScores = {
+        'top-left': measureCornerClutter(pixels, 1, 1, 17, 12),
+        'top-right': measureCornerClutter(pixels, 46, 1, 62, 12),
+        'bottom-left': measureCornerClutter(pixels, 1, 23, 17, 34),
+      };
+
+      const prev = watermarkScoresRef.current;
+      const isFirst = watermarkSampleCountRef.current === 0;
+      watermarkSampleCountRef.current += 1;
+      const alpha = isFirst ? 1 : 0.35;
+      const next = {
+        'top-left': prev['top-left'] * (1 - alpha) + rawScores['top-left'] * alpha,
+        'top-right': prev['top-right'] * (1 - alpha) + rawScores['top-right'] * alpha,
+        'bottom-left': prev['bottom-left'] * (1 - alpha) + rawScores['bottom-left'] * alpha,
+      };
+      watermarkScoresRef.current = next;
+
+      // Penalize top-left if a Live TV or Pass Active badge can occupy it
+      const candidates: Array<'top-left' | 'top-right' | 'bottom-left'> = [
+        'top-right',
+        'top-left',
+        'bottom-left',
+      ];
+      const effectiveScore = (corner: 'top-left' | 'top-right' | 'bottom-left') =>
+        corner === 'top-left' && isLiveTv ? next[corner] + 1000 : next[corner];
+
+      let best = candidates[0];
+      for (const c of candidates) {
+        if (effectiveScore(c) < effectiveScore(best)) best = c;
+      }
+
+      setWatermarkCorner((current) => {
+        if (current === best) return current;
+        const currScore = effectiveScore(current);
+        const bestScore = effectiveScore(best);
+        // Switch smoothly when the current corner is noticeably busier (hysteresis prevents jitter)
+        if (isFirst || currScore >= 1000 || bestScore < currScore * 0.72 - 3) {
+          return best;
+        }
+        return current;
+      });
+    };
+
+    const initialTimer = window.setTimeout(sampleCorners, 900);
+    const intervalId = window.setInterval(sampleCorners, 3500);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [isMini, canWatch, isPlaying, isGuideOnlyLiveTv, hasExternalStream, hasDirectVideo, hasHlsStream, isLiveTv, item.id, resolvedStreamUrl]);
 
   const onStreamErrorRef = useRef(onStreamError);
   useEffect(() => {
@@ -1516,7 +1647,7 @@ export function YouTubeVideoPlayer({
         />
       )}
 
-      {/* Status Badge (Shown only for Guide-only Live TV, External Embeds, or Locked Timed Pass) */}
+      {/* Status Badge (Live TV / Guide-only / Pass Active) */}
       {!isMini && (
         isLiveTv && (isGuideOnlyLiveTv || hasExternalStream || !canWatch) ? (
           <>
@@ -1568,20 +1699,47 @@ export function YouTubeVideoPlayer({
         </div>
       )}
 
-      {/* Upper-Right Open Corner Brand Watermark During Active Playback */}
-      {!isMini && canWatch && isPlaying && !isGuideOnlyLiveTv && (
-        <img
-          src="/assets/aistudio/file_000000005a3c820ea58926a6e3bcd782_76f4ad9d.png"
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className={`pointer-events-none absolute right-3 sm:right-5 z-20 h-12 w-12 sm:h-16 sm:w-16 object-contain mix-blend-screen drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] select-none transition-all duration-200 ${
-            controlsVisible && !hasExternalStream
-              ? 'top-14 sm:top-16 opacity-75'
-              : 'top-2.5 sm:top-3.5 opacity-90'
-          }`}
-        />
-      )}
+      {/* Auto-Separated Brand Watermark: moves automatically to the clearest open corner */}
+      {!isMini && canWatch && isPlaying && !isGuideOnlyLiveTv && (() => {
+        const topLeftOccupiedByBadge =
+          (isLiveTv && hasExternalStream) ||
+          (!isLiveTv &&
+            hasActiveTimedPass &&
+            !hasFullCatalogPass &&
+            (!isCinematic || hasExternalStream) &&
+            controlsVisible);
+        const resolvedCorner: 'top-left' | 'top-right' | 'bottom-left' =
+          watermarkCorner === 'top-left' && topLeftOccupiedByBadge
+            ? 'top-right'
+            : watermarkCorner;
+        const posClass =
+          resolvedCorner === 'top-right'
+            ? `right-3 sm:right-5 ${
+                controlsVisible && !hasExternalStream
+                  ? 'top-14 sm:top-16 opacity-75'
+                  : 'top-2.5 sm:top-3.5 opacity-90'
+              }`
+            : resolvedCorner === 'bottom-left'
+            ? `left-3 sm:left-5 ${
+                controlsVisible && !hasExternalStream
+                  ? 'bottom-24 sm:bottom-28 opacity-75'
+                  : 'bottom-4 sm:bottom-6 opacity-90'
+              }`
+            : `left-3 sm:left-5 ${
+                controlsVisible && !hasExternalStream
+                  ? 'top-14 sm:top-16 opacity-75'
+                  : 'top-2.5 sm:top-3.5 opacity-90'
+              }`;
+        return (
+          <img
+            src="/assets/aistudio/file_000000005a3c820ea58926a6e3bcd782_76f4ad9d.png"
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className={`pointer-events-none absolute z-20 h-11 w-11 sm:h-14 sm:w-14 object-contain mix-blend-screen drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] select-none transition-all duration-500 ease-out ${posClass}`}
+          />
+        );
+      })()}
 
       {/* External embed quick Theater / Fullscreen triggers */}
       {!isMini && canWatch && hasExternalStream && isPlaying && (
